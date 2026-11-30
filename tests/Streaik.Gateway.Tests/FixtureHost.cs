@@ -22,8 +22,11 @@ using Streaik.Providers.Fireworks;
 using Streaik.Providers.Gladia;
 using Streaik.Providers.ImageRouter;
 using Streaik.Providers.Jina;
+using Streaik.Providers.LTX;
+using Streaik.Providers.Mammouth;
 using Streaik.Providers.OpenAI;
 using Streaik.Providers.OpenRouter;
+using Streaik.Providers.Respeecher;
 using Streaik.Providers.VoyageAI;
 using Streaik.Providers.Sluis;
 using Streaik.Providers.ZeroEntropy;
@@ -61,7 +64,8 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool antimatterMurfAIPicsart = false, bool inceptionRavenResemble = false, bool aivaraApekeyDeapi = false,
         bool askArcAgnesSoniox = false, bool anyRouterAetherRunway = false, bool ambientAllTokenCirrascale = false, bool mistral = false,
         bool waferSpeechactorsVanceAI = false, bool askCodiReplicateYourVoic = false, bool cailosNvidiaJSON2Video = false,
-        bool braveHumeAicc = false, bool chatQTGuardGradium = false, bool darkbloomAICreditsDataForSEO = false)
+        bool braveHumeAicc = false, bool chatQTGuardGradium = false, bool darkbloomAICreditsDataForSEO = false,
+        bool deepbricksRegoloHedra = false, bool mammouthRespeecherLtx = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -115,6 +119,8 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (braveHumeAicc) builder.Services.AddBrave().AddHumeAI().AddAICC();
         if (chatQTGuardGradium) builder.Services.AddChatQT().AddPredictionGuard().AddGradium();
         if (darkbloomAICreditsDataForSEO) builder.Services.AddDarkbloom().AddAICredits().AddDataForSEO();
+        if (deepbricksRegoloHedra) builder.Services.AddDeepbricks().AddRegoloAI().AddHedra();
+        if (mammouthRespeecherLtx) builder.Services.AddMammouth().AddRespeecher().AddLTX();
         if (authorization is null) builder.Services.AddStreaikHeaderAuth();
         var ids = new List<string> { "openai", "anthropic" };
         if (media) ids.AddRange(["deepgram", "imagerouter"]);
@@ -164,6 +170,8 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (braveHumeAicc) ids.AddRange(["brave", "brave-assets", "humeai", "aicc", "aicc-media"]);
         if (chatQTGuardGradium) ids.AddRange(["chatqt", "predictionguard", "gradium"]);
         if (darkbloomAICreditsDataForSEO) ids.AddRange(["darkbloom", "aicredits", "aicredits-delivery", "dataforseo"]);
+        if (deepbricksRegoloHedra) ids.AddRange(["deepbricks", "regoloai", "hedra", "hedra-assets"]);
+        if (mammouthRespeecherLtx) ids.AddRange(["mammouth", "respeecher", "ltx", "ltx-delivery"]);
         foreach (var id in ids)
             builder.Services.AddHttpClient(id).ConfigurePrimaryHttpMessageHandler(
                 () => new Handler(requests, upstream ?? Reply));

@@ -118,7 +118,8 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
             if (access.AuthorizeMcp is not { } authorize) throw new UnauthorizedAccessException();
             await using var session = new McpToolSession([descriptor], ToolCaller.Direct, authorize, access.CreateMcpHandler);
             var binding = McpToolSession.EndpointBinding(descriptor.ServerUrl);
-            if (await session.ResumeApprovedAsync(new(id, proposal.CallId, proposal.Server, binding, proposal.Name, ToolCaller.Direct, input), call.Ct)
+            if (await GatewayHostedTools.WithHostedToolAuthAsync(() => session.ResumeApprovedAsync(
+                new(id, proposal.CallId, proposal.Server, binding, proposal.Name, ToolCaller.Direct, input), call.Ct))
                 is not McpCallOutcome.Completed done) throw new ContractException("The approved MCP call did not complete.", 502);
             output = done.Output;
             if (output.GetRawText().Length > 512 * 1024) throw new ContractException("The MCP result is too large.", 422);

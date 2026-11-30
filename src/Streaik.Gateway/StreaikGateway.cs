@@ -92,7 +92,7 @@ public static partial class StreaikGateway
         if (request.Store == true) throw new ContractException("Streaik does not store Chat Completions.");
         request.Store = false;
         request.Model = call.NativeModel;
-        await call.ResolveDeapiModelAsync();
+        await call.ResolveCatalogModelAsync();
         if (await ImageRouteAsync(call) is { } image) { await ImageAdapters.ChatAsync(call, request, image); return; }
         if (VideoRoute(call) is { } video) { await VideoViaChatAsync(call, request, video); return; }
         if (await TryChatAudioAsync(call, request)) return;
@@ -119,7 +119,7 @@ public static partial class StreaikGateway
             throw new ContractException("Streaik Responses require inline history and do not support stored or background responses.");
         request.Store = false;
         request.Model = call.NativeModel;
-        await call.ResolveDeapiModelAsync();
+        await call.ResolveCatalogModelAsync();
         var tools = GatewayHostedTools.Extract(request);
         var hosted = tools.Local;
         // These native Responses endpoints cannot execute remote MCP connectors themselves.
@@ -180,7 +180,7 @@ public static partial class StreaikGateway
         GatewayMessagesArtifacts.StripHistory(request);
         var call = new GatewayCall(context, request.Model);
         request.Model = call.NativeModel;
-        await call.ResolveDeapiModelAsync();
+        await call.ResolveCatalogModelAsync();
         if (UseSpeechFileAdapter(call)) { await SpeechViaMessagesAsync(call, request); return; }
         if (UseTranscriptionFileAdapter(call)) { await TranscriptionViaMessagesAsync(call, request); return; }
         if (await ImageRouteAsync(call) is { } image) { await ImageAdapters.MessagesAsync(call, request, image); return; }
@@ -218,7 +218,7 @@ public static partial class StreaikGateway
         if (request.Reasoning is not (null or "low" or "medium" or "high"))
             throw new ContractException("reasoning must be null, low, medium, or high.");
         var call = new GatewayCall(context, request.Model);
-        await call.ResolveDeapiModelAsync();
+        await call.ResolveCatalogModelAsync();
         var tools = GatewayHostedTools.Extract(request);
         if (tools.Any) await VercelAdapter.RunAsync(call, request, tools.Local, tools.Provider);
         else if (await ImageRouteAsync(call) is { } image) await ImageAdapters.VercelAsync(call, request, image);
@@ -231,7 +231,7 @@ public static partial class StreaikGateway
     }
 
     private static async Task<IImageProvider?> ImageRouteAsync(GatewayCall call)
-        => call.DeapiModelType == "image" ? call.Get<IImageProvider>()
+        => call.CatalogModelType == "image" ? call.Get<IImageProvider>()
             : call.Get<IImageModelRoutingProvider>() is { } provider && await provider.IsImageModelAsync(call.NativeModel, call.Ct) ? provider : null;
 
     private static async Task<T> ReadAsync<T>(HttpContext context, JsonSerializerOptions options)

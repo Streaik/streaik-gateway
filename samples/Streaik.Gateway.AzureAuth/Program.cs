@@ -3,6 +3,9 @@ using System.Text.Json;
 using Streaik.Gateway;
 using Streaik.Gateway.AzureAuth;
 using Streaik.Providers;
+using Streaik.Providers.LTX;
+using Streaik.Providers.Mammouth;
+using Streaik.Providers.Respeecher;
 using Streaik.Providers.Abliteration;
 using Streaik.Providers.AIMagicx;
 using Streaik.Providers.Speechmatics;
@@ -90,6 +93,8 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddBrave().AddHumeAI().AddAICC()
     .AddChatQT().AddPredictionGuard().AddGradium()
     .AddDarkbloom().AddAICredits().AddDataForSEO()
+    .AddDeepbricks().AddRegoloAI().AddHedra()
+    .AddMammouth().AddRespeecher().AddLTX()
     .AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 await VaultProviderKeys.LoadAsync(builder);

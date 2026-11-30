@@ -147,8 +147,8 @@ internal static class GatewayHostedTools
             throw new ContractException("Client function names cannot use the Streaik hosted function prefix.");
         try
         {
-            await using var turn = await HostedToolTurn.CreateAsync(definitions, ToolCaller.Direct, access, call.Ct, functionPrefix: Prefix,
-                defaultSearchModel: call.Model, resolveSearchModel: (model, ct) => GatewayHostedSearch.ResolveAsync(call, model, ct));
+            await using var turn = await WithHostedToolAuthAsync(() => HostedToolTurn.CreateAsync(definitions, ToolCaller.Direct, access, call.Ct,
+                functionPrefix: Prefix, defaultSearchModel: call.Model, resolveSearchModel: (model, ct) => GatewayHostedSearch.ResolveAsync(call, model, ct)));
             List<ResponseInputItem> history = nativeApprovals?.RestoreHistory(request, initial).Items?.ToList() ?? initial;
             List<ResponseMcpCallItem> completed = [];
             Dictionary<string, string> receipts = new(StringComparer.Ordinal);
@@ -163,8 +163,8 @@ internal static class GatewayHostedTools
                 {
                     using var input = JsonDocument.Parse(arguments);
                     // The proof authenticates the exact call. The new turn still checks current access, including deferred tools.
-                    var executed = await turn.ResumeApprovedAsync(new(item.Id!, proof.CallId!, proof.Server, proof.EndpointBinding!,
-                        proof.Name, ToolCaller.Direct, input.RootElement), call.Ct);
+                    var executed = await WithHostedToolAuthAsync(() => turn.ResumeApprovedAsync(new(item.Id!, proof.CallId!, proof.Server, proof.EndpointBinding!,
+                        proof.Name, ToolCaller.Direct, input.RootElement), call.Ct));
                     if (executed is not McpCallOutcome.Completed execution) throw new ContractException("The approved MCP call did not complete.", 502);
                     output = execution.Output;
                 }
@@ -201,9 +201,9 @@ internal static class GatewayHostedTools
                     throw new ContractException("The provider returned an unexpected hosted tool call.", 502);
                 var function = calls[0];
                 using var input = JsonDocument.Parse(function.Arguments);
-                var outcome = observe is null
-                    ? await turn.InvokeAsync(function.Name, function.CallId, input.RootElement, call.Ct)
-                    : await turn.InvokeAsync(function.Name, function.CallId, input.RootElement, observe, call.Ct);
+                var outcome = await WithHostedToolAuthAsync(() => observe is null
+                    ? turn.InvokeAsync(function.Name, function.CallId, input.RootElement, call.Ct)
+                    : turn.InvokeAsync(function.Name, function.CallId, input.RootElement, observe, call.Ct));
                 if (result.NativeAssistantTurn is { } assistant) history.Add(assistant);
                 else if (call.ProviderId is "deepseek" or "together")
                 {
@@ -243,6 +243,16 @@ internal static class GatewayHostedTools
         }
         catch (UnauthorizedAccessException) { throw new ContractException("The host did not authorize this hosted tool operation.", 403); }
         catch (InvalidDataException) { throw new ContractException("Invalid hosted tool data.", 422); }
+    }
+
+    // Keep downstream tool authentication errors distinct from inference-provider authentication errors.
+    internal static async Task<T> WithHostedToolAuthAsync<T>(Func<Task<T>> operation)
+    {
+        try { return await operation(); }
+        catch (HttpRequestException error) when (error.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+        {
+            throw new ContractException("A hosted tool service rejected the request. For MCP, check the server's credentials in Model Context.", 403);
+        }
     }
 
     private static Round WithMcpItems(Round round, IReadOnlyList<ResponseInputItem> added)

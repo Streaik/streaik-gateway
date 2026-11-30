@@ -36,21 +36,21 @@ internal sealed class GatewayCall
     public string NativeModel { get; }
     public IReadOnlyDictionary<string, string> Headers { get; }
     public CancellationToken Ct { get; }
-    internal string? DeapiModelType { get; private set; }
+    internal string? CatalogModelType { get; private set; }
 
-    // DeAPI publishes the media type per model; its slugs are not a routing convention.
-    internal async Task ResolveDeapiModelAsync()
+    // These providers publish model modalities; their slugs are not a routing convention.
+    internal async Task ResolveCatalogModelAsync()
     {
-        if (ProviderId != "deapi") return;
+        if (ProviderId is not ("deapi" or "hedra")) return;
         if (string.IsNullOrWhiteSpace(Context.RequestServices.GetService<IProviderCredentials>()?.GetApiKey(ProviderId)))
             throw new ProviderCredentialException(ProviderId);
         await foreach (var model in Require<IModelListingProvider>().ListModelsAsync(Ct).WithCancellation(Ct))
         {
             if (!string.Equals(model.Id, NativeModel, StringComparison.Ordinal)) continue;
-            DeapiModelType = model.Type;
+            CatalogModelType = model.Type;
             return;
         }
-        throw new ContractException("Unknown DeAPI model.", 404);
+        if (ProviderId == "deapi") throw new ContractException("Unknown DeAPI model.", 404);
     }
 
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.

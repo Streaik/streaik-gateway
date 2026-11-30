@@ -620,6 +620,46 @@ public sealed class HostedToolTests
     }
 
     [Theory]
+    [InlineData("/api/chat")]
+    [InlineData("/v1/responses")]
+    public async Task Hosted_MCP_authentication_failure_stops_the_turn(string path)
+    {
+        await using var host = await FixtureHost.StartAsync(FixtureHost.Reply, services =>
+        {
+            services.AddStreaikHostedTools();
+            services.AddSingleton(new HostedToolAccess((_, _, _, _) => ValueTask.FromResult<McpEndpointAccess?>(
+                new() { ToolNames = new HashSet<string> { "lookup" } }),
+                CreateMcpHandler: _ => new ProtectedMcpFixture()));
+        });
+        const string descriptor = """
+            "server_label":"inventory","server_url":"https://inventory.example.test/mcp"
+            """;
+        var body = path == "/api/chat" ? $$$$"""
+            {"model":"openai/test","id":"auth","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"Find it"}]}],
+              "tools":[{"name":"mcp","inputSchema":{"type":"object","mcp":{ {{{{descriptor}}}} }}}]}
+            """ : $$$$"""
+            {"model":"openai/test","input":"Find it","tools":[{"type":"mcp","name":"mcp", {{{{descriptor}}}} }]}
+            """;
+
+        using var response = await host.PostAsync(path, body, Key);
+        var wire = await response.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains("A hosted tool service rejected the request.", wire);
+        Assert.DoesNotContain("private remote details", wire);
+        Assert.Empty(host.Requests);
+    }
+
+    private sealed class ProtectedMcpFixture : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("private remote details") };
+            response.Headers.WwwAuthenticate.ParseAdd("Bearer");
+            return Task.FromResult(response);
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Nested_API_Chat_MCP_uses_hosted_execution_without_browser_approval(bool allowUnreviewedResults)

@@ -151,6 +151,8 @@ public static partial class StreaikGateway
     {
         var request = await ReadAsync<ImageRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
+        if (call.ProviderId == "mammouth" && request.AspectRatio is not null)
+            throw new ContractException("Mammouth does not translate aspectRatio. Use native image options instead.", 422);
         if (call.ProviderId is not ("ideogram" or "segmind" or "vanceai")
             && !(call.ProviderId == "picsart" && call.NativeModel.StartsWith("logo/", StringComparison.Ordinal))) Need(request.Prompt, "prompt");
         var provider = call.Require<IImageProvider>();
@@ -238,8 +240,8 @@ public static partial class StreaikGateway
     {
         var request = await ReadAsync<VideoRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
-        // Some workflows do not need a prompt, e.g. JSON2Video scenes/templates and FLUX video editing.
-        if (call.ProviderId is not ("atlascloud" or "bria" or "decart" or "json2video" or "runway" or "vanceai") && (call.ProviderId != "blackforestlabs"
+        // Some workflows do not need a prompt, e.g. JSON2Video scenes/templates and LTX video editing.
+        if (call.ProviderId is not ("atlascloud" or "bria" or "decart" or "json2video" or "ltx" or "runway" or "vanceai") && (call.ProviderId != "blackforestlabs"
             || call.NativeModel.ToLowerInvariant() is not ("flux-3-video-draft-enhance" or "flux-tools/video-upscale-v1")))
             Need(request.Prompt, "prompt");
         var provider = call.Require<IVideoProvider>();

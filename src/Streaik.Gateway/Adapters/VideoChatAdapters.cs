@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Streaik.ChatCompletions.Models;
 using Streaik.Providers;
+using Streaik.Providers.LTX;
 using Streaik.Responses;
 using Streaik.Responses.Output;
 using Streaik.Responses.Streaming;
@@ -21,11 +22,12 @@ public static partial class StreaikGateway
             .Where(model => model.Type == "video").Select(model => model.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private static IVideoProvider? VideoRoute(GatewayCall call)
-        => call.DeapiModelType == "video" || call.ProviderId == "astria" || (call.ProviderId, call.NativeModel) is ("lumaai", "ray-3.2") or ("json2video", "json2video")
+        => call.CatalogModelType == "video" || call.ProviderId == "astria" || (call.ProviderId, call.NativeModel) is ("lumaai", "ray-3.2") or ("json2video", "json2video")
             || call.ProviderId == "agnesai" && call.NativeModel.Contains("video", StringComparison.OrdinalIgnoreCase)
             || call.ProviderId == "runway" && (RunwayVideoModels.Value.Contains(call.Model) || call.NativeModel.StartsWith("avatar/", StringComparison.OrdinalIgnoreCase))
             || call.ProviderId == "vanceai" && VanceAIVideoModels.Value.Contains(call.Model)
             || call.ProviderId == "aicc" && AICCProvider.IsVideoModel(call.NativeModel)
+            || call.ProviderId == "ltx" && LTXProvider.IsVideoModel(call.NativeModel)
             ? call.Get<IVideoProvider>() : null;
 
     private static Task VideoViaVercelAsync(GatewayCall call, ChatRequest request, IVideoProvider provider)
@@ -156,7 +158,7 @@ public static partial class StreaikGateway
     {
         var input = parts.ToArray();
         var prompt = string.Join('\n', input.Select(item => item.Text).Prepend(text).Where(value => !string.IsNullOrWhiteSpace(value)));
-        if (call.ProviderId is not ("json2video" or "runway" or "vanceai")) Need(prompt, "prompt");
+        if (call.ProviderId is not ("json2video" or "ltx" or "runway" or "vanceai")) Need(prompt, "prompt");
         var files = input.Select(item => item.File).OfType<VideoFile>().ToArray();
         var image = files.FirstOrDefault(file => file.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true);
         return new() { Model = call.NativeModel, Prompt = prompt, Image = image, InputReferences = files.Where(file => file != image), ProviderOptions = options };

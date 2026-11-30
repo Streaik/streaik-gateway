@@ -15,8 +15,8 @@ public static partial class StreaikGateway
     private static async Task<bool> TryChatAudioAsync(GatewayCall call, ChatCompletionOptions request)
     {
         var route = call.Get<IChatAudioRoutingProvider>();
-        var speech = call.DeapiModelType == "speech" || route?.IsSpeechModel(call.NativeModel) == true;
-        var transcription = call.DeapiModelType == "transcription" || route?.IsTranscriptionModel(call.NativeModel) == true;
+        var speech = call.CatalogModelType == "speech" || route?.IsSpeechModel(call.NativeModel) == true;
+        var transcription = call.CatalogModelType == "transcription" || route?.IsTranscriptionModel(call.NativeModel) == true;
         if (!speech && !transcription) return false;
         if (request.Tools?.Any() == true || request.ResponseFormat is not null
             || request.AdditionalProperties?.TryGetValue("n", out var choices) == true
@@ -42,7 +42,7 @@ public static partial class StreaikGateway
                     _ => null
                 } : null,
                 ResponseFormat = format == "pcm16" && !(call.ProviderId == "audixa" && request.Stream == true) ? "pcm" : format,
-                AdditionalProperties = call.ProviderId is "astica" or "unrealspeech" or "speechmatics" or "bineric" or "rime" or "stabilityai" or "fishaudio" or "neuphonic" or "murfai" or "deapi" or "soniox" or "runway" or "speechactors" or "yourvoic" or "gradium" or "aicredits"
+                AdditionalProperties = call.ProviderId is "astica" or "unrealspeech" or "speechmatics" or "bineric" or "rime" or "stabilityai" or "fishaudio" or "neuphonic" or "murfai" or "deapi" or "soniox" or "runway" or "speechactors" or "yourvoic" or "gradium" or "aicredits" or "respeecher"
                     ? MergeAudioOptions(call, request, request.Audio?.AdditionalProperties)
                     : request.Audio?.AdditionalProperties };
             if (request.Stream == true && call.Get<IStreamingSpeechEventsProvider>() is { } events
@@ -133,8 +133,8 @@ public static partial class StreaikGateway
     private static async Task<bool> TryVercelAudioChatAsync(GatewayCall call, ChatRequest request)
     {
         var route = call.Get<IChatAudioRoutingProvider>();
-        var speech = call.DeapiModelType == "speech" || route?.IsSpeechModel(call.NativeModel) == true;
-        var transcription = call.DeapiModelType == "transcription" || route?.IsTranscriptionModel(call.NativeModel) == true;
+        var speech = call.CatalogModelType == "speech" || route?.IsSpeechModel(call.NativeModel) == true;
+        var transcription = call.CatalogModelType == "transcription" || route?.IsTranscriptionModel(call.NativeModel) == true;
         var edgeSpeak = call.ProviderId == "edgespeak";
         if (edgeSpeak && call.Get<IModelListingProvider>() is { } listing)
         {
@@ -254,10 +254,10 @@ public static partial class StreaikGateway
             { Model = call.Model, Timestamp = DateTimeOffset.UtcNow, Usage = new(), ProviderMetadata = metadata } };
     }
 
-    private static bool UseSpeechFileAdapter(GatewayCall call) => call.DeapiModelType == "speech" || call.ProviderId is "typecast" or "async" or "audixa" or "deepdub" or "astica" or "unrealspeech" or "speechmatics" or "bineric" or "rime" or "stabilityai" or "fishaudio" or "wellsaid" or "neuphonic" or "murfai" or "resembleai" or "soniox" or "runway" or "mistral" or "yourvoic" or "humeai" or "gradium" or "aicredits"
+    private static bool UseSpeechFileAdapter(GatewayCall call) => call.CatalogModelType == "speech" || call.ProviderId is "typecast" or "async" or "audixa" or "deepdub" or "astica" or "unrealspeech" or "speechmatics" or "bineric" or "rime" or "stabilityai" or "fishaudio" or "wellsaid" or "neuphonic" or "murfai" or "resembleai" or "soniox" or "runway" or "mistral" or "yourvoic" or "humeai" or "gradium" or "aicredits"
         && call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true;
 
-    private static bool UseTranscriptionFileAdapter(GatewayCall call) => call.DeapiModelType == "transcription" || call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "addisai" or "resembleai" or "soniox" or "mistral" or "yourvoic" or "gradium" or "aicredits"
+    private static bool UseTranscriptionFileAdapter(GatewayCall call) => call.CatalogModelType == "transcription" || call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "addisai" or "resembleai" or "soniox" or "mistral" or "yourvoic" or "gradium" or "aicredits" or "regoloai"
         && call.Get<IChatAudioRoutingProvider>()?.IsTranscriptionModel(call.NativeModel) == true;
 
     private static async Task TranscriptionViaResponsesAsync(GatewayCall call, ResponseRequest request)
