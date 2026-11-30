@@ -122,8 +122,9 @@ public static partial class StreaikGateway
         await call.ResolveDeapiModelAsync();
         var tools = GatewayHostedTools.Extract(request);
         var hosted = tools.Local;
-        // Groq's Responses API accepts functions, not provider-executed MCP connectors.
-        if (call.ProviderId == "groq" && (tools.Provider.Length != 0 || request.Tools?.Any(tool => tool.Type == "mcp") == true))
+        // These native Responses endpoints cannot execute remote MCP connectors themselves.
+        if (call.ProviderId is "groq" or "deepseek" or "together"
+            && (tools.Provider.Length != 0 || request.Tools?.Any(tool => tool.Type == "mcp") == true))
             throw new ContractException("The selected provider route cannot forward provider-executed MCP.", 422);
         IMessagesProvider? messagesMcp = null;
         if (tools.Provider.Length != 0)

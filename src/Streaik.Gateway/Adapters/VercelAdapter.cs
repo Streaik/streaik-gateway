@@ -29,8 +29,11 @@ internal static partial class VercelAdapter
         var upstreamReviews = services.GetService<HostedToolsEnabled>() is not null;
         var hostedApproval = new HostedMcpChatApproval(call, request, hosted, providerMcp, Option(request, call.ProviderId, "tools"), signer, upstreamReviews);
         var mistralChat = call.ProviderId == "mistral";
-        var chatCompletionsOnly = call.ProviderId is "groq" or "mistral";
-        var nativeResponses = !chatCompletionsOnly && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
+        // API Chat keeps the same inference dialect for ordinary and gateway-hosted turns,
+        // independently of which protocols the provider exposes on native ingress routes.
+        var useChatCompletions = call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together";
+        var replayChatReasoning = call.ProviderId is "deepseek" or "together";
+        var nativeResponses = !useChatCompletions && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
         var multiAgent = nativeResponses && OpenAIMultiAgent(call, request);
         foreach (var message in request.Messages)
             message.Parts.RemoveAll(part => part is DataUIPart || !multiAgent && part is ToolInvocationPart tool && IsOpenAIHostedTool(tool));
@@ -53,7 +56,7 @@ internal static partial class VercelAdapter
         // That is distinct from a host intentionally running with signing disabled.
         var signingUnavailable = signer is null
             && services.GetService<IServiceProviderIsService>()?.IsService(typeof(ToolApprovalSigner)) == true;
-        if (signingUnavailable && (request.Tools?.Count > 0 || reviews.Count != 0 || HasNativeClientTools(call, request)
+        if (signingUnavailable && (request.Tools?.Count > 0 || reviews.Count != 0 || !useChatCompletions && HasNativeClientTools(call, request)
             || hosted?.OfType<McpToolDefinition>().Any(tool => tool.RequireApproval is not McpApprovalPolicy.Never) == true))
             throw new ContractException("Tool approval signing is unavailable for this request.");
         try { signer?.ValidateIncoming(request.Messages.Select(message => new UIMessage { Id = message.Id, Role = message.Role,
@@ -96,7 +99,7 @@ internal static partial class VercelAdapter
         } };
 
         IAsyncEnumerable<UIMessagePart> stream;
-        if (hosted is { Length: > 0 } && chatCompletionsOnly)
+        if (hosted is { Length: > 0 } && useChatCompletions)
         {
             var provider = call.GetChatBridge() ?? throw new ContractException("This provider does not support hosted tools on this route.", 422);
             var nativeOptions = call.Get<INativeChatOptionsProvider>() is not null;
@@ -124,11 +127,13 @@ internal static partial class VercelAdapter
                 var handled = await GatewayHostedTools.RunAsync(call, HostedChatRound(), hosted, hostedApproval, Observe, readRound: async next =>
                 {
                     var round = ProtocolAdapters.PrepareHostedCompletionsRound(initial, next, choice);
-                    var native = ChatCompletionsBridge.Request(round, request.MaxOutputTokens, translatePresentation: mistralChat, documentUrls: mistralChat);
+                    var native = ChatCompletionsBridge.Request(round, request.MaxOutputTokens, translatePresentation: mistralChat,
+                        documentUrls: mistralChat, replayReasoning: replayChatReasoning);
                     if (request.Reasoning is { } effort) native.ReasoningEffort = new(effort);
-                    if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);
+                    if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web, hostedChat: true);
                     return await ProtocolAdapters.ReadHostedMessageUpdatesAsync(call,
-                        ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), preserveNativeFields: nativeOptions, translatePresentation: mistralChat),
+                        ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), preserveNativeFields: nativeOptions,
+                            translatePresentation: mistralChat, replayReasoning: replayChatReasoning),
                         captureChat: parts => events = parts);
                 });
                 return WithApprovals(HostedMessageParts(call, events, [], handled.Approval, started));
@@ -211,7 +216,7 @@ internal static partial class VercelAdapter
             stream = ResponseParts(call, responses.StreamResponseAsync(native, call.Headers, call.Ct), artifacts,
                 native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), multiAgent: multiAgent);
         }
-        else if (!call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages)
+        else if (!useChatCompletions && !call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages)
         {
             var native = MessagesRequestFrom(call, request);
             var headers = MessagesHeaders(call, request);
@@ -235,11 +240,11 @@ internal static partial class VercelAdapter
             var translatePresentation = call.ProviderId is "cohere" or "mistral";
             var googleInteractions = call.ProviderId == "google";
             var native = ChatCompletionsBridge.Request(MessagesRequestFrom(call, request, viaChat: true), request.MaxOutputTokens,
-                translatePresentation, documentUrls: mistralChat, googleInteractions: googleInteractions);
+                translatePresentation, documentUrls: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
             if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);
             stream = MessageParts(call, ChatCompletionsBridge.Updates(chat.StreamChatAsync(native, call.Headers, call.Ct), nativeOptions,
-                translatePresentation: translatePresentation, googleInteractions: googleInteractions));
+                translatePresentation: translatePresentation, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning));
         }
         else if (call.Get<IImageProvider>() is { } images)
         {
@@ -319,7 +324,8 @@ internal static partial class VercelAdapter
         catch (JsonException) { throw new ContractException($"Invalid provider option '{name}'."); }
     }
 
-    private static Dictionary<string, JsonElement>? ApplyNativeOptions<T>(GatewayCall call, ChatRequest request, T native, JsonSerializerOptions json)
+    private static Dictionary<string, JsonElement>? ApplyNativeOptions<T>(GatewayCall call, ChatRequest request, T native, JsonSerializerOptions json,
+        bool hostedChat = false)
         where T : class
     {
         if (request.ProviderMetadata?.TryGetValue(call.ProviderId, out var options) != true) return null;
@@ -329,6 +335,8 @@ internal static partial class VercelAdapter
         foreach (var property in options.EnumerateObject())
         {
             if (OwnedRequestFields.Contains(property.Name) || property.Name.Equals(call.ProviderId, StringComparison.OrdinalIgnoreCase)) continue;
+            if (hostedChat && (property.Name.Equals("parallel_tool_calls", StringComparison.OrdinalIgnoreCase)
+                || property.Name.Equals("n", StringComparison.OrdinalIgnoreCase))) continue;
             // The protocol's own JSON contract handles known fields; future fields remain raw JSON.
             if (!contract.TryGetValue(property.Name, out var field)) extensions[property.Name] = property.Value;
             else if (!field.IsExtensionData && field.Set is { } set)

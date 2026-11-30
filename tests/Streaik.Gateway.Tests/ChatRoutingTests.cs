@@ -52,10 +52,13 @@ public sealed class ChatRoutingTests
     [MemberData(nameof(CompatibleProviders))]
     public async Task Compatible_provider_lists_models_and_answers_every_route(string provider, string upstreamHost, string prefix)
     {
+        var nativeText = provider is "deepseek" or "together";
+        var messagesPath = provider == "deepseek" ? "/anthropic/v1/messages" : prefix + "/messages";
         await using var host = await FixtureHost.StartAsync(request => request.Path.EndsWith("/models", StringComparison.Ordinal)
             ? FixtureHost.Json(provider == "together" ? """[{"id":"vendor/Model","created_at":1700000000,"type":"chat"},{"id":"embedding","type":"embedding"}]"""
                 : """{"data":[{"id":"vendor/Model","created":1700000000}]}""")
-            : FixtureHost.Reply(request with { Path = request.Path == prefix + "/responses" ? Responses : Chat }), compatibleChat: true);
+            : FixtureHost.Reply(request with { Path = request.Path == prefix + "/responses" ? Responses : request.Path == messagesPath ? Messages : Chat }),
+            compatibleChat: true);
         var key = ($"X-{provider}-Key", "provider-key");
         var model = $"{provider}/vendor/Model";
         using var list = await host.GetAsync("/v1/models", key);
@@ -75,31 +78,43 @@ public sealed class ChatRoutingTests
         foreach (var (route, stream) in new[] { (Chat, true), (Chat, false), (Responses, true), (Responses, false),
                      (Messages, true), (Messages, false), (Web, true) })
         {
-            var body = Body(route, model, stream);
-            var nativeResponses = provider == "groq" && route == Responses;
+            var nativeResponses = (nativeText || provider == "groq") && route == Responses;
+            var nativeMessages = nativeText && route == Messages;
+            var nativeModel = provider switch { "deepseek" => "deepseek-flash", "together" => "zai-org/GLM-5.3", _ => "vendor/Model" };
+            var routedModel = $"{provider}/{nativeModel}";
+            var body = Body(route, routedModel, stream);
             if (nativeResponses)
             {
                 body["reasoning"] = new JsonObject { ["effort"] = "medium" };
                 body["metadata"] = new JsonObject { ["source"] = "fixture" };
                 body["max_output_tokens"] = 128;
             }
-            using var response = await host.PostAsync(route, body.ToJsonString(), key, ("X-OpenRouter-Key", "unrelated"));
+            if (nativeText && route != Web)
+            {
+                body["top_level_fixture"] = JsonNode.Parse("""[0,false,null]""");
+                body[provider] = JsonNode.Parse("""{"native_fixture":{"value":false},"top_level_fixture":"shadowed","model":"other","stream":true,"authorization":"not-the-key"}""");
+            }
+            using var response = nativeMessages && stream
+                ? await host.PostAsync(route, body.ToJsonString(), key, ("anthropic-version", "fixture-version"), ("anthropic-beta", "fixture-beta"))
+                : await host.PostAsync(route, body.ToJsonString(), key, ("X-OpenRouter-Key", "unrelated"));
             var wire = await response.Content.ReadAsStringAsync();
             Assert.True(response.IsSuccessStatusCode, wire);
             Assert.Contains("hello", wire);
-            Assert.Contains(model, wire);
+            Assert.Contains(routedModel, wire);
             if (stream) Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
             if (route == Messages && stream)
             {
                 var frames = wire.Split("\n\n");
-                Assert.Contains("\"input_tokens\":0", Assert.Single(frames, frame => frame.StartsWith("event: message_start\n")));
-                Assert.Contains("\"output_tokens\":0", Assert.Single(frames, frame => frame.StartsWith("event: message_delta\n")));
+                Assert.Contains(nativeMessages ? "\"input_tokens\":6" : "\"input_tokens\":0", Assert.Single(frames, frame => frame.StartsWith("event: message_start\n")));
+                Assert.Contains(nativeMessages ? "\"output_tokens\":3" : "\"output_tokens\":0", Assert.Single(frames, frame => frame.StartsWith("event: message_delta\n")));
+                Assert.Contains("event: message_stop", wire);
             }
+            if (stream && route == Responses) Assert.Contains("event: response.completed", wire);
             var sent = host.Requests.Last();
             Assert.Equal(upstreamHost, sent.Host);
-            Assert.Equal(prefix + (nativeResponses ? "/responses" : "/chat/completions"), sent.Path);
+            Assert.Equal(nativeMessages ? messagesPath : prefix + (nativeResponses ? "/responses" : "/chat/completions"), sent.Path);
             Assert.Equal(stream, sent.Stream);
-            Assert.Equal("vendor/Model", sent.Body!["model"]!.GetValue<string>());
+            Assert.Equal(nativeModel, sent.Body!["model"]!.GetValue<string>());
             if (nativeResponses)
             {
                 Assert.Equal("test", (string?)sent.Body["input"]);
@@ -114,6 +129,20 @@ public sealed class ChatRoutingTests
                 Assert.Equal("test", (string?)sent.Body["messages"]?[0]?["content"]);
                 Assert.Null(sent.Body["input"]);
                 Assert.False(sent.Body.AsObject().ContainsKey("store"));
+            }
+            if (nativeMessages)
+            {
+                Assert.Equal(128, (int?)sent.Body["max_tokens"]);
+                Assert.Equal(stream ? "fixture-version" : "2023-06-01", sent.Headers["anthropic-version"]);
+                if (stream) Assert.Equal("fixture-beta", sent.Headers["anthropic-beta"]);
+            }
+            if (nativeText && route != Web)
+            {
+                Assert.True(JsonNode.DeepEquals(body["top_level_fixture"], sent.Body["top_level_fixture"]));
+                Assert.True(JsonNode.DeepEquals(body[provider]!["native_fixture"], sent.Body["native_fixture"]));
+                Assert.False(sent.Body.AsObject().ContainsKey(provider));
+                Assert.False(sent.Body.AsObject().ContainsKey("authorization"));
+                Assert.Contains(nativeMessages && stream ? "future_content" : "future_response", wire);
             }
             Assert.Null(sent.Body["include"]);
             Assert.Equal("Bearer provider-key", sent.Headers["Authorization"]);
@@ -136,11 +165,31 @@ public sealed class ChatRoutingTests
     }
 
     [Theory]
+    [InlineData("deepseek", "deepseek-flash", Responses, "/responses")]
+    [InlineData("deepseek", "deepseek-flash", Messages, "/anthropic/v1/messages")]
+    [InlineData("together", "zai-org/GLM-5.3", Responses, Responses)]
+    [InlineData("together", "zai-org/GLM-5.3", Messages, Messages)]
+    public async Task Native_provider_error_is_not_retried_with_another_protocol(string provider, string model, string route, string upstream)
+    {
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json(
+            """{"error":{"message":"Model is unavailable on this endpoint","type":"invalid_request_error"}}""", HttpStatusCode.BadRequest), compatibleChat: true);
+        foreach (var stream in new[] { false, true })
+        {
+            using var response = await host.PostAsync(route, Body(route, $"{provider}/{model}", stream).ToJsonString(), ($"X-{provider}-Key", "fixture-key"));
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains("Model is unavailable on this endpoint", await response.Content.ReadAsStringAsync());
+        }
+        Assert.Equal(2, host.Requests.Count);
+        Assert.All(host.Requests, request => Assert.Equal(upstream, request.Path));
+    }
+
+    [Theory]
     [InlineData("cerebras", "gpt-oss-120b", """{"reasoning_effort":"high","seed":0,"parallel_tool_calls":false}""")]
-    [InlineData("together", "openai/gpt-oss-120b", """{"reasoning_effort":"medium"}""")]
+    [InlineData("together", "zai-org/GLM-5.3", """{"reasoning_effort":"medium"}""")]
+    [InlineData("deepseek", "deepseek-flash", """{"reasoning_effort":"max","thinking":{"type":"enabled"},"title":{"enabled":true}}""")]
     public async Task Vercel_native_options_override_generation_not_the_chat_envelope(string provider, string model, string fields)
     {
-        await using var host = await FixtureHost.StartAsync(FixtureHost.Reply, compatibleChat: true);
+        await using var host = await FixtureHost.StartAsync(request => FixtureHost.Reply(request with { Path = Chat }), compatibleChat: true);
         var body = Body(Web, $"{provider}/{model}", true);
         body["reasoning"] = "low";
         var options = JsonNode.Parse(fields)!.AsObject();
@@ -161,7 +210,7 @@ public sealed class ChatRoutingTests
         using var response = await host.PostAsync(Web, body.ToJsonString(), ($"X-{provider}-Key", "fixture-key"));
         Assert.Contains("hello", await GatewayTests.Success(response));
         var sent = Assert.Single(host.Requests);
-        Assert.Equal(Chat, sent.Path);
+        Assert.Equal(provider == "deepseek" ? "/chat/completions" : Chat, sent.Path);
         Assert.Equal(model, (string?)sent.Body!["model"]);
         Assert.True(sent.Stream);
         Assert.Contains("test", sent.Body["messages"]!.ToJsonString());
@@ -226,7 +275,7 @@ public sealed class ChatRoutingTests
     public async Task Translated_streams_preserve_function_ids_split_arguments_and_late_usage(string route, string delta, string terminal)
     {
         await using var host = await FixtureHost.StartAsync(_ => ToolStream(), compatibleChat: true);
-        var provider = route == Responses ? "deepseek" : "groq";
+        var provider = route == Responses ? "cerebras" : "groq";
         var body = Body(route, $"{provider}/vendor/Model", true);
         body["tools"] = JsonNode.Parse(route switch
         {
@@ -249,13 +298,13 @@ public sealed class ChatRoutingTests
     }
 
     [Theory]
-    [InlineData(Responses, """{"model":"deepseek/model","input":[{"role":"user","content":"lookup"},{"type":"function_call","call_id":"call_1","name":"lookup","arguments":"{\"id\":1}"},{"type":"function_call_output","call_id":"call_1","output":"found"}]}""")]
-    [InlineData(Messages, """{"model":"deepseek/model","max_tokens":128,"messages":[{"role":"user","content":"lookup"},{"role":"assistant","content":[{"type":"tool_use","id":"call_1","name":"lookup","input":{"id":1}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_1","content":"found"}]}]}""")]
-    [InlineData(Web, """{"model":"deepseek/model","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"lookup"}]},{"id":"a","role":"assistant","parts":[{"type":"dynamic-tool","toolName":"lookup","toolCallId":"call_1","state":"output-available","input":{"id":1},"output":"found","approval":{"id":"review_1","approved":true}}]}]}""")]
+    [InlineData(Responses, """{"model":"cerebras/model","input":[{"role":"user","content":"lookup"},{"type":"function_call","call_id":"call_1","name":"lookup","arguments":"{\"id\":1}"},{"type":"function_call_output","call_id":"call_1","output":"found"}]}""")]
+    [InlineData(Messages, """{"model":"cerebras/model","max_tokens":128,"messages":[{"role":"user","content":"lookup"},{"role":"assistant","content":[{"type":"tool_use","id":"call_1","name":"lookup","input":{"id":1}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_1","content":"found"}]}]}""")]
+    [InlineData(Web, """{"model":"cerebras/model","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"lookup"}]},{"id":"a","role":"assistant","parts":[{"type":"dynamic-tool","toolName":"lookup","toolCallId":"call_1","state":"output-available","input":{"id":1},"output":"found","approval":{"id":"review_1","approved":true}}]}]}""")]
     public async Task Translated_history_replays_standard_tool_results(string route, string body)
     {
         await using var host = await FixtureHost.StartAsync(request => FixtureHost.Reply(request with { Path = Chat }), compatibleChat: true);
-        using var response = await host.PostAsync(route, body, ("X-DeepSeek-Key", "fixture-key"));
+        using var response = await host.PostAsync(route, body, ("X-Cerebras-Key", "fixture-key"));
         var wire = await response.Content.ReadAsStringAsync();
         Assert.True(response.IsSuccessStatusCode, wire);
         Assert.Contains("hello", wire);

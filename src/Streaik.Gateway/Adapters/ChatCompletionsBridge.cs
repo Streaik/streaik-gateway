@@ -10,8 +10,10 @@ namespace Streaik.Gateway;
 // This is an in-process mapping: no Messages endpoint or provider is called.
 internal static class ChatCompletionsBridge
 {
+    private const string ReasoningField = "streaik_chat_reasoning_field";
+
     public static ChatCompletionOptions Request(MessagesRequest request, int? maxTokens, bool translatePresentation = false,
-        bool documentUrls = false, bool googleInteractions = false)
+        bool documentUrls = false, bool googleInteractions = false, bool replayReasoning = false)
     {
         if (request.CacheControl is not null || request.Container is not null || request.InferenceGeo is not null
             || request.Metadata is not null || request.ServiceTier is not null
@@ -56,6 +58,13 @@ internal static class ChatCompletionsBridge
             }
             foreach (var block in blocks)
             {
+                if (replayReasoning && message.Role == "assistant" && block is { Type: "thinking", Thinking: { Length: > 0 } reasoning }
+                    && block.AdditionalProperties?.GetValueOrDefault(ReasoningField) is { ValueKind: JsonValueKind.String } field
+                    && field.GetString() is "reasoning" or "reasoning_content")
+                {
+                    (extensions ??= new())[field.GetString()!] = JsonSerializer.SerializeToElement(reasoning);
+                    continue;
+                }
                 if (block.CacheControl is not null || block.Citations?.Count > 0 || block.AdditionalProperties?.Count > 0)
                     throw Unsupported("content block");
                 switch (block)
@@ -167,7 +176,8 @@ internal static class ChatCompletionsBridge
     }
 
     public static async IAsyncEnumerable<MessageStreamPart> Updates(IAsyncEnumerable<ChatCompletionUpdate> source,
-        bool preserveNativeFields = false, string? metadataProvider = null, bool translatePresentation = false, bool googleInteractions = false)
+        bool preserveNativeFields = false, string? metadataProvider = null, bool translatePresentation = false, bool googleInteractions = false,
+        bool replayReasoning = false)
     {
         var tools = new Dictionary<int, ToolState>();
         var next = 0;
@@ -210,7 +220,14 @@ internal static class ChatCompletionsBridge
                 if (!reasoningIndex.HasValue)
                 {
                     reasoningIndex = next++;
-                    yield return Start(reasoningIndex.Value, new() { Type = "thinking", Thinking = "", Signature = "" });
+                    var block = new MessageContentBlock { Type = "thinking", Thinking = "", Signature = "" };
+                    if (replayReasoning)
+                    {
+                        var field = delta.AdditionalProperties?.GetValueOrDefault("reasoning_content") is { ValueKind: JsonValueKind.String } value
+                            && !string.IsNullOrEmpty(value.GetString()) ? "reasoning_content" : "reasoning";
+                        block.AdditionalProperties = new() { [ReasoningField] = JsonSerializer.SerializeToElement(field) };
+                    }
+                    yield return Start(reasoningIndex.Value, block);
                 }
                 yield return Delta(reasoningIndex.Value, new() { Type = "thinking_delta", Thinking = reasoning });
             }

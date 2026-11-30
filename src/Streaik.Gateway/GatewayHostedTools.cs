@@ -205,6 +205,11 @@ internal static class GatewayHostedTools
                     ? await turn.InvokeAsync(function.Name, function.CallId, input.RootElement, call.Ct)
                     : await turn.InvokeAsync(function.Name, function.CallId, input.RootElement, observe, call.Ct);
                 if (result.NativeAssistantTurn is { } assistant) history.Add(assistant);
+                else if (call.ProviderId is "deepseek" or "together")
+                {
+                    // These native Responses APIs accept the preceding reasoning items as inline history.
+                    history.AddRange(outputItems.Where(item => item is ResponseReasoningItem or ResponseInputMessage || ReferenceEquals(item, function)));
+                }
                 else
                 {
                     history.AddRange(outputItems.OfType<ResponseInputMessage>());

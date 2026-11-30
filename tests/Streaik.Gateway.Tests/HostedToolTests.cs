@@ -15,9 +15,6 @@ public sealed class HostedToolTests
 {
     private static readonly (string Name, string Value) Key = ("x-openai-key", "fixture-key");
     private static readonly Uri Endpoint = new("https://inventory.example.test/mcp");
-    private static readonly (string, string) GroqKey = ("x-groq-key", "groq-fixture-key");
-    private const string GroqModel = "groq/openai/gpt-oss-20b";
-
     [Theory]
     [InlineData("Development", "127.0.0.1", null, true)]
     [InlineData("Development", "::1", "http://localhost:3000", true)]
@@ -123,27 +120,42 @@ public sealed class HostedToolTests
     }
 
     [Theory]
-    [InlineData("/api/chat")]
-    [InlineData("/v1/responses")]
-    public async Task Groq_hosted_MCP_runs_locally_and_uses_the_ingress_native_transport(string route)
+    [InlineData("/api/chat", "groq", "openai/gpt-oss-20b", "api.groq.com", "/openai/v1/chat/completions", "reasoning")]
+    [InlineData("/v1/responses", "groq", "openai/gpt-oss-20b", "api.groq.com", "/openai/v1/responses", null)]
+    [InlineData("/api/chat", "cerebras", "gpt-oss-120b", "api.cerebras.ai", "/v1/chat/completions", "reasoning")]
+    [InlineData("/api/chat", "deepseek", "deepseek-flash", "api.deepseek.com", "/chat/completions", "reasoning_content")]
+    [InlineData("/api/chat", "together", "zai-org/GLM-5.3", "api.together.ai", "/v1/chat/completions", "reasoning_content")]
+    [InlineData("/v1/responses", "deepseek", "deepseek-flash", "api.deepseek.com", "/responses", null)]
+    [InlineData("/v1/responses", "together", "zai-org/GLM-5.3", "api.together.ai", "/v1/responses", null)]
+    public async Task Hosted_MCP_runs_locally_and_uses_the_ingress_transport(string route, string provider, string model,
+        string upstreamHost, string path, string? reasoningField)
     {
         var web = route == "/api/chat";
+        var replayReasoning = provider is "deepseek" or "together";
+        var key = ($"x-{provider}-key", "inference-fixture-key");
+        const string callId = "call_lookup";
         var calls = 0;
         var rounds = 0;
         await using var host = await FixtureHost.StartAsync(request =>
         {
-            Assert.Equal("api.groq.com", request.Host);
-            Assert.Equal(web ? "/openai/v1/chat/completions" : "/openai/v1/responses", request.Path);
+            Assert.Equal(upstreamHost, request.Host);
+            Assert.Equal(path, request.Path);
             Assert.Equal(web, request.Stream);
-            Assert.Equal("Bearer groq-fixture-key", request.Headers["Authorization"]);
+            Assert.Equal("Bearer inference-fixture-key", request.Headers["Authorization"]);
             Assert.False(request.Headers.ContainsKey("X-Region"));
             Assert.DoesNotContain(Endpoint.AbsoluteUri, request.RawBody!);
             Assert.DoesNotContain("mcp-only", request.RawBody!);
             var body = request.Body!;
-            Assert.Equal("openai/gpt-oss-20b", (string?)body["model"]);
+            Assert.Equal(model, (string?)body["model"]);
             Assert.Null(body["include"]);
             Assert.Null(body[web ? "input" : "messages"]);
             Assert.False((bool?)body["parallel_tool_calls"]);
+            if (web && provider != "groq")
+            {
+                Assert.False((bool?)body["future_setting"]?["enabled"]);
+                Assert.Null(body["n"]);
+                Assert.Equal("auto", (string?)body["tool_choice"]);
+            }
             var tool = Assert.Single(body["tools"]!.AsArray())!;
             Assert.Equal("function", (string?)tool["type"]);
             var function = web ? tool["function"]! : tool;
@@ -154,38 +166,49 @@ public sealed class HostedToolTests
             switch (Interlocked.Increment(ref rounds))
             {
                 case 1:
-                    if (!web) return FixtureHost.Json(Result(new { type = "function_call", id = "fc_groq", call_id = "call_groq", name, arguments = "{\"country\":\"Poland\"}", status = "completed" }));
+                    if (!web)
+                    {
+                        var functionCall = new { type = "function_call", id = "fc_lookup", call_id = callId, name, arguments = "{\"country\":\"Poland\"}", status = "completed" };
+                        if (!replayReasoning) return FixtureHost.Json(Result(functionCall));
+                        var result = JsonNode.Parse(Result(functionCall))!;
+                        result["output"]!.AsArray().Insert(0, JsonNode.Parse("""{"type":"reasoning","id":"rs_lookup","summary":[],"content":[{"type":"reasoning_text","text":"Look up Poland"}]}"""));
+                        return FixtureHost.Json(result.ToJsonString());
+                    }
                     Assert.Equal("medium", (string?)body["reasoning_effort"]);
                     return FixtureHost.Sse(
-                        """{"id":"chatcmpl_tool","choices":[{"index":0,"delta":{"role":"assistant","reasoning":"Look up Poland"}}]}""",
-                        $$$$"""{"id":"chatcmpl_tool","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_groq","type":"function","function":{"name":"{{{{name}}}}","arguments":"{\"country\":\"Poland\"}"}}]},"finish_reason":"tool_calls"}]}""",
+                        $$$$"""{"id":"chatcmpl_tool","choices":[{"index":0,"delta":{"role":"assistant","{{{{reasoningField}}}}":"Look up Poland"}}]}""",
+                        $$$$"""{"id":"chatcmpl_tool","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"{{{{callId}}}}","type":"function","function":{"name":"{{{{name}}}}","arguments":"{\"country\":\"Poland\"}"}}]},"finish_reason":"tool_calls"}]}""",
                         "[DONE]");
                 case 2 when web:
                     Assert.Equal("assistant", (string?)history[^2]?["role"]);
-                    Assert.Equal("call_groq", (string?)history[^2]?["tool_calls"]?[0]?["id"]);
+                    Assert.Equal(callId, (string?)history[^2]?["tool_calls"]?[0]?["id"]);
+                    if (replayReasoning) Assert.Equal("Look up Poland", (string?)history[^2]?[reasoningField!]);
                     Assert.Equal(name, (string?)history[^2]?["tool_calls"]?[0]?["function"]?["name"]);
                     Assert.Equal("{\"country\":\"Poland\"}", (string?)history[^2]?["tool_calls"]?[0]?["function"]?["arguments"]);
                     Assert.Equal("tool", (string?)history[^1]?["role"]);
-                    Assert.Equal("call_groq", (string?)history[^1]?["tool_call_id"]);
+                    Assert.Equal(callId, (string?)history[^1]?["tool_call_id"]);
                     Assert.Contains("Found", (string?)history[^1]?["content"]);
                     break;
                 case 2:
                     Assert.Equal("function_call", (string?)history[^2]?["type"]);
-                    Assert.Equal("call_groq", (string?)history[^2]?["call_id"]);
+                    Assert.Equal(callId, (string?)history[^2]?["call_id"]);
+                    if (replayReasoning) Assert.Equal("Look up Poland", (string?)history[^3]?["content"]?[0]?["text"]);
                     Assert.Equal("function_call_output", (string?)history[^1]?["type"]);
-                    Assert.Equal("call_groq", (string?)history[^1]?["call_id"]);
+                    Assert.Equal(callId, (string?)history[^1]?["call_id"]);
                     Assert.Contains("Found", (string?)history[^1]?["output"]);
                     return FixtureHost.Reply(request with { Path = "/v1/responses" });
                 case 3 when web:
-                    Assert.DoesNotContain("call_groq", history.ToJsonString());
+                    Assert.DoesNotContain(callId, history.ToJsonString());
                     Assert.Equal("Poland found", (string?)history[^2]?["content"]);
+                    if (replayReasoning) Assert.Equal("Found the result", (string?)history[^2]?[reasoningField!]);
                     Assert.Equal("Follow up", (string?)history[^1]?["content"]);
                     break;
-                default: throw new InvalidOperationException("Unexpected Groq round.");
+                default: throw new InvalidOperationException("Unexpected hosted tool round.");
             }
             return FixtureHost.Sse(
-                """{"id":"chatcmpl_answer","choices":[{"index":0,"delta":{"role":"assistant","reasoning":"Found the result","content":"Poland found"},"finish_reason":"stop"}]}""",
-                """{"id":"chatcmpl_answer","choices":[],"x_groq":{"usage":{"prompt_tokens":8,"completion_tokens":4,"total_tokens":12}}}""", "[DONE]");
+                $$$$"""{"id":"chatcmpl_answer","choices":[{"index":0,"delta":{"role":"assistant","{{{{reasoningField}}}}":"Found the result","content":"Poland found"},"finish_reason":"stop"}]}""",
+                provider == "groq" ? """{"id":"chatcmpl_answer","choices":[],"x_groq":{"usage":{"prompt_tokens":8,"completion_tokens":4,"total_tokens":12}}}"""
+                    : """{"id":"chatcmpl_answer","choices":[],"usage":{"prompt_tokens":8,"completion_tokens":4,"total_tokens":12}}""", "[DONE]");
         }, configure: services =>
         {
             services.AddStreaikHostedTools();
@@ -199,11 +222,15 @@ public sealed class HostedToolTests
             });
         }, compatibleChat: true);
 
-        var body = McpRequest(route, null, GroqModel);
+        var body = McpRequest(route, null, $"{provider}/{model}");
         var descriptor = web ? body["tools"]![0]!["inputSchema"]!["mcp"]! : body["tools"]![0]!;
         descriptor["require_approval"] = "never";
         if (web) body["reasoning"] = "medium";
-        using var response = await host.PostAsync(route, body.ToJsonString(), GroqKey);
+        if (web && provider != "groq") body["providerMetadata"] = new JsonObject
+        {
+            [provider] = JsonNode.Parse("""{"parallel_tool_calls":true,"n":2,"stream":false,"tools":[],"tool_choice":"none","future_setting":{"enabled":false}}""")
+        };
+        using var response = await host.PostAsync(route, body.ToJsonString(), key);
         var wire = await GatewayTests.Success(response);
         Assert.Equal(2, rounds);
         Assert.Equal(1, calls);
@@ -216,8 +243,8 @@ public sealed class HostedToolTests
         var input = GatewayTests.Part(wire, "tool-input-available");
         var output = GatewayTests.Part(wire, "tool-output-available");
         Assert.True((bool?)input["providerExecuted"]);
-        Assert.Equal("call_groq", (string?)input["toolCallId"]);
-        Assert.Equal("call_groq", (string?)output["toolCallId"]);
+        Assert.Equal(callId, (string?)input["toolCallId"]);
+        Assert.Equal(callId, (string?)output["toolCallId"]);
         Assert.Contains("Found", output["output"]!.ToJsonString());
         Assert.Contains("Poland found", wire);
         Assert.Contains("Found the result", wire);
@@ -229,22 +256,29 @@ public sealed class HostedToolTests
         activity["type"] = "dynamic-tool";
         activity["state"] = "output-available";
         activity["output"] = output["output"]!.DeepClone();
-        messages.Add(new JsonObject { ["id"] = "a", ["role"] = "assistant", ["parts"] = new JsonArray(activity,
+        var thought = new JsonObject { ["type"] = "reasoning", ["text"] = "Found the result",
+            ["providerMetadata"] = GatewayTests.Part(wire, "reasoning-end")["providerMetadata"]!.DeepClone() };
+        messages.Add(new JsonObject { ["id"] = "a", ["role"] = "assistant", ["parts"] = new JsonArray(activity, thought,
             JsonNode.Parse("""{"type":"text","text":"Poland found"}""")) });
         messages.Add(JsonNode.Parse("""{"id":"u2","role":"user","parts":[{"type":"text","text":"Follow up"}]}"""));
-        using var followUp = await host.PostAsync(route, body.ToJsonString(), GroqKey);
+        using var followUp = await host.PostAsync(route, body.ToJsonString(), key);
         Assert.Contains("Poland found", await GatewayTests.Success(followUp));
         Assert.Equal(3, rounds);
         Assert.Equal(1, calls);
     }
 
     [Theory]
-    [InlineData("/api/chat")]
-    [InlineData("/v1/responses")]
-    public async Task Groq_does_not_forward_provider_executed_MCP_descriptors(string route)
+    [InlineData("/api/chat", "groq")]
+    [InlineData("/v1/responses", "groq")]
+    [InlineData("/api/chat", "cerebras")]
+    [InlineData("/api/chat", "deepseek")]
+    [InlineData("/v1/responses", "deepseek")]
+    [InlineData("/api/chat", "together")]
+    [InlineData("/v1/responses", "together")]
+    public async Task Unsupported_provider_routes_do_not_forward_provider_executed_MCP_descriptors(string route, string provider)
     {
         await using var host = await FixtureHost.StartAsync(compatibleChat: true);
-        using var response = await host.PostAsync(route, McpRequest(route, "server", GroqModel).ToJsonString(), GroqKey);
+        using var response = await host.PostAsync(route, McpRequest(route, "server", $"{provider}/test").ToJsonString(), ($"x-{provider}-key", "fixture-key"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Empty(host.Requests);
     }
