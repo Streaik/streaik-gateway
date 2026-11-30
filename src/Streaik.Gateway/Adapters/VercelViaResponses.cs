@@ -444,12 +444,7 @@ internal static partial class VercelAdapter
             foreach (var key in text) yield return new TextEndUIMessageStreamPart { Id = TextId(key) };
             foreach (var id in reasoning) yield return new ReasoningEndUIPart { Id = id };
             await foreach (var artifact in artifacts.DownloadAsync(result))
-            {
-                yield return new ToolCallPart { ToolCallId = artifact.Id, ToolName = GatewayContainerArtifacts.ToolName,
-                    Input = artifact.Input, ProviderExecuted = true, Dynamic = true };
-                yield return new ToolOutputAvailablePart { ToolCallId = artifact.Id, Output = artifact.Output,
-                    ProviderExecuted = true, Dynamic = true };
-            }
+                foreach (var part in artifact.ToVercel()) yield return part;
             if (hostedApproval is not null)
                 foreach (var approvalPart in hostedApproval) yield return approvalPart;
             var usage = result.NormalizedUsage;

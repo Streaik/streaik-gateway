@@ -161,6 +161,7 @@ internal static partial class VercelAdapter
                 var started = false;
                 IReadOnlyList<MessageStreamPart> events = [];
                 List<IReadOnlyList<MessageStreamPart>> earlierMcp = [];
+                var artifacts = new GatewayMessagesArtifacts.Turn(call);
                 async Task Observe(HostedToolActivity activity)
                 {
                     if (!started) { await write(new StartStepUIPart()); started = true; }
@@ -172,9 +173,13 @@ internal static partial class VercelAdapter
                     if (McpActivityEvents(events) is { Length: > 0 } activity) earlierMcp.Add(activity);
                     ProtocolAdapters.PrepareHostedChatRound(native, history, system, tools, next);
                     return await ProtocolAdapters.ReadHostedMessagesRoundAsync(call, anthropic, native, headers, messagesMcp,
-                        captureChat: parts => events = parts);
+                        captureChat: parts =>
+                        {
+                            events = parts;
+                            foreach (var part in parts) artifacts.Observe(part);
+                        });
                 });
-                return WithApprovals(HostedMessageParts(call, events, earlierMcp, handled.Approval, started));
+                return WithApprovals(HostedMessageParts(call, events, earlierMcp, handled.Approval, started, artifacts));
             });
             return;
         }
@@ -229,7 +234,7 @@ internal static partial class VercelAdapter
                     "none" => new() { Type = "none" }, var name => new() { Type = "tool", Name = name }
                 };
             }
-            stream = MessageParts(call, messages.StreamMessageAsync(native, headers, call.Ct));
+            stream = MessageParts(call, messages.StreamMessageAsync(native, headers, call.Ct), artifacts: new(call), observeArtifacts: true);
         }
         else if (call.GetChatBridge() is { } chat)
         {

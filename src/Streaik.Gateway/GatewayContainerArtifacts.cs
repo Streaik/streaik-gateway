@@ -1,27 +1,19 @@
-using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
-using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.DependencyInjection;
-using ModelContextProtocol.Protocol;
 using Streaik.Providers;
 using Streaik.Responses;
 using Streaik.Responses.Output;
 using Streaik.Responses.Streaming;
+using static Streaik.Gateway.GatewayFileArtifacts;
 
 namespace Streaik.Gateway;
 
 internal static class GatewayContainerArtifacts
 {
     public const string ReplayKey = "streaik_container_ref";
-    public const string ToolName = "download_file";
     private const string FilePurpose = "container-file";
     private const string ContainerPurpose = "container";
     private const string Namespace = "streaik";
-    private const int ByteLimit = 10 * 1024 * 1024;
-    private const int FileLimit = 16;
-    private static readonly FileExtensionContentTypeProvider Types = new();
-    private static readonly UTF8Encoding Utf8 = new(false, true);
 
     private sealed record Container(string ContainerId);
     private sealed record File(string ContainerId, string FileId, string Filename);
@@ -94,14 +86,11 @@ internal static class GatewayContainerArtifacts
 
     private static bool IsDownload(ResponseInputItem item) => item is ResponseMcpCallItem { ServerLabel: Namespace, Name: ToolName };
 
-    internal sealed record Download(string Id, JsonElement Input, CallToolResult Output)
+    public static ResponseOutputMcpCall ToResponse(this Download download, bool completed = true) => new()
     {
-        public ResponseOutputMcpCall ToResponse(bool completed = true) => new()
-        {
-            Id = Id, Name = ToolName, ServerLabel = Namespace, Status = completed ? "completed" : "in_progress", Arguments = Input.GetRawText(),
-            Output = completed ? JsonSerializer.Serialize(Output, JsonSerializerOptions.Web) : null
-        };
-    }
+        Id = download.Id, Name = ToolName, ServerLabel = Namespace, Status = completed ? "completed" : "in_progress",
+        Arguments = download.Input.GetRawText(), Output = completed ? JsonSerializer.Serialize(download.Output, JsonSerializerOptions.Web) : null
+    };
 
     internal sealed class Turn(GatewayCall call)
     {
@@ -157,35 +146,25 @@ internal static class GatewayContainerArtifacts
         private async Task<bool> TryMoveNextAsync(IAsyncEnumerator<ContainerFileEntry> entries)
         {
             try { return await entries.MoveNextAsync(); }
-            catch (Exception error) when (Unavailable(error)) { return false; }
+            catch (Exception error) when (Unavailable(error, call.Ct)) { return false; }
         }
 
         private async Task<(Download Tool, int Bytes)?> TryDownloadAsync(File file, int limit)
         {
             byte[] bytes;
             try { bytes = await ReadBytesAsync(call, provider!, file, limit); }
-            catch (Exception error) when (Unavailable(error)) { return null; }
+            catch (Exception error) when (Unavailable(error, call.Ct)) { return null; }
 
             var media = MediaType(file.Filename);
             var uri = $"urn:openai:container-file:{file.ContainerId}:{file.FileId}";
             var input = JsonSerializer.SerializeToElement(new { container_id = file.ContainerId, file_id = file.FileId, filename = file.Filename });
-            var metadata = new JsonObject { ["provider"] = call.ProviderId };
-            if (CanAttach(media) && Enabled(call))
-                metadata["file_reference"] = new GatewayReferences(call, FilePurpose).Protect(file);
-            var result = new CallToolResult
+            var reference = CanAttach(media) && Enabled(call) ? new GatewayReferences(call, FilePurpose).Protect(file) : null;
+            var result = Result(call.ProviderId, bytes, media, uri, JsonSerializer.SerializeToElement(new
             {
-                Content = Content(bytes, media, uri),
-                StructuredContent = JsonSerializer.SerializeToElement(new
-                {
-                    container_id = file.ContainerId, file_id = file.FileId, filename = file.Filename, media_type = media, uri, bytes = bytes.Length
-                }),
-                Meta = new JsonObject { ["streaik/gateway"] = metadata }
-            };
+                container_id = file.ContainerId, file_id = file.FileId, filename = file.Filename, media_type = media, uri, bytes = bytes.Length
+            }), reference);
             return (new Download($"mcp_{Guid.NewGuid():N}", input, result), bytes.Length);
         }
-
-        private bool Unavailable(Exception error) => !call.Ct.IsCancellationRequested
-            && error is HttpRequestException or IOException or JsonException or OperationCanceledException or ContractException or ProviderRequestException;
     }
 
     public static async Task<ResponseContentPart> ReplayFileAsync(GatewayCall call, string token)
@@ -202,34 +181,7 @@ internal static class GatewayContainerArtifacts
     private static async Task<byte[]> ReadBytesAsync(GatewayCall call, IContainerFilesProvider provider, File file, int limit)
     {
         using var download = await provider.DownloadContainerFileAsync(file.ContainerId, file.FileId, call.Headers, call.Ct);
-        download.EnsureSuccessStatusCode();
-        if (download.Content.Headers.ContentLength > limit) throw new ContractException("The container file exceeds the inline byte limit.", 413);
-        await using var stream = await download.Content.ReadAsStreamAsync(call.Ct);
-        using var output = new MemoryStream();
-        var buffer = new byte[16384];
-        while (await stream.ReadAsync(buffer, call.Ct) is > 0 and var count)
-        {
-            if (output.Length + count > limit) throw new ContractException("The container file exceeds the inline byte limit.", 413);
-            output.Write(buffer, 0, count);
-        }
-        call.Ct.ThrowIfCancellationRequested();
-        return output.ToArray();
-    }
-
-    private static IList<ContentBlock> Content(byte[] bytes, string media, string uri)
-    {
-        if (InlineImage(media)) return [ImageContentBlock.FromBytes(bytes, media)];
-        var blob = new EmbeddedResourceBlock { Resource = BlobResourceContents.FromBytes(bytes, uri, media) };
-        if (media.StartsWith("text/", StringComparison.Ordinal) || media is "application/json" or "application/xml"
-            || media.EndsWith("+json", StringComparison.Ordinal) || media.EndsWith("+xml", StringComparison.Ordinal))
-        {
-            try
-            {
-                return [new EmbeddedResourceBlock { Resource = new TextResourceContents { Uri = uri, MimeType = media, Text = Utf8.GetString(bytes) } }, blob];
-            }
-            catch (DecoderFallbackException) { /* Keep non-UTF-8 text lossless as a blob. */ }
-        }
-        return [blob];
+        return await GatewayFileArtifacts.ReadBytesAsync(download, limit, call.Ct);
     }
 
     private static IEnumerable<string> CompletedContainers(IEnumerable<ResponseInputItem> items) => items.OfType<ResponseCodeInterpreterCallItem>()
@@ -254,8 +206,5 @@ internal static class GatewayContainerArtifacts
     private static bool ValidFileId(string? id) => Valid(id, "cfile_") || Valid(id, "file-");
     private static bool Valid(string? id, string prefix) => id is not null && id.Length > prefix.Length && id.Length <= 160
         && id.StartsWith(prefix, StringComparison.Ordinal) && id.All(x => char.IsAsciiLetterOrDigit(x) || x is '_' or '-');
-    private static string SafeFilename(string? original) => new string((original ?? "file").Split('/', '\\').Last().Where(c => !char.IsControl(c)).Take(150).ToArray()) is { Length: > 0 } name ? name : "file";
-    private static string MediaType(string filename) => Types.TryGetContentType(filename, out var type) ? type : "application/octet-stream";
-    private static bool InlineImage(string media) => media is "image/png" or "image/jpeg" or "image/gif" or "image/webp";
     private static bool CanAttach(string media) => media == "application/pdf" || InlineImage(media);
 }

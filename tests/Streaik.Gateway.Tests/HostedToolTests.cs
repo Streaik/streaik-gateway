@@ -373,9 +373,13 @@ public sealed class HostedToolTests
     {
         const string providerUrl = "https://provider.example.test/mcp";
         const string listingBeta = "mcp-client-2026-09-15";
+        const string artifact = "/v1/files/file_hosted";
+        var chat = route == "/api/chat";
         var calls = 0;
         await using var host = await FixtureHost.StartAsync(upstream =>
         {
+            if (chat && upstream.Path == artifact) return FixtureHost.Json("""{"filename":"early-round.csv","downloadable":true}""");
+            if (chat && upstream.Path == artifact + "/content") return new(HttpStatusCode.OK) { Content = new StringContent("total\n42\n") };
             Assert.Equal("/v1/messages", upstream.Path);
             var body = upstream.Body!;
             Assert.Equal(512, (int?)body["max_tokens"]);
@@ -413,6 +417,11 @@ public sealed class HostedToolTests
                     blocks.Add("""{"type":"mcp_tool_use","id":"mcptoolu_fixture","name":"status","server_name":"upstream","input":{}}""");
                     blocks.Add("""{"type":"mcp_tool_result","tool_use_id":"mcptoolu_fixture","is_error":false,"content":[{"type":"text","text":"Upstream result"}]}""");
                 }
+                if (chat)
+                {
+                    blocks.Add("""{"type":"server_tool_use","id":"srvtoolu_code","name":"bash_code_execution","input":{}}""");
+                    blocks.Add("""{"type":"bash_code_execution_tool_result","tool_use_id":"srvtoolu_code","content":{"type":"bash_code_execution_result","stdout":"","stderr":"","return_code":0,"content":[{"type":"bash_code_execution_output","file_id":"file_hosted"}]}}""");
+                }
                 blocks.Add("""{"type":"thinking","thinking":"fixture thinking","signature":"fixture signature"}""");
                 blocks.Add($$$"""{"type":"tool_use","id":"toolu_gateway","name":{{{function["name"]!.ToJsonString()}}},"input":{}}""");
                 return AnthropicMcpFixtureReply(stream, "tool_use", blocks);
@@ -420,8 +429,8 @@ public sealed class HostedToolTests
 
             Assert.Equal(3, messages.Count);
             var assistant = messages[1]!["content"]!.AsArray();
-            var expected = mixed ? new[] { "mcp_tool_listing", "mcp_tool_use", "mcp_tool_result", "thinking", "tool_use" }
-                : new[] { "thinking", "tool_use" };
+            string[] expected = [.. (mixed ? new[] { "mcp_tool_listing", "mcp_tool_use", "mcp_tool_result" } : []),
+                .. (chat ? new[] { "server_tool_use", "bash_code_execution_tool_result" } : []), "thinking", "tool_use"];
             Assert.Equal(expected, assistant.Select(block => (string?)block!["type"]));
             Assert.Equal("fixture signature", (string?)assistant[^2]!["signature"]);
             if (mixed) Assert.Equal("mcptoolu_fixture", (string?)assistant[2]!["tool_use_id"]);
@@ -447,7 +456,6 @@ public sealed class HostedToolTests
         });
 
         var request = McpRequest(route, "client", "anthropic/test");
-        var chat = route == "/api/chat";
         JsonNode Descriptor(JsonNode entry) => chat ? entry["inputSchema"]!["mcp"]! : entry;
         Descriptor(request["tools"]![0]!)["require_approval"] = "never";
         if (chat)
@@ -480,7 +488,13 @@ public sealed class HostedToolTests
             Assert.Contains(chat ? "mcp_tool_listing" : "mcp_list_tools", wire);
         }
         Assert.Equal(1, calls);
-        Assert.Equal(2, host.Requests.Count);
+        Assert.Equal(2, host.Requests.Count(item => item.Path == "/v1/messages"));
+        if (chat)
+        {
+            Assert.Contains("download_file", wire);
+            Assert.Contains("early-round.csv", wire);
+            Assert.Single(host.Requests, item => item.Path == artifact + "/content");
+        }
     }
 
     private static HttpResponseMessage AnthropicMcpFixtureReply(bool stream, string stop, IReadOnlyList<string> blocks)

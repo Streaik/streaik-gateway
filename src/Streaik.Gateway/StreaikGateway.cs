@@ -177,6 +177,7 @@ public static partial class StreaikGateway
     private static async Task MessagesAsync(HttpContext context)
     {
         var request = await ReadAsync<MessagesRequest>(context, MessagesJson.Default);
+        GatewayMessagesArtifacts.StripHistory(request);
         var call = new GatewayCall(context, request.Model);
         request.Model = call.NativeModel;
         await call.ResolveDeapiModelAsync();
@@ -193,7 +194,13 @@ public static partial class StreaikGateway
             return;
         }
         ValidateAnthropicMessageInputs(call, request.MaxTokens);
-        if (request.Stream == true) await call.WriteMessagesStreamAsync(native.StreamMessageAsync(request, call.Headers, call.Ct));
+        if (call.ProviderId == "anthropic")
+        {
+            var artifacts = new GatewayMessagesArtifacts.Turn(call);
+            if (request.Stream == true) await call.WriteMessagesStreamAsync(artifacts.AppendAsync(native.StreamMessageAsync(request, call.Headers, call.Ct)));
+            else await call.WriteAsync(await artifacts.AppendAsync(await native.CreateMessageAsync(request, call.Headers, call.Ct)));
+        }
+        else if (request.Stream == true) await call.WriteMessagesStreamAsync(native.StreamMessageAsync(request, call.Headers, call.Ct));
         else await call.WriteAsync(await native.CreateMessageAsync(request, call.Headers, call.Ct));
     }
 

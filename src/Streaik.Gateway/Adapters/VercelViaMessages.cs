@@ -80,6 +80,8 @@ internal static partial class VercelAdapter
                         history.Tool(reviewed.CallId, reviewed.Name, MessagesHistory.ParseArguments(reviewed.Arguments));
                         results.Add((reviewed.CallId, new MessagesContent(reviewedOutput.Output), tool.Approval?.Approved == false));
                         break;
+                    case ToolInvocationPart { ProviderExecuted: true } tool when GatewayMessagesArtifacts.IsDownload(tool.ToolCallId, ToolName(tool)):
+                        break;
                     case ToolInvocationPart { ProviderExecuted: true } tool when message.Role == Role.assistant:
                         var native = Replay<MessageContentBlock>(tool.CallProviderMetadata, call.ProviderId, NativeBlock, MessagesJson.Default);
                         if (native is { Type: "server_tool_use" or "mcp_tool_use" } && native.Id == tool.ToolCallId)
@@ -228,7 +230,7 @@ internal static partial class VercelAdapter
     }
 
     private static async IAsyncEnumerable<UIMessagePart> HostedMessageParts(GatewayCall call, IReadOnlyList<MessageStreamPart> events,
-        IReadOnlyList<IReadOnlyList<MessageStreamPart>> earlierMcp, IReadOnlyList<UIMessagePart>? approval, bool stepStarted)
+        IReadOnlyList<IReadOnlyList<MessageStreamPart>> earlierMcp, IReadOnlyList<UIMessagePart>? approval, bool stepStarted, GatewayMessagesArtifacts.Turn? artifacts = null)
     {
         HashSet<int> hidden = approval is null ? [] : events.Where(part => part.Index.HasValue && part.ContentBlock is { Type: "tool_use" } block
             && GatewayHostedTools.IsReserved(block.Name)).Select(part => part.Index!.Value).ToHashSet();
@@ -242,7 +244,7 @@ internal static partial class VercelAdapter
             await foreach (var part in MessageParts(call, Replay(earlier), stepStarted: true, listings: listings, mcpActivityOnly: true))
                 yield return part;
         var visible = events.Where(part => part.Index is not { } index || !hidden.Contains(index));
-        await foreach (var part in MessageParts(call, Replay(visible), stepStarted, listings))
+        await foreach (var part in MessageParts(call, Replay(visible), stepStarted, listings, artifacts: artifacts))
         {
             if (part is FinishUIPart && approval is not null)
                 foreach (var approvalPart in approval) yield return approvalPart;
@@ -251,7 +253,8 @@ internal static partial class VercelAdapter
     }
 
     private static async IAsyncEnumerable<UIMessagePart> MessageParts(GatewayCall call, IAsyncEnumerable<MessageStreamPart> source,
-        bool stepStarted = false, List<JsonElement>? listings = null, bool mcpActivityOnly = false)
+        bool stepStarted = false, List<JsonElement>? listings = null, bool mcpActivityOnly = false,
+        GatewayMessagesArtifacts.Turn? artifacts = null, bool observeArtifacts = false)
     {
         var blocks = new Dictionary<int, (MessageContentBlock Block, StringBuilder Arguments)>();
         var usage = new MessagesUsage();
@@ -267,6 +270,7 @@ internal static partial class VercelAdapter
         Dictionary<string, Dictionary<string, object>?> Meta(MessageContentBlock block) => ToolMetadata(call.ProviderId, NativeBlock, WireBlock(block));
         await foreach (var part in source.WithCancellation(call.Ct))
         {
+            if (observeArtifacts) artifacts?.Observe(part);
             var index = part.Index ?? -1;
             var partId = PartId(index);
             if (part.Metadata is not null) foreach (var (key, value) in part.Metadata) metadata[key] = value;
@@ -336,6 +340,9 @@ internal static partial class VercelAdapter
                     MessagesHistory.MergeUsage(usage, part.Usage); break;
                 case { Type: "message_stop" }:
                     if (mcpActivityOnly) yield break;
+                    if (artifacts is not null)
+                        await foreach (var artifact in artifacts.DownloadAsync())
+                            foreach (var downloadPart in artifact.ToVercel()) yield return downloadPart;
                     if (call.ProviderId == "google"
                         && part.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionReplayKey) is { ValueKind: JsonValueKind.Object } snapshot)
                     {
