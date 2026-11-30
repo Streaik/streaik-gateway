@@ -47,7 +47,7 @@ public sealed class MammouthRespeecherLTXTests
     [Theory]
     [InlineData("/v1/chat/completions", """{"messages":[{"role":"user","content":"Hello"}],"stream":true,"mammouth":{"future":{"value":12345678901234567890.123456789},"model":"wrong","stream":false}}""")]
     [InlineData("/v1/responses", """{"input":"Hello","mammouth":{"future":{"value":12345678901234567890.123456789},"model":"wrong"}}""")]
-    [InlineData("/v1/messages", """{"messages":[{"role":"user","content":"Hello"}],"max_tokens":50,"provider_options":{"mammouth":{"future":{"value":12345678901234567890.123456789},"model":"wrong"}}}""")]
+    [InlineData("/v1/messages", """{"messages":[{"role":"user","content":"Hello"}],"max_tokens":50,"mammouth":{"future":{"value":12345678901234567890.123456789},"model":"wrong"}}""")]
     [InlineData("/api/chat", """{"messages":[{"id":"1","role":"user","parts":[{"type":"text","text":"Hello"}]}],"providerMetadata":{"mammouth":{"future":{"value":12345678901234567890.123456789},"model":"wrong"}}}""")]
     public async Task Mammouth_chat_uses_the_same_upstream_on_each_existing_surface(string path, string json)
     {
@@ -110,13 +110,19 @@ public sealed class MammouthRespeecherLTXTests
         Assert.Equal(0.8, (double?)output["providerMetadata"]?["mammouth"]?["choices"]?[0]?["message"]?["images"]?[0]?["image_url"]?["score"]);
         Assert.Equal(6, (int?)output["usage"]?["totalTokens"]);
 
+        using var nativeImage = await host.PostAsync("/v1/images/generations", """
+            {"model":"mammouth/flux-2","prompt":"A tree","response_format":"url","mammouth":{"future":{"flag":true}}}
+            """, Mammouth);
+        Assert.Equal("data:image/png;base64,AQID", (string?)(await Body(nativeImage))["data"]?[0]?["url"]);
+
         using var embedding = await host.PostAsync("/api/embeddings", """
             {"model":"mammouth/bge-m3","values":["hello"],"providerOptions":{"mammouth":{"future":{"flag":true},"authorization":"not-a-key","input":["wrong"]}}}
             """, Mammouth);
         var vectors = await Body(embedding);
         Assert.Equal(0.25, (double?)vectors["embeddings"]?[0]?[0]);
         Assert.Equal(42, (int?)vectors["response"]?["body"]?["trace"]?["build"]);
-        Assert.Equal("embedding-request", (string?)vectors["response"]?["headers"]?["x-request-id"]);
+        var requestId = Assert.Single(vectors["response"]!["headers"]!.AsObject(), pair => pair.Key.Equals("x-request-id", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("embedding-request", (string?)requestId.Value);
         Assert.DoesNotContain("private-cookie", vectors.ToJsonString());
     }
 
@@ -247,6 +253,30 @@ public sealed class MammouthRespeecherLTXTests
         var error = await Body(failed);
         Assert.Equal("error", (string?)error["status"]);
         Assert.Contains("render failed", (string?)error["error"]);
+    }
+
+    [Fact]
+    public async Task LTX_uses_existing_vercel_video_chat_adapter_for_promptless_hdr()
+    {
+        await using var host = await FixtureHost.StartAsync(request => request.Path switch
+        {
+            "/v2/video-to-video-hdr" when (string?)request.Body?["video_uri"] == "data:video/mp4;base64,AQID"
+                => FixtureHost.Json("""{"id":"conversion"}""", HttpStatusCode.Accepted),
+            "/v2/video-to-video-hdr/conversion" => FixtureHost.Json("""
+                {"status":"completed","result":{"video_url":"https://assets.ltx.test/video.mp4"},"trace":{"build":42}}
+                """),
+            "/video.mp4" when request.Host == "assets.ltx.test" => Binary("video/mp4"),
+            _ => throw new InvalidOperationException($"Unexpected request: {request.Path}")
+        }, configure: services => services.AddStreaikReferences(), mammouthRespeecherLtx: true);
+        using var response = await host.PostAsync("/api/chat", """
+            {"model":"ltx/video-to-video-hdr","messages":[{"id":"1","role":"user","parts":[
+                {"type":"file","url":"data:video/mp4;base64,AQID","mediaType":"video/mp4"}
+            ]}]}
+            """, LTX);
+        var stream = await GatewayTests.Success(response);
+        Assert.Contains("generate_video", stream);
+        Assert.Contains("\"status\":\"completed\"", stream);
+        Assert.Contains("\"build\":42", stream);
     }
 
     [Theory]
