@@ -89,6 +89,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAmbient().AddAllToken().AddCirrascale()
     .AddWafer().AddSpeechactors().AddVanceAI()
     .AddAskCodi().AddReplicate().AddYourVoic()
+    .AddClod().AddVidu().AddVoiceAI()
     .AddCailos().AddNvidia().AddJSON2Video()
     .AddBrave().AddHumeAI().AddAICC()
     .AddChatQT().AddPredictionGuard().AddGradium()

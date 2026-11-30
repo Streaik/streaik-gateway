@@ -16,6 +16,7 @@ public static partial class StreaikGateway
 
     private static readonly Lazy<HashSet<string>> RunwayVideoModels = new(() => CatalogVideoModels("runway"));
     private static readonly Lazy<HashSet<string>> VanceAIVideoModels = new(() => CatalogVideoModels("vanceai"));
+    private static readonly Lazy<HashSet<string>> ViduVideoModels = new(() => CatalogVideoModels("vidu"));
 
     private static HashSet<string> CatalogVideoModels(string provider)
         => (Streaik.Catalog.ProviderCatalog.ReadModels(provider)?.Deserialize<Streaik.OpenAI.Models.ModelResponse>(Web)?.Data ?? [])
@@ -26,6 +27,7 @@ public static partial class StreaikGateway
             || call.ProviderId == "agnesai" && call.NativeModel.Contains("video", StringComparison.OrdinalIgnoreCase)
             || call.ProviderId == "runway" && (RunwayVideoModels.Value.Contains(call.Model) || call.NativeModel.StartsWith("avatar/", StringComparison.OrdinalIgnoreCase))
             || call.ProviderId == "vanceai" && VanceAIVideoModels.Value.Contains(call.Model)
+            || call.ProviderId == "vidu" && ViduVideoModels.Value.Contains(call.Model)
             || call.ProviderId == "aicc" && AICCProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "ltx" && LTXProvider.IsVideoModel(call.NativeModel)
             ? call.Get<IVideoProvider>() : null;
@@ -158,8 +160,10 @@ public static partial class StreaikGateway
     {
         var input = parts.ToArray();
         var prompt = string.Join('\n', input.Select(item => item.Text).Prepend(text).Where(value => !string.IsNullOrWhiteSpace(value)));
-        if (call.ProviderId is not ("json2video" or "ltx" or "runway" or "vanceai")) Need(prompt, "prompt");
+        if (call.ProviderId is not ("json2video" or "ltx" or "runway" or "vanceai" or "vidu")) Need(prompt, "prompt");
         var files = input.Select(item => item.File).OfType<VideoFile>().ToArray();
+        if (call.ProviderId == "vidu" && files.Length > 1)
+            return new() { Model = call.NativeModel, Prompt = prompt, InputReferences = files, ProviderOptions = options };
         var image = files.FirstOrDefault(file => file.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true);
         return new() { Model = call.NativeModel, Prompt = prompt, Image = image, InputReferences = files.Where(file => file != image), ProviderOptions = options };
     }

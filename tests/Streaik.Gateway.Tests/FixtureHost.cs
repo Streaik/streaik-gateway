@@ -65,7 +65,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool askArcAgnesSoniox = false, bool anyRouterAetherRunway = false, bool ambientAllTokenCirrascale = false, bool mistral = false,
         bool waferSpeechactorsVanceAI = false, bool askCodiReplicateYourVoic = false, bool cailosNvidiaJSON2Video = false,
         bool braveHumeAicc = false, bool chatQTGuardGradium = false, bool darkbloomAICreditsDataForSEO = false,
-        bool deepbricksRegoloHedra = false, bool mammouthRespeecherLtx = false)
+        bool deepbricksRegoloHedra = false, bool mammouthRespeecherLtx = false, bool clodViduVoiceAI = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -121,6 +121,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (darkbloomAICreditsDataForSEO) builder.Services.AddDarkbloom().AddAICredits().AddDataForSEO();
         if (deepbricksRegoloHedra) builder.Services.AddDeepbricks().AddRegoloAI().AddHedra();
         if (mammouthRespeecherLtx) builder.Services.AddMammouth().AddRespeecher().AddLTX();
+        if (clodViduVoiceAI) builder.Services.AddClod().AddVidu().AddVoiceAI();
         if (authorization is null) builder.Services.AddStreaikHeaderAuth();
         var ids = new List<string> { "openai", "anthropic" };
         if (media) ids.AddRange(["deepgram", "imagerouter"]);
@@ -172,6 +173,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (darkbloomAICreditsDataForSEO) ids.AddRange(["darkbloom", "aicredits", "aicredits-delivery", "dataforseo"]);
         if (deepbricksRegoloHedra) ids.AddRange(["deepbricks", "regoloai", "hedra", "hedra-assets"]);
         if (mammouthRespeecherLtx) ids.AddRange(["mammouth", "respeecher", "ltx", "ltx-delivery"]);
+        if (clodViduVoiceAI) ids.AddRange(["clod", "vidu", "vidu-assets", "voiceai"]);
         foreach (var id in ids)
             builder.Services.AddHttpClient(id).ConfigurePrimaryHttpMessageHandler(
                 () => new Handler(requests, upstream ?? Reply));
