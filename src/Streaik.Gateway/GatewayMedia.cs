@@ -297,7 +297,7 @@ public static partial class StreaikGateway
         {
             Embeddings = result.Data.OrderBy(item => item.Index).Select(item => item.Embedding.Deserialize<double[]>() ?? throw new JsonException()).ToArray(),
             ProviderMetadata = GatewayPricing.Embedding(call, result),
-            Usage = new() { Tokens = result.Usage.TotalTokens }, Response = metadata
+            Usage = result.Usage is { } usage ? new() { Tokens = usage.TotalTokens } : null, Response = metadata
         };
         await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
         call.ObserveUsage(outbound.Usage, GatewayPricing.Cost(outbound.ProviderMetadata));
