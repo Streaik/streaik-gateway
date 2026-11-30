@@ -3,6 +3,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Identity.Web" Version="4.18.0" />
     <ProjectReference Include="../../src/Streaik.Gateway/Streaik.Gateway.csproj" />
+    <ProjectReference Include="../../../streaik-telemetry/src/Streaik.Telemetry.SqlServer/Streaik.Telemetry.SqlServer.csproj" />
     <InternalsVisibleTo Include="Streaik.Gateway.Tests" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0" />
     <PackageReference Include="Azure.Identity" Version="1.21.0" />

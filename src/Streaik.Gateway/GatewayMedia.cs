@@ -108,8 +108,14 @@ public static partial class StreaikGateway
             var type = discriminator.GetString();
             if (type == "error") throw new IOException("The image stream failed.");
             // Serialize rather than forwarding raw JSON: pretty-print whitespace is not valid inside one SSE data field.
-            await GatewayCall.WriteFrameAsync(call.Context.Response, JsonSerializer.Serialize(GatewayPricing.RemoveNativeImageEventCost(evt), Web), type, call.Ct);
-            if (type is "image_generation.completed" or "image_edit.completed") return;
+            var outbound = GatewayPricing.RemoveNativeImageEventCost(evt);
+            await GatewayCall.WriteFrameAsync(call.Context.Response, JsonSerializer.Serialize(outbound, Web), type, call.Ct);
+            if (type is "image_generation.completed" or "image_edit.completed")
+            {
+                if (outbound.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
+                    call.ObserveUsage(usage, GatewayPricing.ImageEventCost(call, usage, type == "image_edit.completed"));
+                return;
+            }
         }
         throw new IOException("The upstream image stream ended without completion.");
     }
@@ -120,6 +126,7 @@ public static partial class StreaikGateway
         {
             GatewayPricing.RemoveNativeCost(result.AdditionalProperties);
             await call.Context.Response.WriteAsJsonAsync(result, Web, call.Ct);
+            call.ObserveUsage(result.Usage ?? (object?)result.SvgUsage, GatewayPricing.ImageCost(call, result, edit));
             return;
         }
         if (result.Data is not [{ B64Json: { Length: > 0 } image }])
@@ -134,6 +141,7 @@ public static partial class StreaikGateway
         completed.Background = result.Background;
         StartMediaStream(call);
         await GatewayCall.WriteFrameAsync(call.Context.Response, JsonSerializer.Serialize(completed, completed.GetType(), Web), completed.Type, call.Ct);
+        call.ObserveUsage(result.Usage, GatewayPricing.ImageCost(call, result, edit));
     }
 
     private static async Task VercelImagesAsync(HttpContext context)
@@ -184,14 +192,16 @@ public static partial class StreaikGateway
             if (request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });
             if (!string.IsNullOrWhiteSpace(request.AspectRatio)) providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
         }
-        await context.Response.WriteAsJsonAsync(new ImageResponse
+        var outbound = new ImageResponse
         {
             Images = result.Data?.Select(item => VercelImageData(item, result.OutputFormat, call.ProviderId == "digitalocean")).ToArray(),
             ProviderMetadata = GatewayPricing.Image(call, result, files is { Length: > 0 }),
             Warnings = providerWarnings,
             Response = new() { ModelId = call.Model, Timestamp = DateTime.UtcNow },
             Usage = result.Usage is { } usage ? new() { InputTokens = usage.InputTokens, OutputTokens = usage.OutputTokens, TotalTokens = usage.TotalTokens } : null
-        }, Web, call.Ct);
+        };
+        await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
+        call.ObserveUsage(outbound.Usage, GatewayPricing.Cost(outbound.ProviderMetadata));
     }
 
     private static string VercelImageData(OpenAIImageData item, string? format, bool allowUrl)
@@ -257,8 +267,10 @@ public static partial class StreaikGateway
         if (request.Input.ValueKind is not (JsonValueKind.Array or JsonValueKind.String)) throw new ContractException("'input' is required.");
         request.Model = call.NativeModel;
         var result = await call.Require<IEmbeddingsProvider>().EmbedAsync(request, call.Headers, call.Ct);
+        var cost = GatewayPricing.EmbeddingCost(call, result);
         result.Model = call.Model;
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
+        call.ObserveUsage(result.Usage, cost);
     }
 
     private static async Task EmbeddingsAsync(HttpContext context)
@@ -281,12 +293,14 @@ public static partial class StreaikGateway
                 Headers = headers.Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value!, StringComparer.OrdinalIgnoreCase) };
         }
         else result = await call.Require<IEmbeddingsProvider>().EmbedAsync(native, call.Headers, call.Ct);
-        await context.Response.WriteAsJsonAsync(new EmbeddingResponse
+        var outbound = new EmbeddingResponse
         {
             Embeddings = result.Data.OrderBy(item => item.Index).Select(item => item.Embedding.Deserialize<double[]>() ?? throw new JsonException()).ToArray(),
             ProviderMetadata = GatewayPricing.Embedding(call, result),
             Usage = new() { Tokens = result.Usage.TotalTokens }, Response = metadata
-        }, Web, call.Ct);
+        };
+        await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
+        call.ObserveUsage(outbound.Usage, GatewayPricing.Cost(outbound.ProviderMetadata));
     }
 
     private static async Task RerankAsync(HttpContext context)

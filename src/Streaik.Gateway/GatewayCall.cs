@@ -59,6 +59,8 @@ internal sealed class GatewayCall
     public IChatCompletionsProvider? GetChatBridge() => Get<IChatBridgeProvider>()?.ChatBridge ?? Get<IChatCompletionsProvider>();
     public T Require<T>() where T : class => Get<T>() ?? throw new ContractException("Provider does not support this protocol.");
     private GatewayPerformance Measure() => new(Context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System);
+    internal void ObserveUsage(object? usage, GatewayPrice? cost = null, JsonSerializerOptions? options = null)
+        => GatewayUsage.Observe(this, usage, cost, options);
 
     internal static string? SafeProviderMessage(HttpContext context, string? message)
     {
@@ -90,12 +92,14 @@ internal sealed class GatewayCall
             result.MetadataExtensions = GatewayPricing.Attach(result.MetadataExtensions, cost);
         result.Model = Model;
         await Context.Response.WriteAsJsonAsync(result, Ct);
+        ObserveUsage(result.Usage, GatewayPricing.Cost(result.MetadataExtensions) ?? cost);
     }
 
     public async Task WriteAsync(ResponseResult result, GatewayContainerArtifacts.Turn? artifacts = null)
     {
         SanitizeResponseError(result);
-        GatewayPricing.Attach(result, await GatewayPricing.EstimateAsync(this, result.Model, result.Usage));
+        var cost = await GatewayPricing.EstimateAsync(this, result.Model, result.Usage);
+        GatewayPricing.Attach(result, cost);
         GatewayContainerArtifacts.AddResponseReferences(this, result);
         if (artifacts is not null && result.Status is "completed" or "incomplete")
         {
@@ -105,13 +109,16 @@ internal sealed class GatewayCall
         }
         result.Model = Model;
         await Context.Response.WriteAsJsonAsync(result, ResponseJson.Default, Ct);
+        ObserveUsage(EndpointResponseUsage(result), GatewayPricing.Cost(result) ?? cost, ResponseJson.Default);
     }
 
     public async Task WriteAsync(MessagesResponse result)
     {
-        result.Metadata = GatewayPricing.Attach(result.Metadata, await GatewayPricing.EstimateAsync(this, result.Model, result.Usage));
+        var cost = await GatewayPricing.EstimateAsync(this, result.Model, result.Usage);
+        result.Metadata = GatewayPricing.Attach(result.Metadata, cost);
         result.Model = Model;
         await Context.Response.WriteAsJsonAsync(result, MessagesJson.Default, Ct);
+        ObserveUsage(result.Usage, GatewayPricing.Cost(result.Metadata) ?? cost, MessagesJson.Default);
     }
 
     public async Task WriteChatStreamAsync(IAsyncEnumerable<ChatCompletionUpdate> source)
@@ -129,6 +136,8 @@ internal sealed class GatewayCall
                     await GatewayPricing.EstimateAsync(this, upstreamModel, part.Usage));
             performance.Observe(part);
             await WritePartAsync(part);
+            if (part.Usage is not null)
+                ObserveUsage(part.Usage, GatewayPricing.Cost(GatewayPricing.ChatMetadata(part.AdditionalProperties)));
         }
         await WriteFrameAsync(Context.Response, "[DONE]", null, Ct);
 
@@ -180,6 +189,8 @@ internal sealed class GatewayCall
             }
             performance.Observe(part, response);
             await WriteResponseEventAsync(outbound);
+            if (response is not null && part is ResponseCompleted or ResponseIncompleteEvent or ResponseFailed)
+                ObserveUsage(EndpointResponseUsage(response), GatewayPricing.Cost(response) ?? GatewayPricing.Reported(ProviderId, response.Usage), ResponseJson.Default);
             if (part is ResponseFailed) return;
         }
     }
@@ -206,6 +217,13 @@ internal sealed class GatewayCall
 
     private Task WriteResponseEventAsync(ResponseStreamPart part) =>
         WriteFrameAsync(Context.Response, JsonSerializer.Serialize(part, ResponseJson.Default), part.Type, Ct);
+
+    private static ResponseUsage? EndpointResponseUsage(ResponseResult response) => response.Usage switch
+    {
+        ResponseUsage typed => typed,
+        JsonElement { ValueKind: JsonValueKind.Object } json => json.Deserialize<ResponseUsage>(ResponseJson.Default),
+        _ => null
+    };
 
     public async Task WriteMessagesStreamAsync(IAsyncEnumerable<MessageStreamPart> source)
     {
@@ -253,6 +271,8 @@ internal sealed class GatewayCall
                 part.Usage.OutputTokens ??= 0;
             }
             await WriteFrameAsync(Context.Response, JsonSerializer.Serialize(part, MessagesJson.Default), part.Type, Ct);
+            if (part.Type == "message_stop")
+                ObserveUsage(usage, GatewayPricing.Cost(part.Metadata) ?? reportedCost, MessagesJson.Default);
         }
     }
 
@@ -270,8 +290,13 @@ internal sealed class GatewayCall
         BeginStream();
         Context.Response.Headers["x-vercel-ai-ui-message-stream"] = "v1";
         var performance = Measure();
-        Task Write(UIMessagePart part) => WriteFrameAsync(Context.Response,
-            JsonSerializer.Serialize(performance.Observe(part), JsonSerializerOptions.Web), null, Ct);
+        async Task Write(UIMessagePart part)
+        {
+            var outbound = performance.Observe(part);
+            await WriteFrameAsync(Context.Response, JsonSerializer.Serialize(outbound, JsonSerializerOptions.Web), null, Ct);
+            if (outbound is FinishUIPart { MessageMetadata: { } metadata })
+                ObserveUsage(metadata.Usage, GatewayPricing.Cost(metadata.ProviderMetadata));
+        }
         var source = await prepare(Write);
         await foreach (var part in source.WithCancellation(Ct)) await Write(part);
         await WriteFrameAsync(Context.Response, "[DONE]", null, Ct);

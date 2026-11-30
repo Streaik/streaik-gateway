@@ -24,6 +24,8 @@ using Streaik.Providers.VoyageAI;
 using Streaik.Providers.Sluis;
 using Streaik.Providers.ZeroEntropy;
 using Streaik.Providers.Zyphra;
+using Streaik.Telemetry;
+using Streaik.Telemetry.SqlServer;
 using Streaik.Vercel.Security;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -36,6 +38,8 @@ builder.WebHost.ConfigureKestrel(o =>
 });
 
 EntraGatewayAuth.Add(builder.Services, builder.Configuration.GetSection("AzureAd"));
+builder.Services.AddStreaikSqlUsageTelemetry<EntraUsageUserIdResolver>(
+    builder.Configuration.GetConnectionString(SqlUsageTelemetry.ConnectionStringName));
 if (builder.Configuration["Gateway:ApprovalSigningKey"] is { } secret && !string.IsNullOrWhiteSpace(secret))
 {
     builder.Services.AddHttpContextAccessor();

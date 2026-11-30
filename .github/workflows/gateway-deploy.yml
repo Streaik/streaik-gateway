@@ -67,6 +67,12 @@ jobs:
           repository: Streaik/streaik-tools
           path: streaik-tools
 
+      - name: Checkout telemetry
+        uses: actions/checkout@v4
+        with:
+          repository: Streaik/streaik-telemetry
+          path: streaik-telemetry
+
       - name: Setup .NET 11
         uses: actions/setup-dotnet@v4
         with:

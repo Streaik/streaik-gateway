@@ -50,12 +50,15 @@ internal static partial class GatewayPricing
         {
             "openrouter" => Reported(call.ProviderId, Property(native, "usage")),
             // Luna uses the catalog input rate for both capabilities, but decisions have no output charge.
-            "openai" when (nativeModel ?? call.NativeModel) is "gpt-6-luna" or "openai/gpt-6-luna"
-                => Scale(result.Usage?.InputTokens, CatalogInput(call.ProviderId, "gpt-6-luna")),
+            "openai" => NativeDecisionCost(call, nativeModel, result.Usage?.InputTokens),
             _ => null
         };
         return Attach(metadata, cost);
     }
+
+    public static GatewayPrice? NativeDecisionCost(GatewayCall call, string? nativeModel, int? inputTokens)
+        => call.ProviderId == "openai" && (nativeModel ?? call.NativeModel) is "gpt-6-luna" or "openai/gpt-6-luna"
+            ? Scale(inputTokens, CatalogInput(call.ProviderId, "gpt-6-luna")) : null;
 
     public static Dictionary<string, JsonElement>? Image(GatewayCall call, OpenAIImagesResponse result, bool hasImageInput)
     {
@@ -68,9 +71,23 @@ internal static partial class GatewayPricing
                 (metadata ??= []).TryAdd(call.ProviderId, JsonSerializer.SerializeToElement(new { usage }, Json));
             return Attach(metadata, Reported(call.ProviderId, usage));
         }
-        // SVG authoring is billed separately; do not publish a partial rendering-only cost.
-        return call.ProviderId == "openai" && result.SvgUsage is null && result.OutputFormat != "svg"
-            ? Attach(metadata, OpenAiImage(call.NativeModel, result.Usage, hasImageInput)) : metadata;
+        return Attach(metadata, ImageCost(call, result, hasImageInput));
+    }
+
+    public static GatewayPrice? ImageCost(GatewayCall call, OpenAIImagesResponse result, bool hasImageInput)
+        => call.ProviderId switch
+        {
+            "openrouter" => Reported(call.ProviderId, ImageProviderUsage.Get(result)),
+            // Do not report a rendering-only cost when an SVG authoring call was also billed.
+            "openai" when result.SvgUsage is null && result.OutputFormat != "svg" => OpenAiImage(call.NativeModel, result.Usage, hasImageInput),
+            _ => null
+        };
+
+    public static GatewayPrice? ImageEventCost(GatewayCall call, JsonElement usage, bool hasImageInput)
+    {
+        if (call.ProviderId != "openai") return Reported(call.ProviderId, usage);
+        try { return OpenAiImage(call.NativeModel, usage.Deserialize<OpenAIImageUsage>(Json), hasImageInput); }
+        catch (JsonException) { return null; }
     }
 
     private static GatewayPrice? OpenAiImage(string model, OpenAIImageUsage? usage, bool hasImageInput)
@@ -129,10 +146,13 @@ internal static partial class GatewayPricing
             ? Attach(metadata, Scale(characters, CatalogInput(call.ProviderId, call.NativeModel))) : metadata;
 
     public static Dictionary<string, JsonElement>? Embedding(GatewayCall call, OpenAIEmbeddingResponse result)
+        => CostMetadata(EmbeddingCost(call, result));
+
+    public static GatewayPrice? EmbeddingCost(GatewayCall call, OpenAIEmbeddingResponse result)
     {
         if (call.ProviderId != "openai" || result.Usage?.PromptTokens is not > 0) return null;
         var model = string.IsNullOrEmpty(result.Model) ? call.NativeModel : result.Model;
         if (model is not ("text-embedding-3-small" or "text-embedding-3-large")) return null;
-        return CostMetadata(Scale(result.Usage.PromptTokens, CatalogInput(call.ProviderId, model)));
+        return Scale(result.Usage.PromptTokens, CatalogInput(call.ProviderId, model));
     }
 }

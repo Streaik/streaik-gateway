@@ -32,6 +32,7 @@ public static partial class StreaikGateway
                         && native.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                         done.Usage = usage.Deserialize<AudioSpeechUsage>(Web);
                     await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(done, Web), null, call.Ct);
+                    call.ObserveUsage(done.Usage, GatewayPricing.Cost(finish.ProviderMetadata));
                 }
             }
             return;
@@ -103,6 +104,8 @@ public static partial class StreaikGateway
                 if (part is SpeechStreamStartPart) StartMediaStream(call);
                 if (part is SpeechResponseMetadataPart metadata) metadata.ModelId = call.Model;
                 await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(part, Web), null, call.Ct);
+                if (part is SpeechFinishPart finish)
+                    call.ObserveUsage(finish.Usage, GatewayPricing.Cost(finish.ProviderMetadata));
             }
             return;
         }
@@ -240,6 +243,8 @@ public static partial class StreaikGateway
             if (part is TranscriptionFinishPart finish)
                 finish.ProviderMetadata = GatewayPricing.Transcription(call, finish.ProviderMetadata);
             await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(part, Web), null, call.Ct);
+            if (part is TranscriptionFinishPart ended)
+                call.ObserveUsage(ended.Usage, GatewayPricing.Cost(ended.ProviderMetadata));
         }
     }
 
