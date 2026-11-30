@@ -60,7 +60,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool commonstackLeonardoNeuphonic = false, bool baseApiByteSpaceCambai = false, bool aiBramhaReveAddisAI = false,
         bool antimatterMurfAIPicsart = false, bool inceptionRavenResemble = false, bool aivaraApekeyDeapi = false,
         bool askArcAgnesSoniox = false, bool anyRouterAetherRunway = false, bool ambientAllTokenCirrascale = false, bool mistral = false,
-        bool waferSpeechactorsVanceAI = false, bool askCodiReplicateYourVoic = false)
+        bool waferSpeechactorsVanceAI = false, bool askCodiReplicateYourVoic = false, bool cailosNvidiaJSON2Video = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -110,6 +110,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (mistral) builder.Services.AddMistral();
         if (waferSpeechactorsVanceAI) builder.Services.AddWafer().AddSpeechactors().AddVanceAI();
         if (askCodiReplicateYourVoic) builder.Services.AddAskCodi().AddReplicate().AddYourVoic();
+        if (cailosNvidiaJSON2Video) builder.Services.AddCailos().AddNvidia().AddJSON2Video();
         if (authorization is null) builder.Services.AddStreaikHeaderAuth();
         var ids = new List<string> { "openai", "anthropic" };
         if (media) ids.AddRange(["deepgram", "imagerouter"]);
@@ -155,6 +156,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (mistral) ids.Add("mistral");
         if (waferSpeechactorsVanceAI) ids.AddRange(["wafer", "speechactors", "vanceai", "vanceai-transfer"]);
         if (askCodiReplicateYourVoic) ids.AddRange(["askcodi", "replicate", "replicate-assets", "yourvoic"]);
+        if (cailosNvidiaJSON2Video) ids.AddRange(["cailos", "nvidia", "json2video", "json2video-assets"]);
         foreach (var id in ids)
             builder.Services.AddHttpClient(id).ConfigurePrimaryHttpMessageHandler(
                 () => new Handler(requests, upstream ?? Reply));
