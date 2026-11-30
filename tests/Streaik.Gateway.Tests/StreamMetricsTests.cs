@@ -34,12 +34,22 @@ public sealed class StreamMetricsTests
     [InlineData("/v1/messages")]
     [InlineData("/v1/responses")]
     [InlineData("/api/chat")]
-    public async Task Groq_usage_and_catalog_cost_survive_bridging(string route)
+    public async Task Groq_usage_and_catalog_cost_survive_native_and_bridged_routes(string route)
     {
         const string model = "groq/openai/gpt-oss-20b";
         await using var host = await FixtureHost.StartAsync(request =>
         {
             Assert.Equal("openai/gpt-oss-20b", (string?)request.Body!["model"]);
+            if (route == "/v1/responses")
+            {
+                Assert.Equal("/openai/v1/responses", request.Path);
+                return FixtureHost.Sse(
+                    """{"type":"response.created","response":{"id":"resp_groq","status":"in_progress","output":[]}}""",
+                    """{"type":"response.output_text.delta","item_id":"msg_groq","output_index":0,"content_index":0,"delta":"hel"}""",
+                    """{"type":"response.output_text.delta","item_id":"msg_groq","output_index":0,"content_index":0,"delta":"lo"}""",
+                    """{"type":"response.completed","response":{"id":"resp_groq","model":"openai/gpt-oss-20b","status":"completed","output":[],"usage":{"input_tokens":2,"output_tokens":6,"total_tokens":8}}}""");
+            }
+            Assert.Equal("/openai/v1/chat/completions", request.Path);
             return FixtureHost.Sse(Role, First, Last, Finish, """
                 {"id":"completion","choices":[],"x_groq":{"usage":{"prompt_tokens":2,"completion_tokens":6,"total_tokens":8}}}
                 """, "[DONE]");

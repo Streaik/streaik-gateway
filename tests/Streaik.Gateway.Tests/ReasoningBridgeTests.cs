@@ -15,7 +15,7 @@ public sealed class ReasoningBridgeTests
         {
             (Chat, "anthropic", Messages), (Responses, "anthropic", Messages),
             (Chat, "bananapeel", Responses), (Messages, "openai", Responses),
-            (Messages, "groq", Chat), (Responses, "groq", Chat),
+            (Messages, "groq", Chat), (Responses, "cerebras", Chat),
         })
             foreach (var stream in new[] { false, true }) yield return [ingress, provider, upstream, stream];
     }
@@ -25,7 +25,7 @@ public sealed class ReasoningBridgeTests
     public async Task Portable_effort_reaches_upstream_and_visible_reasoning_stays_separate(string ingress, string provider, string upstream, bool stream)
     {
         await using var host = await FixtureHost.StartAsync(_ => Reply(upstream, stream),
-            compatibleChat: provider == "groq", doublewordBananaPeelCreora: provider == "bananapeel");
+            compatibleChat: provider is "groq" or "cerebras", doublewordBananaPeelCreora: provider == "bananapeel");
         var request = GatewayTests.Request(ingress, $"{provider}/test", stream);
         switch (ingress)
         {

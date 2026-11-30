@@ -55,7 +55,7 @@ public sealed class ChatRoutingTests
         await using var host = await FixtureHost.StartAsync(request => request.Path.EndsWith("/models", StringComparison.Ordinal)
             ? FixtureHost.Json(provider == "together" ? """[{"id":"vendor/Model","created_at":1700000000,"type":"chat"},{"id":"embedding","type":"embedding"}]"""
                 : """{"data":[{"id":"vendor/Model","created":1700000000}]}""")
-            : FixtureHost.Reply(request with { Path = Chat }), compatibleChat: true);
+            : FixtureHost.Reply(request with { Path = request.Path == prefix + "/responses" ? Responses : Chat }), compatibleChat: true);
         var key = ($"X-{provider}-Key", "provider-key");
         var model = $"{provider}/vendor/Model";
         using var list = await host.GetAsync("/v1/models", key);
@@ -75,7 +75,15 @@ public sealed class ChatRoutingTests
         foreach (var (route, stream) in new[] { (Chat, true), (Chat, false), (Responses, true), (Responses, false),
                      (Messages, true), (Messages, false), (Web, true) })
         {
-            using var response = await host.PostAsync(route, Body(route, model, stream).ToJsonString(), key, ("X-OpenRouter-Key", "unrelated"));
+            var body = Body(route, model, stream);
+            var nativeResponses = provider == "groq" && route == Responses;
+            if (nativeResponses)
+            {
+                body["reasoning"] = new JsonObject { ["effort"] = "medium" };
+                body["metadata"] = new JsonObject { ["source"] = "fixture" };
+                body["max_output_tokens"] = 128;
+            }
+            using var response = await host.PostAsync(route, body.ToJsonString(), key, ("X-OpenRouter-Key", "unrelated"));
             var wire = await response.Content.ReadAsStringAsync();
             Assert.True(response.IsSuccessStatusCode, wire);
             Assert.Contains("hello", wire);
@@ -89,14 +97,42 @@ public sealed class ChatRoutingTests
             }
             var sent = host.Requests.Last();
             Assert.Equal(upstreamHost, sent.Host);
-            Assert.Equal(prefix + "/chat/completions", sent.Path);
+            Assert.Equal(prefix + (nativeResponses ? "/responses" : "/chat/completions"), sent.Path);
             Assert.Equal(stream, sent.Stream);
             Assert.Equal("vendor/Model", sent.Body!["model"]!.GetValue<string>());
-            Assert.False(sent.Body.AsObject().ContainsKey("store"));
+            if (nativeResponses)
+            {
+                Assert.Equal("test", (string?)sent.Body["input"]);
+                Assert.Equal("medium", (string?)sent.Body["reasoning"]?["effort"]);
+                Assert.Equal("fixture", (string?)sent.Body["metadata"]?["source"]);
+                Assert.Equal(128, (int?)sent.Body["max_output_tokens"]);
+                Assert.False((bool?)sent.Body["store"]);
+                Assert.Null(sent.Body["messages"]);
+            }
+            else
+            {
+                Assert.Equal("test", (string?)sent.Body["messages"]?[0]?["content"]);
+                Assert.Null(sent.Body["input"]);
+                Assert.False(sent.Body.AsObject().ContainsKey("store"));
+            }
+            Assert.Null(sent.Body["include"]);
             Assert.Equal("Bearer provider-key", sent.Headers["Authorization"]);
             Assert.DoesNotContain("X-OpenRouter-Key", sent.Headers.Keys, StringComparer.OrdinalIgnoreCase);
         }
         Assert.Equal(8, host.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Groq_native_Responses_does_not_fall_back_on_an_upstream_error(bool stream)
+    {
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json(
+            """{"error":{"message":"Model is unavailable on Responses","type":"invalid_request_error"}}""", HttpStatusCode.BadRequest), compatibleChat: true);
+        using var response = await host.PostAsync(Responses, Body(Responses, "groq/vendor/Model", stream).ToJsonString(), ("X-Groq-Key", "fixture-key"));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("Model is unavailable on Responses", await response.Content.ReadAsStringAsync());
+        Assert.Equal("/openai/v1/responses", Assert.Single(host.Requests).Path);
     }
 
     [Theory]
@@ -190,14 +226,15 @@ public sealed class ChatRoutingTests
     public async Task Translated_streams_preserve_function_ids_split_arguments_and_late_usage(string route, string delta, string terminal)
     {
         await using var host = await FixtureHost.StartAsync(_ => ToolStream(), compatibleChat: true);
-        var body = Body(route, "groq/vendor/Model", true);
+        var provider = route == Responses ? "deepseek" : "groq";
+        var body = Body(route, $"{provider}/vendor/Model", true);
         body["tools"] = JsonNode.Parse(route switch
         {
             Responses => """[{"type":"function","name":"lookup","parameters":{"type":"object"}}]""",
             Messages => """[{"name":"lookup","input_schema":{"type":"object"}}]""",
             _ => """[{"name":"lookup","inputSchema":{"type":"object"}}]"""
         });
-        using var response = await host.PostAsync(route, body.ToJsonString(), ("X-Groq-Key", "fixture-key"));
+        using var response = await host.PostAsync(route, body.ToJsonString(), ($"X-{provider}-Key", "fixture-key"));
         var wire = await response.Content.ReadAsStringAsync();
         Assert.True(response.IsSuccessStatusCode, wire);
         Assert.Contains(delta, wire);
@@ -258,5 +295,5 @@ public sealed class ChatRoutingTests
         """{"id":"chat_1","model":"vendor/Model","choices":[{"index":0,"delta":{"role":"assistant","content":"Checking"}}]}""",
         """{"id":"chat_1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{\"city\":\""}},{"index":1,"id":"call_2","type":"function","function":{"name":"lookup","arguments":"{\"city\":\""}}]}}]}""",
         """{"id":"chat_1","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"Rome\"}"}},{"index":0,"function":{"arguments":"Paris\"}"}}]},"finish_reason":"tool_calls"}]}""",
-        """{"id":"chat_1","choices":[],"x_groq":{"usage":{"prompt_tokens":11,"completion_tokens":3,"total_tokens":14}}}""", "[DONE]");
+        """{"id":"chat_1","choices":[],"usage":{"prompt_tokens":11,"completion_tokens":3,"total_tokens":14}}""", "[DONE]");
 }

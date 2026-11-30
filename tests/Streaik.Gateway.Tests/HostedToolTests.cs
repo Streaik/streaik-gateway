@@ -15,6 +15,8 @@ public sealed class HostedToolTests
 {
     private static readonly (string Name, string Value) Key = ("x-openai-key", "fixture-key");
     private static readonly Uri Endpoint = new("https://inventory.example.test/mcp");
+    private static readonly (string, string) GroqKey = ("x-groq-key", "groq-fixture-key");
+    private const string GroqModel = "groq/openai/gpt-oss-20b";
 
     [Theory]
     [InlineData("Development", "127.0.0.1", null, true)]
@@ -118,6 +120,133 @@ public sealed class HostedToolTests
         descriptor["type"] = "mcp";
         descriptor["name"] = "mcp";
         return new JsonObject { ["model"] = model, ["input"] = "hello", ["tools"] = new JsonArray(descriptor) };
+    }
+
+    [Theory]
+    [InlineData("/api/chat")]
+    [InlineData("/v1/responses")]
+    public async Task Groq_hosted_MCP_runs_locally_and_uses_the_ingress_native_transport(string route)
+    {
+        var web = route == "/api/chat";
+        var calls = 0;
+        var rounds = 0;
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            Assert.Equal("api.groq.com", request.Host);
+            Assert.Equal(web ? "/openai/v1/chat/completions" : "/openai/v1/responses", request.Path);
+            Assert.Equal(web, request.Stream);
+            Assert.Equal("Bearer groq-fixture-key", request.Headers["Authorization"]);
+            Assert.False(request.Headers.ContainsKey("X-Region"));
+            Assert.DoesNotContain(Endpoint.AbsoluteUri, request.RawBody!);
+            Assert.DoesNotContain("mcp-only", request.RawBody!);
+            var body = request.Body!;
+            Assert.Equal("openai/gpt-oss-20b", (string?)body["model"]);
+            Assert.Null(body["include"]);
+            Assert.Null(body[web ? "input" : "messages"]);
+            Assert.False((bool?)body["parallel_tool_calls"]);
+            var tool = Assert.Single(body["tools"]!.AsArray())!;
+            Assert.Equal("function", (string?)tool["type"]);
+            var function = web ? tool["function"]! : tool;
+            var name = (string?)function["name"];
+            Assert.StartsWith("streaik_mcp_lookup_", name);
+            Assert.Equal("object", (string?)function["parameters"]?["type"]);
+            var history = body[web ? "messages" : "input"]!.AsArray();
+            switch (Interlocked.Increment(ref rounds))
+            {
+                case 1:
+                    if (!web) return FixtureHost.Json(Result(new { type = "function_call", id = "fc_groq", call_id = "call_groq", name, arguments = "{\"country\":\"Poland\"}", status = "completed" }));
+                    Assert.Equal("medium", (string?)body["reasoning_effort"]);
+                    return FixtureHost.Sse(
+                        """{"id":"chatcmpl_tool","choices":[{"index":0,"delta":{"role":"assistant","reasoning":"Look up Poland"}}]}""",
+                        $$$$"""{"id":"chatcmpl_tool","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_groq","type":"function","function":{"name":"{{{{name}}}}","arguments":"{\"country\":\"Poland\"}"}}]},"finish_reason":"tool_calls"}]}""",
+                        "[DONE]");
+                case 2 when web:
+                    Assert.Equal("assistant", (string?)history[^2]?["role"]);
+                    Assert.Equal("call_groq", (string?)history[^2]?["tool_calls"]?[0]?["id"]);
+                    Assert.Equal(name, (string?)history[^2]?["tool_calls"]?[0]?["function"]?["name"]);
+                    Assert.Equal("{\"country\":\"Poland\"}", (string?)history[^2]?["tool_calls"]?[0]?["function"]?["arguments"]);
+                    Assert.Equal("tool", (string?)history[^1]?["role"]);
+                    Assert.Equal("call_groq", (string?)history[^1]?["tool_call_id"]);
+                    Assert.Contains("Found", (string?)history[^1]?["content"]);
+                    break;
+                case 2:
+                    Assert.Equal("function_call", (string?)history[^2]?["type"]);
+                    Assert.Equal("call_groq", (string?)history[^2]?["call_id"]);
+                    Assert.Equal("function_call_output", (string?)history[^1]?["type"]);
+                    Assert.Equal("call_groq", (string?)history[^1]?["call_id"]);
+                    Assert.Contains("Found", (string?)history[^1]?["output"]);
+                    return FixtureHost.Reply(request with { Path = "/v1/responses" });
+                case 3 when web:
+                    Assert.DoesNotContain("call_groq", history.ToJsonString());
+                    Assert.Equal("Poland found", (string?)history[^2]?["content"]);
+                    Assert.Equal("Follow up", (string?)history[^1]?["content"]);
+                    break;
+                default: throw new InvalidOperationException("Unexpected Groq round.");
+            }
+            return FixtureHost.Sse(
+                """{"id":"chatcmpl_answer","choices":[{"index":0,"delta":{"role":"assistant","reasoning":"Found the result","content":"Poland found"},"finish_reason":"stop"}]}""",
+                """{"id":"chatcmpl_answer","choices":[],"x_groq":{"usage":{"prompt_tokens":8,"completion_tokens":4,"total_tokens":12}}}""", "[DONE]");
+        }, configure: services =>
+        {
+            services.AddStreaikHostedTools();
+            services.AddSingleton(PublicMcpAccess.Create(allowLoopback: false, allowRequestCredentials: true) with
+            {
+                CreateMcpHandler = _ => new McpFixture(() => Interlocked.Increment(ref calls), observe: request =>
+                {
+                    Assert.Equal(Endpoint, request.RequestUri);
+                    Assert.Equal("Bearer mcp-only", request.Headers.Authorization?.ToString());
+                })
+            });
+        }, compatibleChat: true);
+
+        var body = McpRequest(route, null, GroqModel);
+        var descriptor = web ? body["tools"]![0]!["inputSchema"]!["mcp"]! : body["tools"]![0]!;
+        descriptor["require_approval"] = "never";
+        if (web) body["reasoning"] = "medium";
+        using var response = await host.PostAsync(route, body.ToJsonString(), GroqKey);
+        var wire = await GatewayTests.Success(response);
+        Assert.Equal(2, rounds);
+        Assert.Equal(1, calls);
+        if (!web)
+        {
+            Assert.Contains("hello", wire);
+            return;
+        }
+
+        var input = GatewayTests.Part(wire, "tool-input-available");
+        var output = GatewayTests.Part(wire, "tool-output-available");
+        Assert.True((bool?)input["providerExecuted"]);
+        Assert.Equal("call_groq", (string?)input["toolCallId"]);
+        Assert.Equal("call_groq", (string?)output["toolCallId"]);
+        Assert.Contains("Found", output["output"]!.ToJsonString());
+        Assert.Contains("Poland found", wire);
+        Assert.Contains("Found the result", wire);
+        Assert.Contains("\"promptTokens\":8", wire);
+        Assert.DoesNotContain("Look up Poland", wire);
+
+        var messages = body["messages"]!.AsArray();
+        var activity = (JsonObject)input.DeepClone();
+        activity["type"] = "dynamic-tool";
+        activity["state"] = "output-available";
+        activity["output"] = output["output"]!.DeepClone();
+        messages.Add(new JsonObject { ["id"] = "a", ["role"] = "assistant", ["parts"] = new JsonArray(activity,
+            JsonNode.Parse("""{"type":"text","text":"Poland found"}""")) });
+        messages.Add(JsonNode.Parse("""{"id":"u2","role":"user","parts":[{"type":"text","text":"Follow up"}]}"""));
+        using var followUp = await host.PostAsync(route, body.ToJsonString(), GroqKey);
+        Assert.Contains("Poland found", await GatewayTests.Success(followUp));
+        Assert.Equal(3, rounds);
+        Assert.Equal(1, calls);
+    }
+
+    [Theory]
+    [InlineData("/api/chat")]
+    [InlineData("/v1/responses")]
+    public async Task Groq_does_not_forward_provider_executed_MCP_descriptors(string route)
+    {
+        await using var host = await FixtureHost.StartAsync(compatibleChat: true);
+        using var response = await host.PostAsync(route, McpRequest(route, "server", GroqModel).ToJsonString(), GroqKey);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Empty(host.Requests);
     }
 
     [Theory]

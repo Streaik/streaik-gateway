@@ -29,7 +29,8 @@ internal static partial class VercelAdapter
         var upstreamReviews = services.GetService<HostedToolsEnabled>() is not null;
         var hostedApproval = new HostedMcpChatApproval(call, request, hosted, providerMcp, Option(request, call.ProviderId, "tools"), signer, upstreamReviews);
         var mistralChat = call.ProviderId == "mistral";
-        var nativeResponses = !mistralChat && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
+        var chatCompletionsOnly = call.ProviderId is "groq" or "mistral";
+        var nativeResponses = !chatCompletionsOnly && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
         var multiAgent = nativeResponses && OpenAIMultiAgent(call, request);
         foreach (var message in request.Messages)
             message.Parts.RemoveAll(part => part is DataUIPart || !multiAgent && part is ToolInvocationPart tool && IsOpenAIHostedTool(tool));
@@ -95,8 +96,12 @@ internal static partial class VercelAdapter
         } };
 
         IAsyncEnumerable<UIMessagePart> stream;
-        if (hosted is { Length: > 0 } && mistralChat && call.GetChatBridge() is { } mistral)
+        if (hosted is { Length: > 0 } && chatCompletionsOnly)
         {
+            var provider = call.GetChatBridge() ?? throw new ContractException("This provider does not support hosted tools on this route.", 422);
+            var nativeOptions = call.Get<INativeChatOptionsProvider>() is not null;
+            if (!nativeOptions && request.ProviderMetadata?.ContainsKey(call.ProviderId) == true)
+                throw new ContractException("Provider-specific Vercel options require a native adapter.");
             var initial = MessagesRequestFrom(call, request, viaChat: true, hosted: hosted, hostedReplay: hostedReplay);
             if (initial.Tools?.Any(tool => GatewayHostedTools.IsReserved(tool.Name)) == true)
                 throw new ContractException("Client function names cannot use the Streaik hosted function prefix.");
@@ -119,11 +124,11 @@ internal static partial class VercelAdapter
                 var handled = await GatewayHostedTools.RunAsync(call, HostedChatRound(), hosted, hostedApproval, Observe, readRound: async next =>
                 {
                     var round = ProtocolAdapters.PrepareHostedCompletionsRound(initial, next, choice);
-                    var native = ChatCompletionsBridge.Request(round, request.MaxOutputTokens, translatePresentation: true, documentUrls: true);
+                    var native = ChatCompletionsBridge.Request(round, request.MaxOutputTokens, translatePresentation: mistralChat, documentUrls: mistralChat);
                     if (request.Reasoning is { } effort) native.ReasoningEffort = new(effort);
-                    native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);
+                    if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);
                     return await ProtocolAdapters.ReadHostedMessageUpdatesAsync(call,
-                        ChatCompletionsBridge.Updates(mistral.StreamChatAsync(native, call.Headers, call.Ct), preserveNativeFields: true, translatePresentation: true),
+                        ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), preserveNativeFields: nativeOptions, translatePresentation: mistralChat),
                         captureChat: parts => events = parts);
                 });
                 return WithApprovals(HostedMessageParts(call, events, [], handled.Approval, started));
