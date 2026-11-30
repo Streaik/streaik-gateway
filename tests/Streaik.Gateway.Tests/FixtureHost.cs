@@ -262,6 +262,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         "/v1/models" => Json("""{"data":[{"id":"vendor/Model","owned_by":"fixture"}]}"""),
         "/v1/models?limit=100" => Json("""{"data":[{"id":"vendor/Model"}],"has_more":true,"last_id":"with space"}"""),
         "/v1/models?limit=100&after_id=with%20space" => Json("""{"data":[{"id":"second"}],"has_more":false}"""),
+        "/v1/agents?limit=100" => Json("""{"data":[],"next_page":null}"""),
         "/v1/chat/completions" when request.Stream => Sse("""
             {"id":"chat_1","object":"chat.completion.chunk","created":1,"model":"upstream-revision","choices":[{"index":0,"delta":{"content":"hello"},"finish_reason":"stop"}],"future_response":true}
             """, "[DONE]"),

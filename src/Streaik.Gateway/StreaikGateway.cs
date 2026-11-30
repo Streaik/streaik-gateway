@@ -8,6 +8,7 @@ using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
+using Streaik.Providers.Anthropic;
 using Streaik.Responses;
 using Streaik.Responses.Streaming;
 using Streaik.Vercel.Models;
@@ -65,7 +66,9 @@ public static partial class StreaikGateway
             if (context.RequestServices.GetKeyedService<IModelListingProvider>(id) is not { } provider) continue;
             try
             {
-                await foreach (var model in provider.ListModelsAsync(ct).WithCancellation(ct))
+                var listing = provider is AnthropicProvider anthropic
+                    ? anthropic.ListModelsAsync(GatewayHeaders.Select(context.Request.Headers, registration), ct) : provider.ListModelsAsync(ct);
+                await foreach (var model in listing.WithCancellation(ct))
                 {
                     if (string.IsNullOrWhiteSpace(model.Id)) continue;
                     GatewayModelMetadata.Normalize(model, id);
@@ -90,6 +93,8 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         if (request.Messages is null) throw new ContractException("'messages' is required.");
         if (request.Store == true) throw new ContractException("Streaik does not store Chat Completions.");
+        if (ManagedAgents.Matches(call))
+        { await ManagedAgents.RunAsync(call, Protocol.Chat, JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web), request.Stream == true); return; }
         request.Store = false;
         request.Model = call.NativeModel;
         await call.ResolveCatalogModelAsync();
@@ -117,6 +122,8 @@ public static partial class StreaikGateway
         if (request.PreviousResponseId is not null || request.Conversation is not null || request.Store == true || request.Background == true
             || request.Input?.Items?.Any(item => item is ResponseItemReference) == true)
             throw new ContractException("Streaik Responses require inline history and do not support stored or background responses.");
+        if (ManagedAgents.Matches(call))
+        { await ManagedAgents.RunAsync(call, Protocol.Responses, JsonSerializer.SerializeToElement(request, ResponseJson.Default), request.Stream == true); return; }
         request.Store = false;
         request.Model = call.NativeModel;
         await call.ResolveCatalogModelAsync();
@@ -177,8 +184,10 @@ public static partial class StreaikGateway
     private static async Task MessagesAsync(HttpContext context)
     {
         var request = await ReadAsync<MessagesRequest>(context, MessagesJson.Default);
-        GatewayMessagesArtifacts.StripHistory(request);
         var call = new GatewayCall(context, request.Model);
+        if (ManagedAgents.Matches(call))
+        { await ManagedAgents.RunAsync(call, Protocol.Messages, JsonSerializer.SerializeToElement(request, MessagesJson.Default), request.Stream == true); return; }
+        GatewayMessagesArtifacts.StripHistory(request);
         request.Model = call.NativeModel;
         await call.ResolveCatalogModelAsync();
         if (UseSpeechFileAdapter(call)) { await SpeechViaMessagesAsync(call, request); return; }
@@ -218,6 +227,7 @@ public static partial class StreaikGateway
         if (request.Reasoning is not (null or "low" or "medium" or "high"))
             throw new ContractException("reasoning must be null, low, medium, or high.");
         var call = new GatewayCall(context, request.Model);
+        if (ManagedAgents.Matches(call)) { await ManagedAgents.RunVercelAsync(call, request); return; }
         await call.ResolveCatalogModelAsync();
         var tools = GatewayHostedTools.Extract(request);
         if (tools.Any) await VercelAdapter.RunAsync(call, request, tools.Local, tools.Provider);

@@ -290,7 +290,7 @@ internal static partial class VercelAdapter
         return false;
     }
 
-    private static async IAsyncEnumerable<UIMessagePart> RequestClientToolApprovals(IAsyncEnumerable<UIMessagePart> stream,
+    internal static async IAsyncEnumerable<UIMessagePart> RequestClientToolApprovals(IAsyncEnumerable<UIMessagePart> stream,
         bool signingUnavailable, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var reviewed = new HashSet<string>(StringComparer.Ordinal);
