@@ -11,9 +11,12 @@ using Streaik.Providers.Abliteration;
 using Streaik.Providers.AIMagicx;
 using Streaik.Providers.Speechmatics;
 using Streaik.Providers.Anthropic;
+using Streaik.Providers.APIpie;
 using Streaik.Providers.AtlasCloud;
 using Streaik.Providers.BlackForestLabs;
+using Streaik.Providers.CanRouter;
 using Streaik.Providers.CanopyWave;
+using Streaik.Providers.Claudible;
 using Streaik.Providers.Daglo;
 using Streaik.Providers.Deepdub;
 using Streaik.Providers.Deepgram;
@@ -66,7 +69,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool waferSpeechactorsVanceAI = false, bool askCodiReplicateYourVoic = false, bool cailosNvidiaJSON2Video = false,
         bool braveHumeAicc = false, bool chatQTGuardGradium = false, bool darkbloomAICreditsDataForSEO = false,
         bool deepbricksRegoloHedra = false, bool mammouthRespeecherLtx = false, bool clodViduVoiceAI = false,
-        bool aionLabsHyperbolicAIBadgr = false)
+        bool aionLabsHyperbolicAIBadgr = false, bool apiPieCanRouterClaudible = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -124,6 +127,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (aionLabsHyperbolicAIBadgr) builder.Services.AddAionLabs().AddHyperbolic().AddAIBadgr();
         if (mammouthRespeecherLtx) builder.Services.AddMammouth().AddRespeecher().AddLTX();
         if (clodViduVoiceAI) builder.Services.AddClod().AddVidu().AddVoiceAI();
+        if (apiPieCanRouterClaudible) builder.Services.AddAPIpie().AddCanRouter().AddClaudible();
         if (authorization is null) builder.Services.AddStreaikHeaderAuth();
         var ids = new List<string> { "openai", "anthropic" };
         if (media) ids.AddRange(["deepgram", "imagerouter"]);
@@ -177,6 +181,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (aionLabsHyperbolicAIBadgr) ids.AddRange(["aionlabs", "hyperbolic", "aibadgr"]);
         if (mammouthRespeecherLtx) ids.AddRange(["mammouth", "respeecher", "ltx", "ltx-delivery"]);
         if (clodViduVoiceAI) ids.AddRange(["clod", "vidu", "vidu-assets", "voiceai"]);
+        if (apiPieCanRouterClaudible) ids.AddRange(["apipie", "apipie-media", "canrouter", "canrouter-media", "claudible"]);
         foreach (var id in ids)
             builder.Services.AddHttpClient(id).ConfigurePrimaryHttpMessageHandler(
                 () => new Handler(requests, upstream ?? Reply));
