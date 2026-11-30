@@ -47,7 +47,7 @@ public static partial class StreaikGateway
                     : request.Audio?.AdditionalProperties };
             if (request.Stream == true && call.Get<IStreamingSpeechEventsProvider>() is { } events
                 && (call.ProviderId == "murfai" ? call.NativeModel.Split('/')[0] is "falcon-2.1" or "falcon-2"
-                    : call.ProviderId is "deepdub" or "astica" or "speechmatics" or "rime" or "fishaudio" || format is (null or "pcm16" or "pcm" or "raw")))
+                    : call.ProviderId is "deepdub" or "astica" or "speechmatics" or "rime" or "fishaudio" or "humeai" || format is (null or "pcm16" or "pcm" or "raw")))
                 await call.WriteChatStreamAsync(SpeechStream(events, speechRequest));
             else
             {
@@ -254,7 +254,7 @@ public static partial class StreaikGateway
             { Model = call.Model, Timestamp = DateTimeOffset.UtcNow, Usage = new(), ProviderMetadata = metadata } };
     }
 
-    private static bool UseSpeechFileAdapter(GatewayCall call) => call.DeapiModelType == "speech" || call.ProviderId is "typecast" or "async" or "audixa" or "deepdub" or "astica" or "unrealspeech" or "speechmatics" or "bineric" or "rime" or "stabilityai" or "fishaudio" or "wellsaid" or "neuphonic" or "murfai" or "resembleai" or "soniox" or "runway" or "mistral" or "yourvoic"
+    private static bool UseSpeechFileAdapter(GatewayCall call) => call.DeapiModelType == "speech" || call.ProviderId is "typecast" or "async" or "audixa" or "deepdub" or "astica" or "unrealspeech" or "speechmatics" or "bineric" or "rime" or "stabilityai" or "fishaudio" or "wellsaid" or "neuphonic" or "murfai" or "resembleai" or "soniox" or "runway" or "mistral" or "yourvoic" or "humeai"
         && call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true;
 
     private static bool UseTranscriptionFileAdapter(GatewayCall call) => call.DeapiModelType == "transcription" || call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "addisai" or "resembleai" or "soniox" or "mistral" or "yourvoic"

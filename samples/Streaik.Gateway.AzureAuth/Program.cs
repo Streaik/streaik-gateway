@@ -82,7 +82,8 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAmbient().AddAllToken().AddCirrascale()
     .AddWafer().AddSpeechactors().AddVanceAI()
     .AddAskCodi().AddReplicate().AddYourVoic()
-    .AddCailos().AddNvidia().AddJSON2Video().AddStreaikReferences().AddStreaikPublicHostedTools();
+    .AddCailos().AddNvidia().AddJSON2Video()
+    .AddBrave().AddHumeAI().AddAICC().AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 await VaultProviderKeys.LoadAsync(builder);
 

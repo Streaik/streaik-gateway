@@ -263,13 +263,20 @@ internal static partial class VercelAdapter
         string? stop = null;
         var metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         listings ??= [];
-        HashSet<string>? sourceUrls = call.ProviderId == "cohere" ? new(StringComparer.Ordinal) : null;
+        HashSet<string>? sourceUrls = call.ProviderId is "cohere" or "brave" ? new(StringComparer.Ordinal) : null;
+        var braveActivity = call.ProviderId == "brave" ? new BraveActivity(call) : null;
         var preserveNativeFields = call.Get<Streaik.Providers.INativeChatOptionsProvider>() is not null;
         string PartId(int index) => $"{id}/{index}";
         JsonElement WireBlock(MessageContentBlock block) => JsonSerializer.SerializeToElement(block, MessagesJson.Default);
         Dictionary<string, Dictionary<string, object>?> Meta(MessageContentBlock block) => ToolMetadata(call.ProviderId, NativeBlock, WireBlock(block));
         await foreach (var part in source.WithCancellation(call.Ct))
         {
+            if (braveActivity is not null && part.Type == "ping"
+                && part.AdditionalProperties?.GetValueOrDefault(BraveProvider.EventsKey) is { ValueKind: JsonValueKind.Array } braveEvents)
+            {
+                await foreach (var activity in braveActivity.PartsAsync(braveEvents)) yield return activity;
+                continue;
+            }
             if (observeArtifacts) artifacts?.Observe(part);
             var index = part.Index ?? -1;
             var partId = PartId(index);
@@ -315,7 +322,9 @@ internal static partial class VercelAdapter
                     {
                         (current.Block.Citations ??= []).Add(citation);
                         if (citation.Url is { } url && sourceUrls?.Add(url) == true)
-                            yield return new SourceUIPart { SourceId = $"{id}/source/{sourceUrls.Count}", Url = url, Title = citation.Title };
+                            yield return new SourceUIPart { SourceId = $"{id}/source/{sourceUrls.Count}", Url = url, Title = citation.Title,
+                                ProviderMetadata = citation.AdditionalProperties?.GetValueOrDefault("brave") is { ValueKind: JsonValueKind.Object } raw
+                                    ? new() { ["brave"] = new() { ["raw"] = raw } } : null };
                     }
                     break;
                 case { Type: "content_block_stop" } when blocks.TryGetValue(index, out var completed):

@@ -25,6 +25,7 @@ public static partial class StreaikGateway
             || call.ProviderId == "agnesai" && call.NativeModel.Contains("video", StringComparison.OrdinalIgnoreCase)
             || call.ProviderId == "runway" && (RunwayVideoModels.Value.Contains(call.Model) || call.NativeModel.StartsWith("avatar/", StringComparison.OrdinalIgnoreCase))
             || call.ProviderId == "vanceai" && VanceAIVideoModels.Value.Contains(call.Model)
+            || call.ProviderId == "aicc" && AICCProvider.IsVideoModel(call.NativeModel)
             ? call.Get<IVideoProvider>() : null;
 
     private static Task VideoViaVercelAsync(GatewayCall call, ChatRequest request, IVideoProvider provider)

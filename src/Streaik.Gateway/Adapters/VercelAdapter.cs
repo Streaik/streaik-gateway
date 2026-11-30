@@ -242,14 +242,15 @@ internal static partial class VercelAdapter
             if ((!nativeOptions && request.ProviderMetadata?.ContainsKey(call.ProviderId) == true)
                 || request.Messages.SelectMany(message => message.Parts).OfType<ToolInvocationPart>().Any(tool => tool.ProviderExecuted == true))
                 throw new ContractException("Provider-specific Vercel options require a native adapter.");
-            var translatePresentation = call.ProviderId is "cohere" or "mistral";
+            var translatePresentation = call.ProviderId is "cohere" or "mistral" or "brave";
             var googleInteractions = call.ProviderId == "google";
             var native = ChatCompletionsBridge.Request(MessagesRequestFrom(call, request, viaChat: true), request.MaxOutputTokens,
                 translatePresentation, documentUrls: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
             if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);
             stream = MessageParts(call, ChatCompletionsBridge.Updates(chat.StreamChatAsync(native, call.Headers, call.Ct), nativeOptions,
-                translatePresentation: translatePresentation, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning));
+                translatePresentation: translatePresentation, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
+                includeBraveActivity: call.ProviderId == "brave"));
         }
         else if (call.Get<IImageProvider>() is { } images)
         {

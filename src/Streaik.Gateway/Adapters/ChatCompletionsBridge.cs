@@ -177,7 +177,7 @@ internal static class ChatCompletionsBridge
 
     public static async IAsyncEnumerable<MessageStreamPart> Updates(IAsyncEnumerable<ChatCompletionUpdate> source,
         bool preserveNativeFields = false, string? metadataProvider = null, bool translatePresentation = false, bool googleInteractions = false,
-        bool replayReasoning = false)
+        bool replayReasoning = false, bool includeBraveActivity = false)
     {
         var tools = new Dictionary<int, ToolState>();
         var next = 0;
@@ -240,6 +240,9 @@ internal static class ChatCompletionsBridge
                 }
                 yield return Delta(textIndex.Value, new() { Type = "text_delta", Text = text });
             }
+            // Only the Vercel adapter consumes this in-process frame. Native chat keeps the same data in extension fields.
+            if (includeBraveActivity && delta.AdditionalProperties?.GetValueOrDefault(BraveProvider.EventsKey) is { ValueKind: JsonValueKind.Array } brave)
+                yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new() { [BraveProvider.EventsKey] = brave } };
             if (translatePresentation && delta.AdditionalProperties?.GetValueOrDefault("annotations") is { ValueKind: JsonValueKind.Array } annotations)
             {
                 foreach (var annotation in annotations.EnumerateArray())
@@ -254,7 +257,8 @@ internal static class ChatCompletionsBridge
                         yield return Start(textIndex.Value, new() { Type = "text", Text = "" });
                     }
                     yield return Delta(textIndex.Value, new() { Type = "citations_delta", Citation = new()
-                    { Type = "web_search_result_location", Url = url.Url, Title = url.Title, StartCharIndex = url.StartIndex, EndCharIndex = url.EndIndex } });
+                    { Type = "web_search_result_location", Url = url.Url, Title = url.Title, StartCharIndex = url.StartIndex, EndCharIndex = url.EndIndex,
+                        AdditionalProperties = annotation.TryGetProperty("brave", out var raw) ? new() { ["brave"] = raw } : null } });
                 }
             }
             foreach (var fragment in delta.ToolCalls ?? [])
