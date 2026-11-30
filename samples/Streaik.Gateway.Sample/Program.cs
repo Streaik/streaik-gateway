@@ -77,6 +77,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddCailos().AddNvidia().AddJSON2Video()
     .AddBrave().AddHumeAI().AddAICC()
     .AddChatQT().AddPredictionGuard().AddGradium()
+    .AddDarkbloom().AddAICredits().AddDataForSEO()
     .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 if (builder.Configuration["Gateway:ApprovalSigningKey"] is { } secret && !string.IsNullOrWhiteSpace(secret))

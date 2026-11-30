@@ -10,10 +10,20 @@ internal static partial class ProtocolAdapters
 {
     public static async Task MessagesViaResponsesAsync(GatewayCall call, MessagesRequest request, IResponsesProvider provider)
     {
+        var providerId = call.ProviderId == "dataforseo" ? call.ProviderId : null;
+        var nativeOptions = providerId is not null && request.AdditionalProperties?.Remove(providerId, out var options) == true
+            ? new Dictionary<string, JsonElement> { [providerId] = options } : null;
         var native = ToResponses(request);
+        native.AdditionalProperties = nativeOptions;
         if (request.Stream == true)
-            await call.WriteMessagesStreamAsync(MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct)));
-        else await call.WriteAsync(ToMessages(await provider.CreateResponseAsync(native, call.Headers, call.Ct)));
+            await call.WriteMessagesStreamAsync(MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), providerId));
+        else
+        {
+            var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
+            var result = ToMessages(response);
+            if (providerId is not null) result.Metadata = ResponseBridgeMetadata(response, providerId);
+            await call.WriteAsync(result);
+        }
     }
 
     private static ResponseRequest ToResponses(MessagesRequest request)

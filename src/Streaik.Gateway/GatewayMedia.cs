@@ -101,6 +101,7 @@ public static partial class StreaikGateway
     private static async Task WriteImageStreamAsync(GatewayCall call, IAsyncEnumerable<JsonElement> source)
     {
         StartMediaStream(call);
+        var completed = false;
         await foreach (var evt in source.WithCancellation(call.Ct))
         {
             if (!evt.TryGetProperty("type", out var discriminator) || discriminator.ValueKind != JsonValueKind.String)
@@ -112,12 +113,14 @@ public static partial class StreaikGateway
             await GatewayCall.WriteFrameAsync(call.Context.Response, JsonSerializer.Serialize(outbound, Web), type, call.Ct);
             if (type is "image_generation.completed" or "image_edit.completed")
             {
-                if (outbound.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
+                if (!completed && outbound.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                     call.ObserveUsage(usage, GatewayPricing.ImageEventCost(call, usage, type == "image_edit.completed"));
-                return;
+                if (call.ProviderId != "aicredits") return;
+                // AICredits wraps a batch result as one completion event per image. Usage is for the batch.
+                completed = true;
             }
         }
-        throw new IOException("The upstream image stream ended without completion.");
+        if (!completed) throw new IOException("The upstream image stream ended without completion.");
     }
 
     private static async Task WriteImagesAsync(GatewayCall call, OpenAIImagesResponse result, bool stream, bool edit)
