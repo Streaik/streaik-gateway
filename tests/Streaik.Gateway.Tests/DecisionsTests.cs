@@ -84,8 +84,9 @@ public sealed class DecisionsTests
         await using var host = await FixtureHost.StartAsync(request =>
         {
             Assert.Equal("api.openai.com", request.Host);
-            Assert.Equal("/v1/models", request.Path);
             Assert.Equal("Bearer fixture", request.Headers["Authorization"]);
+            if (request.Path == "/v1/agents?order=desc&limit=100") return FixtureHost.Reply(request);
+            Assert.Equal("/v1/models", request.Path);
             return FixtureHost.Json($$"""{"data":{{rows}}}""");
         }, decisions: true);
 
@@ -111,7 +112,7 @@ public sealed class DecisionsTests
             if (rows.Contains("Native Language"))
                 Assert.Equal("Native Language", (string?)language["description"]);
         }
-        Assert.Single(host.Requests);
+        Assert.Single(host.Requests, request => request.Path == "/v1/models");
     }
 
     [Fact]

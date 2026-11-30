@@ -9,6 +9,7 @@ using Streaik.Messages;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
 using Streaik.Providers.Anthropic;
+using Streaik.Providers.OpenAI;
 using Streaik.Responses;
 using Streaik.Responses.Streaming;
 using Streaik.Vercel.Models;
@@ -66,8 +67,12 @@ public static partial class StreaikGateway
             if (context.RequestServices.GetKeyedService<IModelListingProvider>(id) is not { } provider) continue;
             try
             {
-                var listing = provider is AnthropicProvider anthropic
-                    ? anthropic.ListModelsAsync(GatewayHeaders.Select(context.Request.Headers, registration), ct) : provider.ListModelsAsync(ct);
+                var listing = provider switch
+                {
+                    AnthropicProvider anthropic => anthropic.ListModelsAsync(GatewayHeaders.Select(context.Request.Headers, registration), ct),
+                    OpenAIProvider openai => openai.ListModelsAsync(GatewayHeaders.Select(context.Request.Headers, registration), ct),
+                    _ => provider.ListModelsAsync(ct)
+                };
                 await foreach (var model in listing.WithCancellation(ct))
                 {
                     if (string.IsNullOrWhiteSpace(model.Id)) continue;
@@ -93,6 +98,8 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         if (request.Messages is null) throw new ContractException("'messages' is required.");
         if (request.Store == true) throw new ContractException("Streaik does not store Chat Completions.");
+        if (OpenAIManagedAgents.Matches(call))
+        { await OpenAIManagedAgents.RunAsync(call, Protocol.Chat, JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web), request.Stream == true); return; }
         if (ManagedAgents.Matches(call))
         { await ManagedAgents.RunAsync(call, Protocol.Chat, JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web), request.Stream == true); return; }
         request.Store = false;
@@ -122,6 +129,8 @@ public static partial class StreaikGateway
         if (request.PreviousResponseId is not null || request.Conversation is not null || request.Store == true || request.Background == true
             || request.Input?.Items?.Any(item => item is ResponseItemReference) == true)
             throw new ContractException("Streaik Responses require inline history and do not support stored or background responses.");
+        if (OpenAIManagedAgents.Matches(call))
+        { await OpenAIManagedAgents.RunAsync(call, Protocol.Responses, JsonSerializer.SerializeToElement(request, ResponseJson.Default), request.Stream == true); return; }
         if (ManagedAgents.Matches(call))
         { await ManagedAgents.RunAsync(call, Protocol.Responses, JsonSerializer.SerializeToElement(request, ResponseJson.Default), request.Stream == true); return; }
         request.Store = false;
@@ -185,6 +194,8 @@ public static partial class StreaikGateway
     {
         var request = await ReadAsync<MessagesRequest>(context, MessagesJson.Default);
         var call = new GatewayCall(context, request.Model);
+        if (OpenAIManagedAgents.Matches(call))
+        { await OpenAIManagedAgents.RunAsync(call, Protocol.Messages, JsonSerializer.SerializeToElement(request, MessagesJson.Default), request.Stream == true); return; }
         if (ManagedAgents.Matches(call))
         { await ManagedAgents.RunAsync(call, Protocol.Messages, JsonSerializer.SerializeToElement(request, MessagesJson.Default), request.Stream == true); return; }
         GatewayMessagesArtifacts.StripHistory(request);
@@ -227,6 +238,7 @@ public static partial class StreaikGateway
         if (request.Reasoning is not (null or "low" or "medium" or "high"))
             throw new ContractException("reasoning must be null, low, medium, or high.");
         var call = new GatewayCall(context, request.Model);
+        if (OpenAIManagedAgents.Matches(call)) { await OpenAIManagedAgents.RunVercelAsync(call, request); return; }
         if (ManagedAgents.Matches(call)) { await ManagedAgents.RunVercelAsync(call, request); return; }
         await call.ResolveCatalogModelAsync();
         var tools = GatewayHostedTools.Extract(request);

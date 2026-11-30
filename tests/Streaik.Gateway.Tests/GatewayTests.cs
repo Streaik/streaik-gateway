@@ -85,7 +85,10 @@ public sealed class GatewayTests
         var data = JsonNode.Parse(await Success(response))!["data"]!.AsArray();
         Assert.Equal(new[] { "openai/vendor/Model", "anthropic/vendor/Model", "anthropic/second" },
             data.Select(model => model!["id"]!.GetValue<string>()));
-        Assert.Equal(4, host.Requests.Count);
+        Assert.Equal(5, host.Requests.Count);
+        var openaiAgents = Assert.Single(host.Requests, request => request.Path == "/v1/agents?order=desc&limit=100");
+        Assert.Equal("Bearer open", openaiAgents.Headers["Authorization"]);
+        Assert.False(openaiAgents.Headers.ContainsKey("x-api-key"));
         var agents = Assert.Single(host.Requests, request => request.Path == "/v1/agents?limit=100");
         Assert.Equal("anth", agents.Headers["x-api-key"]);
         Assert.False(agents.Headers.ContainsKey("Authorization"));
