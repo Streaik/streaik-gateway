@@ -99,12 +99,12 @@ internal static class UpstreamMcpReview
                 var descriptor = (hosted ?? []).OfType<McpToolDefinition>().Where(tool => tool.ServerLabel == receipt.Server).ToArray();
                 if (descriptor is not [var server] || HostedBinding(server) != receipt.Binding) throw Invalid();
                 return [new ResponseFunctionCallItem { CallId = receipt.CallId, Name = function, Arguments = input.GetRawText() },
-                    new ResponseFunctionCallOutputItem { CallId = receipt.CallId, Output = output is { } client ? McpResultReviews.OutputText(client) : denied }];
+                    new ResponseFunctionCallOutputItem { CallId = receipt.CallId, Output = output is { } client ? ModelToolOutput.Text(client) : denied }];
             }
             if (Descriptor(tools, receipt.Server, receipt.Name).ServerUrl.AbsoluteUri != receipt.Binding) throw Invalid();
             return [new ResponseMcpCallItem { Id = $"mcp_{receipt.CallId}", ServerLabel = receipt.Server, Name = receipt.Name,
                 Arguments = input.GetRawText(), Status = approved ? "completed" : "failed",
-                Output = output is { } result ? JsonSerializer.SerializeToElement(McpResultReviews.OutputText(result)) : null,
+                Output = output is { } result ? JsonSerializer.SerializeToElement(ModelToolOutput.Text(result)) : null,
                 Error = approved ? null : JsonSerializer.SerializeToElement(denied) }];
         }
         catch (Exception error) when (error is UnauthorizedAccessException or ContractException) { throw Invalid(); }

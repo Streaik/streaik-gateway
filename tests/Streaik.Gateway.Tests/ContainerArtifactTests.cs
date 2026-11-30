@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.DataProtection;
@@ -15,6 +16,7 @@ public sealed class ContainerArtifactTests
     private const string Container = "/v1/containers/cntr_demo";
     private const string List = Container + "/files?limit=100&order=desc";
     private const string Cited = Container + "/files/cfile_demo/content";
+    private const string Csv = "\uFEFFname,city\r\nZoë,Utrecht\r\n";
     private static readonly (string, string) Key = ("X-OpenAI-Key", "caller-key");
     private const string Generated = """
         {"id":"resp_1","object":"response","model":"test","status":"completed","created_at":1700000000,
@@ -165,12 +167,59 @@ public sealed class ContainerArtifactTests
         AssertPdf(calls[0]);
         Assert.Equal("notes.txt", calls[1]["structuredContent"]!["filename"]!.GetValue<string>());
         Assert.Equal("héllo", calls[1]["content"]![0]!["resource"]!["text"]!.GetValue<string>());
+        Assert.Equal(Convert.ToBase64String(Encoding.UTF8.GetBytes("héllo")), calls[1]["content"]![1]!["resource"]!["blob"]!.GetValue<string>());
         Assert.Equal("image", calls[2]["content"]![0]!["type"]!.GetValue<string>());
         Assert.Equal("AQID", calls[2]["content"]![0]!["data"]!.GetValue<string>());
         Assert.Null(calls[0]["_meta"]!["streaik/gateway"]!["file_reference"]);
         Assert.Equal([Responses, Cited, List, List + "&after=next%20page", Container + "/files/cfile_missing/content",
             Container + "/files/cfile_limited/content", Container + "/files/cfile_text/content", Container + "/files/cfile_image/content"],
             host.Requests.Select(x => x.Path));
+    }
+
+    [Theory]
+    [InlineData(Responses, false)]
+    [InlineData(Responses, true)]
+    [InlineData(Chat, true)]
+    public async Task Csv_download_preserves_the_text_resource_and_original_bytes(string route, bool stream)
+    {
+        var bytes = Encoding.UTF8.GetBytes(Csv);
+        var generated = Generated.Replace("report.pdf", "quarterly report.csv", StringComparison.Ordinal);
+        await using var host = await FixtureHost.StartAsync(request => request.Path switch
+        {
+            Responses => request.Stream ? FixtureHost.Sse(Terminal(generated)) : FixtureHost.Json(generated),
+            Cited => new(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) },
+            _ => Reply(request)
+        });
+        var prompt = route == Chat ? GatewayTests.Request(Chat, "openai/test", true) : Prompt();
+        if (route == Chat) prompt["providerMetadata"] = JsonNode.Parse("""{"openai":{"tools":[{"type":"code_interpreter","container":{"type":"auto"}}]}}""");
+        else prompt["stream"] = stream;
+        using var reply = await host.PostAsync(route, prompt.ToJsonString(), Key);
+        var body = await GatewayTests.Success(reply);
+        JsonNode result;
+        if (route == Chat)
+        {
+            var frames = Frames(body);
+            var call = Assert.Single(frames, frame => Is(frame, "tool-input-available") && (string?)frame["toolName"] == "download_file");
+            result = Assert.Single(frames, frame => Is(frame, "tool-output-available") && JsonNode.DeepEquals(frame["toolCallId"], call["toolCallId"]))["output"]!;
+        }
+        else
+        {
+            var output = stream ? Frames(body).Last()["response"]!["output"]! : JsonNode.Parse(body)!["output"]!;
+            result = ParseOutput(Assert.Single(output.AsArray(), item => item is not null && Is(item, "mcp_call"))!);
+        }
+        var content = result["content"]!.AsArray();
+        Assert.Equal(2, content.Count);
+        var text = content[0]!["resource"]!;
+        var blob = content[1]!["resource"]!;
+        Assert.Equal(Csv, (string?)text["text"]);
+        Assert.Null(text["blob"]);
+        Assert.Null(blob["text"]);
+        Assert.Equal(bytes, Convert.FromBase64String((string)blob["blob"]!));
+        Assert.Equal("text/csv", (string?)text["mimeType"]);
+        Assert.True(JsonNode.DeepEquals(text["mimeType"], blob["mimeType"]));
+        Assert.True(JsonNode.DeepEquals(text["uri"], blob["uri"]));
+        Assert.Equal("quarterly report.csv", (string?)result["structuredContent"]!["filename"]);
+        Assert.Single(host.Requests, request => request.Path == Cited);
     }
 
     [Fact]

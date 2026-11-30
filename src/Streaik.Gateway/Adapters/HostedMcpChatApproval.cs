@@ -130,7 +130,7 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
     private static Result Project(Call proposal, JsonElement input, bool approved, JsonElement output)
     {
         var arguments = input.GetRawText();
-        var text = output.ValueKind == JsonValueKind.String ? output.GetString()! : output.GetRawText();
+        var text = ModelToolOutput.Text(output);
         if (proposal.Kind == "local")
             return new([new ResponseFunctionCallItem { Name = HostedToolTurn.McpFunctionName("streaik_", proposal.Server, proposal.Name),
                             CallId = proposal.CallId, Arguments = arguments },

@@ -169,7 +169,7 @@ internal static class GatewayHostedTools
                     output = execution.Output;
                 }
                 history.Add(new ResponseFunctionCallItem { CallId = proof.CallId!, Name = proof.Function!, Arguments = arguments });
-                history.Add(Output(proof.CallId!, output is { } value ? value.GetRawText() : denied));
+                history.Add(Output(proof.CallId!, output is { } value ? ModelToolOutput.Text(value) : denied));
                 completed.Add(nativeApprovals!.Complete(new ResponseMcpCallItem { ServerLabel = proof.Server, Name = proof.Name,
                     ApprovalRequestId = item.Id, Arguments = arguments, Status = decision.Approve ? "completed" : "failed",
                     Output = output is { } resultValue ? JsonSerializer.SerializeToElement(resultValue.GetRawText()) : null,
@@ -217,7 +217,7 @@ internal static class GatewayHostedTools
                 }
                 if (outcome is McpCallOutcome.Completed done)
                 {
-                    history.Add(Output(function.CallId, done.Output.GetRawText()));
+                    history.Add(Output(function.CallId, ModelToolOutput.Text(done.Output)));
                     continue;
                 }
                 if (outcome is not McpCallOutcome.ApprovalRequired { Approval: var approval })

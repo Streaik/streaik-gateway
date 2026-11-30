@@ -900,6 +900,14 @@ public sealed class HostedToolTests
     [InlineData(false, false)]
     public async Task Hosted_API_Chat_resumes_across_instances_and_replays_results_without_execution(bool approve, bool signed)
     {
+        const string pairedBytes = "YSxiDQoxLDI=";
+        const string onlyBytes = "AQIDBA==";
+        const string resources = """
+            {"content":[{"type":"text","text":"Found"},
+              {"type":"resource","resource":{"uri":"fixture://report.csv","mimeType":"text/csv","text":"a,b\r\n1,2"}},
+              {"type":"resource","resource":{"uri":"fixture://report.csv","mimeType":"text/csv","blob":"YSxiDQoxLDI="}},
+              {"type":"resource","resource":{"uri":"fixture://only.bin","mimeType":"application/octet-stream","blob":"AQIDBA=="}}]}
+            """;
         var invoked = 0;
         var authorized = true;
         Task<FixtureHost> Start() => FixtureHost.StartAsync(request =>
@@ -915,7 +923,7 @@ public sealed class HostedToolTests
             if (signed) services.AddSingleton(new Streaik.Vercel.Security.ToolApprovalSigner("local-test-signing-key"));
             services.AddSingleton(new HostedToolAccess((label, url, _, _) => ValueTask.FromResult(
                 authorized && label == "inventory" && url == Endpoint ? new McpEndpointAccess { ToolNames = new HashSet<string> { "lookup" } } : null),
-                CreateMcpHandler: _ => new McpFixture(() => invoked++)));
+                CreateMcpHandler: _ => new McpFixture(() => invoked++, toolResult: resources)));
         });
         await using var host = await Start();
         await using var resumeHost = await Start();
@@ -964,7 +972,14 @@ public sealed class HostedToolTests
         var completed = await GatewayTests.Success(resumed);
         var input = resumeHost.Requests.Last().Body!["input"]!.AsArray();
         var forwarded = Assert.Single(input, item => (string?)item?["type"] == "function_call_output")!;
-        if (approve) Assert.Contains("Found", (string?)forwarded["output"]);
+        if (approve)
+        {
+            var modelOutput = (string)forwarded["output"]!;
+            Assert.Contains("Found", modelOutput);
+            Assert.Contains(onlyBytes, modelOutput);
+            Assert.DoesNotContain(pairedBytes, modelOutput);
+            Assert.Contains(pairedBytes, completed);
+        }
         else Assert.Equal("The user declined to run the MCP tool.", (string?)forwarded["output"]);
         Assert.DoesNotContain("client-selected result", input.ToJsonString());
         Assert.Equal(approve ? 1 : 0, invoked);
@@ -978,6 +993,7 @@ public sealed class HostedToolTests
         using var next = await host.PostAsync("/api/chat", request.ToJsonString(), Key);
         await GatewayTests.Success(next);
         Assert.Contains(host.Requests.Last().Body!["input"]!.AsArray(), item => (string?)item?["type"] == "function_call_output");
+        Assert.DoesNotContain(pairedBytes, host.Requests.Last().Body!.ToJsonString());
         Assert.Equal(approve ? 1 : 0, invoked);
     }
 
@@ -1106,7 +1122,8 @@ public sealed class HostedToolTests
 
     private static string Result(object item) => JsonSerializer.Serialize(new { id = "resp_test", @object = "response", model = "test", status = "completed", output = new[] { item } });
 
-    internal sealed class McpFixture(Action invoked, Func<CancellationToken, Task>? beforeResult = null, Action<HttpRequestMessage>? observe = null) : HttpMessageHandler
+    internal sealed class McpFixture(Action invoked, Func<CancellationToken, Task>? beforeResult = null, Action<HttpRequestMessage>? observe = null,
+        string? toolResult = null) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -1121,7 +1138,7 @@ public sealed class HostedToolTests
             {
                 "initialize" => """{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"fixture","version":"1"}}""",
                 "tools/list" => """{"tools":[{"name":"lookup","inputSchema":{"type":"object"}}]}""",
-                "tools/call" => """{"content":[{"type":"text","text":"Found"}]}""",
+                "tools/call" => toolResult ?? """{"content":[{"type":"text","text":"Found"}]}""",
                 _ => throw new InvalidOperationException("Unexpected MCP request.")
             };
             if (method == "tools/call")

@@ -354,7 +354,7 @@ internal static partial class VercelAdapter
     private static JsonElement ToolInput(object? value) => value as JsonElement? ?? JsonSerializer.SerializeToElement(value ?? new { }, Web);
     private static string ToolOutput(object? value) => value switch
     {
-        string text => text, JsonElement { ValueKind: JsonValueKind.String } text => text.GetString()!, _ => JsonSerializer.Serialize(value, Web)
+        string text => text, JsonElement element => ModelToolOutput.Text(element), _ => JsonSerializer.Serialize(value, Web)
     };
 
     private static string ToolName(ToolInvocationPart part) => part.ToolName

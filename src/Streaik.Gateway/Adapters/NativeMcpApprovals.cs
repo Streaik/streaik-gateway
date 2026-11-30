@@ -108,7 +108,8 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
             catch (ContractException) { throw Invalid(); }
             if (receipt.Model != call.NativeModel || receipt.ItemHash != ItemHash(mcp)) throw Invalid();
             restored.Add(new ResponseFunctionCallItem { CallId = receipt.CallId, Name = receipt.Function, Arguments = mcp.Arguments! });
-            restored.Add(new ResponseFunctionCallOutputItem { CallId = receipt.CallId, Output = Text(mcp.Output) ?? Text(mcp.Error) ?? "" });
+            restored.Add(new ResponseFunctionCallOutputItem { CallId = receipt.CallId,
+                Output = Text(mcp.Output) is { } output ? ModelToolOutput.Serialized(output) : Text(mcp.Error) ?? "" });
         }
         return new ResponseInput(restored);
     }

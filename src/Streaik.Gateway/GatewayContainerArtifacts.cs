@@ -174,7 +174,7 @@ internal static class GatewayContainerArtifacts
                 metadata["file_reference"] = new GatewayReferences(call, FilePurpose).Protect(file);
             var result = new CallToolResult
             {
-                Content = [Content(bytes, media, uri)],
+                Content = Content(bytes, media, uri),
                 StructuredContent = JsonSerializer.SerializeToElement(new
                 {
                     container_id = file.ContainerId, file_id = file.FileId, filename = file.Filename, media_type = media, uri, bytes = bytes.Length
@@ -216,16 +216,20 @@ internal static class GatewayContainerArtifacts
         return output.ToArray();
     }
 
-    private static ContentBlock Content(byte[] bytes, string media, string uri)
+    private static IList<ContentBlock> Content(byte[] bytes, string media, string uri)
     {
-        if (InlineImage(media)) return ImageContentBlock.FromBytes(bytes, media);
+        if (InlineImage(media)) return [ImageContentBlock.FromBytes(bytes, media)];
+        var blob = new EmbeddedResourceBlock { Resource = BlobResourceContents.FromBytes(bytes, uri, media) };
         if (media.StartsWith("text/", StringComparison.Ordinal) || media is "application/json" or "application/xml"
             || media.EndsWith("+json", StringComparison.Ordinal) || media.EndsWith("+xml", StringComparison.Ordinal))
         {
-            try { return new EmbeddedResourceBlock { Resource = new TextResourceContents { Uri = uri, MimeType = media, Text = Utf8.GetString(bytes) } }; }
+            try
+            {
+                return [new EmbeddedResourceBlock { Resource = new TextResourceContents { Uri = uri, MimeType = media, Text = Utf8.GetString(bytes) } }, blob];
+            }
             catch (DecoderFallbackException) { /* Keep non-UTF-8 text lossless as a blob. */ }
         }
-        return new EmbeddedResourceBlock { Resource = BlobResourceContents.FromBytes(bytes, uri, media) };
+        return [blob];
     }
 
     private static IEnumerable<string> CompletedContainers(IEnumerable<ResponseInputItem> items) => items.OfType<ResponseCodeInterpreterCallItem>()
