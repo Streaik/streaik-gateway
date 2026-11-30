@@ -95,6 +95,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddChatQT().AddPredictionGuard().AddGradium()
     .AddDarkbloom().AddAICredits().AddDataForSEO()
     .AddDeepbricks().AddRegoloAI().AddHedra()
+    .AddAionLabs().AddHyperbolic().AddAIBadgr()
     .AddMammouth().AddRespeecher().AddLTX()
     .AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();

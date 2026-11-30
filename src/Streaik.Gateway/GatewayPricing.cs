@@ -61,11 +61,11 @@ internal static partial class GatewayPricing
         if (uncached < 0 || output < 0 || read < 0 || write < 0 || uncached + output + read + write == 0) return null;
 
         var rates = (upstreamModel is null ? null : Rates(call.ProviderId, upstreamModel)) ?? Rates(call.ProviderId, call.NativeModel);
-        if (rates is null && call.ProviderId == "arceeai" && call.Get<IModelListingProvider>() is { } listing)
+        if (rates is null && call.ProviderId is ("arceeai" or "aionlabs" or "hyperbolic") && call.Get<IModelListingProvider>() is { } listing)
         {
-            // Arcee exposes its rates via model discovery rather than the static catalog.
+            // These providers publish rates via model discovery rather than the static catalog.
             ModelPricing? fallback = null;
-            const string prefix = "arceeai/";
+            var prefix = call.ProviderId + "/";
             var upstreamId = upstreamModel?.StartsWith(prefix, StringComparison.Ordinal) == true ? upstreamModel[prefix.Length..] : upstreamModel;
             using var lookup = CancellationTokenSource.CreateLinkedTokenSource(call.Ct);
             lookup.CancelAfter(TimeSpan.FromSeconds(3));

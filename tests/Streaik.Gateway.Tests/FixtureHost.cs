@@ -65,7 +65,8 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool askArcAgnesSoniox = false, bool anyRouterAetherRunway = false, bool ambientAllTokenCirrascale = false, bool mistral = false,
         bool waferSpeechactorsVanceAI = false, bool askCodiReplicateYourVoic = false, bool cailosNvidiaJSON2Video = false,
         bool braveHumeAicc = false, bool chatQTGuardGradium = false, bool darkbloomAICreditsDataForSEO = false,
-        bool deepbricksRegoloHedra = false, bool mammouthRespeecherLtx = false, bool clodViduVoiceAI = false)
+        bool deepbricksRegoloHedra = false, bool mammouthRespeecherLtx = false, bool clodViduVoiceAI = false,
+        bool aionLabsHyperbolicAIBadgr = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -120,6 +121,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (chatQTGuardGradium) builder.Services.AddChatQT().AddPredictionGuard().AddGradium();
         if (darkbloomAICreditsDataForSEO) builder.Services.AddDarkbloom().AddAICredits().AddDataForSEO();
         if (deepbricksRegoloHedra) builder.Services.AddDeepbricks().AddRegoloAI().AddHedra();
+        if (aionLabsHyperbolicAIBadgr) builder.Services.AddAionLabs().AddHyperbolic().AddAIBadgr();
         if (mammouthRespeecherLtx) builder.Services.AddMammouth().AddRespeecher().AddLTX();
         if (clodViduVoiceAI) builder.Services.AddClod().AddVidu().AddVoiceAI();
         if (authorization is null) builder.Services.AddStreaikHeaderAuth();
@@ -172,6 +174,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (chatQTGuardGradium) ids.AddRange(["chatqt", "predictionguard", "gradium"]);
         if (darkbloomAICreditsDataForSEO) ids.AddRange(["darkbloom", "aicredits", "aicredits-delivery", "dataforseo"]);
         if (deepbricksRegoloHedra) ids.AddRange(["deepbricks", "regoloai", "hedra", "hedra-assets"]);
+        if (aionLabsHyperbolicAIBadgr) ids.AddRange(["aionlabs", "hyperbolic", "aibadgr"]);
         if (mammouthRespeecherLtx) ids.AddRange(["mammouth", "respeecher", "ltx", "ltx-delivery"]);
         if (clodViduVoiceAI) ids.AddRange(["clod", "vidu", "vidu-assets", "voiceai"]);
         foreach (var id in ids)
