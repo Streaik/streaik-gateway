@@ -73,7 +73,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool deepbricksRegoloHedra = false, bool mammouthRespeecherLtx = false, bool clodViduVoiceAI = false,
         bool aionLabsHyperbolicAIBadgr = false, bool apiPieCanRouterClaudible = false, bool embyAIAIsaDepaza = false, bool apiYiChainGptAbacusAI = false,
         bool apiPodBytePlusSmallestAI = false, bool docketRouterQuiverVerbatik = false, bool apiPassEntrimAlphaNeural = false,
-        bool edgeeEagmBytez = false, bool brainiallIonosNarakeet = false)
+        bool edgeeEagmBytez = false, bool brainiallIonosNarakeet = false, bool aiApiWorldCaseDevCometApi = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -139,6 +139,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (apiPassEntrimAlphaNeural) builder.Services.AddAPIPASS().AddEntrim().AddAlphaNeural();
         if (edgeeEagmBytez) builder.Services.AddEdgee().AddEAGM().AddBytez();
         if (brainiallIonosNarakeet) builder.Services.AddBrainiall().AddIONOS().AddNarakeet();
+        if (aiApiWorldCaseDevCometApi) builder.Services.AddAiApiWorld().AddCaseDev().AddCometAPI();
         if (authorization is null) builder.Services.AddStreaikHeaderAuth();
         var ids = new List<string> { "openai", "anthropic" };
         if (apiYiChainGptAbacusAI) ids.AddRange(["apiyi", "chaingpt", "abacusai", "abacusai-assets"]);
@@ -147,6 +148,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (apiPassEntrimAlphaNeural) ids.AddRange(["apipass", "entrim", "alphaneural", "alphaneural-assets"]);
         if (edgeeEagmBytez) ids.AddRange(["edgee", "eagm", "bytez", "bytez-assets"]);
         if (brainiallIonosNarakeet) ids.AddRange(["brainiall", "ionos", "ionos-media-delivery", "narakeet", "narakeet-media-delivery"]);
+        if (aiApiWorldCaseDevCometApi) ids.AddRange(["aiapiworld", "casedev", "casedev-storage", "cometapi"]);
         if (media) ids.AddRange(["deepgram", "imagerouter"]);
         if (media || decisions) ids.Add("openrouter");
         if (decisions) ids.Add("fireworks");

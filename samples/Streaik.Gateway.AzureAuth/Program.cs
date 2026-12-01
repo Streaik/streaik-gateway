@@ -110,6 +110,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAPIPASS().AddEntrim().AddAlphaNeural()
     .AddEdgee().AddEAGM().AddBytez()
     .AddBrainiall().AddIONOS().AddNarakeet()
+    .AddAiApiWorld().AddCaseDev().AddCometAPI()
     .AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 await VaultProviderKeys.LoadAsync(builder);

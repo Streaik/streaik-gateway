@@ -31,7 +31,7 @@ internal static partial class VercelAdapter
         var mistralChat = call.ProviderId == "mistral";
         // API Chat keeps the same inference dialect for ordinary and gateway-hosted turns,
         // independently of which protocols the provider exposes on native ingress routes.
-        var useChatCompletions = call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai";
+        var useChatCompletions = call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi";
         var replayChatReasoning = call.ProviderId is "deepseek" or "together";
         var nativeResponses = !useChatCompletions && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
         var multiAgent = nativeResponses && OpenAIMultiAgent(call, request);
