@@ -45,6 +45,7 @@ public sealed class ProviderExpansionTests
             {
                 Assert.Equal("POST", request.Method);
                 Assert.Equal("A windmill", (string?)(google ? request.Body!["instances"]![0]!["prompt"] : request.Body!["prompt"]));
+                if (google) Assert.Equal("720p", (string?)request.Body!["parameters"]!["resolution"]);
                 return FixtureHost.Json(google ? """{"name":"models/veo-3.1-generate-preview/operations/video_1"}""" : """{"id":"video_1"}""");
             }
             if (request.Path == poll)
@@ -58,7 +59,9 @@ public sealed class ProviderExpansionTests
             return Binary("video/mp4");
         }, configure: services => services.AddStreaikReferences(), media: !google, liveProviders: google);
         var key = ($"x-{provider}-key", "fixture");
-        using var created = await host.PostAsync("/api/videos", $$"""{"model":"{{model}}","prompt":"A windmill"}""", key);
+        using var created = await host.PostAsync("/api/videos", google
+            ? $$"""{"model":"{{model}}","prompt":"A windmill","resolution":"1280x720"}"""
+            : $$"""{"model":"{{model}}","prompt":"A windmill"}""", key);
         var operation = (string)JsonNode.Parse(await GatewayTests.Success(created))!["operation"]!;
         Assert.StartsWith(provider + "/", operation);
         using var pending = await host.GetAsync($"/api/videos/{operation}", key);
