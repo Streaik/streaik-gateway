@@ -336,6 +336,8 @@ internal static partial class VercelAdapter
     {
         if (request.ProviderMetadata?.TryGetValue(call.ProviderId, out var options) != true) return null;
         if (options.ValueKind != JsonValueKind.Object) throw new ContractException("Provider-specific chat options must be an object.");
+        // This lookup can run before the protocol options have been used to serialize a request.
+        json.MakeReadOnly(populateMissingResolver: true);
         var contract = json.GetTypeInfo(typeof(T)).Properties.ToDictionary(property => property.Name, StringComparer.OrdinalIgnoreCase);
         var extensions = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         foreach (var property in options.EnumerateObject())
