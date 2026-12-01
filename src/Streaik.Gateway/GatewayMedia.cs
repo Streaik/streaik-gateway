@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Streaik.OpenAI.Model.Providers.OpenAI.Live;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
@@ -115,8 +116,8 @@ public static partial class StreaikGateway
             {
                 if (!completed && outbound.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                     call.ObserveUsage(usage, GatewayPricing.ImageEventCost(call, usage, type == "image_edit.completed"));
-                if (call.ProviderId != "aicredits") return;
-                // AICredits wraps a batch result as one completion event per image. Usage is for the batch.
+                if (call.ProviderId is not ("aicredits" or "aisa")) return;
+                // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }
         }
@@ -171,8 +172,10 @@ public static partial class StreaikGateway
         if (request.N is { } n) body["n"] = n;
         // Segmind's native fields take precedence over the Vercel convenience defaults.
         var clarifai = call.ProviderId == "clarifai";
-        if (!clarifai && request.AspectRatio is not null && (call.ProviderId != "segmind" || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
-        if (!clarifai && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
+        var aisa = call.ProviderId == "aisa";
+        if (aisa && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("AIsa image editing requires at least one image.");
+        if (!clarifai && !aisa && request.AspectRatio is not null && (call.ProviderId != "segmind" || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
+        if (!clarifai && !aisa && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
         OpenAIImagesResponse result;
         if (files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null))
         {
@@ -187,10 +190,16 @@ public static partial class StreaikGateway
             if (clarifai || call.ProviderId == "openai" && call.NativeModel is "dall-e-2" or "dall-e-3") generation.ResponseFormat = "b64_json";
             result = await provider.GenerateImageAsync(generation, call.Headers, call.Ct);
         }
+        if (aisa)
+        {
+            using var delivery = context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient(AIsaProvider.AssetClient);
+            await AIsaProvider.InlineImagesAsync(delivery, result, call.Ct);
+        }
         var providerWarnings = result.AdditionalProperties?.GetValueOrDefault("warnings") is { ValueKind: JsonValueKind.Array } warnings
             ? warnings.EnumerateArray().Select(static item => (object)item).ToList() : [];
-        if (clarifai && request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });
-        if (clarifai && !string.IsNullOrWhiteSpace(request.AspectRatio)) providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
+        if ((clarifai || aisa) && request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });
+        if ((clarifai || aisa && string.IsNullOrWhiteSpace(request.Size)) && !string.IsNullOrWhiteSpace(request.AspectRatio))
+            providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
         if (call.ProviderId == "aether")
         {
             if (files is { Length: > 0 }) providerWarnings.Add(new { type = "unsupported", feature = "files" });

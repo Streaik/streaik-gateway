@@ -69,7 +69,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool waferSpeechactorsVanceAI = false, bool askCodiReplicateYourVoic = false, bool cailosNvidiaJSON2Video = false,
         bool braveHumeAicc = false, bool chatQTGuardGradium = false, bool darkbloomAICreditsDataForSEO = false,
         bool deepbricksRegoloHedra = false, bool mammouthRespeecherLtx = false, bool clodViduVoiceAI = false,
-        bool aionLabsHyperbolicAIBadgr = false, bool apiPieCanRouterClaudible = false)
+        bool aionLabsHyperbolicAIBadgr = false, bool apiPieCanRouterClaudible = false, bool embyAIAIsaDepaza = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -128,6 +128,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (mammouthRespeecherLtx) builder.Services.AddMammouth().AddRespeecher().AddLTX();
         if (clodViduVoiceAI) builder.Services.AddClod().AddVidu().AddVoiceAI();
         if (apiPieCanRouterClaudible) builder.Services.AddAPIpie().AddCanRouter().AddClaudible();
+        if (embyAIAIsaDepaza) builder.Services.AddEmbyAI().AddAIsa().AddDepaza();
         if (authorization is null) builder.Services.AddStreaikHeaderAuth();
         var ids = new List<string> { "openai", "anthropic" };
         if (media) ids.AddRange(["deepgram", "imagerouter"]);
@@ -182,6 +183,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (mammouthRespeecherLtx) ids.AddRange(["mammouth", "respeecher", "ltx", "ltx-delivery"]);
         if (clodViduVoiceAI) ids.AddRange(["clod", "vidu", "vidu-assets", "voiceai"]);
         if (apiPieCanRouterClaudible) ids.AddRange(["apipie", "apipie-media", "canrouter", "canrouter-media", "claudible"]);
+        if (embyAIAIsaDepaza) ids.AddRange(["embyai", "aisa", "aisa-assets", "depaza"]);
         foreach (var id in ids)
             builder.Services.AddHttpClient(id).ConfigurePrimaryHttpMessageHandler(
                 () => new Handler(requests, upstream ?? Reply));

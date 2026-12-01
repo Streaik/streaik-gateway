@@ -177,7 +177,7 @@ public static partial class StreaikGateway
         if (stream && format is not ("" or "json")) throw new ContractException("Streaming transcription requires JSON response format.");
         var options = form.Where(k => k.Key is not ("model" or "file" or "language" or "response_format" or "stream"))
             .ToDictionary(k => k.Key, k => JsonSerializer.SerializeToElement(k.Value.ToString()));
-        if (call.ProviderId is "soniox" or "aether")
+        if (call.ProviderId is "soniox" or "aether" or "depaza")
         {
             // Multipart uses text fields. Decode the structured native options without changing other providers' handling.
             foreach (var key in options.Keys.ToArray())
