@@ -74,7 +74,8 @@ internal static partial class ManagedAgents
             var reference = references.Read<SessionReference>(handle, historical: true);
             if (reference.Model != call.NativeModel || reference.Workspace != workspace || !AnthropicProvider.IsManagedAgentId(reference.Id, "sesn_"))
                 throw new ContractException("The Anthropic session reference does not match this model or workspace.", 404);
-            return new Turn(call, provider, reference.Id, events, null);
+            var baselineCents = await ReadListCostCentsAsync(call, provider, reference.Id);
+            return new Turn(call, provider, reference.Id, events, null, baselineCents);
         }
         if (events.Any(e => Str(e, "type") != "user.message"))
             throw new ContractException("An existing Anthropic session reference is required to return a tool result or confirmation.");
@@ -112,8 +113,8 @@ internal static partial class ManagedAgents
         if (!AnthropicProvider.IsManagedAgentId(id, "sesn_")) throw new JsonException("Anthropic did not return a session ID.");
         var referenceValue = references.Protect(new SessionReference(id!, call.NativeModel, workspace), historical: true);
         var activity = new ProviderTool("managed_" + id, SessionTool, Json(new { agent, environment_id = environment }),
-            Json(new { session_id = id, agent_id = agent, environment_id = environment, session_reference = referenceValue, session }), null);
-        return new Turn(call, provider, id!, events, activity);
+            Json(new { session_id = id, agent_id = agent, environment_id = environment, session_reference = referenceValue, session = WithoutListCost(session) }), null);
+        return new Turn(call, provider, id!, events, activity, baselineCents: 0m);
     }
 
     private static string? FindSession(Protocol protocol, JsonElement[] history)

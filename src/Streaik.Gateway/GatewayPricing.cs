@@ -116,7 +116,7 @@ internal static partial class GatewayPricing
         => extras?.TryGetValue("metadata", out var metadata) == true && metadata.ValueKind == JsonValueKind.Object
             ? metadata.Deserialize<Dictionary<string, JsonElement>>() : null;
 
-    private static decimal? Amount(JsonElement value) => value.ValueKind switch
+    internal static decimal? Amount(JsonElement value) => value.ValueKind switch
     {
         JsonValueKind.Number when value.TryGetDecimal(out var number) && number >= 0 => number,
         JsonValueKind.String when decimal.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number)

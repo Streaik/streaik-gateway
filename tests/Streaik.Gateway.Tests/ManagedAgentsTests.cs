@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Streaik.Gateway.Tests;
@@ -7,7 +8,8 @@ namespace Streaik.Gateway.Tests;
 public class ManagedAgentsTests
 {
     private const string Model = "anthropic/agent/agent_test/env_main";
-    private const string Session = "/v1/sessions/sesn_test/events";
+    private const string SessionResource = "/v1/sessions/sesn_test";
+    private const string Session = SessionResource + "/events";
     private const string Item = "streaik_anthropic_tool";
     private const string Options = "streaik_anthropic_managed_agents";
     private const string Tools = "streaik_anthropic_tools";
@@ -61,7 +63,7 @@ public class ManagedAgentsTests
     [InlineData("/v1/responses", true)]
     public async Task SessionToolAndCustomToolRoundTripWithoutResendingHistory(string route, bool stream)
     {
-        var fixture = new ManagedFixture();
+        var fixture = new ManagedFixture(pricing: true);
         await using var host = await StartAsync(fixture);
         var first = Request(route, stream, [User(route, "first")]);
         first["tools"] = ClientTools(route);
@@ -69,6 +71,9 @@ public class ManagedAgentsTests
         var activity = FindHandoff(route, stream, firstParts);
         Assert.Equal("sesn_test", (string?)activity["output"]!["session_id"]);
         Assert.Equal("passthrough", (string?)activity["output"]!["session"]!["metadata"]!["arbitrary"]);
+        Assert.Equal(0, (int?)activity["output"]!["session"]!["usage"]!["input_tokens"]);
+        AssertCost(route, stream, firstParts, 0.125m); // The final snapshot wins over the older streamed total.
+        Assert.Equal(400, (int?)FinishMetadata(route, stream, firstParts)["anthropic"]!["session_usage"]!["usage"]!["input_tokens"]);
         Assert.Contains(firstParts, p => p.ToJsonString().Contains("sevt_client"));
         Assert.Contains(firstParts, p => p.ToJsonString().Contains("tool-calls") || p.ToJsonString().Contains("tool_calls")
             || p.ToJsonString().Contains("tool_use") || p.ToJsonString().Contains("function_call"));
@@ -76,7 +81,9 @@ public class ManagedAgentsTests
         var next = await PostAsync(host, route, custom, stream);
         Assert.Contains(next, p => p.ToJsonString().Contains("continuation works"));
         Assert.DoesNotContain(next, p => p.ToJsonString().Contains(SessionTool));
-        await PostAsync(host, route, Request(route, stream, [User(route, "first"), .. Replay(route, activity), User(route, "new prompt")]), stream);
+        AssertCost(route, stream, next, 0.0775m); // The snapshot GET fails; use (20.25 - 12.5) cents from the stream.
+        var resumed = await PostAsync(host, route, Request(route, stream, [User(route, "first"), .. Replay(route, activity), User(route, "new prompt")]), stream);
+        AssertCost(route, stream, resumed, null); // No reliable baseline; do not charge the streamed session total.
 
         var creation = Assert.Single(host.Requests, r => r.Path == "/v1/sessions");
         var tools = creation.Body!["agent"]!["tools"]!.AsArray();
@@ -95,6 +102,14 @@ public class ManagedAgentsTests
         Assert.Equal("result", (string?)toolResult["content"]![0]!["text"]);
         Assert.Equal("new prompt", (string?)Assert.Single(sent[2].Body!["events"]!.AsArray())!["content"]![0]!["text"]);
         Assert.All(host.Requests, r => Assert.Contains(r.Method, new[] { "GET", "POST" }));
+        Assert.Equal(new[] { "POST", "GET", "GET", "POST", "GET", "GET", "POST" },
+            host.Requests.Where(r => r.Path == SessionResource || r.Path == Session && r.Method == "POST").Select(r => r.Method));
+        Assert.All(host.Requests.Where(r => r.Path == SessionResource), r =>
+        {
+            Assert.Equal("fixture-key", r.Headers["x-api-key"]);
+            Assert.Equal("wrkspc_test", r.Headers["anthropic-workspace-id"]);
+            Assert.Equal("managed-agents-2026-04-01", r.Headers["anthropic-beta"]);
+        });
     }
 
     [Fact]
@@ -240,7 +255,30 @@ public class ManagedAgentsTests
         return stream ? text.Split('\n').Where(s => s.StartsWith("data: {")).Select(s => JsonNode.Parse(s[6..])!).ToArray() : [JsonNode.Parse(text)!];
     }
 
-    private sealed class ManagedFixture(bool recover = false, bool serverTool = false)
+    private static JsonNode FinishMetadata(string route, bool stream, JsonNode[] parts) => (route, stream) switch
+    {
+        ("/api/chat", _) => Assert.Single(parts, p => (string?)p["type"] == "finish")["messageMetadata"]!["providerMetadata"]!,
+        ("/v1/responses", true) => parts[^1]["response"]!["metadata"]!,
+        _ => parts[^1]["metadata"]!
+    };
+
+    private static void AssertCost(string route, bool stream, JsonNode[] parts, decimal? expected)
+    {
+        var gateway = FinishMetadata(route, stream, parts)["gateway"];
+        if (expected is { } amount)
+        {
+            var cost = gateway!["cost"]!;
+            Assert.Equal(JsonValueKind.Number, cost.GetValueKind());
+            Assert.Equal(amount, cost.GetValue<decimal>());
+            if (route != "/api/chat") Assert.Single(gateway.AsObject());
+        }
+        else Assert.Null(gateway?["cost"]);
+
+        Assert.DoesNotContain(parts, p => p.ToJsonString().Contains("\"list_cost\""));
+        Assert.DoesNotContain(parts, p => p.ToJsonString().Contains("\"currency\""));
+    }
+
+    private sealed class ManagedFixture(bool recover = false, bool serverTool = false, bool pricing = false)
     {
         private int runs;
         private const string Idle = """{"type":"session.status_idle","id":"idle","stop_reason":{"type":"end_turn"}}""";
@@ -249,7 +287,11 @@ public class ManagedAgentsTests
         public HttpResponseMessage Reply(FixtureHost.UpstreamRequest request) => request.Path switch
         {
             "/v1/agents/agent_test" => FixtureHost.Json("""{"id":"agent_test","version":3,"tools":[{"type":"agent_toolset_20260401","configs":[],"default_config":{"enabled":true,"permission_policy":{"type":"always_ask"}}}]}"""),
+            "/v1/sessions" when pricing => FixtureHost.Json("""{"id":"sesn_test","metadata":{"arbitrary":"passthrough"},"usage":{"input_tokens":0,"list_cost":{"currency":"USD","amount":0}}}"""),
             "/v1/sessions" => FixtureHost.Json("""{"id":"sesn_test","metadata":{"arbitrary":"passthrough"}}"""),
+            SessionResource when pricing && runs == 1 => FixtureHost.Json("""{"id":"sesn_test","usage":{"list_cost":{"currency":"USD","amount":"12.5"}}}"""),
+            SessionResource when pricing => FixtureHost.Json("{}", HttpStatusCode.ServiceUnavailable),
+            SessionResource => FixtureHost.Json("""{"id":"sesn_test"}"""),
             Session + "/stream" => Stream(Interlocked.Increment(ref runs)),
             Session when request.Method == "POST" => FixtureHost.Json($$"""{"data":[{"id":"input_{{runs}}"}]}"""),
             Session + "?order=asc&limit=100" when recover => FixtureHost.Json($$"""{"data":[{"type":"agent.message","id":"old","content":[{"type":"text","text":"old text"}]},{{Marker(1)}},{{Live}},{{Recovered}},{{Idle}}]}"""),
@@ -263,8 +305,14 @@ public class ManagedAgentsTests
                 """{"type":"session.status_idle","id":"waiting","stop_reason":{"type":"requires_action","event_ids":["sevt_read"]}}""")
             : round == 1 ? FixtureHost.Sse(Idle, Marker(round),
                 """{"type":"agent.custom_tool_use","id":"sevt_client","name":"look_up_order","input":{"number":123}}""",
+                SessionUsage(11m),
                 """{"type":"session.status_idle","id":"waiting","stop_reason":{"type":"requires_action","event_ids":["sevt_client"]}}""")
-            : FixtureHost.Sse(Idle, Marker(round), """{"type":"agent.message","id":"answer","content":[{"type":"text","text":"continuation works"}]}""", Idle);
+            : FixtureHost.Sse(Idle, Marker(round), """{"type":"agent.message","id":"answer","content":[{"type":"text","text":"continuation works"}]}""",
+                SessionUsage(round == 2 ? 20.25m : 50m), Idle);
+        private static string SessionUsage(decimal amount) => JsonSerializer.Serialize(new
+        {
+            type = "session.usage", id = "usage_total", usage = new { input_tokens = 400, list_cost = new { currency = "USD", amount } }
+        });
         private static string Marker(int n) => $$"""{"type":"user.message","id":"input_{{n}}"}""";
     }
 }

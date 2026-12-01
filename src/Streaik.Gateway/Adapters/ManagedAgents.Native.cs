@@ -198,7 +198,7 @@ internal static partial class ManagedAgents
                 else await ChatAsync(new { }, ChatStop, turn.Metadata, ChatUsage);
                 await GatewayCall.WriteFrameAsync(Http, "[DONE]", null, Call.Ct);
             }
-            Call.ObserveUsage(protocol == Protocol.Messages ? MessagesUsage() : protocol == Protocol.Chat ? ChatUsage : ResponsesUsage);
+            Call.ObserveUsage(protocol == Protocol.Messages ? MessagesUsage() : protocol == Protocol.Chat ? ChatUsage : ResponsesUsage, turn.Cost);
         }
 
         private object ChatCompletion()

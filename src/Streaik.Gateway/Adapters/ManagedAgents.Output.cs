@@ -8,7 +8,8 @@ internal static partial class ManagedAgents
 {
     private sealed record ProviderTool(string Id, string Name, JsonElement Input, JsonElement? Output, JsonElement? Event);
 
-    private sealed class Turn(GatewayCall call, AnthropicProvider provider, string id, List<JsonElement> events, ProviderTool? session)
+    private sealed class Turn(GatewayCall call, AnthropicProvider provider, string id, List<JsonElement> events, ProviderTool? session,
+        decimal? baselineCents)
     {
         public GatewayCall Call => call;
         public string Id { get; } = Guid.NewGuid().ToString("N");
@@ -16,7 +17,7 @@ internal static partial class ManagedAgents
         public ProviderTool? Session => session;
         public IEnumerable<JsonElement> PendingCustomTools => customTools.Where(t => PendingIds.Contains(Str(t, "id")!));
         public JsonElement? Terminal { get; private set; }
-        public JsonElement? SessionUsage { get; private set; }
+        public GatewayPrice? Cost { get; private set; }
         public long InputTokens { get; private set; }
         public long OutputTokens { get; private set; }
         public long CacheRead { get; private set; }
@@ -28,16 +29,19 @@ internal static partial class ManagedAgents
             ?? "The Anthropic agent did not complete this turn.";
         public HashSet<string> PendingIds { get; } = new(StringComparer.Ordinal);
         private readonly List<JsonElement> customTools = [];
+        private JsonElement? sessionUsage;
 
-        public object Metadata => new { anthropic = NativeMetadata };
-        public Dictionary<string, object?> NativeMetadata => new()
+        public Dictionary<string, JsonElement> Metadata => GatewayPricing.Attach(new Dictionary<string, JsonElement>
         {
-            ["session_id"] = id, ["terminal_event"] = Str(Terminal ?? default, "type") == "session.error"
-                ? new { type = "session.error", error = new { message = Error, type = Str(Get(Terminal!.Value, "error"), "type"),
-                    retry_status = Get(Get(Terminal.Value, "error"), "retry_status") is { ValueKind: JsonValueKind.Object } value ? (JsonElement?)value : null } }
-                : Terminal,
-            ["session_usage"] = SessionUsage
-        };
+            ["anthropic"] = Json(new Dictionary<string, object?>
+            {
+                ["session_id"] = id, ["terminal_event"] = Str(Terminal ?? default, "type") == "session.error"
+                    ? new { type = "session.error", error = new { message = Error, type = Str(Get(Terminal!.Value, "error"), "type"),
+                        retry_status = Get(Get(Terminal.Value, "error"), "retry_status") is { ValueKind: JsonValueKind.Object } value ? (JsonElement?)value : null } }
+                    : Terminal is { } terminal ? WithoutListCost(terminal) : (JsonElement?)null,
+                ["session_usage"] = sessionUsage is { } usage ? WithoutListCost(usage) : (JsonElement?)null
+            })
+        }, Cost)!;
 
         public async IAsyncEnumerable<JsonElement> ReadAsync()
         {
@@ -50,7 +54,7 @@ internal static partial class ManagedAgents
                         InputTokens += Number(usage, "input_tokens"); OutputTokens += Number(usage, "output_tokens");
                         CacheRead += Number(usage, "cache_read_input_tokens"); CacheWrite += Number(usage, "cache_creation_input_tokens");
                         break;
-                    case "session.usage": SessionUsage = item; break;
+                    case "session.usage": sessionUsage = item; break;
                     case "agent.custom_tool_use" when AnthropicId(Str(item, "id")) && AnthropicId(Str(item, "name")):
                         customTools.Add(item);
                         break;
@@ -65,6 +69,11 @@ internal static partial class ManagedAgents
                 }
                 yield return item;
             }
+
+            // Anthropic's all-in list cost is cumulative, so only bill the change from the request's baseline.
+            if (baselineCents is { } baseline &&
+                (await ReadListCostCentsAsync(call, provider, id) ?? ListCostCents(sessionUsage ?? default)) is { } finalCents)
+                Cost = new GatewayPrice(Math.Max(0m, finalCents - baseline) / 100m);
         }
     }
 
