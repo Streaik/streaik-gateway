@@ -40,16 +40,25 @@ jobs:
         with:
           repository: Streaik/streaik-openai
           path: streaik-openai
+          
       - name: Checkout Chat Completions
         uses: actions/checkout@v4
         with:
           repository: Streaik/streaik-chat-completions
           path: streaik-chat-completions
+
       - name: Checkout Responses
         uses: actions/checkout@v4
         with:
           repository: Streaik/streaik-responses
           path: streaik-responses
+
+      - name: Checkout Agents
+        uses: actions/checkout@v4
+        with:
+          repository: Streaik/streaik-agents
+          path: streaik-agents
+
       - name: Checkout Messages
         uses: actions/checkout@v4
         with:
