@@ -30,6 +30,7 @@ public static partial class StreaikGateway
             || call.ProviderId == "vidu" && ViduVideoModels.Value.Contains(call.Model)
             || call.ProviderId == "aicc" && AICCProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "ltx" && LTXProvider.IsVideoModel(call.NativeModel)
+            || call.ProviderId == "byteplus" && BytePlusProvider.IsVideoModel(call.NativeModel)
             ? call.Get<IVideoProvider>() : null;
 
     private static Task VideoViaVercelAsync(GatewayCall call, ChatRequest request, IVideoProvider provider)

@@ -27,9 +27,9 @@ internal static partial class GatewayPricing
             ? new ModelPricing { Input = rates.Input, Output = 0 } : rates;
     }
 
-    private static JsonObject? RateCard(string provider, string model)
+    private static JsonObject? RateCard(string provider, string model, string? variant = null)
     {
-        var data = Catalog.GetOrAdd(provider, id => ProviderCatalog.ReadPricing(id) ?? new());
+        var data = Catalog.GetOrAdd(variant is null ? provider : $"{provider}/{variant}", id => ProviderCatalog.ReadPricing(id) ?? new());
         var qualified = model.StartsWith(provider + "/", StringComparison.Ordinal) ? model : $"{provider}/{model}";
         return (data[qualified] as JsonObject)?["pricing"] as JsonObject;
     }
@@ -60,7 +60,7 @@ internal static partial class GatewayPricing
         var uncached = input - (counts.IncludesCache ? (long)read + write : 0);
         if (uncached < 0 || output < 0 || read < 0 || write < 0 || uncached + output + read + write == 0) return null;
 
-        var rates = (upstreamModel is null ? null : Rates(call.ProviderId, upstreamModel)) ?? Rates(call.ProviderId, call.NativeModel);
+        var rates = (upstreamModel is null ? null : TurnRates(upstreamModel)) ?? TurnRates(call.NativeModel);
         if (rates is null && call.ProviderId is ("arceeai" or "aionlabs" or "hyperbolic") && call.Get<IModelListingProvider>() is { } listing)
         {
             // These providers publish rates via model discovery rather than the static catalog.
@@ -86,6 +86,15 @@ internal static partial class GatewayPricing
         if (rates is null || (read > 0 && rates.InputCacheRead is null) || (write > 0 && rates.InputCacheWrite is null)) return null;
         return new GatewayPrice(uncached * rates.Input + output * rates.Output
             + read * (rates.InputCacheRead ?? 0) + write * (rates.InputCacheWrite ?? 0));
+
+        ModelPricing? TurnRates(string model)
+        {
+            var standard = Rates(call.ProviderId, model);
+            if (call.ProviderId != "byteplus") return standard;
+            var threshold = model is "deepseek-v3-2-251201" or "byteplus/deepseek-v3-2-251201" ? 32_000 : 128_000;
+            return input > threshold && RateCard(call.ProviderId, model, "long_context") is { } variant
+                ? variant.Deserialize<ModelPricing>(Json) ?? standard : standard;
+        }
     }
 
     public static GatewayPrice? Reported(string provider, object? usage)
