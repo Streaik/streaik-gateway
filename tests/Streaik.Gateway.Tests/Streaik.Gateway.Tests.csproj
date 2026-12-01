@@ -8,6 +8,7 @@
     <Using Include="Xunit" />
     <ProjectReference Include="../../src/Streaik.Gateway/Streaik.Gateway.csproj" />
     <ProjectReference Include="../../samples/Streaik.Gateway.AzureAuth/Streaik.Gateway.AzureAuth.csproj" />
+    <ProjectReference Include="../../../streaik-agents/src/Streaik.Agents.Json/Streaik.Agents.Json.csproj" />
     <!-- Link the transformers without copying the Scalar sample's appsettings into the AzureAuth test output. -->
     <Compile Include="../../samples/Streaik.Gateway.Sample/GatewayOpenApi.cs" Link="GatewayOpenApi.cs" />
     <Compile Include="../../samples/Streaik.Gateway.Sample/GatewayCapabilityOpenApi.cs" Link="GatewayCapabilityOpenApi.cs" />
