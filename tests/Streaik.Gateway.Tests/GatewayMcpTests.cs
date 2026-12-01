@@ -3,12 +3,54 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.HttpOverrides;
 using Streaik.Mcp.Hosting;
 
 namespace Streaik.Gateway.Tests;
 
 public class GatewayMcpTests
 {
+    [Fact]
+    public async Task Discovery_uses_the_public_authority_and_path_base_of_each_request()
+    {
+        await using var host = await FixtureHost.StartAsync(configureHost: builder =>
+            builder.Services.AddStreaikGatewayMcp(builder.Configuration, headerAuth: true), configureApp: app =>
+        {
+            // Model a local trusted ingress that preserves the public Host and forwards the HTTPS scheme.
+            app.UseForwardedHeaders(new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedProto });
+            app.UsePathBase("/prefix");
+            app.UseRouting();
+            app.UseCors();
+            app.MapStreaikGatewayMcp();
+        });
+
+        foreach (var (authority, dnsNamespace) in new[] { ("ai.streaik.net", "net.streaik.ai"), ("gateway.example.test:8443", "test.example.gateway-8443") })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/prefix/v0.1/servers");
+            request.Headers.Host = authority;
+            request.Headers.Add("X-Forwarded-Proto", "https");
+            using var response = await host.Client.SendAsync(request);
+            var discovery = await ReadAsync(response);
+            Assert.True(response.Headers.CacheControl!.NoStore);
+            var servers = discovery["servers"]!.AsArray();
+            Assert.Equal(4, servers.Count);
+            Assert.Equal(servers.Count, discovery["metadata"]!["count"]!.GetValue<int>());
+            foreach (var entry in servers)
+            {
+                var server = entry!["server"]!;
+                var name = server["name"]!.GetValue<string>();
+                Assert.StartsWith($"{dnsNamespace}/", name);
+                var id = name[(dnsNamespace.Length + 1)..];
+                Assert.Equal($"https://{authority}/prefix/mcp/{id}", server["remotes"]![0]!["url"]!.GetValue<string>());
+            }
+        }
+
+        using var insecure = new HttpRequestMessage(HttpMethod.Get, "/prefix/v0.1/servers");
+        insecure.Headers.Host = "ai.streaik.net";
+        using var rejected = await host.Client.SendAsync(insecure);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+    }
+
     [Theory]
     [InlineData("ai-responses", "ai_responses_execute", "openai/test", "/v1/responses")]
     [InlineData("ai-chatcompletions", "ai_chat_completions_execute", "openai/test", "/v1/chat/completions")]
@@ -19,10 +61,7 @@ public class GatewayMcpTests
         var fixture = apiPath.EndsWith("generations", StringComparison.Ordinal)
             ? new Func<FixtureHost.UpstreamRequest, HttpResponseMessage>(_ => FixtureHost.Json("""{"created":1,"data":[{"b64_json":"aGVsbG8="}]}""")) : null;
         await using var host = await FixtureHost.StartAsync(fixture, configureHost: builder =>
-        {
-            builder.Configuration[McpDiscovery.PublicBaseUrlSetting] = "https://gateway.example.test/prefix";
-            builder.Services.AddStreaikGatewayMcp(builder.Configuration, headerAuth: true);
-        }, configureApp: app =>
+            builder.Services.AddStreaikGatewayMcp(builder.Configuration, headerAuth: true), configureApp: app =>
         {
             app.UseCors();
             app.MapStreaikGatewayMcp();
@@ -31,9 +70,10 @@ public class GatewayMcpTests
         using var response = await host.Client.GetAsync("/v0.1/servers");
         var discovery = await ReadAsync(response);
         Assert.Equal(4, discovery["metadata"]!["count"]!.GetValue<int>());
-        var server = Assert.Single(discovery["servers"]!.AsArray(), entry => entry!["server"]!["name"]!.GetValue<string>() == $"test.example.gateway/{id}")!["server"]!;
+        var baseAddress = host.Client.BaseAddress!;
+        var server = Assert.Single(discovery["servers"]!.AsArray(), entry => entry!["server"]!["name"]!.GetValue<string>() == $"127.0.0.1-{baseAddress.Port}/{id}")!["server"]!;
         var remote = server["remotes"]![0]!;
-        Assert.Equal($"https://gateway.example.test/prefix/mcp/{id}", remote["url"]!.GetValue<string>());
+        Assert.Equal(new Uri(baseAddress, $"/mcp/{id}").AbsoluteUri, remote["url"]!.GetValue<string>());
         Assert.Equal("Bearer {provider_api_key}", remote["headers"]![0]!["value"]!.GetValue<string>());
         Assert.Null(server["_meta"]);
 
