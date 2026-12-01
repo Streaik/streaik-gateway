@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Streaik.Providers;
+using Streaik.Providers.AbacusAI;
+using Streaik.Providers.ChainGPT;
 using Streaik.Providers.Abliteration;
 using Streaik.Providers.AIMagicx;
 using Streaik.Providers.Speechmatics;
@@ -69,7 +71,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool waferSpeechactorsVanceAI = false, bool askCodiReplicateYourVoic = false, bool cailosNvidiaJSON2Video = false,
         bool braveHumeAicc = false, bool chatQTGuardGradium = false, bool darkbloomAICreditsDataForSEO = false,
         bool deepbricksRegoloHedra = false, bool mammouthRespeecherLtx = false, bool clodViduVoiceAI = false,
-        bool aionLabsHyperbolicAIBadgr = false, bool apiPieCanRouterClaudible = false, bool embyAIAIsaDepaza = false)
+        bool aionLabsHyperbolicAIBadgr = false, bool apiPieCanRouterClaudible = false, bool embyAIAIsaDepaza = false, bool apiYiChainGptAbacusAI = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -129,8 +131,10 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (clodViduVoiceAI) builder.Services.AddClod().AddVidu().AddVoiceAI();
         if (apiPieCanRouterClaudible) builder.Services.AddAPIpie().AddCanRouter().AddClaudible();
         if (embyAIAIsaDepaza) builder.Services.AddEmbyAI().AddAIsa().AddDepaza();
+        if (apiYiChainGptAbacusAI) builder.Services.AddAPIyi().AddChainGPT().AddAbacusAI();
         if (authorization is null) builder.Services.AddStreaikHeaderAuth();
         var ids = new List<string> { "openai", "anthropic" };
+        if (apiYiChainGptAbacusAI) ids.AddRange(["apiyi", "chaingpt", "abacusai", "abacusai-assets"]);
         if (media) ids.AddRange(["deepgram", "imagerouter"]);
         if (media || decisions) ids.Add("openrouter");
         if (decisions) ids.Add("fireworks");

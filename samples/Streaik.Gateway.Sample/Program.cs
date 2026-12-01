@@ -2,6 +2,8 @@ using Scalar.AspNetCore;
 using Streaik.Gateway;
 using Streaik.Gateway.Sample;
 using Streaik.Providers;
+using Streaik.Providers.AbacusAI;
+using Streaik.Providers.ChainGPT;
 using Streaik.Providers.APIpie;
 using Streaik.Providers.CanRouter;
 using Streaik.Providers.Claudible;
@@ -83,6 +85,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddClod().AddVidu().AddVoiceAI()
     .AddAPIpie().AddCanRouter().AddClaudible()
     .AddEmbyAI().AddAIsa().AddDepaza()
+    .AddAPIyi().AddChainGPT().AddAbacusAI()
     .AddCailos().AddNvidia().AddJSON2Video()
     .AddBrave().AddHumeAI().AddAICC()
     .AddChatQT().AddPredictionGuard().AddGradium()
