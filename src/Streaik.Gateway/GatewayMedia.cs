@@ -159,8 +159,9 @@ public static partial class StreaikGateway
             && !(call.ProviderId == "picsart" && call.NativeModel.StartsWith("logo/", StringComparison.Ordinal))) Need(request.Prompt, "prompt");
         var provider = call.Require<IImageProvider>();
         var alphaNeural = call.ProviderId == "alphaneural";
+        var warnOnUnusedFiles = alphaNeural || call.ProviderId == "bytez";
         var files = request.Files?.Select(ImageReference).ToArray();
-        if (!alphaNeural && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("A mask requires an image.");
+        if (!warnOnUnusedFiles && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("A mask requires an image.");
         // Bind the same typed fields as the native endpoints, while preserving provider extensions.
         // Gateway-owned routing, input and transport fields cannot be supplied through provider options.
         string[] reserved = ["model", "prompt", "n", "size", "stream", "partial_images", "files", "images", "mask"];
@@ -182,7 +183,7 @@ public static partial class StreaikGateway
         if (!clarifai && !aisa && request.AspectRatio is not null && (call.ProviderId != "segmind" || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
         if (!clarifai && !aisa && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
         OpenAIImagesResponse result;
-        var editImage = quiver ? vectorize : !alphaNeural && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
+        var editImage = quiver ? vectorize : !warnOnUnusedFiles && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
         if (editImage)
         {
             var edit = BindImageSettings<OpenAIImageEditRequest>(body);
@@ -220,10 +221,13 @@ public static partial class StreaikGateway
             if (request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });
             if (!string.IsNullOrWhiteSpace(request.AspectRatio)) providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
         }
-        if (alphaNeural)
+        if (warnOnUnusedFiles)
         {
             if (files is { Length: > 0 }) providerWarnings.Add(new { type = "unsupported", feature = "files" });
             if (request.Mask is not null) providerWarnings.Add(new { type = "unsupported", feature = "mask" });
+        }
+        if (alphaNeural)
+        {
             if (request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });
             if (!string.IsNullOrWhiteSpace(request.AspectRatio) && string.IsNullOrWhiteSpace(request.Size))
                 providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });

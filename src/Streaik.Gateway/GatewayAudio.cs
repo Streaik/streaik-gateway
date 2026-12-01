@@ -86,8 +86,19 @@ public static partial class StreaikGateway
             && native.ValueKind == JsonValueKind.Object && native.TryGetProperty("audioFormat", out var nativeFormat)
             && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
+        var warnings = new List<object>();
+        if (call.ProviderId == "bytez")
+        {
+            format = BytezSpeechFormat(type);
+            if (!string.IsNullOrWhiteSpace(request.Voice)) warnings.Add(new { type = "unsupported", feature = "voice" });
+            if (!string.IsNullOrWhiteSpace(request.Instructions)) warnings.Add(new { type = "unsupported", feature = "instructions" });
+            if (request.Speed is not null) warnings.Add(new { type = "unsupported", feature = "speed" });
+            if (!string.IsNullOrWhiteSpace(request.Language)) warnings.Add(new { type = "unsupported", feature = "language" });
+            if (!string.IsNullOrWhiteSpace(request.OutputFormat)) warnings.Add(new { type = "unsupported", feature = "outputFormat" });
+        }
         await context.Response.WriteAsJsonAsync(new SpeechResponse { Audio = new() {
             Base64 = Convert.ToBase64String(buffer.GetBuffer(), 0, (int)buffer.Length), MimeType = type, Format = format },
+            Warnings = warnings,
             ProviderMetadata = GatewayPricing.Speech(call, metadata, request.Text?.Length),
             Response = new() { ModelId = call.Model, Timestamp = DateTime.UtcNow } }, Web, call.Ct);
     }
@@ -123,6 +134,7 @@ public static partial class StreaikGateway
         await using var stream = await upstream.Content.ReadAsStreamAsync(call.Ct);
         var chunk = new byte[16384];
         var format = call.ProviderId is "unrealspeech" or "bineric" or "cambai" or "addisai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" ? AudioFormatName(type) : request.OutputFormat?.Type ?? AudioFormatName(type);
+        if (call.ProviderId == "bytez") format = BytezSpeechFormat(type);
         while (await stream.ReadAsync(chunk, call.Ct) is > 0 and var length)
             await Part(new SpeechAudioPart { Audio = Convert.ToBase64String(chunk, 0, length), AudioFormat = new() { Type = format } });
         await Part(new SpeechFinishPart { ProviderMetadata = GatewayPricing.Speech(call, (upstream as SpeechProviderResponse)?.ProviderMetadata, text.Length) });
@@ -152,6 +164,9 @@ public static partial class StreaikGateway
 
     private static string AudioFormatName(string type) => type switch
     { "audio/mpeg" => "mp3", "audio/x-wav" => "wav", "audio/ogg" => "opus", "audio/basic" => "mulaw", "application/octet-stream" => "pcm", _ => type.Split('/')[1] };
+
+    private static string BytezSpeechFormat(string type)
+        => type switch { "audio/ogg" => "ogg", "audio/mp4" => "m4a", "audio/wave" => "wav", _ => AudioFormatName(type) };
 
     private static async Task NativeTranscriptionAsync(HttpContext context)
     {

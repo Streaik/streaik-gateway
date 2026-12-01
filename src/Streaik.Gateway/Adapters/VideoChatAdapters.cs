@@ -136,7 +136,10 @@ public static partial class StreaikGateway
             var operation = ProtectVideo(call, started.Operation);
             var toolCall = new ResponseOutputItem<ResponseCustomToolCallItem>(new() { Id = itemId, CallId = tool, Name = VideoTool,
                 Input = JsonSerializer.Serialize(VideoToolInput(call, video), Web), AdditionalProperties = new() { ["provider_executed"] = JsonSerializer.SerializeToElement(true) } });
-            yield return new ResponseCreated { SequenceNumber = sequence++, Response = new() { Id = id, CreatedAt = created, Status = "in_progress", Output = [] } };
+            // Bytez returns its native inference envelope at start; completion only downloads the asset.
+            var startMetadata = call.ProviderId == "bytez" ? started.ProviderMetadata?.ToDictionary(pair => pair.Key, pair => (object?)pair.Value) : null;
+            yield return new ResponseCreated { SequenceNumber = sequence++, Response = new() { Id = id, CreatedAt = created,
+                Status = "in_progress", Output = [], Metadata = startMetadata } };
             yield return new ResponseOutputItemAdded { SequenceNumber = sequence++, OutputIndex = 0, Item = StreamItem(toolCall) };
             yield return new ResponseOutputItemDone { SequenceNumber = sequence++, OutputIndex = 0, Item = StreamItem(toolCall) };
             await foreach (var status in PollVideoAsync(call, provider, started.Operation, call.Ct))
