@@ -72,7 +72,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool braveHumeAicc = false, bool chatQTGuardGradium = false, bool darkbloomAICreditsDataForSEO = false,
         bool deepbricksRegoloHedra = false, bool mammouthRespeecherLtx = false, bool clodViduVoiceAI = false,
         bool aionLabsHyperbolicAIBadgr = false, bool apiPieCanRouterClaudible = false, bool embyAIAIsaDepaza = false, bool apiYiChainGptAbacusAI = false,
-        bool apiPodBytePlusSmallestAI = false, bool docketRouterQuiverVerbatik = false)
+        bool apiPodBytePlusSmallestAI = false, bool docketRouterQuiverVerbatik = false, bool apiPassEntrimAlphaNeural = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -135,11 +135,13 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (apiYiChainGptAbacusAI) builder.Services.AddAPIyi().AddChainGPT().AddAbacusAI();
         if (apiPodBytePlusSmallestAI) builder.Services.AddAPIPod().AddBytePlus().AddSmallestAI();
         if (docketRouterQuiverVerbatik) builder.Services.AddDocketRouter().AddQuiverAI().AddVerbatik();
+        if (apiPassEntrimAlphaNeural) builder.Services.AddAPIPASS().AddEntrim().AddAlphaNeural();
         if (authorization is null) builder.Services.AddStreaikHeaderAuth();
         var ids = new List<string> { "openai", "anthropic" };
         if (apiYiChainGptAbacusAI) ids.AddRange(["apiyi", "chaingpt", "abacusai", "abacusai-assets"]);
         if (apiPodBytePlusSmallestAI) ids.AddRange(["apipod", "byteplus", "byteplus-delivery", "smallestai"]);
         if (docketRouterQuiverVerbatik) ids.AddRange(["docketrouter", "quiverai", "quiverai-assets", "verbatik", "verbatik-assets"]);
+        if (apiPassEntrimAlphaNeural) ids.AddRange(["apipass", "entrim", "alphaneural", "alphaneural-assets"]);
         if (media) ids.AddRange(["deepgram", "imagerouter"]);
         if (media || decisions) ids.Add("openrouter");
         if (decisions) ids.Add("fireworks");

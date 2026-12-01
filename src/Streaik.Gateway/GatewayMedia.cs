@@ -116,7 +116,7 @@ public static partial class StreaikGateway
             {
                 if (!completed && outbound.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                     call.ObserveUsage(usage, GatewayPricing.ImageEventCost(call, usage, type == "image_edit.completed"));
-                if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai")) return;
+                if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural")) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }
@@ -158,11 +158,13 @@ public static partial class StreaikGateway
         if (!quiver && call.ProviderId is not ("ideogram" or "segmind" or "vanceai")
             && !(call.ProviderId == "picsart" && call.NativeModel.StartsWith("logo/", StringComparison.Ordinal))) Need(request.Prompt, "prompt");
         var provider = call.Require<IImageProvider>();
+        var alphaNeural = call.ProviderId == "alphaneural";
         var files = request.Files?.Select(ImageReference).ToArray();
-        if (request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("A mask requires an image.");
+        if (!alphaNeural && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("A mask requires an image.");
         // Bind the same typed fields as the native endpoints, while preserving provider extensions.
         // Gateway-owned routing, input and transport fields cannot be supplied through provider options.
-        var options = SelectedOptions(call, request.ProviderOptions, "model", "prompt", "n", "size", "stream", "response_format", "partial_images", "files", "images", "mask");
+        string[] reserved = ["model", "prompt", "n", "size", "stream", "partial_images", "files", "images", "mask"];
+        var options = SelectedOptions(call, request.ProviderOptions, alphaNeural ? reserved : [.. reserved, "response_format"]);
         var vectorize = quiver && QuiverAIProvider.UseVectorization(options, files is { Length: > 0 }, request.Prompt);
         if (quiver && !vectorize) Need(request.Prompt, "prompt");
         // Yollomi native options can share a name with a standard field but have a different shape.
@@ -180,7 +182,7 @@ public static partial class StreaikGateway
         if (!clarifai && !aisa && request.AspectRatio is not null && (call.ProviderId != "segmind" || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
         if (!clarifai && !aisa && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
         OpenAIImagesResponse result;
-        var editImage = quiver ? vectorize : files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
+        var editImage = quiver ? vectorize : !alphaNeural && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
         if (editImage)
         {
             var edit = BindImageSettings<OpenAIImageEditRequest>(body);
@@ -202,6 +204,11 @@ public static partial class StreaikGateway
             using var delivery = context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient(AIsaProvider.AssetClient);
             await AIsaProvider.InlineImagesAsync(delivery, result, call.Ct);
         }
+        if (alphaNeural)
+        {
+            using var delivery = context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient(AlphaNeuralProvider.Assets);
+            await AlphaNeuralProvider.InlineImagesAsync(delivery, result, call.Ct);
+        }
         var providerWarnings = result.AdditionalProperties?.GetValueOrDefault("warnings") is { ValueKind: JsonValueKind.Array } warnings
             ? warnings.EnumerateArray().Select(static item => (object)item).ToList() : [];
         if ((clarifai || aisa) && request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });
@@ -212,6 +219,14 @@ public static partial class StreaikGateway
             if (files is { Length: > 0 }) providerWarnings.Add(new { type = "unsupported", feature = "files" });
             if (request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });
             if (!string.IsNullOrWhiteSpace(request.AspectRatio)) providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
+        }
+        if (alphaNeural)
+        {
+            if (files is { Length: > 0 }) providerWarnings.Add(new { type = "unsupported", feature = "files" });
+            if (request.Mask is not null) providerWarnings.Add(new { type = "unsupported", feature = "mask" });
+            if (request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });
+            if (!string.IsNullOrWhiteSpace(request.AspectRatio) && string.IsNullOrWhiteSpace(request.Size))
+                providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
         }
         var outbound = new ImageResponse
         {

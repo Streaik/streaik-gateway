@@ -95,6 +95,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddMammouth().AddRespeecher().AddLTX()
     .AddAPIPod().AddBytePlus().AddSmallestAI()
     .AddDocketRouter().AddQuiverAI().AddVerbatik()
+    .AddAPIPASS().AddEntrim().AddAlphaNeural()
     .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 if (builder.Configuration["Gateway:ApprovalSigningKey"] is { } secret && !string.IsNullOrWhiteSpace(secret))
