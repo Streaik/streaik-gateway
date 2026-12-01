@@ -116,7 +116,7 @@ public static partial class StreaikGateway
             {
                 if (!completed && outbound.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                     call.ObserveUsage(usage, GatewayPricing.ImageEventCost(call, usage, type == "image_edit.completed"));
-                if (call.ProviderId is not ("aicredits" or "aisa")) return;
+                if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai")) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }
@@ -154,7 +154,8 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         if (call.ProviderId == "mammouth" && request.AspectRatio is not null)
             throw new ContractException("Mammouth does not translate aspectRatio. Use native image options instead.", 422);
-        if (call.ProviderId is not ("ideogram" or "segmind" or "vanceai")
+        var quiver = call.ProviderId == "quiverai";
+        if (!quiver && call.ProviderId is not ("ideogram" or "segmind" or "vanceai")
             && !(call.ProviderId == "picsart" && call.NativeModel.StartsWith("logo/", StringComparison.Ordinal))) Need(request.Prompt, "prompt");
         var provider = call.Require<IImageProvider>();
         var files = request.Files?.Select(ImageReference).ToArray();
@@ -162,6 +163,8 @@ public static partial class StreaikGateway
         // Bind the same typed fields as the native endpoints, while preserving provider extensions.
         // Gateway-owned routing, input and transport fields cannot be supplied through provider options.
         var options = SelectedOptions(call, request.ProviderOptions, "model", "prompt", "n", "size", "stream", "response_format", "partial_images", "files", "images", "mask");
+        var vectorize = quiver && QuiverAIProvider.UseVectorization(options, files is { Length: > 0 }, request.Prompt);
+        if (quiver && !vectorize) Need(request.Prompt, "prompt");
         // Yollomi native options can share a name with a standard field but have a different shape.
         var body = options is null ? new JsonObject() : call.ProviderId == "yollomi"
             ? new JsonObject { [call.ProviderId] = JsonSerializer.SerializeToNode(options, Web) }
@@ -177,7 +180,8 @@ public static partial class StreaikGateway
         if (!clarifai && !aisa && request.AspectRatio is not null && (call.ProviderId != "segmind" || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
         if (!clarifai && !aisa && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
         OpenAIImagesResponse result;
-        if (files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null))
+        var editImage = quiver ? vectorize : files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
+        if (editImage)
         {
             var edit = BindImageSettings<OpenAIImageEditRequest>(body);
             edit.Images = files;
@@ -187,6 +191,9 @@ public static partial class StreaikGateway
         else
         {
             var generation = BindImageSettings<OpenAIImageGenerationRequest>(body);
+            if (quiver && files is { Length: > 0 })
+                (generation.AdditionalProperties ??= []).TryAdd("references", JsonSerializer.SerializeToElement(
+                    files.Select(file => QuiverAIProvider.ImageInput(file.ImageUrl ?? throw new ContractException("QuiverAI requires image references."))), Web));
             if (clarifai || call.ProviderId == "openai" && call.NativeModel is "dall-e-2" or "dall-e-3") generation.ResponseFormat = "b64_json";
             result = await provider.GenerateImageAsync(generation, call.Headers, call.Ct);
         }
@@ -209,7 +216,7 @@ public static partial class StreaikGateway
         var outbound = new ImageResponse
         {
             Images = result.Data?.Select(item => VercelImageData(item, result.OutputFormat, call.ProviderId == "digitalocean")).ToArray(),
-            ProviderMetadata = GatewayPricing.Image(call, result, files is { Length: > 0 }),
+            ProviderMetadata = GatewayPricing.Image(call, result, editImage),
             Warnings = providerWarnings,
             Response = new() { ModelId = call.Model, Timestamp = DateTime.UtcNow },
             Usage = result.Usage is { } usage ? new() { InputTokens = usage.InputTokens, OutputTokens = usage.OutputTokens, TotalTokens = usage.TotalTokens } : null
