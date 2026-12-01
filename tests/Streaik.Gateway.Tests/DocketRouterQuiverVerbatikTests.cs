@@ -22,7 +22,8 @@ public class DocketRouterQuiverVerbatikTests
         await using var host = await Start(request => (request.Host, request.Path) switch
         {
             ("docketrouter.ai", "/api/v1/models") => Unauthenticated(request, FixtureHost.Json("""
-                {"data":[{"id":"lab/chat","max_tokens":10000},{"id":"lab/browse"},{"id":"lab/hidden","callable":false}],
+                {"data":[{"id":"lab/chat","max_tokens":10000,"pricing":{"input":"1.125e-7","output":2.5e-7}},
+                         {"id":"lab/browse"},{"id":"lab/hidden","callable":false}],
                  "callable_models":["lab/chat","lab/hidden"]}
                 """)),
             ("api.quiver.ai", "/v1/models") => Authenticated(request, Quiver, FixtureHost.Json("""
@@ -34,14 +35,38 @@ public class DocketRouterQuiverVerbatikTests
             _ => throw new InvalidOperationException(request.Path)
         });
 
-        using var response = await host.GetAsync("/v1/models", Docket, Quiver, Verbatik);
+        using var response = await host.GetAsync("/v1/models", Quiver, Verbatik);
         var models = (await Body(response))["data"]!.AsArray().ToDictionary(row => (string)row!["id"]!);
-        Assert.Equal(8192, (int?)models["docketrouter/lab/chat"]!["max_tokens"]);
+        var chat = models["docketrouter/lab/chat"]!;
+        Assert.Equal(8192, (int?)chat["max_tokens"]);
+        Assert.Equal(0.0000001125m, chat["pricing"]!["input"]!.GetValue<decimal>());
+        Assert.Equal(0.00000025m, chat["pricing"]!["output"]!.GetValue<decimal>());
         Assert.DoesNotContain("docketrouter/lab/browse", models.Keys);
         Assert.DoesNotContain("docketrouter/lab/hidden", models.Keys);
         Assert.Equal("image", (string?)models["quiverai/arrow-preview"]!["type"]);
         Assert.Equal("speech", (string?)models["verbatik/text-to-music"]!["type"]);
         Assert.Contains("Atlas", (string?)models["verbatik/tts/atlas"]!["name"]);
+    }
+
+    [Fact]
+    public async Task InvalidDocketPriceDoesNotBlockOtherProviderModels()
+    {
+        await using var host = await Start(request => (request.Host, request.Path) switch
+        {
+            ("docketrouter.ai", "/api/v1/models") => Unauthenticated(request, FixtureHost.Json("""
+                {"data":[{"id":"lab/chat","callable":true,"pricing":{"input":"not-a-price","output":0}}]}
+                """)),
+            ("api.quiver.ai", "/v1/models") => Authenticated(request, Quiver, FixtureHost.Json("""
+                {"data":[{"id":"arrow-preview","name":"Arrow Preview"}]}
+                """)),
+            _ => throw new InvalidOperationException(request.Path)
+        });
+
+        using var response = await host.GetAsync("/v1/models", Docket, Quiver);
+        var ids = (await Body(response))["data"]!.AsArray().Select(row => (string?)row!["id"]).ToArray();
+        Assert.Single(host.Requests, request => request.Host == "docketrouter.ai");
+        Assert.DoesNotContain("docketrouter/lab/chat", ids);
+        Assert.Contains("quiverai/arrow-preview", ids);
     }
 
     [Theory]
