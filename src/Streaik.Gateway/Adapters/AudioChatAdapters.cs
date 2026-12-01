@@ -52,7 +52,8 @@ public static partial class StreaikGateway
                 await call.WriteChatStreamAsync(SpeechStream(events, speechRequest));
             else
             {
-                var (encoded, mediaType, providerMetadata) = await ReadInlineSpeechAsync(call, speechRequest);
+                var (encoded, mediaType, providerMetadata) = await ReadInlineSpeechAsync(call, speechRequest,
+                    stream: call.ProviderId == "casedev" && request.Stream == true);
                 var metadata = new Dictionary<string, JsonElement> { ["mime_type"] = JsonSerializer.SerializeToElement(mediaType) };
                 if (request.Stream == true)
                     await call.WriteChatStreamAsync(BufferedStream(new() { Role = "assistant", Audio = new() { Id = audioId, Data = encoded,
@@ -206,7 +207,7 @@ public static partial class StreaikGateway
                 yield break;
             }
             var (audio, mediaType, metadata) = await ReadInlineSpeechAsync(call, new() { Model = call.NativeModel, Input = input,
-                AdditionalProperties = SpeechOptions(call, request.ProviderMetadata) });
+                AdditionalProperties = SpeechOptions(call, request.ProviderMetadata) }, stream: call.ProviderId == "casedev");
             yield return new StartStepUIPart();
             yield return new FileUIPart { MediaType = mediaType, Url = $"data:{mediaType};base64,{audio}" };
             yield return Finish(metadata);
@@ -363,9 +364,10 @@ public static partial class StreaikGateway
 
     private static string SpeechFileName(string mime) => $"speech.{(mime is "audio/mpeg" or "audio/mp3" ? "mp3" : "wav")}";
 
-    private static async Task<(string Base64, string MediaType, Dictionary<string, JsonElement>? Metadata)> ReadInlineSpeechAsync(GatewayCall call, AudioSpeechRequest request)
+    private static async Task<(string Base64, string MediaType, Dictionary<string, JsonElement>? Metadata)> ReadInlineSpeechAsync(GatewayCall call,
+        AudioSpeechRequest request, bool stream = false)
     {
-        using var upstream = await SpeakAsync(call, request);
+        using var upstream = await SpeakAsync(call, request, stream);
         var mediaType = AudioType(upstream);
         await using var source = await upstream.Content.ReadAsStreamAsync(call.Ct);
         using var buffer = new MemoryStream();

@@ -153,6 +153,12 @@ public sealed class AiApiWorldCaseDevCometApiTests
         Assert.Equal("mp3_22050_32", (string?)streamed.Body!["output_format"]);
         Assert.Equal("voice-2", (string?)streamed.Body["voice_id"]);
         Assert.Equal(false, (bool?)streamed.Body["voice_settings"]!["flag"]);
+
+        using var web = await host.PostAsync(WebChat, """
+            {"model":"casedev/eleven_multilingual_v1","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"hello"}]}]}
+            """, CaseDev);
+        Assert.Contains("data:audio/mpeg;base64,", await GatewayTests.Success(web));
+        Assert.Equal("/voice/v1/speak/stream", host.Requests.Last().Path);
     }
 
     [Fact]
@@ -161,7 +167,7 @@ public sealed class AiApiWorldCaseDevCometApiTests
         await using var host = await FixtureHost.StartAsync(_ => Audio(), aiApiWorldCaseDevCometApi: true);
         using var sdk = await host.PostAsync("/api/speech", """
             {"model":"cometapi/gpt-4o-mini-tts","text":"hello","voice":"alloy","outputFormat":"wav","speed":1.2,
-             "providerOptions":{"cometapi":{"voice":"ignored","input":"ignored","speed":2,"future":{"flag":null}}}}
+             "providerOptions":{"cometapi":{"voice":"ignored","VOICE":"ignored","input":"ignored","speed":2,"SPEED":2,"future":{"flag":null}}}}
             """, Comet);
         Assert.Equal("audio/wav", (string?)(await Body(sdk))["audio"]!["mediaType"]);
         var called = Assert.Single(host.Requests);
@@ -170,6 +176,8 @@ public sealed class AiApiWorldCaseDevCometApiTests
         Assert.Equal("alloy", (string?)called.Body["voice"]);
         Assert.Equal(1.2, (double?)called.Body["speed"]);
         Assert.Equal("{\"flag\":null}", called.Body["future"]!.ToJsonString());
+        Assert.DoesNotContain("ignored", called.Body.ToJsonString());
+        Assert.Null(called.Body["SPEED"]);
 
         using var web = await host.PostAsync(WebChat, """
             {"model":"cometapi/gpt-4o-mini-tts","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"hello"}]}],
@@ -178,6 +186,16 @@ public sealed class AiApiWorldCaseDevCometApiTests
         Assert.Contains("data:audio/mpeg;base64,", await GatewayTests.Success(web));
         Assert.All(host.Requests, r => Assert.Equal("/v1/audio/speech", r.Path));
         Assert.Equal("nova", (string?)host.Requests.Last().Body!["voice"]);
+
+        using var chat = await host.PostAsync(Chat, """
+            {"model":"cometapi/gpt-4o-mini-tts","messages":[{"role":"user","content":"hello"}],
+             "audio":{"voice":"alloy","format":"wav"},"cometapi":{"future":{"flag":true}}}
+            """, Comet);
+        Assert.Contains("YXVkaW8=", await GatewayTests.Success(chat));
+        var chatSpeech = host.Requests.Last();
+        Assert.Equal("/v1/audio/speech", chatSpeech.Path);
+        Assert.Equal("alloy", (string?)chatSpeech.Body!["voice"]);
+        Assert.Equal(true, (bool?)chatSpeech.Body["future"]!["flag"]);
     }
 
     [Theory]
