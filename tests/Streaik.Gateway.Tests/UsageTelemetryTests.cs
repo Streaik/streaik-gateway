@@ -32,6 +32,8 @@ public sealed class UsageTelemetryTests
         Assert.Equal("openrouter", row.Provider);
         Assert.Equal("vendor/model", row.Model);
         Assert.Equal(0.125m, row.Cost);
+        Assert.Equal(2L, row.InputTokens);
+        Assert.Equal(6L, row.OutputTokens);
         var wire = stream ? ReadLastFrame(body) : JsonSerializer.Deserialize<JsonElement>(body);
         if (route == "/api/chat")
         {
