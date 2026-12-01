@@ -109,8 +109,11 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 await VaultProviderKeys.LoadAsync(builder);
 
+builder.Services.AddStreaikGatewayMcp(builder.Configuration);
 var app = builder.Build();
+app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapGroup("").RequireAuthorization(EntraGatewayAuth.Access).MapStreaikGateway();
+app.MapStreaikGatewayMcp(EntraGatewayAuth.Access);
 await app.RunAsync();

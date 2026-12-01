@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -79,6 +80,7 @@ public sealed class PricingAndAuthTests
                 ["AzureAd:Audience"] = "streaik-fixture",
                 ["Providers:openai:ApiKey"] = "host-owned-fixture-key" });
             EntraGatewayAuth.Add(builder.Services, builder.Configuration.GetSection("AzureAd"));
+            builder.Services.AddStreaikGatewayMcp(builder.Configuration);
             // JwtBearer and Microsoft.Identity.Web's issuer validator each load discovery metadata.
             const string discoveryClient = "entra-fixture";
             builder.Services.AddHttpClient(discoveryClient)
@@ -86,7 +88,11 @@ public sealed class PricingAndAuthTests
             builder.Services.Configure<AadIssuerValidatorOptions>(options => options.HttpClientName = discoveryClient);
             builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
                 .Configure<IHttpClientFactory>((options, clients) => options.Backchannel = clients.CreateClient(discoveryClient));
-        }, authorization: EntraGatewayAuth.Access);
+        }, authorization: EntraGatewayAuth.Access, configureApp: app =>
+        {
+            app.UseCors();
+            app.MapStreaikGatewayMcp(EntraGatewayAuth.Access);
+        });
 
         var request = GatewayTests.Request("/v1/responses", "openai/test", false).ToJsonString();
         async Task Check(string? token, HttpStatusCode expected)
@@ -106,6 +112,27 @@ public sealed class PricingAndAuthTests
         await Check(Token(scope: "Fixture.Read", aud: "wrong"), HttpStatusCode.Unauthorized);
         await Check(Token(scope: "Fixture.Read", iss: "https://issuer.example"), HttpStatusCode.Unauthorized);
         await Check(Token(scope: "Fixture.Read", tid: Guid.NewGuid().ToString("D")), HttpStatusCode.Unauthorized);
+
+        using var export = await host.Client.GetAsync("/v0.1/servers");
+        var servers = (await GatewayMcpTests.ReadAsync(export))["servers"]!.AsArray();
+        Assert.Equal(4, servers.Count);
+        foreach (var entry in servers)
+        {
+            var server = entry!["server"]!;
+            var remote = server["remotes"]![0]!;
+            Assert.Null(remote["headers"]);
+            Assert.Equal(remote["url"]!.GetValue<string>(), server["_meta"]!["net.streaik/entra-protected-remotes"]![0]!.GetValue<string>());
+        }
+        const string endpoint = "/mcp/ai-responses";
+        using var challenge = await GatewayMcpTests.SendAsync(host.Client, endpoint, "tools/list");
+        Assert.Equal(HttpStatusCode.Unauthorized, challenge.StatusCode);
+        Assert.Equal("Bearer", Assert.Single(challenge.Headers.WwwAuthenticate).Scheme);
+        using var wrongAudience = await GatewayMcpTests.SendAsync(host.Client, endpoint, "tools/list", bearer: Token(scope: "Fixture.Read", aud: "wrong"));
+        Assert.Equal(HttpStatusCode.Unauthorized, wrongAudience.StatusCode);
+        using var mcpResult = await GatewayMcpTests.SendAsync(host.Client, endpoint, "tools/call", "ai_responses_execute",
+            "openai/test", bearer: Token(scope: "Fixture.Read"));
+        Assert.NotNull((await GatewayMcpTests.ReadAsync(mcpResult))["result"]?["structuredContent"]);
+
         Assert.All(host.Requests, received =>
         {
             Assert.Equal("Bearer host-owned-fixture-key", received.Headers["Authorization"]);
