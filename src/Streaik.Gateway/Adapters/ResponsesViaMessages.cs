@@ -14,23 +14,24 @@ internal static partial class ProtocolAdapters
     public static async Task ResponsesViaMessagesAsync(GatewayCall call, ResponseRequest request, IMessagesProvider provider, McpToolDefinition[]? mcp = null)
     {
         StreaikGateway.ValidateAnthropicMessageInputs(call, request.MaxOutputTokens);
-        var native = ToMessages(request, mcp, MessagesMcp.CanReplayListings(call.Headers));
+        var anthropic = call.ProviderId == "anthropic";
+        var native = ToMessages(request, mcp, MessagesMcp.CanReplayListings(call.Headers), anthropic);
         var headers = mcp is { Length: > 0 } ? MessagesMcp.Add(mcp, native, call.Headers) : call.Headers;
         if (mcp is { Length: > 0 } && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
             native.ToolChoice = new() { Type = "none" };
         if (request.Stream == true)
-            await call.WriteResponsesStreamAsync(ResponseUpdates(provider.StreamMessageAsync(native, headers, call.Ct), nativeMcp: mcp is { Length: > 0 }));
+            await call.WriteResponsesStreamAsync(ResponseUpdates(provider.StreamMessageAsync(native, headers, call.Ct), nativeMcp: mcp is { Length: > 0 }, anthropic: anthropic));
         else
         {
             var result = await provider.CreateMessageAsync(native, headers, call.Ct);
-            await call.WriteAsync(MessagesRoundResult(call, result, mcp is { Length: > 0 }));
+            await call.WriteAsync(MessagesRoundResult(call, result, mcp is { Length: > 0 }, anthropic: anthropic));
         }
     }
 
-    private static MessagesRequest ToMessages(ResponseRequest request, McpToolDefinition[]? mcp = null, bool listings = false)
+    private static MessagesRequest ToMessages(ResponseRequest request, McpToolDefinition[]? mcp = null, bool listings = false, bool anthropic = false)
     {
         if (request.Text is not null || request.Prompt is not null || request.Include?.Count > 0
-            || request.ContextManagement?.Length > 0 || request.AdditionalProperties?.Count > 0 || request.TopLogprobs is not null
+            || request.ContextManagement?.Length > 0 || request.AdditionalProperties?.Keys.Any(key => !anthropic || key != "anthropic") == true || request.TopLogprobs is not null
             || request.Truncation is not null || request.MaxToolCalls is not null || request.ServiceTier is not null || request.Metadata?.Count > 0
             || request.User is not null || request.SafetyIdentifier is not null || request.PromptCacheKey is not null || request.PromptCacheRetention is not null)
             throw new ContractException("This Responses option has no Messages translation.");
@@ -99,10 +100,61 @@ internal static partial class ProtocolAdapters
             };
             if (choice.ValueKind == JsonValueKind.String && choice.GetString() == "none") native.Tools = null;
         }
-        if (native.Tools is { Count: > 0 } && request.ParallelToolCalls.HasValue)
+        if (anthropic && request.AdditionalProperties?.TryGetValue("anthropic", out var options) == true)
+            ApplyAnthropicOptions(native, options, request.ToolChoice is not JsonElement { ValueKind: JsonValueKind.String } mode || !mode.ValueEquals("none"));
+        if (MessagesMcp.WireTools(native).Any() && request.ParallelToolCalls.HasValue)
             (native.ToolChoice ??= new MessageToolChoice()).DisableParallelToolUse = !request.ParallelToolCalls.Value;
         return native;
     }
+
+    private static void ApplyAnthropicOptions(MessagesRequest native, JsonElement options, bool toolsAllowed)
+    {
+        if (options.ValueKind != JsonValueKind.Object) throw new ContractException("Anthropic Responses options must be an object.");
+        foreach (var option in options.EnumerateObject())
+        {
+            switch (option.Name)
+            {
+                case "thinking":
+                case "output_config":
+                case "container":
+                case "cache_control":
+                case "top_k":
+                case "stop_sequences":
+                case "inference_geo":
+                case "speed":
+                    // Do not write both a bridged typed value and the native override.
+                    if (option.Name == "thinking") native.Thinking = null;
+                    if (option.Name == "output_config") native.OutputConfig = null;
+                    (native.AdditionalProperties ??= new(StringComparer.Ordinal))[option.Name] = option.Value;
+                    break;
+                case "tools" when toolsAllowed:
+                    AddAnthropicTools(native, option.Value);
+                    break;
+                case "tools": break;
+                default: throw new ContractException("An Anthropic Responses option is unsupported or controlled by the bridge.");
+            }
+        }
+    }
+
+    private static void AddAnthropicTools(MessagesRequest native, JsonElement tools)
+    {
+        if (tools.ValueKind != JsonValueKind.Array) throw new ContractException("Anthropic's native tools must be an array.");
+        var names = MessagesMcp.WireTools(native).Select(tool => tool.GetProperty("name").GetString()).ToHashSet(StringComparer.Ordinal);
+        var additions = new List<JsonElement>();
+        foreach (var tool in tools.EnumerateArray())
+        {
+            if (tool.ValueKind != JsonValueKind.Object || !tool.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String
+                || name.GetString() is not ("code_execution" or "web_fetch" or "web_search" or "advisor")
+                || !tool.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String
+                || !IsAnthropicToolVersion(name.GetString()!, type.GetString()!))
+                throw new ContractException("Only supported Anthropic server tools can be configured in native Responses options.");
+            if (names.Add(name.GetString())) additions.Add(tool);
+        }
+        if (additions.Count != 0) MessagesMcp.AppendTools(native, additions);
+    }
+
+    private static bool IsAnthropicToolVersion(string name, string type) => type.StartsWith(name + "_", StringComparison.Ordinal)
+        && type.Length == name.Length + 9 && type.AsSpan(name.Length + 1).IndexOfAnyExceptInRange('0', '9') < 0;
 
     private static MessageToolDefinition MessageFunction(ResponseToolDefinition tool)
     {
@@ -114,7 +166,7 @@ internal static partial class ProtocolAdapters
     }
 
     private static ResponseResult MessagesRoundResult(GatewayCall call, MessagesResponse result, bool nativeMcp, bool hosted = false,
-        IReadOnlyList<ResponseInputItem>? earlierMcp = null)
+        IReadOnlyList<ResponseInputItem>? earlierMcp = null, bool anthropic = false)
     {
         var items = new List<object>(earlierMcp ?? []);
         var id = result.Id ?? throw new IOException("Missing upstream message ID.");
@@ -127,8 +179,8 @@ internal static partial class ProtocolAdapters
                 if (McpListing(id, index, block) is { } listing) items.Add(listing);
                 if (block.Type == "mcp_tool_use" && block.Id is { } callId && mcp?.GetValueOrDefault(callId) is { } tool) items.Add(tool);
             }
-            else if (block.Type == "redacted_thinking") continue;
-            else if (!hosted || block.Type is "text" or "tool_use" or "thinking") items.Add(OutputItem(id, index, block));
+            else if (block.Type == "redacted_thinking" || anthropic && IsAnthropicServerBlock(block.Type)) continue;
+            else if (!hosted || block.Type is "text" or "tool_use" or "thinking") items.Add(OutputItem(id, index, block, anthropic));
         }
         var response = ResponseResultFrom(id, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), items, result.Usage, result.StopReason);
         response.Model = result.Model ?? call.NativeModel;
@@ -146,15 +198,19 @@ internal static partial class ProtocolAdapters
     private static JsonElement? Element(Dictionary<string, JsonElement>? fields, string key)
         => fields?.TryGetValue(key, out var value) == true ? value : null;
 
-    private static object OutputItem(string id, int index, MessageContentBlock block) => block switch
+    private static object OutputItem(string id, int index, MessageContentBlock block, bool anthropic = false) => block switch
     {
-        { Type: "text", Citations: null or { Count: 0 } } => new ResponseOutputMessage { Id = $"{id}_{index}",
+        { Type: "text" } when anthropic || block.Citations is null or { Count: 0 } => new ResponseOutputMessage { Id = $"{id}_{index}",
             Role = ResponseRole.Assistant, Status = "completed", Content = [new ResponseOutputText { Text = block.Text ?? "", Annotations = [] }] },
         { Type: "tool_use" } => new ResponseFunctionCallItem { Id = $"{id}_{index}", CallId = block.Id!, Name = block.Name!,
             Status = "completed", Arguments = block.Input?.GetRawText() ?? "{}" },
         { Type: "thinking" } => new ResponseReasoningItem { Id = $"{id}_{index}", Summary = Summary(block.Thinking) },
         _ => throw new IOException("This Messages block cannot be represented as Responses output.")
     };
+
+    // Server-side calls are not caller function calls. Keep the visible answer without exposing
+    // native tool results (including generated-file handles) through the Responses projection.
+    private static bool IsAnthropicServerBlock(string type) => type == "server_tool_use" || type.EndsWith("_tool_result", StringComparison.Ordinal);
 
     private static List<ResponseReasoningSummaryTextPart> Summary(string? text)
         => string.IsNullOrEmpty(text) ? [] : [new() { Text = text }];
@@ -194,7 +250,7 @@ internal static partial class ProtocolAdapters
     }
 
     private static async IAsyncEnumerable<ResponseStreamPart> ResponseUpdates(IAsyncEnumerable<MessageStreamPart> source, string? metadataProvider = null,
-        bool nativeMcp = false, bool hosted = false, IReadOnlyList<ResponseInputItem>? earlierMcp = null)
+        bool nativeMcp = false, bool hosted = false, IReadOnlyList<ResponseInputItem>? earlierMcp = null, bool anthropic = false)
     {
         var created = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var usage = new MessagesUsage();
@@ -260,6 +316,8 @@ internal static partial class ProtocolAdapters
                     if (block.Type == "mcp_tool_result") omittedBlocks.Add(nativeIndex);
                     break;
                 case { Type: "content_block_start", ContentBlock.Type: "redacted_thinking" }: omittedBlocks.Add(nativeIndex); break;
+                case { Type: "content_block_start", ContentBlock: { } server } when anthropic && IsAnthropicServerBlock(server.Type):
+                    omittedBlocks.Add(nativeIndex); break;
                 case { Type: "content_block_start" } when hosted: omittedBlocks.Add(nativeIndex); break;
                 case { Type: "content_block_delta", Delta.PartialJson: { } args } when mcpBlocks.TryGetValue(nativeIndex, out var mcpBlock):
                     mcpBlock.Arguments.Append(args); break;
@@ -286,6 +344,7 @@ internal static partial class ProtocolAdapters
                     reasoning.Block.Thinking += thought;
                     yield return new ResponseReasoningSummaryTextDelta { SequenceNumber = sequence++, OutputIndex = index, ItemId = ItemId(index), Delta = thought }; break;
                 case { Type: "content_block_delta", Delta.Type: "signature_delta" or "thinking_delta" }: break;
+                case { Type: "content_block_delta", Delta.Type: "citations_delta" } when anthropic: break;
                 case { Type: "content_block_delta", Delta.Text: { } text } when blocks.TryGetValue(index, out var current):
                     current.Block.Text += text;
                     yield return new ResponseOutputTextDelta { SequenceNumber = sequence++, Outputindex = index, ItemId = ItemId(index), Delta = text }; break;
@@ -321,7 +380,7 @@ internal static partial class ProtocolAdapters
                         nativeItems.Add(pending.Index, item);
                         foreach (var update in NativeItemEvents(pending.Index, item)) yield return update;
                     }
-                    var items = blocks.Select(entry => (Index: entry.Key, Item: OutputItem(id, entry.Key, entry.Value.Block)))
+                    var items = blocks.Select(entry => (Index: entry.Key, Item: OutputItem(id, entry.Key, entry.Value.Block, anthropic)))
                         .Concat(nativeItems.Select(entry => (Index: entry.Key, Item: (object)entry.Value)))
                         .OrderBy(entry => entry.Index).Select(entry => entry.Item).ToList();
                     var result = ResponseResultFrom(id, created, items, usage, stop);

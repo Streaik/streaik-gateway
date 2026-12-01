@@ -97,7 +97,7 @@ internal static partial class ProtocolAdapters
         IReadOnlyList<ResponseInputItem> previousMcp = [];
         return async round =>
         {
-            var request = ToMessages(round, mcp, listings);
+            var request = ToMessages(round, mcp, listings, anthropic: true);
             var headers = mcp.Length == 0 ? call.Headers : MessagesMcp.Add(mcp, request, call.Headers);
             if (mcp.Length != 0 && round.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
                 request.ToolChoice = new() { Type = "none" };
@@ -180,7 +180,8 @@ internal static partial class ProtocolAdapters
         }
         else
         {
-            await foreach (var part in ResponseUpdates(Read(), nativeMcp: nativeMcp, hosted: true, earlierMcp: earlierMcp))
+            await foreach (var part in ResponseUpdates(Read(), nativeMcp: nativeMcp, hosted: true, earlierMcp: earlierMcp,
+                anthropic: call.ProviderId == "anthropic"))
             {
                 responseEvents.Add(part);
                 if (part is ResponseCompleted completed) result = completed.Response;

@@ -44,7 +44,10 @@ internal static partial class ProtocolAdapters
         if (!call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages)
         {
             StreaikGateway.ValidateAnthropicMessageInputs(call, request.MaxOutputTokens);
-            return MessageAsResponse(call, await messages.CreateMessageAsync(ToMessages(request), call.Headers, call.Ct), 0, call.ProviderId);
+            var anthropic = call.ProviderId == "anthropic";
+            var result = await messages.CreateMessageAsync(ToMessages(request, anthropic: anthropic), call.Headers, call.Ct);
+            return anthropic ? MessagesRoundResult(call, result, nativeMcp: false, anthropic: true)
+                : MessageAsResponse(call, result, 0, call.ProviderId);
         }
         if (call.GetChatBridge() is not { } chat) throw new ContractException("This provider does not support hosted tools on this route.", 422);
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
@@ -67,7 +70,8 @@ internal static partial class ProtocolAdapters
         if (!call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages)
         {
             StreaikGateway.ValidateAnthropicMessageInputs(call, request.MaxOutputTokens);
-            return ResponseUpdates(messages.StreamMessageAsync(ToMessages(request), call.Headers, call.Ct));
+            var anthropic = call.ProviderId == "anthropic";
+            return ResponseUpdates(messages.StreamMessageAsync(ToMessages(request, anthropic: anthropic), call.Headers, call.Ct), anthropic: anthropic);
         }
         if (call.GetChatBridge() is not { } chat) throw new ContractException("This provider does not support hosted tools on this route.", 422);
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
