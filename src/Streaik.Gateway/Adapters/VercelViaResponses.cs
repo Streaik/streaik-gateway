@@ -85,6 +85,17 @@ internal static partial class VercelAdapter
                         break;
                     case ToolInvocationPart { ProviderExecuted: true } tool when message.Role == Role.assistant:
                         if (IsOpenAIHostedTool(tool)) break; // The ordered native history already owns this projection.
+                        if (call.ProviderId == "openai" && IsShellTool(tool))
+                        {
+                            if (ReadShellHistory(tool) is { } shell && !seen.Contains(shell.Call.Id!) && !seen.Contains(shell.Output.Id!))
+                            {
+                                seen.Add(shell.Call.Id!);
+                                seen.Add(shell.Output.Id!);
+                                input.Add(shell.Call);
+                                input.Add(shell.Output);
+                            }
+                            break;
+                        }
                         if (call.ProviderId == "openai" && (tool.ToolName == "tool_search" || tool.Type == "tool-tool_search"))
                         {
                             var searchCall = Replay<ResponseInputItem>(tool.CallProviderMetadata, call.ProviderId, NativeItem, ResponseJson.Default);
@@ -274,6 +285,7 @@ internal static partial class VercelAdapter
         var reasoning = new HashSet<string>(StringComparer.Ordinal);
         var subagents = new HashSet<string>(StringComparer.Ordinal);
         var agentOutput = multiAgent ? new OpenAIAgentOutput(call.Model) : null;
+        var shellOutput = call.ProviderId == "openai" ? new OpenAIShellOutput() : null;
         var calls = new Dictionary<string, string>(StringComparer.Ordinal);
         var sentCalls = new HashSet<string>(StringComparer.Ordinal);
         var searchItems = new HashSet<string>(StringComparer.Ordinal);
@@ -321,6 +333,8 @@ internal static partial class VercelAdapter
                 && IsSubagent(agentItem.Agent ?? ev.Agent)) subagents.Add(agentItemId);
             if (agentOutput is not null)
                 foreach (var part in agentOutput.Observe(ev)) yield return part;
+            if (shellOutput is not null)
+                foreach (var part in shellOutput.Observe(ev)) yield return part;
             switch (ev)
             {
                 case ResponseOutputTextDelta delta when !multiAgent || !IsSubagent(delta.Agent) && !subagents.Contains(delta.ItemId):
@@ -424,6 +438,9 @@ internal static partial class VercelAdapter
                     case ResponseToolSearchCallItem or ResponseToolSearchOutputItem:
                         foreach (var part in SearchParts(item)) yield return part;
                         break;
+                    case ResponseShellCallItem or ResponseShellCallOutputItem when shellOutput is not null:
+                        foreach (var part in shellOutput.CompleteItem(item)) yield return part;
+                        break;
                     case ResponseWebSearchCallItem when multiAgent: break;
                     default:
                         if (ProviderTool(item) is ({ } handle, { } toolName, var _))
@@ -441,6 +458,8 @@ internal static partial class VercelAdapter
                         break;
                 }
             }
+            if (shellOutput is not null)
+                foreach (var part in shellOutput.FinishPending()) yield return part;
             foreach (var key in text) yield return new TextEndUIMessageStreamPart { Id = TextId(key) };
             foreach (var id in reasoning) yield return new ReasoningEndUIPart { Id = id };
             await foreach (var artifact in artifacts.DownloadAsync(result))

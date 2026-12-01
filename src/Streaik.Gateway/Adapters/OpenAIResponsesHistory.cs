@@ -63,9 +63,18 @@ internal static partial class VercelAdapter
     private static HashSet<string> AppendOpenAIHistory(JsonElement[] snapshot, List<UIMessagePart> step, List<ResponseInputItem> input, HashSet<string> seen)
     {
         HashSet<string> functions = new(StringComparer.Ordinal);
-        foreach (var raw in snapshot)
+        var shells = OrderedShellHistory(snapshot, step, seen);
+        for (var index = 0; index < snapshot.Length; index++)
         {
+            var raw = snapshot[index];
             if (StringField(raw, "id") is not { Length: > 0 } id || seen.Contains(id)) continue;
+            // The snapshot provides ordering only; validated shell cards own both native items.
+            if (shells.TryGetValue(index, out var shell))
+            {
+                seen.Add(id);
+                input.Add(shell);
+                continue;
+            }
             var type = StringField(raw, "type");
             // MCP approvals/results, gateway-hosted functions, container state and file references must use their existing trust checks.
             if (type is not ("message" or "reasoning" or "web_search_call" or "file_search_call" or "multi_agent_call"
