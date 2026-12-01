@@ -42,7 +42,7 @@ public static partial class StreaikGateway
         return services;
     }
 
-    public static void MapStreaikGatewayMcp(this WebApplication app, string? authorizationPolicy = null)
+    public static void MapStreaikGatewayMcp(this WebApplication app, string? authorizationPolicy = null, bool advertiseEntraBearer = false)
     {
         const string version = "1.0.0";
         foreach (var (id, title, description, method) in McpServices)
@@ -64,7 +64,7 @@ public static partial class StreaikGateway
                 session.ToolCollection = new McpServerPrimitiveCollection<McpServerTool> { tool };
             }, authorizationPolicy, GatewayMcpCors);
         }
-        app.MapStreaikMcpDiscovery();
+        app.MapStreaikMcpDiscovery(advertiseEntraBearer ? authorizationPolicy : null);
     }
 
     private static object GatewayCredentialDeclaration => new

@@ -91,7 +91,7 @@ public sealed class PricingAndAuthTests
         }, authorization: EntraGatewayAuth.Access, configureApp: app =>
         {
             app.UseCors();
-            app.MapStreaikGatewayMcp(EntraGatewayAuth.Access);
+            app.MapStreaikGatewayMcp(EntraGatewayAuth.Access, advertiseEntraBearer: true);
         });
 
         var request = GatewayTests.Request("/v1/responses", "openai/test", false).ToJsonString();
@@ -120,7 +120,14 @@ public sealed class PricingAndAuthTests
         {
             var server = entry!["server"]!;
             var remote = server["remotes"]![0]!;
-            Assert.Null(remote["headers"]);
+            var header = Assert.Single(remote["headers"]!.AsArray())!;
+            Assert.Equal("Authorization", header["name"]!.GetValue<string>());
+            Assert.Equal("Bearer {access_token}", header["value"]!.GetValue<string>());
+            Assert.True(header["isRequired"]!.GetValue<bool>());
+            var tokenInput = Assert.Single(header["variables"]!.AsObject());
+            Assert.Equal("access_token", tokenInput.Key);
+            Assert.True(tokenInput.Value!["isSecret"]!.GetValue<bool>());
+            Assert.False(tokenInput.Value.AsObject().ContainsKey("default"));
             Assert.Equal(remote["url"]!.GetValue<string>(), server["_meta"]!["net.streaik/entra-protected-remotes"]![0]!.GetValue<string>());
         }
         const string endpoint = "/mcp/ai-responses";

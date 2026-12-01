@@ -115,5 +115,5 @@ app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapGroup("").RequireAuthorization(EntraGatewayAuth.Access).MapStreaikGateway();
-app.MapStreaikGatewayMcp(EntraGatewayAuth.Access);
+app.MapStreaikGatewayMcp(EntraGatewayAuth.Access, advertiseEntraBearer: true);
 await app.RunAsync();
