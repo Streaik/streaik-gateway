@@ -192,7 +192,10 @@ public static partial class StreaikGateway
 
     private static async Task MessagesAsync(HttpContext context)
     {
-        var request = await ReadAsync<MessagesRequest>(context, MessagesJson.Default);
+        var raw = await ReadAsync<JsonElement>(context, MessagesJson.Default);
+        MessagesRequest request;
+        try { request = raw.Deserialize<MessagesRequest>(MessagesJson.Default) ?? throw new JsonException(); }
+        catch (JsonException) { throw new ContractException("Invalid request for this protocol."); }
         var call = new GatewayCall(context, request.Model);
         if (OpenAIManagedAgents.Matches(call))
         { await OpenAIManagedAgents.RunAsync(call, Protocol.Messages, JsonSerializer.SerializeToElement(request, MessagesJson.Default), request.Stream == true); return; }
@@ -216,12 +219,25 @@ public static partial class StreaikGateway
         ValidateAnthropicMessageInputs(call, request.MaxTokens);
         if (call.ProviderId == "anthropic")
         {
+            // Use the validated native options without normalizing their nested fields on the way upstream.
+            if (PreserveOption("tools", request.Tools)) request.Tools = null;
+            if (PreserveOption("thinking", request.Thinking)) request.Thinking = null;
+            if (PreserveOption("output_config", request.OutputConfig)) request.OutputConfig = null;
             var artifacts = new GatewayMessagesArtifacts.Turn(call);
             if (request.Stream == true) await call.WriteMessagesStreamAsync(artifacts.AppendAsync(native.StreamMessageAsync(request, call.Headers, call.Ct)));
             else await call.WriteAsync(await artifacts.AppendAsync(await native.CreateMessageAsync(request, call.Headers, call.Ct)));
         }
         else if (request.Stream == true) await call.WriteMessagesStreamAsync(native.StreamMessageAsync(request, call.Headers, call.Ct));
         else await call.WriteAsync(await native.CreateMessageAsync(request, call.Headers, call.Ct));
+
+        bool PreserveOption(string name, object? validated)
+        {
+            if (validated is null) return false;
+            var value = raw.EnumerateObject().Where(field => field.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                .Select(field => field.Value).Last();
+            (request.AdditionalProperties ??= new(StringComparer.Ordinal))[name] = value;
+            return true;
+        }
     }
 
     internal static void ValidateAnthropicMessageInputs(GatewayCall call, int? maxTokens)
