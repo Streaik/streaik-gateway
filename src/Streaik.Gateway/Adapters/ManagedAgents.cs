@@ -22,6 +22,27 @@ internal static partial class ManagedAgents
     public static bool Matches(GatewayCall call) => call.ProviderId == AnthropicProvider.Id
         && (call.NativeModel == "agent" || call.NativeModel.StartsWith(AnthropicProvider.ManagedAgentPrefix, StringComparison.Ordinal));
 
+    private static SessionReference ReadReference(GatewayCall call, string token)
+    {
+        var reference = new GatewayReferences(call, "anthropic-managed-agent-session").Read<SessionReference>(token, historical: true);
+        if (reference.Model != call.NativeModel || reference.Workspace != call.Headers.GetValueOrDefault(AnthropicProvider.ManagedAgentsWorkspaceHeader)
+            || !AnthropicProvider.IsManagedAgentId(reference.Id, "sesn_"))
+            throw new ContractException("The Anthropic session reference does not match this model or workspace.", 404);
+        return reference;
+    }
+
+    public static async Task<bool> SubmitAsync(GatewayCall call, string token, string? text)
+    {
+        var reference = ReadReference(call, token);
+        var provider = call.Context.RequestServices.GetRequiredService<AnthropicProvider>();
+        var session = await provider.GetManagedAgentSessionAsync(reference.Id, call.Headers, call.Ct);
+        if (Str(session, "id") != reference.Id) throw new JsonException("Invalid Anthropic session resource.");
+        if (Str(session, "status") != "running") return false;
+        var input = text is null ? Json(new { type = "user.interrupt" }) : Json(new { type = "user.message", content = TextBlock(text) });
+        await provider.SubmitManagedAgentEventsAsync(reference.Id, [input], call.Headers, call.Ct);
+        return true;
+    }
+
     public static async Task RunVercelAsync(GatewayCall call, ChatRequest request)
     {
         var services = call.Context.RequestServices;
@@ -71,9 +92,7 @@ internal static partial class ManagedAgents
 
         if (handle is not null)
         {
-            var reference = references.Read<SessionReference>(handle, historical: true);
-            if (reference.Model != call.NativeModel || reference.Workspace != workspace || !AnthropicProvider.IsManagedAgentId(reference.Id, "sesn_"))
-                throw new ContractException("The Anthropic session reference does not match this model or workspace.", 404);
+            var reference = ReadReference(call, handle);
             var baselineCents = await ReadListCostCentsAsync(call, provider, reference.Id);
             return new Turn(call, provider, reference.Id, events, null, baselineCents);
         }

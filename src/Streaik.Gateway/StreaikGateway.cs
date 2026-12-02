@@ -32,6 +32,8 @@ public static partial class StreaikGateway
             .Produces<MessagesResponse>(200, JsonMediaType, EventStreamMediaType);
         MapGatewayPost<ChatRequest>(endpoints, "/api/chat", VercelAsync, Protocol.Vercel)
             .Produces<string>(200, EventStreamMediaType);
+        MapGatewayPost<ManagedAgentInput>(endpoints, "/api/chat/steer", SteerAsync, Protocol.Vercel)
+            .Produces<ManagedAgentAcceptance>();
         MapDecisions(endpoints);
         MapMedia(endpoints);
         MapSkills(endpoints);

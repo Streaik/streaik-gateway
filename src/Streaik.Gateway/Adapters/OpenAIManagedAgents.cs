@@ -18,6 +18,31 @@ internal static partial class OpenAIManagedAgents
     public static bool Matches(GatewayCall call) => call.ProviderId == OpenAIProvider.Id
         && (call.NativeModel == "agent" || call.NativeModel.StartsWith(OpenAIProvider.ManagedAgentPrefix, StringComparison.Ordinal));
 
+    private static SessionReference Scope(GatewayCall call) => new("", call.NativeModel,
+        call.Headers.GetValueOrDefault(OpenAIProvider.OrganizationHeader), call.Headers.GetValueOrDefault(OpenAIProvider.ProjectHeader));
+
+    private static SessionReference ReadReference(GatewayCall call, string token)
+    {
+        var reference = new GatewayReferences(call, "openai-managed-agent-session").Read<SessionReference>(token, historical: true);
+        if (reference with { Id = "" } != Scope(call) || !Identifier(reference.Id))
+            throw new ContractException("The OpenAI session reference does not match this model or credential scope.", 404);
+        return reference;
+    }
+
+    public static async Task<bool> SubmitAsync(GatewayCall call, string token, Guid submissionId, string? text)
+    {
+        var reference = ReadReference(call, token);
+        var provider = call.Context.RequestServices.GetRequiredService<OpenAIProvider>();
+        var session = await provider.GetManagedAgentSessionAsync(reference.Id, call.Headers, call.Ct);
+        if (Str(session, "id") != reference.Id) throw new JsonException("Invalid OpenAI session resource.");
+        var status = Str(session, "status");
+        if (status != "in_progress" && !(text is null && status == "requires_action")) return false;
+        var input = text is null ? Json(new { type = "agent.session.input.cancel" })
+            : Json(new { type = "agent.session.input.message", input = new[] { new { role = "user", content = new[] { new { type = "input_text", text } } } } });
+        await provider.SubmitManagedAgentEventsAsync(reference.Id, Json(new { events = new[] { input } }), submissionId.ToString("N"), call.Headers, call.Ct);
+        return true;
+    }
+
     public static async Task RunVercelAsync(GatewayCall call, ChatRequest request)
     {
         var services = call.Context.RequestServices;
@@ -51,8 +76,7 @@ internal static partial class OpenAIManagedAgents
             throw new ContractException("Use an OpenAI agent model ID of the form openai/agent/{agent_id}.");
         var provider = call.Context.RequestServices.GetRequiredService<OpenAIProvider>();
         var references = new GatewayReferences(call, "openai-managed-agent-session");
-        var scope = new SessionReference("", call.NativeModel, call.Headers.GetValueOrDefault(OpenAIProvider.OrganizationHeader),
-            call.Headers.GetValueOrDefault(OpenAIProvider.ProjectHeader));
+        var scope = Scope(call);
         var options = protocol == Protocol.Vercel ? Get(Get(Get(request, "providerMetadata"), "openai"), "managed_agents") : Get(request, OptionsKey);
         if (Present(options) && options.ValueKind != JsonValueKind.Object) throw new ContractException("OpenAI managed-agent options must be an object.");
         var history = History(protocol, request);
@@ -63,9 +87,7 @@ internal static partial class OpenAIManagedAgents
             throw new ContractException("Conflicting OpenAI session references.");
         var token = Text(explicitToken) ?? fromHistory;
         if (Present(Get(options, "session_id"))) throw new ContractException("Resume using a protected OpenAI session_reference, not a raw session ID.");
-        var reference = token is null ? null : references.Read<SessionReference>(token, historical: true);
-        if (reference is not null && (reference with { Id = "" } != scope || !Identifier(reference.Id)))
-            throw new ContractException("The OpenAI session reference does not match this model or credential scope.", 404);
+        var reference = token is null ? null : ReadReference(call, token);
 
         var (messages, results) = Frontier(protocol, history);
         if (messages.Count == 0 && results.Count == 0)
