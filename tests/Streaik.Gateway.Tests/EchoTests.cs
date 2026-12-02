@@ -1,10 +1,8 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Streaik.Providers;
 using Streaik.Vercel.Security;
-using Xunit;
 
 namespace Streaik.Gateway.Tests;
 

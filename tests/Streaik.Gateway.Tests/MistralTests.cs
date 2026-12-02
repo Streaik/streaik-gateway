@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Streaik.Tools;
-using Xunit;
 
 namespace Streaik.Gateway.Tests;
 

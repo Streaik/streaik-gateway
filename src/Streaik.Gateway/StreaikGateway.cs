@@ -8,10 +8,7 @@ using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
-using Streaik.Providers.Anthropic;
-using Streaik.Providers.OpenAI;
 using Streaik.Responses;
-using Streaik.Responses.Streaming;
 using Streaik.Vercel.Models;
 
 namespace Streaik.Gateway;

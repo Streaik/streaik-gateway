@@ -3,7 +3,6 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 using static Streaik.Gateway.Tests.FixtureHost;
 
 namespace Streaik.Gateway.Tests;

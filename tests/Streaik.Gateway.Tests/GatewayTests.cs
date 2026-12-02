@@ -1,7 +1,6 @@
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
-using Microsoft.Extensions.DependencyInjection;
 using Streaik.Catalog;
 using Streaik.Messages;
 using Streaik.OpenAI.Models;
