@@ -19,6 +19,7 @@ public static class GatewayHeaderAuth
     }
 
     internal static readonly object ActiveProvider = new();
+    internal static readonly object BearerProvider = new();
 
     private sealed class HeaderCredentials(IHttpContextAccessor accessor) : IHeaderProviderCredentials
     {
@@ -26,7 +27,9 @@ public static class GatewayHeaderAuth
         {
             var context = accessor.HttpContext;
             if (context is null) return null;
-            if (context.Items.TryGetValue(ActiveProvider, out var active) && Equals(providerId, active)
+            if (!context.Items.TryGetValue(BearerProvider, out var bearerProvider))
+                context.Items.TryGetValue(ActiveProvider, out bearerProvider);
+            if (Equals(providerId, bearerProvider)
                 && AuthenticationHeaderValue.TryParse(context.Request.Headers.Authorization.ToString(), out var auth)
                 && auth.Scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(auth.Parameter))
                 return auth.Parameter;

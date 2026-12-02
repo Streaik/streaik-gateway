@@ -1,6 +1,6 @@
 # Hosted tools
 
-Both routes use their existing `tools` array. Supported hosted names are `mcp`, `skills`, `tool_search`, and `resource_search`.
+Both routes use their existing `tools` array. Supported hosted names are `mcp`, `skills`, `tool_search`, `resource_search`, and `select_model`.
 
 **Direct API Chat** uses the Vercel tool shape. Put hosted options inside `inputSchema`, under a key matching the tool's `name`. The gateway consumes that entry; it is not a model-facing function argument. A browser function named `mcp` with an ordinary schema and no hosted options remains a browser function.
 
@@ -40,6 +40,17 @@ Both routes use their existing `tools` array. Supported hosted names are `mcp`, 
   }]
 }
 ```
+
+## Gateway model selection
+
+On `POST /v1/responses` and `POST /api/chat`, add one `select_model` entry to have the gateway select the inference model before starting the response. Enable it with `AddStreaikHostedTools`. The top-level `model` must identify an available Decisions model, and `models` is the only selector option. It must contain at least two distinct `provider/model` IDs. Other tool declarations still go through the normal routing and execution path.
+
+- **Responses:** `{"type":"select_model","name":"select_model","models":["openai/gpt-4.1-mini","anthropic/claude-sonnet-4-6"]}`
+- **API Chat:** `{"name":"select_model","inputSchema":{"type":"object","select_model":{"models":["openai/gpt-4.1-mini","anthropic/claude-sonnet-4-6"]}}}`
+
+The gateway checks only the catalogs for the named providers. It gives the decision model user and assistant conversation text and the candidates' published descriptions, capabilities, and prices where available. It does not send attachments or tool calls and results as selector evidence, or expose the selector as a callable inference tool. If a candidate cannot be found or routed, or the decision model declines or fails to return an offered model, inference does not start. Without the directive there is no extra catalog or Decisions request.
+
+In header-auth mode, the `Authorization` bearer stays with the Decisions provider. For any other candidate provider, supply its usual `X-<provider>-Key` header. The chosen qualified ID is returned in the Responses `model` field or API Chat finish metadata. To resume a turn that requires the same model, for example an MCP approval, use that returned ID directly and omit `select_model` so the gateway doesn't make a new decision.
 
 ## MCP execution and credentials
 

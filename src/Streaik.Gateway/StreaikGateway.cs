@@ -67,21 +67,11 @@ public static partial class StreaikGateway
             if (context.RequestServices.GetKeyedService<IModelListingProvider>(id) is not { } provider) continue;
             try
             {
-                var listing = provider switch
-                {
-                    AnthropicProvider anthropic => anthropic.ListModelsAsync(GatewayHeaders.Select(context.Request.Headers, registration), ct),
-                    OpenAIProvider openai => openai.ListModelsAsync(GatewayHeaders.Select(context.Request.Headers, registration), ct),
-                    _ => provider.ListModelsAsync(ct)
-                };
+                var listing = GatewayModelCatalog.ListAsync(provider, GatewayHeaders.Select(context.Request.Headers, registration), ct);
                 await foreach (var model in listing.WithCancellation(ct))
                 {
                     if (string.IsNullOrWhiteSpace(model.Id)) continue;
-                    GatewayModelMetadata.Normalize(model, id);
-                    model.Id = $"{id}/{model.Id}";
-                    model.OwnedBy ??= id;
-                    model.Name ??= model.Id;
-                    model.Pricing ??= GatewayPricing.Rates(id, model.Id, model.Type);
-                    models.Add(model);
+                    models.Add(GatewayModelCatalog.Describe(model, id));
                 }
             }
             catch (Exception error) when (!ct.IsCancellationRequested && error is HttpRequestException or JsonException or OperationCanceledException)
@@ -129,6 +119,8 @@ public static partial class StreaikGateway
         if (request.PreviousResponseId is not null || request.Conversation is not null || request.Store == true || request.Background == true
             || request.Input?.Items?.Any(item => item is ResponseItemReference) == true)
             throw new ContractException("Streaik Responses require inline history and do not support stored or background responses.");
+        if (GatewayHostedTools.ExtractSelection(request) is { } selection)
+            call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
         if (OpenAIManagedAgents.Matches(call))
         { await OpenAIManagedAgents.RunAsync(call, Protocol.Responses, JsonSerializer.SerializeToElement(request, ResponseJson.Default), request.Stream == true); return; }
         if (ManagedAgents.Matches(call))
@@ -254,6 +246,11 @@ public static partial class StreaikGateway
         if (request.Reasoning is not (null or "low" or "medium" or "high"))
             throw new ContractException("reasoning must be null, low, medium, or high.");
         var call = new GatewayCall(context, request.Model);
+        if (GatewayHostedTools.ExtractSelection(request) is { } selection)
+        {
+            call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
+            request.Model = call.Model;
+        }
         if (OpenAIManagedAgents.Matches(call)) { await OpenAIManagedAgents.RunVercelAsync(call, request); return; }
         if (ManagedAgents.Matches(call)) { await ManagedAgents.RunVercelAsync(call, request); return; }
         await call.ResolveCatalogModelAsync();

@@ -16,7 +16,8 @@ internal sealed class GatewayCall
 {
     private const string StreamErrorMessage = "The upstream stream ended unexpectedly.";
 
-    public GatewayCall(HttpContext context, string? model, bool activateProvider = true, CancellationToken? cancellationToken = null)
+    public GatewayCall(HttpContext context, string? model, bool activateProvider = true, CancellationToken? cancellationToken = null,
+        string? catalogModelType = null)
     {
         Context = context;
         var slash = model?.IndexOf('/') ?? -1;
@@ -29,6 +30,7 @@ internal sealed class GatewayCall
         Headers = GatewayHeaders.Select(context.Request.Headers, registration);
         if (activateProvider) context.Items[GatewayHeaderAuth.ActiveProvider] = ProviderId;
         Ct = cancellationToken ?? context.RequestAborted;
+        CatalogModelType = catalogModelType;
     }
 
     public HttpContext Context { get; }
@@ -42,6 +44,7 @@ internal sealed class GatewayCall
     // These providers publish model modalities; their slugs are not a routing convention.
     internal async Task ResolveCatalogModelAsync()
     {
+        if (CatalogModelType is not null) return;
         if (ProviderId == "deepinfra" && Get<IModelListingProvider>() is DeepInfraProvider deepInfra)
         {
             CatalogModelType = await deepInfra.ResolveModelTypeAsync(NativeModel, Ct);

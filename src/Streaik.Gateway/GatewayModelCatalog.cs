@@ -1,0 +1,34 @@
+using Streaik.OpenAI.Models;
+using Streaik.Providers;
+using Streaik.Providers.Anthropic;
+using Streaik.Providers.OpenAI;
+
+namespace Streaik.Gateway;
+
+internal static class GatewayModelCatalog
+{
+    internal static IAsyncEnumerable<Model> ListAsync(IModelListingProvider provider, IReadOnlyDictionary<string, string> headers, CancellationToken ct)
+        => provider switch
+        {
+            AnthropicProvider anthropic => anthropic.ListModelsAsync(headers, ct),
+            OpenAIProvider openai => openai.ListModelsAsync(headers, ct),
+            _ => provider.ListModelsAsync(ct)
+        };
+
+    internal static Model Describe(Model source, string provider)
+    {
+        // Some listings yield cached entries. Never qualify their IDs or normalize their tags in place.
+        var model = new Model
+        {
+            Id = source.Id, Object = source.Object, Created = source.Created, OwnedBy = source.OwnedBy ?? provider,
+            Name = source.Name, Description = source.Description, ContextWindow = source.ContextWindow,
+            MaxTokens = source.MaxTokens, Type = source.Type, Tags = source.Tags, Pricing = source.Pricing,
+            ShutdownDate = source.ShutdownDate
+        };
+        GatewayModelMetadata.Normalize(model, provider);
+        model.Id = $"{provider}/{model.Id}";
+        model.Name ??= model.Id;
+        model.Pricing ??= GatewayPricing.Rates(provider, model.Id, model.Type);
+        return model;
+    }
+}

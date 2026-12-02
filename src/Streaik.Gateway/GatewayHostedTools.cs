@@ -57,6 +57,49 @@ internal static class GatewayHostedTools
         internal bool Any => Local.Length != 0 || Provider.Length != 0;
     }
 
+    // Selection is a request directive, not a function in the hosted execution loop.
+    internal static SelectModelDefinition? ExtractSelection(ResponseRequest request)
+    {
+        SelectModelDefinition? selection = null;
+        request.Tools?.RemoveAll(tool =>
+        {
+            if (tool?.Type != SelectModelDefinition.Name) return false;
+            if (tool.Extra is not { } fields || !fields.TryGetValue("name", out var name)
+                || name.ValueKind != JsonValueKind.String || !name.ValueEquals(SelectModelDefinition.Name))
+                throw new ContractException("The select_model tool requires matching name and type.");
+            selection = ParseSelection(selection, JsonSerializer.SerializeToElement(fields.Where(field => field.Key != "name").ToDictionary()));
+            return true;
+        });
+        if (selection is not null && request.Tools is { Count: 0 }) request.Tools = null;
+        return selection;
+    }
+
+    internal static SelectModelDefinition? ExtractSelection(ChatRequest request)
+    {
+        SelectModelDefinition? selection = null;
+        request.Tools?.RemoveAll(tool =>
+        {
+            var schema = tool?.InputSchema;
+            if (schema?.AdditionalProperties is not { } keywords || !keywords.TryGetValue(SelectModelDefinition.Name, out var options))
+                return false;
+            if (tool!.Name != SelectModelDefinition.Name || schema.Type != "object"
+                || keywords.Keys.Any(HostedToolsJson.IsHostedKind) || keywords.ContainsKey("x-streaik")
+                || tool.AllowedCallers is not null || tool.DeferLoading is not null || tool.OutputSchema is not null)
+                throw new ContractException("Use select_model as the tool name and options key in an object inputSchema.");
+            selection = ParseSelection(selection, options);
+            return true;
+        });
+        if (selection is not null && request.Tools is { Count: 0 }) request.Tools = null;
+        return selection;
+    }
+
+    private static SelectModelDefinition ParseSelection(SelectModelDefinition? previous, JsonElement options)
+    {
+        if (previous is not null) throw new ContractException("Only one select_model tool is allowed per request.");
+        try { return SelectModelDefinition.ParseOptions(options); }
+        catch (JsonException) { throw new ContractException("Invalid select_model tool: models must contain at least two distinct qualified model IDs and be the only option."); }
+    }
+
     internal static Tools Extract(ResponseRequest request)
     {
         List<HostedToolDefinition> hosted = [];
