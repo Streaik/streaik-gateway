@@ -33,7 +33,7 @@ public static partial class StreaikGateway
             if (parts?.Any(part => part is not ChatMessageTextPart) == true)
                 throw new ContractException("Speech turns require text input only.", 422);
             var format = request.Audio?.Format;
-            var nativeSpeechOptions = call.ProviderId is "casedev" or "cometapi";
+            var nativeSpeechOptions = call.ProviderId is "casedev" or "cometapi" or "azerion";
             var speechRequest = new AudioSpeechRequest { Model = call.NativeModel,
                 Input = user.Content.Text ?? string.Concat((parts ?? []).OfType<ChatMessageTextPart>().Select(part => part.Text)),
                 Voice = nativeSpeechOptions || call.ProviderId is "deepdub" or "speechmatics" or "bineric" or "rime" or "fishaudio" or "neuphonic" or "murfai" or "deapi" or "soniox" or "runway" or "speechactors" or "yourvoic" or "gradium" or "aicredits" or "vidu" or "voiceai" or "smallestai" ? request.Audio?.Voice switch

@@ -70,6 +70,7 @@ public static partial class StreaikGateway
             var form = await ReadMediaFormAsync(context);
             var json = new JsonObject();
             var replicate = form["model"].ToString().StartsWith("replicate/", StringComparison.OrdinalIgnoreCase);
+            var clauddy = form["model"].ToString().StartsWith("clauddy/", StringComparison.OrdinalIgnoreCase);
             try
             {
                 foreach (var (key, value) in form)
@@ -80,6 +81,7 @@ public static partial class StreaikGateway
                             when int.TryParse(value, out var number) => JsonValue.Create(number),
                         "svg" or "markup" => JsonNode.Parse(value.ToString()),
                         "replicate" or "providerOptions" or "inputOverrides" when replicate => JsonNode.Parse(value.ToString()),
+                        "clauddy" or "providerOptions" when clauddy => JsonNode.Parse(value.ToString()),
                         _ => JsonValue.Create(value.ToString())
                     };
                 request = BindImageSettings<OpenAIImageEditRequest>(json);
@@ -116,7 +118,7 @@ public static partial class StreaikGateway
             {
                 if (!completed && outbound.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                     call.ObserveUsage(usage, GatewayPricing.ImageEventCost(call, usage, type == "image_edit.completed"));
-                if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos")) return;
+                if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion")) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }

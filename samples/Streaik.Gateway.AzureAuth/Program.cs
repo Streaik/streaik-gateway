@@ -102,6 +102,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddBrave().AddHumeAI().AddAICC()
     .AddChatQT().AddPredictionGuard().AddGradium()
     .AddDarkbloom().AddAICredits().AddDataForSEO()
+    .AddConcentrate().AddClauddy().AddAzerion()
     .AddDeepbricks().AddRegoloAI().AddHedra()
     .AddAionLabs().AddHyperbolic().AddAIBadgr()
     .AddMammouth().AddRespeecher().AddLTX()

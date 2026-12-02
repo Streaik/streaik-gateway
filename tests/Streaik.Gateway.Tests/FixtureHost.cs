@@ -73,7 +73,8 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool deepbricksRegoloHedra = false, bool mammouthRespeecherLtx = false, bool clodViduVoiceAI = false,
         bool aionLabsHyperbolicAIBadgr = false, bool apiPieCanRouterClaudible = false, bool embyAIAIsaDepaza = false, bool apiYiChainGptAbacusAI = false,
         bool apiPodBytePlusSmallestAI = false, bool docketRouterQuiverVerbatik = false, bool apiPassEntrimAlphaNeural = false,
-        bool edgeeEagmBytez = false, bool brainiallIonosNarakeet = false, bool aiApiWorldCaseDevCometApi = false)
+        bool edgeeEagmBytez = false, bool brainiallIonosNarakeet = false, bool aiApiWorldCaseDevCometApi = false,
+        bool concentrateClauddyAzerion = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -127,6 +128,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (braveHumeAicc) builder.Services.AddBrave().AddHumeAI().AddAICC();
         if (chatQTGuardGradium) builder.Services.AddChatQT().AddPredictionGuard().AddGradium();
         if (darkbloomAICreditsDataForSEO) builder.Services.AddDarkbloom().AddAICredits().AddDataForSEO();
+        if (concentrateClauddyAzerion) builder.Services.AddConcentrate().AddClauddy().AddAzerion();
         if (deepbricksRegoloHedra) builder.Services.AddDeepbricks().AddRegoloAI().AddHedra();
         if (aionLabsHyperbolicAIBadgr) builder.Services.AddAionLabs().AddHyperbolic().AddAIBadgr();
         if (mammouthRespeecherLtx) builder.Services.AddMammouth().AddRespeecher().AddLTX();
@@ -202,6 +204,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (clodViduVoiceAI) ids.AddRange(["clod", "vidu", "vidu-assets", "voiceai"]);
         if (apiPieCanRouterClaudible) ids.AddRange(["apipie", "apipie-media", "canrouter", "canrouter-media", "claudible"]);
         if (embyAIAIsaDepaza) ids.AddRange(["embyai", "aisa", "aisa-assets", "depaza"]);
+        if (concentrateClauddyAzerion) ids.AddRange(["concentrate", "clauddy", "clauddy-images", "azerion", "azerion-delivery"]);
         foreach (var id in ids)
             builder.Services.AddHttpClient(id).ConfigurePrimaryHttpMessageHandler(
                 () => new Handler(requests, upstream ?? Reply));
