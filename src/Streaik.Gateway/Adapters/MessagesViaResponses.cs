@@ -10,7 +10,7 @@ internal static partial class ProtocolAdapters
 {
     public static async Task MessagesViaResponsesAsync(GatewayCall call, MessagesRequest request, IResponsesProvider provider)
     {
-        var providerId = call.ProviderId is "dataforseo" or "carouter" ? call.ProviderId : null;
+        var providerId = call.ProviderId is "dataforseo" or "carouter" or EuGPTProvider.Id ? call.ProviderId : null;
         var nativeOptions = providerId is not null && request.AdditionalProperties?.Remove(providerId, out var options) == true
             ? new Dictionary<string, JsonElement> { [providerId] = options } : null;
         var native = ToResponses(request);

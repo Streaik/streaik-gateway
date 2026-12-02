@@ -47,6 +47,11 @@ internal sealed class GatewayCall
             CatalogModelType = await deepInfra.ResolveModelTypeAsync(NativeModel, Ct);
             return;
         }
+        if (ProviderId == AIgatewayProvider.Id && Get<IModelListingProvider>() is AIgatewayProvider aiGateway)
+        {
+            CatalogModelType = await aiGateway.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (ProviderId is not ("deapi" or "hedra" or "bytez")) return;
         if (string.IsNullOrWhiteSpace(Context.RequestServices.GetService<IProviderCredentials>()?.GetApiKey(ProviderId)))
             throw new ProviderCredentialException(ProviderId);
