@@ -120,6 +120,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAiApiWorld().AddCaseDev().AddCometAPI()
     .AddDedalusLabs().AddAssisters().AddAIHubMix()
     .AddEmberCloud().AddEuGPT().AddAIgateway()
+    .AddVerda().AddVocalStack().AddZebracat()
     .AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 await VaultProviderKeys.LoadAsync(builder);
