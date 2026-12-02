@@ -10,13 +10,14 @@ internal static partial class GatewayModelMetadata
         // Use the model name segment, not the provider or publisher namespace.
         var name = model.Id[(model.Id.LastIndexOf('/') + 1)..].ToLowerInvariant();
         var type = model.Type?.Trim().ToLowerInvariant();
+        var managedAgent = provider is "openai" or "anthropic" && model.Id.StartsWith("agent/", StringComparison.Ordinal);
         // Providers assign tags locally. Enforce the public vocabulary on every listing.
         var tags = new HashSet<string>(StringComparer.Ordinal);
         foreach (var raw in model.Tags ?? [])
         {
             var tag = raw?.Trim().ToLowerInvariant();
             if (IsRealtime(tag)) tags.Add("realtime");
-            else if (tag is "agent" or "voice" or "translate") tags.Add(tag);
+            else if (tag is "agent" or "voice" or "translate" || tag == "steering" && managedAgent) tags.Add(tag);
         }
 
         var openAiVoice = provider == "openai" && (OpenAiRealtime().IsMatch(name) || OpenAiLive().IsMatch(name));

@@ -49,7 +49,7 @@ public class ManagedAgentsTests
     {
         var fixture = new ManagedFixture();
         await using var host = await FixtureHost.StartAsync(r => r.Path == SessionResource
-            ? FixtureHost.Json("""{"id":"sesn_test","status":"running"}""") : fixture.Reply(r));
+            ? FixtureHost.Json("""{"id":"sesn_test","status":"running"}""") : fixture.Reply(r), configure: services => services.AddStreaikReferences());
         host.Client.DefaultRequestHeaders.Add("x-anthropic-key", "fixture-key");
         const string route = "/v1/messages";
         var start = await PostAsync(host, route, Request(route, false, [User(route, "start")]), false);
