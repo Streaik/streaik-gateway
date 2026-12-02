@@ -34,13 +34,15 @@ public class OpenAIManagedAgentsTests
             _ => FixtureHost.Reply(r)
         });
         var data = (await host.Client.GetFromJsonAsync<JsonNode>("/v1/models"))!["data"]!.AsArray();
-        Assert.Contains(data, n => (string?)n!["id"] == "openai/vendor/Model");
+        var standard = Assert.Single(data, n => (string?)n!["id"] == "openai/vendor/Model")!;
+        Assert.False(standard["tags"]?.AsArray().Any(tag => (string?)tag == "steering") ?? false);
         if (denied) Assert.DoesNotContain(data, n => (string?)n!["id"] == Model);
         else
         {
             var agent = Assert.Single(data, n => (string?)n!["id"] == Model)!;
             Assert.Equal("language", (string?)agent["type"]);
             Assert.Equal("agent", (string?)agent["tags"]![0]);
+            Assert.Contains(agent["tags"]!.AsArray(), tag => (string?)tag == "steering");
             Assert.Equal("Saved Agent", (string?)agent["name"]);
             Assert.Contains(data, n => (string?)n!["id"] == "openai/agent/agent_other");
         }
@@ -50,6 +52,54 @@ public class OpenAIManagedAgentsTests
             Assert.Equal("proj_fixture", r.Headers["OpenAI-Project"]);
             Assert.Equal("Bearer fixture-key", r.Headers["Authorization"]);
         });
+    }
+
+    [Theory]
+    [InlineData("/api/chat")]
+    [InlineData("/v1/responses")]
+    [InlineData("/v1/chat/completions")]
+    [InlineData("/v1/messages")]
+    public async Task Steers_through_the_existing_chat_route_without_opening_another_stream(string route)
+    {
+        var status = "idle";
+        await using var host = await StartAsync(r => r.Path switch
+        {
+            Sessions => FixtureHost.Sse(Initial, Turn("created", "turn_one"), Turn("completed", "turn_one")),
+            Session => FixtureHost.Json($$"""{"id":"sess_fixture","status":"{{status}}"}"""),
+            Events when r.Method == "POST" => FixtureHost.Json("{}", HttpStatusCode.Accepted),
+            _ => throw new InvalidOperationException(r.Path)
+        });
+        var start = await Post(host, route, Request(route, true, User(route, "start")), true);
+        var token = (string)Handoff(route, true, start)["output"]!["session_reference"]!;
+        var id = Guid.NewGuid();
+        var request = Request(route, false);
+        AddReference(route, request, token);
+        var options = route == "/api/chat" ? request["providerMetadata"]!["openai"]!["managed_agents"]! : request[Options]!;
+        options["session_input"] = new JsonObject { ["text"] = "Focus on the summary", ["submission_id"] = id.ToString() };
+
+        async Task<bool> SendAsync()
+        {
+            using var response = await host.Client.PostAsJsonAsync(route, request);
+            response.EnsureSuccessStatusCode();
+            return (bool)(await response.Content.ReadFromJsonAsync<JsonNode>())!["accepted"]!;
+        }
+
+        Assert.False(await SendAsync());
+        Assert.DoesNotContain(host.Requests, r => r.Path == Events);
+        status = "in_progress";
+        Assert.True(await SendAsync());
+        var posted = Assert.Single(host.Requests, r => r.Path == Events);
+        Assert.Equal("POST", posted.Method);
+        Assert.Equal(id.ToString("N"), posted.Headers["Idempotency-Key"]);
+        var message = Assert.Single(posted.Body!["events"]!.AsArray())!;
+        Assert.Equal("agent.session.input.message", (string?)message["type"]);
+        Assert.Equal("Focus on the summary", (string?)message["input"]![0]!["content"]![0]!["text"]);
+
+        options["session_reference"] = "tampered";
+        using var rejected = await host.Client.PostAsJsonAsync(route, request);
+        Assert.Equal(HttpStatusCode.NotFound, rejected.StatusCode);
+        Assert.Equal(2, host.Requests.Count(r => r.Path == Session));
+        Assert.Single(host.Requests, r => r.Path == Events);
     }
 
     [Theory]

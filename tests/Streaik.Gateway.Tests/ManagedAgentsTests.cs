@@ -33,6 +33,7 @@ public class ManagedAgentsTests
         var agent = Assert.Single(models, x => (string?)x!["id"] == Model)!;
         Assert.Equal("Test @ Environment", (string?)agent["name"]);
         Assert.Equal("agent", (string?)agent["tags"]![0]);
+        Assert.Contains(agent["tags"]!.AsArray(), tag => (string?)tag == "steering");
         Assert.Contains(models, x => (string?)x!["id"] == "anthropic/vendor/Model");
         Assert.DoesNotContain(models, x => ((string?)x!["id"])?.Contains("archived") == true);
         foreach (var r in host.Requests.Where(r => r.Path.StartsWith("/v1/agents") || r.Path.StartsWith("/v1/environments")))
@@ -41,6 +42,34 @@ public class ManagedAgentsTests
             Assert.Equal("wrkspc_test", r.Headers["anthropic-workspace-id"]);
             Assert.Equal("extra-beta,managed-agents-2026-04-01", r.Headers["anthropic-beta"]);
         }
+    }
+
+    [Fact]
+    public async Task Running_session_accepts_user_message_and_interrupt_without_another_subscription()
+    {
+        var fixture = new ManagedFixture();
+        await using var host = await FixtureHost.StartAsync(r => r.Path == SessionResource
+            ? FixtureHost.Json("""{"id":"sesn_test","status":"running"}""") : fixture.Reply(r));
+        host.Client.DefaultRequestHeaders.Add("x-anthropic-key", "fixture-key");
+        const string route = "/v1/messages";
+        var start = await PostAsync(host, route, Request(route, false, [User(route, "start")]), false);
+        var request = Request(route, false, []);
+        request[Options] = new JsonObject { ["session_reference"] = FindHandoff(route, false, start)["output"]!["session_reference"]!.DeepClone() };
+        foreach (var cancel in new[] { false, true })
+        {
+            var input = new JsonObject { ["submission_id"] = Guid.NewGuid().ToString() };
+            if (cancel) input["cancel"] = true;
+            else input["text"] = "Use the revised numbers";
+            request[Options]!["session_input"] = input;
+            using var response = await host.Client.PostAsJsonAsync(route, request);
+            response.EnsureSuccessStatusCode();
+            Assert.True((bool)(await response.Content.ReadFromJsonAsync<JsonNode>())!["accepted"]!);
+        }
+        Assert.Single(host.Requests, r => r.Path == Session + "/stream");
+        var events = host.Requests.Where(r => r.Path == Session && r.Method == "POST").Skip(1)
+            .Select(r => Assert.Single(r.Body!["events"]!.AsArray())!).ToArray();
+        Assert.Equal(new[] { "user.message", "user.interrupt" }, events.Select(e => (string?)e["type"]));
+        Assert.Equal("Use the revised numbers", (string?)events[0]["content"]![0]!["text"]);
     }
 
     [Fact]
