@@ -100,6 +100,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddConcentrate().AddClauddy().AddAzerion()
     .AddDeepbricks().AddRegoloAI().AddHedra()
     .AddAionLabs().AddHyperbolic().AddAIBadgr()
+    .AddChainHub().AddAKI().AddAI302()
     .AddMammouth().AddRespeecher().AddLTX()
     .AddAPIPod().AddBytePlus().AddSmallestAI()
     .AddDocketRouter().AddQuiverAI().AddVerbatik()

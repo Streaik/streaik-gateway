@@ -35,6 +35,7 @@ public static class GatewayHeaderAuth
                 return auth.Parameter;
 
             var values = context.Request.Headers[$"x-{providerId}-key"];
+            if (values.Count == 0 && providerId == "ai302") values = context.Request.Headers["x-302ai-key"];
             return values.Count == 1 && !string.IsNullOrWhiteSpace(values[0]) ? values[0]!.Trim() : null;
         }
     }

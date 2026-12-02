@@ -81,7 +81,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool apiPodBytePlusSmallestAI = false, bool docketRouterQuiverVerbatik = false, bool apiPassEntrimAlphaNeural = false,
         bool edgeeEagmBytez = false, bool brainiallIonosNarakeet = false, bool aiApiWorldCaseDevCometApi = false,
         bool concentrateClauddyAzerion = false, bool dedalusAssistersAIHubMix = false, bool caRouterDatabricksDeepInfra = false,
-        bool emberCloudEuGPTAIgateway = false, bool verdaVocalStackZebracat = false)
+        bool emberCloudEuGPTAIgateway = false, bool verdaVocalStackZebracat = false, bool chainHubAkiAI302 = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -139,6 +139,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (concentrateClauddyAzerion) builder.Services.AddConcentrate().AddClauddy().AddAzerion();
         if (deepbricksRegoloHedra) builder.Services.AddDeepbricks().AddRegoloAI().AddHedra();
         if (aionLabsHyperbolicAIBadgr) builder.Services.AddAionLabs().AddHyperbolic().AddAIBadgr();
+        if (chainHubAkiAI302) builder.Services.AddChainHub().AddAKI().AddAI302();
         if (mammouthRespeecherLtx) builder.Services.AddMammouth().AddRespeecher().AddLTX();
         if (clodViduVoiceAI) builder.Services.AddClod().AddVidu().AddVoiceAI();
         if (apiPieCanRouterClaudible) builder.Services.AddAPIpie().AddCanRouter().AddClaudible();
@@ -216,6 +217,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (darkbloomAICreditsDataForSEO) ids.AddRange(["darkbloom", "aicredits", "aicredits-delivery", "dataforseo"]);
         if (deepbricksRegoloHedra) ids.AddRange(["deepbricks", "regoloai", "hedra", "hedra-assets"]);
         if (aionLabsHyperbolicAIBadgr) ids.AddRange(["aionlabs", "hyperbolic", "aibadgr"]);
+        if (chainHubAkiAI302) ids.AddRange(["chainhub", "aki", "ai302", "ai302-assets"]);
         if (mammouthRespeecherLtx) ids.AddRange(["mammouth", "respeecher", "ltx", "ltx-delivery"]);
         if (clodViduVoiceAI) ids.AddRange(["clod", "vidu", "vidu-assets", "voiceai"]);
         if (apiPieCanRouterClaudible) ids.AddRange(["apipie", "apipie-media", "canrouter", "canrouter-media", "claudible"]);
