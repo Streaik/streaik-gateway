@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Streaik.ChatCompletions.Models;
 using Streaik.Providers;
+using Streaik.Providers.AIHubMix;
 using Streaik.Providers.LTX;
 using Streaik.Responses;
 using Streaik.Responses.Output;
@@ -32,6 +33,7 @@ public static partial class StreaikGateway
             || call.ProviderId == "ltx" && LTXProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "byteplus" && BytePlusProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "azerion" && AzerionProvider.IsVideoModel(call.NativeModel)
+            || call.ProviderId == "aihubmix" && AIHubMixProvider.IsVideoModel(call.NativeModel)
             ? call.Get<IVideoProvider>() : null;
 
     private static Task VideoViaVercelAsync(GatewayCall call, ChatRequest request, IVideoProvider provider)

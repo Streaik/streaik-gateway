@@ -2,6 +2,8 @@ using Scalar.AspNetCore;
 using Streaik.Gateway;
 using Streaik.Gateway.Sample;
 using Streaik.Providers;
+using Streaik.Providers.AIHubMix;
+using Streaik.Providers.Assisters;
 using Streaik.Providers.AbacusAI;
 using Streaik.Providers.ChainGPT;
 using Streaik.Providers.APIpie;
@@ -100,6 +102,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddEdgee().AddEAGM().AddBytez()
     .AddBrainiall().AddIONOS().AddNarakeet()
     .AddAiApiWorld().AddCaseDev().AddCometAPI()
+    .AddDedalusLabs().AddAssisters().AddAIHubMix()
     .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 if (builder.Configuration["Gateway:ApprovalSigningKey"] is { } secret && !string.IsNullOrWhiteSpace(secret))

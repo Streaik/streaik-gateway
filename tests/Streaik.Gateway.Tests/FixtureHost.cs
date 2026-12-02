@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Streaik.Providers;
+using Streaik.Providers.AIHubMix;
+using Streaik.Providers.Assisters;
 using Streaik.Providers.AbacusAI;
 using Streaik.Providers.ChainGPT;
 using Streaik.Providers.Abliteration;
@@ -74,7 +76,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool aionLabsHyperbolicAIBadgr = false, bool apiPieCanRouterClaudible = false, bool embyAIAIsaDepaza = false, bool apiYiChainGptAbacusAI = false,
         bool apiPodBytePlusSmallestAI = false, bool docketRouterQuiverVerbatik = false, bool apiPassEntrimAlphaNeural = false,
         bool edgeeEagmBytez = false, bool brainiallIonosNarakeet = false, bool aiApiWorldCaseDevCometApi = false,
-        bool concentrateClauddyAzerion = false)
+        bool concentrateClauddyAzerion = false, bool dedalusAssistersAIHubMix = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -142,6 +144,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (edgeeEagmBytez) builder.Services.AddEdgee().AddEAGM().AddBytez();
         if (brainiallIonosNarakeet) builder.Services.AddBrainiall().AddIONOS().AddNarakeet();
         if (aiApiWorldCaseDevCometApi) builder.Services.AddAiApiWorld().AddCaseDev().AddCometAPI();
+        if (dedalusAssistersAIHubMix) builder.Services.AddDedalusLabs().AddAssisters().AddAIHubMix();
         if (authorization is null) builder.Services.AddStreaikHeaderAuth();
         var ids = new List<string> { "openai", "anthropic" };
         if (apiYiChainGptAbacusAI) ids.AddRange(["apiyi", "chaingpt", "abacusai", "abacusai-assets"]);
@@ -151,6 +154,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (edgeeEagmBytez) ids.AddRange(["edgee", "eagm", "bytez", "bytez-assets"]);
         if (brainiallIonosNarakeet) ids.AddRange(["brainiall", "ionos", "ionos-media-delivery", "narakeet", "narakeet-media-delivery"]);
         if (aiApiWorldCaseDevCometApi) ids.AddRange(["aiapiworld", "casedev", "casedev-storage", "cometapi"]);
+        if (dedalusAssistersAIHubMix) ids.AddRange(["dedaluslabs", "assisters", "aihubmix", "aihubmix-assets"]);
         if (media) ids.AddRange(["deepgram", "imagerouter"]);
         if (media || decisions) ids.Add("openrouter");
         if (decisions) ids.Add("fireworks");

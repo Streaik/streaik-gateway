@@ -28,7 +28,7 @@ public static partial class StreaikGateway
                 else if (part is SpeechFinishPart finish)
                 {
                     var done = new AudioSpeechStreamDone();
-                    if (call.ProviderId == "edgespeak" && finish.ProviderMetadata?.TryGetValue("edgespeak", out var native) == true
+                    if (call.ProviderId is "edgespeak" or "aihubmix" && finish.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
                         && native.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                         done.Usage = usage.Deserialize<AudioSpeechUsage>(Web);
                     await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(done, Web), null, call.Ct);
