@@ -192,7 +192,11 @@ internal static partial class VercelAdapter
         }
         object? textOptions = request.Verbosity is null ? null : new { verbosity = request.Verbosity };
         if (request.ResponseFormat is not null)
-            throw new ContractException("This Vercel adapter does not translate response_format.");
+        {
+            if (call.ProviderId != CortecsProvider.Id || !CortecsProvider.IsOcrModel(call.NativeModel))
+                throw new ContractException("This Vercel adapter does not translate response_format.");
+            textOptions = new { format = request.ResponseFormat };
+        }
         var nativeOptions = call.Get<INativeChatOptionsProvider>() is not null;
         var rawReasoning = Option(request, call.ProviderId, "reasoning", ignoreCase: nativeOptions);
         var upstream = new ResponseRequest
@@ -464,6 +468,9 @@ internal static partial class VercelAdapter
             foreach (var id in reasoning) yield return new ReasoningEndUIPart { Id = id };
             await foreach (var artifact in artifacts.DownloadAsync(result))
                 foreach (var part in artifact.ToVercel()) yield return part;
+            if (call.ProviderId == CortecsProvider.Id && CortecsProvider.IsOcrModel(call.NativeModel))
+                foreach (var image in CortecsProvider.OcrImages(result))
+                    yield return new FileUIPart { MediaType = image.MediaType, Url = image.Url, Filename = image.Filename };
             if (hostedApproval is not null)
                 foreach (var approvalPart in hostedApproval) yield return approvalPart;
             var usage = result.NormalizedUsage;

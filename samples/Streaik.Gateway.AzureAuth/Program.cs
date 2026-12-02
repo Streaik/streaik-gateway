@@ -84,6 +84,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddBastionGPT().AddTensorBlock().AddUnrealSpeech().AddAichixia().AddIsaacus()
     .AddAbliteration().AddAIMagicx().AddSpeechmatics()
     .AddDandolo().AddBineric().AddAstria()
+    .AddAndyAPI().AddARWriter().AddCortecs()
     .AddASIOne().AddRime().AddStabilityAI()
     .AddAvian().AddFishAudio().AddLumaAI()
     .AddAugure().AddCognitivessAI().AddAIHorde()

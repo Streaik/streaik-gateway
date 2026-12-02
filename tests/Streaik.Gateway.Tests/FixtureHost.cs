@@ -69,6 +69,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool crusoeAtlasCloudDeepdub = false, bool doublewordBananaPeelCreora = false, bool akumiClarifaiBespokeLabs = false,
         bool arkRouteBergetAstica = false, bool bastionTensorUnreal = false, bool aichixiaEdgeSpeakIsaacus = false,
         bool abliterationAIMagicxSpeechmatics = false, bool dandoloBinericAstria = false, bool asiOneRimeStabilityAI = false,
+        bool andyApiArWriterCortecs = false,
         bool avianFishAudioLumaAI = false, bool augureCognitivessAIHorde = false, bool tikHubAIWellSaidYollomi = false,
         bool commonstackLeonardoNeuphonic = false, bool baseApiByteSpaceCambai = false, bool aiBramhaReveAddisAI = false,
         bool antimatterMurfAIPicsart = false, bool inceptionRavenResemble = false, bool aivaraApekeyDeapi = false,
@@ -114,6 +115,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (aichixiaEdgeSpeakIsaacus) builder.Services.AddAichixia().AddEdgeSpeak().AddIsaacus();
         if (abliterationAIMagicxSpeechmatics) builder.Services.AddAbliteration().AddAIMagicx().AddSpeechmatics();
         if (dandoloBinericAstria) builder.Services.AddDandolo().AddBineric().AddAstria();
+        if (andyApiArWriterCortecs) builder.Services.AddAndyAPI().AddARWriter().AddCortecs();
         if (asiOneRimeStabilityAI) builder.Services.AddASIOne().AddRime().AddStabilityAI();
         if (avianFishAudioLumaAI) builder.Services.AddAvian().AddFishAudio().AddLumaAI();
         if (augureCognitivessAIHorde) builder.Services.AddAugure().AddCognitivessAI().AddAIHorde();
@@ -191,6 +193,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (aichixiaEdgeSpeakIsaacus) ids.AddRange(["aichixia", "edgespeak", "isaacus"]);
         if (abliterationAIMagicxSpeechmatics) ids.AddRange(["abliteration", "aimagicx", "speechmatics"]);
         if (dandoloBinericAstria) ids.AddRange(["dandolo", "bineric", "astria", "astria-delivery"]);
+        if (andyApiArWriterCortecs) ids.AddRange(["andyapi", "arwriter", "cortecs"]);
         if (asiOneRimeStabilityAI) ids.AddRange(["asione", "rime", "stabilityai"]);
         if (avianFishAudioLumaAI) ids.AddRange(["avian", "fishaudio", "lumaai", "lumaai-delivery"]);
         if (augureCognitivessAIHorde) ids.AddRange(["augure", "cognitivessai", "aihorde", "aihorde-images", "aihorde-assets"]);

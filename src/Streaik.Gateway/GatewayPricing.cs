@@ -99,7 +99,7 @@ internal static partial class GatewayPricing
 
     public static GatewayPrice? Reported(string provider, object? usage)
     {
-        var field = provider switch { "openrouter" or "carouter" => "cost", "deepinfra" => "estimated_cost", _ => null };
+        var field = provider switch { "openrouter" or "carouter" or "cortecs" => "cost", "deepinfra" => "estimated_cost", _ => null };
         if (field is null) return null;
         var amount = usage switch
         {
@@ -109,7 +109,7 @@ internal static partial class GatewayPricing
             JsonElement { ValueKind: JsonValueKind.Object } element when element.TryGetProperty(field, out var cost) => Amount(cost),
             _ => null
         };
-        return amount is { } value ? new GatewayPrice(value) : null;
+        return amount is { } value ? new GatewayPrice(provider == "cortecs" ? value / 1_000_000m : value) : null;
     }
 
     public static GatewayPrice? Cost(Dictionary<string, JsonElement>? metadata)
