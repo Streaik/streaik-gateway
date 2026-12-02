@@ -31,7 +31,7 @@ internal static partial class ManagedAgents
         return reference;
     }
 
-    public static async Task<bool> SubmitAsync(GatewayCall call, string token, string? text)
+    private static async Task<bool> SubmitAsync(GatewayCall call, string token, Guid _, string? text)
     {
         var reference = ReadReference(call, token);
         var provider = call.Context.RequestServices.GetRequiredService<AnthropicProvider>();
@@ -45,6 +45,8 @@ internal static partial class ManagedAgents
 
     public static async Task RunVercelAsync(GatewayCall call, ChatRequest request)
     {
+        var wire = Json(request);
+        if (await ManagedAgentSteering.TrySubmitAsync(call, Options(Protocol.Vercel, wire), SubmitAsync)) return;
         var services = call.Context.RequestServices;
         var signer = services.GetService<ToolApprovalSigner>();
         var unavailable = signer is null && services.GetService<IServiceProviderIsService>()?.IsService(typeof(ToolApprovalSigner)) == true;
@@ -53,7 +55,7 @@ internal static partial class ManagedAgents
         try { signer?.ValidateIncoming(request.Messages); }
         catch (ToolApprovalSignatureException e) { throw new ContractException(e.Message); }
 
-        var turn = await PrepareAsync(call, Protocol.Vercel, Json(request));
+        var turn = await PrepareAsync(call, Protocol.Vercel, wire);
         var parts = VercelParts(turn);
         parts = VercelAdapter.RequestClientToolApprovals(parts, unavailable, call.Ct);
         await call.WriteVercelStreamAsync(signer is null ? parts : signer.SignOutgoing(parts, call.Ct));
@@ -61,9 +63,13 @@ internal static partial class ManagedAgents
 
     public static async Task RunAsync(GatewayCall call, Protocol protocol, JsonElement request, bool stream)
     {
+        if (await ManagedAgentSteering.TrySubmitAsync(call, Options(protocol, request), SubmitAsync)) return;
         var turn = await PrepareAsync(call, protocol, request);
         await WriteNativeAsync(turn, protocol, stream);
     }
+
+    private static JsonElement Options(Protocol protocol, JsonElement request) => protocol == Protocol.Vercel
+        ? Get(Get(Get(request, "providerMetadata"), "anthropic"), "managed_agents") : Get(request, OptionsKey);
 
     private static async Task<Turn> PrepareAsync(GatewayCall call, Protocol protocol, JsonElement request)
     {
@@ -78,7 +84,7 @@ internal static partial class ManagedAgents
         var references = new GatewayReferences(call, "anthropic-managed-agent-session");
         var agent = segments[1];
         var environment = segments[2];
-        var options = protocol == Protocol.Vercel ? Get(Get(Get(request, "providerMetadata"), "anthropic"), "managed_agents") : Get(request, OptionsKey);
+        var options = Options(protocol, request);
         var history = History(protocol, request);
         var token = Get(options, "session_reference");
         if (Present(token) && Text(token) is not { Length: > 0 }) throw new ContractException("Invalid Anthropic session reference.");

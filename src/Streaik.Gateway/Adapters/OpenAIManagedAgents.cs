@@ -29,7 +29,7 @@ internal static partial class OpenAIManagedAgents
         return reference;
     }
 
-    public static async Task<bool> SubmitAsync(GatewayCall call, string token, Guid submissionId, string? text)
+    private static async Task<bool> SubmitAsync(GatewayCall call, string token, Guid submissionId, string? text)
     {
         var reference = ReadReference(call, token);
         var provider = call.Context.RequestServices.GetRequiredService<OpenAIProvider>();
@@ -45,6 +45,8 @@ internal static partial class OpenAIManagedAgents
 
     public static async Task RunVercelAsync(GatewayCall call, ChatRequest request)
     {
+        var wire = Json(request);
+        if (await ManagedAgentSteering.TrySubmitAsync(call, Options(Protocol.Vercel, wire), SubmitAsync)) return;
         var services = call.Context.RequestServices;
         var signer = services.GetService<ToolApprovalSigner>();
         var unavailable = signer is null && services.GetService<IServiceProviderIsService>()?.IsService(typeof(ToolApprovalSigner)) == true;
@@ -52,7 +54,7 @@ internal static partial class OpenAIManagedAgents
         try { signer?.ValidateIncoming(request.Messages); }
         catch (ToolApprovalSignatureException error) { throw new ContractException(error.Message); }
 
-        var turn = await PrepareAsync(call, Protocol.Vercel, Json(request));
+        var turn = await PrepareAsync(call, Protocol.Vercel, wire);
         await using var events = turn.Events.GetAsyncEnumerator(call.Ct);
         if (!await events.MoveNextAsync()) throw new JsonException("OpenAI did not return session events.");
         turn.ValidateFirst(events.Current);
@@ -62,12 +64,16 @@ internal static partial class OpenAIManagedAgents
 
     public static async Task RunAsync(GatewayCall call, Protocol protocol, JsonElement request, bool stream)
     {
+        if (await ManagedAgentSteering.TrySubmitAsync(call, Options(protocol, request), SubmitAsync)) return;
         var turn = await PrepareAsync(call, protocol, request);
         await using var events = turn.Events.GetAsyncEnumerator(call.Ct);
         if (!await events.MoveNextAsync()) throw new JsonException("OpenAI did not return session events.");
         turn.ValidateFirst(events.Current);
         await WriteNativeAsync(turn, events, protocol, stream);
     }
+
+    private static JsonElement Options(Protocol protocol, JsonElement request) => protocol == Protocol.Vercel
+        ? Get(Get(Get(request, "providerMetadata"), "openai"), "managed_agents") : Get(request, OptionsKey);
 
     private static async Task<Turn> PrepareAsync(GatewayCall call, Protocol protocol, JsonElement request)
     {
@@ -77,7 +83,7 @@ internal static partial class OpenAIManagedAgents
         var provider = call.Context.RequestServices.GetRequiredService<OpenAIProvider>();
         var references = new GatewayReferences(call, "openai-managed-agent-session");
         var scope = Scope(call);
-        var options = protocol == Protocol.Vercel ? Get(Get(Get(request, "providerMetadata"), "openai"), "managed_agents") : Get(request, OptionsKey);
+        var options = Options(protocol, request);
         if (Present(options) && options.ValueKind != JsonValueKind.Object) throw new ContractException("OpenAI managed-agent options must be an object.");
         var history = History(protocol, request);
         var explicitToken = Get(options, "session_reference");
