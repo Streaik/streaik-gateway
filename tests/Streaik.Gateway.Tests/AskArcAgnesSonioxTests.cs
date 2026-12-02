@@ -287,6 +287,18 @@ public sealed class AskArcAgnesSonioxTests
         Assert.Null(token.Body["api_key"]);
     }
 
+    [Fact]
+    public async Task Soniox_rejects_batch_model_and_never_relays_an_echoed_api_key()
+    {
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""{"api_key":"soniox-fixture"}"""), askArcAgnesSoniox: true);
+        using var batch = await host.PostAsync("/api/realtime/token/soniox/stt-async-v4", "{}", Soniox);
+        Assert.Equal(HttpStatusCode.BadRequest, batch.StatusCode);
+        Assert.Empty(host.Requests);
+        using var live = await host.PostAsync("/api/realtime/token/soniox/stt-rt-v6", "{}", Soniox);
+        Assert.False(live.IsSuccessStatusCode);
+        Assert.DoesNotContain(Soniox.Item2, await live.Content.ReadAsStringAsync());
+    }
+
     private static HttpResponseMessage SonioxTranscript(FixtureHost.UpstreamRequest request) => (request.Method, request.Path) switch
     {
         ("POST", "/v1/files") => FixtureHost.Json("""{"id":"file-1"}"""),

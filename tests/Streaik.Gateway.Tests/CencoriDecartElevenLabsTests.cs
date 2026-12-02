@@ -33,6 +33,7 @@ public class CencoriDecartElevenLabsTests
         Assert.Equal("video", (string?)models["decart/lucy-2.5"]!["type"]);
         Assert.Equal("speech", (string?)models["elevenlabs/eleven_v3/text-to-dialogue"]!["type"]);
         Assert.Equal("transcription", (string?)models["elevenlabs/scribe_v2_realtime"]!["type"]);
+        Assert.Contains(models["elevenlabs/scribe_v2_realtime"]!["tags"]!.AsArray(), tag => (string?)tag == "realtime");
         Assert.Equal("Bearer cencori-fixture", host.Requests.Single(x => x.Host == "api.cencori.com").Headers["Authorization"]);
         Assert.Equal("eleven-fixture", host.Requests.Single(x => x.Host == "api.elevenlabs.io").Headers["xi-api-key"]);
         Assert.All(host.Requests, request => Assert.Equal("/v1/models", request.Path));

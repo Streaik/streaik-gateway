@@ -287,6 +287,7 @@ public sealed class APIPodBytePlusSmallestAITests
 
     [Theory]
     [InlineData("pulse-2", "/console/v1/auth/token", "wat_temporary")]
+    [InlineData("lightning_v3.1/fixture-voice", "/console/v1/auth/token", "wat_temporary")]
     [InlineData("agent-1", "/atoms/v1/conversation/register-call", "atoms-temporary")]
     public async Task SmallestAI_issues_realtime_tokens_with_native_options(string model, string upstream, string token)
     {
@@ -313,6 +314,8 @@ public sealed class APIPodBytePlusSmallestAITests
         var body = await Body(response);
         Assert.Equal(token, (string?)body["token"]);
         Assert.StartsWith("wss://api.smallest.ai/", (string?)body["url"]);
+        if (model.StartsWith("lightning_", StringComparison.Ordinal))
+            Assert.Equal("wss://api.smallest.ai/waves/v1/tts/live", (string?)body["url"]);
         Assert.True(response.Headers.CacheControl?.NoStore);
     }
 
