@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Providers;
+using Streaik.Providers.DeepInfra;
 using Streaik.Responses;
 using Streaik.Responses.Output;
 using Streaik.Responses.Streaming;
@@ -41,6 +42,11 @@ internal sealed class GatewayCall
     // These providers publish model modalities; their slugs are not a routing convention.
     internal async Task ResolveCatalogModelAsync()
     {
+        if (ProviderId == "deepinfra" && Get<IModelListingProvider>() is DeepInfraProvider deepInfra)
+        {
+            CatalogModelType = await deepInfra.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (ProviderId is not ("deapi" or "hedra" or "bytez")) return;
         if (string.IsNullOrWhiteSpace(Context.RequestServices.GetService<IProviderCredentials>()?.GetApiKey(ProviderId)))
             throw new ProviderCredentialException(ProviderId);

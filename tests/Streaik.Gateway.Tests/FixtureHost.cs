@@ -21,6 +21,9 @@ using Streaik.Providers.BlackForestLabs;
 using Streaik.Providers.CanRouter;
 using Streaik.Providers.CanopyWave;
 using Streaik.Providers.Claudible;
+using Streaik.Providers.CARouter;
+using Streaik.Providers.Databricks;
+using Streaik.Providers.DeepInfra;
 using Streaik.Providers.Daglo;
 using Streaik.Providers.Deepdub;
 using Streaik.Providers.Deepgram;
@@ -76,7 +79,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool aionLabsHyperbolicAIBadgr = false, bool apiPieCanRouterClaudible = false, bool embyAIAIsaDepaza = false, bool apiYiChainGptAbacusAI = false,
         bool apiPodBytePlusSmallestAI = false, bool docketRouterQuiverVerbatik = false, bool apiPassEntrimAlphaNeural = false,
         bool edgeeEagmBytez = false, bool brainiallIonosNarakeet = false, bool aiApiWorldCaseDevCometApi = false,
-        bool concentrateClauddyAzerion = false, bool dedalusAssistersAIHubMix = false)
+        bool concentrateClauddyAzerion = false, bool dedalusAssistersAIHubMix = false, bool caRouterDatabricksDeepInfra = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -137,6 +140,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (clodViduVoiceAI) builder.Services.AddClod().AddVidu().AddVoiceAI();
         if (apiPieCanRouterClaudible) builder.Services.AddAPIpie().AddCanRouter().AddClaudible();
         if (embyAIAIsaDepaza) builder.Services.AddEmbyAI().AddAIsa().AddDepaza();
+        if (caRouterDatabricksDeepInfra) builder.Services.AddCARouter().AddDatabricks().AddDeepInfra();
         if (apiYiChainGptAbacusAI) builder.Services.AddAPIyi().AddChainGPT().AddAbacusAI();
         if (apiPodBytePlusSmallestAI) builder.Services.AddAPIPod().AddBytePlus().AddSmallestAI();
         if (docketRouterQuiverVerbatik) builder.Services.AddDocketRouter().AddQuiverAI().AddVerbatik();
@@ -208,6 +212,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (clodViduVoiceAI) ids.AddRange(["clod", "vidu", "vidu-assets", "voiceai"]);
         if (apiPieCanRouterClaudible) ids.AddRange(["apipie", "apipie-media", "canrouter", "canrouter-media", "claudible"]);
         if (embyAIAIsaDepaza) ids.AddRange(["embyai", "aisa", "aisa-assets", "depaza"]);
+        if (caRouterDatabricksDeepInfra) ids.AddRange(["carouter", "databricks", "deepinfra", "deepinfra-assets"]);
         if (concentrateClauddyAzerion) ids.AddRange(["concentrate", "clauddy", "clauddy-images", "azerion", "azerion-delivery"]);
         foreach (var id in ids)
             builder.Services.AddHttpClient(id).ConfigurePrimaryHttpMessageHandler(

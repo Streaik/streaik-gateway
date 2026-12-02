@@ -10,7 +10,7 @@ internal static partial class ProtocolAdapters
 {
     public static async Task MessagesViaResponsesAsync(GatewayCall call, MessagesRequest request, IResponsesProvider provider)
     {
-        var providerId = call.ProviderId == "dataforseo" ? call.ProviderId : null;
+        var providerId = call.ProviderId is "dataforseo" or "carouter" ? call.ProviderId : null;
         var nativeOptions = providerId is not null && request.AdditionalProperties?.Remove(providerId, out var options) == true
             ? new Dictionary<string, JsonElement> { [providerId] = options } : null;
         var native = ToResponses(request);
@@ -136,9 +136,12 @@ internal static partial class ProtocolAdapters
 
     private static Dictionary<string, JsonElement>? ResponseBridgeMetadata(ResponseResult response, string? provider)
     {
-        var metadata = GatewayPricing.CostMetadata(GatewayPricing.Cost(response));
-        if (provider is not null && (response.AdditionalProperties?.Count > 0 || response.Metadata?.Count > 0))
-            (metadata ??= [])[provider] = JsonSerializer.SerializeToElement(new { extensions = response.AdditionalProperties, metadata = response.Metadata });
+        var carouter = provider == "carouter";
+        var metadata = GatewayPricing.CostMetadata(GatewayPricing.Cost(response) ?? (carouter ? GatewayPricing.Reported(provider!, response.Usage) : null));
+        if (provider is not null && (response.AdditionalProperties?.Count > 0 || response.Metadata?.Count > 0 || carouter && response.Usage is not null))
+            (metadata ??= [])[provider] = carouter
+                ? JsonSerializer.SerializeToElement(new { extensions = response.AdditionalProperties, metadata = response.Metadata, usage = response.Usage })
+                : JsonSerializer.SerializeToElement(new { extensions = response.AdditionalProperties, metadata = response.Metadata });
         return metadata;
     }
 

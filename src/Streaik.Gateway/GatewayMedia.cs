@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Streaik.OpenAI.Model.Providers.OpenAI.Live;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
+using Streaik.Providers.DeepInfra;
 using Streaik.Vercel.Models;
 
 namespace Streaik.Gateway;
@@ -158,6 +159,7 @@ public static partial class StreaikGateway
             throw new ContractException("Mammouth does not translate aspectRatio. Use native image options instead.", 422);
         var quiver = call.ProviderId == "quiverai";
         if (!quiver && call.ProviderId is not ("ideogram" or "segmind" or "vanceai")
+            && !(call.ProviderId == "deepinfra" && DeepInfraProvider.AllowsEmptyImagePrompt(call.NativeModel))
             && !(call.ProviderId == "picsart" && call.NativeModel.StartsWith("logo/", StringComparison.Ordinal))) Need(request.Prompt, "prompt");
         var provider = call.Require<IImageProvider>();
         var alphaNeural = call.ProviderId == "alphaneural";
@@ -191,7 +193,8 @@ public static partial class StreaikGateway
             var edit = BindImageSettings<OpenAIImageEditRequest>(body);
             edit.Images = files;
             edit.Mask = request.Mask is null ? null : ImageReference(request.Mask);
-            result = await provider.EditImageAsync(edit, call.Headers, call.Ct);
+            result = provider is DeepInfraProvider deepInfra ? await deepInfra.EditPrimitiveImageAsync(edit, call.Headers, call.Ct)
+                : await provider.EditImageAsync(edit, call.Headers, call.Ct);
         }
         else
         {
@@ -200,7 +203,8 @@ public static partial class StreaikGateway
                 (generation.AdditionalProperties ??= []).TryAdd("references", JsonSerializer.SerializeToElement(
                     files.Select(file => QuiverAIProvider.ImageInput(file.ImageUrl ?? throw new ContractException("QuiverAI requires image references."))), Web));
             if (clarifai || call.ProviderId == "openai" && call.NativeModel is "dall-e-2" or "dall-e-3") generation.ResponseFormat = "b64_json";
-            result = await provider.GenerateImageAsync(generation, call.Headers, call.Ct);
+            result = provider is DeepInfraProvider deepInfra ? await deepInfra.GeneratePrimitiveImageAsync(generation, call.Headers, call.Ct)
+                : await provider.GenerateImageAsync(generation, call.Headers, call.Ct);
         }
         if (aisa)
         {

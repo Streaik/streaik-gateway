@@ -99,13 +99,14 @@ internal static partial class GatewayPricing
 
     public static GatewayPrice? Reported(string provider, object? usage)
     {
-        if (provider != "openrouter") return null;
+        var field = provider switch { "openrouter" or "carouter" => "cost", "deepinfra" => "estimated_cost", _ => null };
+        if (field is null) return null;
         var amount = usage switch
         {
-            ChatCompletionUsage chat => Amount(chat.AdditionalProperties?.GetValueOrDefault("cost") ?? default),
-            ResponseUsage response => Amount(response.AdditionalProperties?.GetValueOrDefault("cost") ?? default),
-            MessagesUsage message => Amount(message.AdditionalProperties?.GetValueOrDefault("cost") ?? default),
-            JsonElement { ValueKind: JsonValueKind.Object } element when element.TryGetProperty("cost", out var cost) => Amount(cost),
+            ChatCompletionUsage chat => Amount(chat.AdditionalProperties?.GetValueOrDefault(field) ?? default),
+            ResponseUsage response => Amount(response.AdditionalProperties?.GetValueOrDefault(field) ?? default),
+            MessagesUsage message => Amount(message.AdditionalProperties?.GetValueOrDefault(field) ?? default),
+            JsonElement { ValueKind: JsonValueKind.Object } element when element.TryGetProperty(field, out var cost) => Amount(cost),
             _ => null
         };
         return amount is { } value ? new GatewayPrice(value) : null;

@@ -9,6 +9,9 @@ using Streaik.Providers.ChainGPT;
 using Streaik.Providers.APIpie;
 using Streaik.Providers.CanRouter;
 using Streaik.Providers.Claudible;
+using Streaik.Providers.CARouter;
+using Streaik.Providers.Databricks;
+using Streaik.Providers.DeepInfra;
 using Streaik.Providers.LTX;
 using Streaik.Providers.Mammouth;
 using Streaik.Providers.Respeecher;
@@ -87,6 +90,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddClod().AddVidu().AddVoiceAI()
     .AddAPIpie().AddCanRouter().AddClaudible()
     .AddEmbyAI().AddAIsa().AddDepaza()
+    .AddCARouter().AddDatabricks().AddDeepInfra()
     .AddAPIyi().AddChainGPT().AddAbacusAI()
     .AddCailos().AddNvidia().AddJSON2Video()
     .AddBrave().AddHumeAI().AddAICC()

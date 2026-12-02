@@ -31,7 +31,8 @@ internal static partial class VercelAdapter
         var mistralChat = call.ProviderId == "mistral";
         // API Chat keeps the same inference dialect for ordinary and gateway-hosted turns,
         // independently of which protocols the provider exposes on native ingress routes.
-        var useChatCompletions = call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi" or "aihubmix";
+        var useChatCompletions = call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi" or "aihubmix"
+            or "databricks" or "deepinfra";
         var replayChatReasoning = call.ProviderId is "deepseek" or "together";
         var nativeResponses = !useChatCompletions && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
         var multiAgent = nativeResponses && OpenAIMultiAgent(call, request);
@@ -385,19 +386,21 @@ internal static partial class VercelAdapter
     }
 
     private static FinishUIPart Finish(GatewayCall call, string reason, int? input, int? output,
-        string provider, object? nativeUsage, Dictionary<string, JsonElement>? additional, long? timestamp = null, GatewayPrice? cost = null)
+        string provider, object? nativeUsage, Dictionary<string, JsonElement>? additional, long? timestamp = null, GatewayPrice? cost = null,
+        object? nativeMetadata = null)
     {
         var metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         if (additional?.TryGetValue("providerMetadata", out var supplied) == true && supplied.ValueKind == JsonValueKind.Object)
             foreach (var entry in supplied.EnumerateObject()) metadata[entry.Name] = entry.Value;
-        if (additional is not null && call.Get<INativeChatOptionsProvider>() is not null)
+        if ((additional is not null || nativeMetadata is not null) && call.Get<INativeChatOptionsProvider>() is not null)
         {
-            var raw = additional.Where(pair => pair.Key is not ("providerMetadata" or "metadata" or "error")).ToDictionary();
-            if (raw.Count != 0)
+            var raw = additional?.Where(pair => pair.Key is not ("providerMetadata" or "metadata" or "error")).ToDictionary();
+            if (raw?.Count > 0 || nativeMetadata is not null)
             {
                 var scoped = metadata.TryGetValue(provider, out var existing) && existing.ValueKind == JsonValueKind.Object
                     ? existing.EnumerateObject().ToDictionary(property => property.Name, property => property.Value) : new();
-                scoped.TryAdd("raw", JsonSerializer.SerializeToElement(raw, Web));
+                if (raw?.Count > 0) scoped.TryAdd("raw", JsonSerializer.SerializeToElement(raw, Web));
+                if (nativeMetadata is not null) scoped.TryAdd("metadata", JsonSerializer.SerializeToElement(nativeMetadata, Web));
                 if (nativeUsage is not null) scoped.TryAdd("usage", JsonSerializer.SerializeToElement(nativeUsage, Web));
                 metadata[provider] = JsonSerializer.SerializeToElement(scoped, Web);
             }

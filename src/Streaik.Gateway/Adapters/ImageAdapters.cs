@@ -4,6 +4,7 @@ using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
+using Streaik.Providers.DeepInfra;
 using Streaik.Responses;
 using Streaik.Responses.Output;
 using Streaik.Responses.Streaming;
@@ -153,7 +154,8 @@ internal static class ImageAdapters
 
     private static Task<OpenAIImagesResponse> RunAsync(GatewayCall call, IImageProvider provider, string prompt, OpenAIImageReference[] files, JsonObject options)
     {
-        if (call.ProviderId is not ("ideogram" or "vanceai") && string.IsNullOrWhiteSpace(prompt)) throw MissingPrompt();
+        if (call.ProviderId is not ("ideogram" or "vanceai") && string.IsNullOrWhiteSpace(prompt)
+            && !(provider is DeepInfraProvider && DeepInfraProvider.AllowsEmptyImagePrompt(call.NativeModel))) throw MissingPrompt();
         var action = options["action"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
         if (action is not (null or "auto" or "edit" or "generate") || action == "edit" && files.Length == 0 || action == "generate" && files.Length > 0)
             throw new ContractException("Image action does not match the input images.", 422);
@@ -164,11 +166,13 @@ internal static class ImageAdapters
         {
             var generation = options.Deserialize<OpenAIImageGenerationRequest>(Json) ?? throw MissingPrompt();
             generation.ResponseFormat = "b64_json";
-            return provider.GenerateImageAsync(generation, call.Headers, call.Ct);
+            return provider is DeepInfraProvider deep ? deep.GeneratePrimitiveImageAsync(generation, call.Headers, call.Ct)
+                : provider.GenerateImageAsync(generation, call.Headers, call.Ct);
         }
         var edit = options.Deserialize<OpenAIImageEditRequest>(Json) ?? throw MissingPrompt();
         edit.Images = files;
-        return provider.EditImageAsync(edit, call.Headers, call.Ct);
+        return provider is DeepInfraProvider deepInfra ? deepInfra.EditPrimitiveImageAsync(edit, call.Headers, call.Ct)
+            : provider.EditImageAsync(edit, call.Headers, call.Ct);
     }
 
     private static JsonObject Options(GatewayCall call, Dictionary<string, JsonElement>? extras)
