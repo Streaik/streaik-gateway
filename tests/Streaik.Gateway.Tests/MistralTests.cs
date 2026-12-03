@@ -212,11 +212,12 @@ public sealed class MistralTests
         }, services =>
         {
             services.AddStreaikHostedTools();
-            services.AddSingleton(new HostedToolAccess((_, _, _, _) => throw new InvalidOperationException("The deferred tool must not be accessed.")));
+            services.AddSingleton(new HostedToolAccess((_, _, _, _) => throw new InvalidOperationException("The deferred tool and search-first resources must not be accessed.")));
         }, mistral: true);
         using var response = await host.PostAsync("/api/chat", """
             {"model":"mistral/mistral-small-latest","id":"chat","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"hello"}]}],
-             "tools":[{"name":"mcp","inputSchema":{"type":"object","mcp":{"server_label":"inventory","server_url":"https://inventory.example.test/mcp","defer_loading":true}}}]}
+             "tools":[{"name":"mcp","inputSchema":{"type":"object","mcp":{"server_label":"inventory","server_url":"https://inventory.example.test/mcp","defer_loading":true}}},
+                      {"name":"resource_search","inputSchema":{"type":"object","resource_search":{}}}]}
             """, Key);
         Assert.Contains("hello", await GatewayTests.Success(response));
         Assert.Single(host.Requests);
