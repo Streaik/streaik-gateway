@@ -237,7 +237,7 @@ public sealed class MistralTests
             var tool = Assert.Single(body["tools"]!.AsArray())!;
             Assert.Equal("function", (string?)tool["type"]);
             var name = (string?)tool["function"]!["name"];
-            Assert.StartsWith("streaik_", name);
+            Assert.StartsWith("mcp_lookup_", name);
             switch (Interlocked.Increment(ref rounds))
             {
                 case 1:

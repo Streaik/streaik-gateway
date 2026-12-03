@@ -35,10 +35,10 @@ public sealed class HostedNativeToolTests
             if (request.Path == GroqChat) request = request with { Path = Chat };
             var tools = request.Body!["tools"]!.AsArray();
             var definitions = tools.Select(tool => request.Path == Chat ? tool!["function"]! : tool!).ToArray();
-            var hosted = Assert.Single(definitions, tool => ((string?)tool["name"])?.StartsWith("streaik_mcp_", StringComparison.Ordinal) == true);
+            var hosted = Assert.Single(definitions, tool => ((string?)tool["name"])?.StartsWith("mcp_lookup_", StringComparison.Ordinal) == true);
             Assert.Contains(definitions, definition => (string?)definition["name"] == "mcp");
-            Assert.Contains(definitions, definition => (string?)definition["name"] == "streaik_client_tool_search");
-            Assert.Contains(definitions, definition => (string?)definition["name"] == "streaik_search_resources");
+            Assert.Contains(definitions, definition => (string?)definition["name"] == "client_tool_search");
+            Assert.Contains(definitions, definition => (string?)definition["name"] == "search_resources");
             Assert.DoesNotContain("private-mcp-token", tools.ToJsonString());
             Assert.DoesNotContain(Endpoint, tools.ToJsonString());
             var history = request.Body[request.Path == Responses ? "input" : "messages"]!.AsArray().ToJsonString();
@@ -65,7 +65,7 @@ public sealed class HostedNativeToolTests
         Assert.Equal(2, host.Requests.Count);
         Assert.Contains("hello", wire);
         Assert.DoesNotContain("internal-call", wire);
-        Assert.DoesNotContain("streaik_mcp_", wire);
+        Assert.DoesNotContain("mcp_lookup_", wire);
         if (stream)
         {
             Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
@@ -206,7 +206,7 @@ public sealed class HostedNativeToolTests
         await using var host = await FixtureHost.StartAsync(request =>
         {
             Assert.DoesNotContain(Endpoint, request.RawBody);
-            Assert.DoesNotContain("streaik_mcp_", request.RawBody);
+            Assert.DoesNotContain("mcp_lookup_", request.RawBody);
             if (request.Path == Messages) Assert.Null(request.Body!["tool_choice"]);
             else Assert.Equal("none", (string?)request.Body!["tool_choice"]);
             return FixtureHost.Reply(request);
@@ -235,6 +235,31 @@ public sealed class HostedNativeToolTests
         request["tool_choice"] = JsonNode.Parse(path == Chat ? """{"type":"function","function":{"name":"mcp"}}""" : """{"type":"tool","name":"mcp"}""");
         using var forced = await host.PostAsync(path, request.ToJsonString(), Headers);
         Assert.Equal(HttpStatusCode.BadRequest, forced.StatusCode);
+        Assert.Empty(host.Requests);
+    }
+
+    [Theory]
+    [InlineData(Chat, "openai/test", false)]
+    [InlineData(Chat, "openai/test", true)]
+    [InlineData(Messages, "anthropic/test", false)]
+    [InlineData(Messages, "anthropic/test", true)]
+    public async Task Hosted_names_cannot_collide_with_client_definitions_or_history(string path, string model, bool history)
+    {
+        var name = HostedToolTurn.McpFunctionName("", "inventory", "lookup");
+        await using var host = await FixtureHost.StartAsync(_ => throw new InvalidOperationException("Do not send ambiguous tool names upstream."),
+            services => EnableMcp(services, () => throw new InvalidOperationException("Do not dispatch.")));
+        var turn = history ? Turn(path, model, false, Mcp("never"))
+            : Turn(path, model, false, Mcp("never"), Tool(path, name, new JsonObject { ["type"] = "object" }));
+        if (history)
+        {
+            var assistant = path == Chat
+                ? $$$"""{"role":"assistant","tool_calls":[{"id":"fake","type":"function","function":{"name":"{{{name}}}","arguments":"{}"}}]}"""
+                : $$$$"""{"role":"assistant","content":[{"type":"tool_use","id":"fake","name":"{{{{name}}}}","input":{}}]}""";
+            turn["messages"]!.AsArray().Add(JsonNode.Parse(assistant));
+        }
+        using var response = await host.PostAsync(path, turn.ToJsonString(), Headers);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(history ? "history must be generated" : "conflicts with a hosted function", await response.Content.ReadAsStringAsync());
         Assert.Empty(host.Requests);
     }
 

@@ -18,7 +18,7 @@ public sealed class HostedResourceTests
     private const string Chat = "/v1/chat/completions";
     private const string Template = "calendar://events/{date}";
     private const string ResourceUri = "calendar://events/2026-12-03";
-    private const string Function = "streaik_read_resource";
+    private const string Function = "read_resource";
     private const string Result = "calendar event from MCP";
     private const string Token = "Bearer private-mcp-fixture";
 

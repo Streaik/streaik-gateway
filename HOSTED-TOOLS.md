@@ -86,6 +86,8 @@ API Chat, Responses, Messages, and Chat Completions use their existing `tools` a
 
 No additional fields are needed on the request or on the tool object itself. An unmarked function named `mcp` is still a client function. Use automatic or required tool choice to let the model call the functions exposed by a descriptor; the descriptor name itself is not a callable function. Required tool choice is satisfied once a hosted call completes. Chat Completions hosted turns support one choice and use the `tools` API, not legacy `functions`.
 
+Gateway-generated functions sent to the model have no `streaik_` prefix. Remote MCP tools have stable names of the form `mcp_<tool>_<hash>`. The gateway rejects a request if one of its generated function names collides with a client function or client-supplied call history. This does not rename wire-level approval or continuation fields.
+
 Gateway-hosted options and intermediate gateway function calls are not sent back to the caller. Streaming responses keep the endpoint's normal SSE framing and emit only the final inference round, so output may not begin until the hosted tools finish. Native provider options and output stay native when the selected route supports them; protocol bridges still have their usual translation limits. Named provider-executed MCP requires a compatible Responses or Anthropic Messages connector. Native Messages can show Anthropic's MCP blocks; Responses MCP activity and Anthropic MCP blocks translated into Chat Completions do not appear in the client response.
 
 ## Gateway model selection
@@ -109,9 +111,9 @@ Set `headers` inside the MCP descriptor on any route. These are MCP credentials,
 
 ### Gateway-hosted MCP resources
 
-By default, the gateway adds a bounded catalog of resource and resource-template metadata to the model's instructions for each server that advertises resources and is authorized to provide them. Entries with no audience or with `assistant` in their audience are included; user-only entries are omitted. No resource content is fetched until the model calls `streaik_read_resource` with the exact `server_label` and an absolute `uri` (expand any template parameters first). The URI is sent as an identifier to the configured MCP server, not fetched directly by the gateway.
+By default, the gateway adds a bounded catalog of resource and resource-template metadata to the model's instructions for each server that advertises resources and is authorized to provide them. Entries with no audience or with `assistant` in their audience are included; user-only entries are omitted. No resource content is fetched until the model calls `read_resource` with the exact `server_label` and an absolute `uri` (expand any template parameters first). The URI is sent as an identifier to the configured MCP server, not fetched directly by the gateway.
 
-Add a `resource_search` descriptor to use search instead of including the inline catalog. In that mode, `streaik_search_resources` discovers matching metadata on demand and `streaik_read_resource` still reads content. Deferring a server's tools does not defer resource discovery unless Resource Search is enabled. Provider execution is unchanged.
+Add a `resource_search` descriptor to use search instead of including the inline catalog. In that mode, `search_resources` discovers matching metadata on demand and `read_resource` still reads content. Deferring a server's tools does not defer resource discovery unless Resource Search is enabled. Provider execution is unchanged.
 
 ### Anthropic Messages
 

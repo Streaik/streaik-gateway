@@ -65,7 +65,7 @@ public sealed class HostedToolTests
         using var accepted = await host.PostAsync("/v1/responses", body, Key, ("X-Anthropic-Key", "skill-only"));
         Assert.True(accepted.IsSuccessStatusCode, await accepted.Content.ReadAsStringAsync());
         Assert.Equal(1, reader.Downloads);
-        Assert.Contains("streaik_activate_skill", host.Requests.Last().Body!["tools"]!.ToJsonString());
+        Assert.Contains("\"activate_skill\"", host.Requests.Last().Body!["tools"]!.ToJsonString());
     }
 
     private sealed class SkillReader : ISkillReadProvider
@@ -160,7 +160,7 @@ public sealed class HostedToolTests
             Assert.Equal("function", (string?)tool["type"]);
             var function = web ? tool["function"]! : tool;
             var name = (string?)function["name"];
-            Assert.StartsWith("streaik_mcp_lookup_", name);
+            Assert.StartsWith("mcp_lookup_", name);
             Assert.Equal("object", (string?)function["parameters"]?["type"]);
             var history = body[web ? "messages" : "input"]!.AsArray();
             switch (Interlocked.Increment(ref rounds))
@@ -308,7 +308,7 @@ public sealed class HostedToolTests
         await GatewayTests.Success(result);
         Assert.True(calls > 0);
         var body = host.Requests.Single().Body!.ToJsonString();
-        Assert.Contains("streaik_mcp_", body);
+        Assert.Contains("\"mcp_lookup_", body);
         Assert.DoesNotContain("mcp-only", body);
         Assert.DoesNotContain("X-Region", body);
     }
@@ -394,7 +394,7 @@ public sealed class HostedToolTests
                 Assert.Equal("medium", (string?)body["output_config"]!["effort"]);
             }
             var tools = body["tools"]!.AsArray();
-            var function = Assert.Single(tools, tool => ((string?)tool?["name"])?.StartsWith("streaik_mcp_", StringComparison.Ordinal) == true)!;
+            var function = Assert.Single(tools, tool => ((string?)tool?["name"])?.StartsWith("mcp_lookup_", StringComparison.Ordinal) == true)!;
             Assert.NotNull(function["input_schema"]);
             Assert.True((bool?)body["tool_choice"]!["disable_parallel_tool_use"]);
             if (mixed)
@@ -669,8 +669,8 @@ public sealed class HostedToolTests
         await using var host = await FixtureHost.StartAsync(request =>
         {
             var tools = request.Body!["tools"]!.AsArray();
-            var function = Assert.Single(tools, tool => ((string?)tool?["name"])?.StartsWith("streaik_mcp_", StringComparison.Ordinal) == true)!;
-            Assert.Contains(tools, tool => (string?)tool?["name"] == "streaik_search_resources");
+            var function = Assert.Single(tools, tool => ((string?)tool?["name"])?.StartsWith("mcp_lookup_", StringComparison.Ordinal) == true)!;
+            Assert.Contains(tools, tool => (string?)tool?["name"] == "search_resources");
             Assert.DoesNotContain(tools, tool => (string?)tool?["name"] is "mcp" or "resource_search");
             Assert.DoesNotContain(endpoint.AbsoluteUri, tools.ToJsonString());
 
@@ -716,7 +716,7 @@ public sealed class HostedToolTests
             var result = GatewayTests.Part(wire, "tool-output-available");
             Assert.Equal("call_fixture", (string?)call["toolCallId"]);
             Assert.Equal("call_fixture", (string?)result["toolCallId"]);
-            Assert.StartsWith("streaik_mcp_lookup_", (string?)call["toolName"]);
+            Assert.StartsWith("mcp_lookup_", (string?)call["toolName"]);
             Assert.True((bool?)call["providerExecuted"]);
             Assert.True((bool?)result["providerExecuted"]);
             Assert.Equal("Found", (string?)result["output"]!["content"]![0]!["text"]);
@@ -859,7 +859,7 @@ public sealed class HostedToolTests
         await using var host = await FixtureHost.StartAsync(request =>
         {
             var function = request.Body!["tools"]![0]!["name"]!.GetValue<string>();
-            Assert.StartsWith("streaik_mcp_", function);
+            Assert.StartsWith("mcp_lookup_", function);
             var result = Result(new { type = "function_call", id = "fc_fixture", call_id = "call_fixture", name = function, arguments = "{\"country\":\"Poland\"}" });
             return stream ? FixtureHost.Sse($$"""{"type":"response.completed","sequence_number":0,"response":{{result}}}""") : FixtureHost.Json(result);
         }, Configure);
@@ -886,7 +886,7 @@ public sealed class HostedToolTests
         Assert.Equal("lookup", (string?)pending["name"]);
         Assert.Null(pending["output"]);
         if (stream) Assert.Equal((string?)pending["id"], (string?)GatewayTests.Part(body, "response.output_item.done")["item"]!["id"]);
-        Assert.DoesNotContain("streaik_mcp_inventory", body);
+        Assert.DoesNotContain("mcp_lookup_", body);
         Assert.Equal(0, invoked);
 
         var proof = response["metadata"]!["streaik_mcp_approvals"];
@@ -1138,7 +1138,7 @@ public sealed class HostedToolTests
             Assert.Equal("/v1/responses", request.Path);
             Assert.Equal("test", (string?)request.Body!["model"]);
             if (calls++ == 0) return FixtureHost.Json(Result(new { type = "function_call", call_id = "search",
-                name = "streaik_client_tool_search", arguments = "{\"goal\":\"lookup\"}" }));
+                name = "client_tool_search", arguments = "{\"goal\":\"lookup\"}" }));
             var output = Assert.Single(request.Body["input"]!.AsArray(), item => (string?)item?["type"] == "function_call_output");
             searchResult = JsonNode.Parse((string)output!["output"]!);
             return FixtureHost.Reply(request);
@@ -1169,7 +1169,7 @@ public sealed class HostedToolTests
         {
             Assert.DoesNotContain("isError", searchResult.ToJsonString());
             var selected = searchResult["selectedTools"]!.AsArray();
-            if (probability > .5) Assert.StartsWith("streaik_mcp_lookup_", (string?)Assert.Single(selected)!["name"]);
+            if (probability > .5) Assert.StartsWith("mcp_lookup_", (string?)Assert.Single(selected)!["name"]);
             else Assert.Empty(selected);
         }
     }
