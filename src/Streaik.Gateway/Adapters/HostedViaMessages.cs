@@ -124,7 +124,8 @@ internal static partial class ProtocolAdapters
     }
 
     internal static async Task<GatewayHostedTools.Round> ReadHostedMessageUpdatesAsync(GatewayCall call, IAsyncEnumerable<MessageStreamPart> source,
-        bool nativeMcp = false, Action<IReadOnlyList<MessageStreamPart>>? captureChat = null, IReadOnlyList<ResponseInputItem>? earlierMcp = null)
+        bool nativeMcp = false, Action<IReadOnlyList<MessageStreamPart>>? captureChat = null, IReadOnlyList<ResponseInputItem>? earlierMcp = null,
+        bool requireToolStop = false)
     {
         var events = new List<MessageStreamPart>();
         var blocks = new SortedDictionary<int, (MessageContentBlock Block, StringBuilder Arguments)>();
@@ -177,6 +178,7 @@ internal static partial class ProtocolAdapters
             var calls = blocks.Where(entry => entry.Value.Block.Type == "tool_use")
                 .Select(entry => OutputItem(id, entry.Key, entry.Value.Block)).ToList();
             result = ResponseResultFrom(id, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), calls, null, stop);
+            if (requireToolStop && calls.Count != 0 && stop != "tool_use") result.Status = "incomplete";
         }
         else
         {

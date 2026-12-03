@@ -85,6 +85,10 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         if (request.Messages is null) throw new ContractException("'messages' is required.");
         if (request.Store == true) throw new ContractException("Streaik does not store Chat Completions.");
+        var hosted = GatewayHostedTools.Extract(request);
+        if (hosted.Selection is { } selection) call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
+        var tools = hosted.Definitions;
+        if (tools.Any) ValidateHostedNativeRoute(call);
         if (OpenAIManagedAgents.Matches(call))
         { await OpenAIManagedAgents.RunAsync(call, Protocol.Chat, JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web), request.Stream == true); return; }
         if (ManagedAgents.Matches(call))
@@ -92,6 +96,7 @@ public static partial class StreaikGateway
         request.Store = false;
         request.Model = call.NativeModel;
         await call.ResolveCatalogModelAsync();
+        if (tools.Any) { await ProtocolAdapters.HostedNativeChatAsync(call, request, tools); return; }
         if (await ImageRouteAsync(call) is { } image) { await ImageAdapters.ChatAsync(call, request, image); return; }
         if (VideoRoute(call) is { } video) { await VideoViaChatAsync(call, request, video); return; }
         if (await TryChatAudioAsync(call, request)) return;
@@ -186,6 +191,10 @@ public static partial class StreaikGateway
         try { request = raw.Deserialize<MessagesRequest>(MessagesJson.Default) ?? throw new JsonException(); }
         catch (JsonException) { throw new ContractException("Invalid request for this protocol."); }
         var call = new GatewayCall(context, request.Model);
+        var hosted = GatewayHostedTools.Extract(request, raw, out var retainedWireTools);
+        if (hosted.Selection is { } selection) call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
+        var tools = hosted.Definitions;
+        if (tools.Any) ValidateHostedNativeRoute(call);
         if (OpenAIManagedAgents.Matches(call))
         { await OpenAIManagedAgents.RunAsync(call, Protocol.Messages, JsonSerializer.SerializeToElement(request, MessagesJson.Default), request.Stream == true); return; }
         if (ManagedAgents.Matches(call))
@@ -193,6 +202,12 @@ public static partial class StreaikGateway
         GatewayMessagesArtifacts.StripHistory(request);
         request.Model = call.NativeModel;
         await call.ResolveCatalogModelAsync();
+        if (tools.Any)
+        {
+            if (call.ProviderId == "anthropic" && call.Get<IMessagesProvider>() is not null) PreserveAnthropicOptions();
+            await ProtocolAdapters.HostedNativeMessagesAsync(call, request, tools);
+            return;
+        }
         if (UseSpeechFileAdapter(call)) { await SpeechViaMessagesAsync(call, request); return; }
         if (UseTranscriptionFileAdapter(call)) { await TranscriptionViaMessagesAsync(call, request); return; }
         if (await ImageRouteAsync(call) is { } image) { await ImageAdapters.MessagesAsync(call, request, image); return; }
@@ -208,16 +223,27 @@ public static partial class StreaikGateway
         ValidateAnthropicMessageInputs(call, request.MaxTokens);
         if (call.ProviderId == "anthropic")
         {
-            // Use the validated native options without normalizing their nested fields on the way upstream.
-            if (PreserveOption("tools", request.Tools)) request.Tools = null;
-            if (PreserveOption("thinking", request.Thinking)) request.Thinking = null;
-            if (PreserveOption("output_config", request.OutputConfig)) request.OutputConfig = null;
+            PreserveAnthropicOptions();
             var artifacts = new GatewayMessagesArtifacts.Turn(call);
             if (request.Stream == true) await call.WriteMessagesStreamAsync(artifacts.AppendAsync(native.StreamMessageAsync(request, call.Headers, call.Ct)));
             else await call.WriteAsync(await artifacts.AppendAsync(await native.CreateMessageAsync(request, call.Headers, call.Ct)));
         }
         else if (request.Stream == true) await call.WriteMessagesStreamAsync(native.StreamMessageAsync(request, call.Headers, call.Ct));
         else await call.WriteAsync(await native.CreateMessageAsync(request, call.Headers, call.Ct));
+
+        void PreserveAnthropicOptions()
+        {
+            // Never restore stripped hosted descriptors from the original wire array.
+            if (retainedWireTools is not null)
+            {
+                if (retainedWireTools.Length != 0)
+                    (request.AdditionalProperties ??= new(StringComparer.Ordinal))["tools"] = JsonSerializer.SerializeToElement(retainedWireTools);
+                request.Tools = null;
+            }
+            else if (PreserveOption("tools", request.Tools)) request.Tools = null;
+            if (PreserveOption("thinking", request.Thinking)) request.Thinking = null;
+            if (PreserveOption("output_config", request.OutputConfig)) request.OutputConfig = null;
+        }
 
         bool PreserveOption(string name, object? validated)
         {
@@ -227,6 +253,12 @@ public static partial class StreaikGateway
             (request.AdditionalProperties ??= new(StringComparer.Ordinal))[name] = value;
             return true;
         }
+    }
+
+    private static void ValidateHostedNativeRoute(GatewayCall call)
+    {
+        if (OpenAIManagedAgents.Matches(call) || ManagedAgents.Matches(call))
+            throw new ContractException("Streaik hosted tools are not supported on managed agent routes for this protocol.", 422);
     }
 
     internal static void ValidateAnthropicMessageInputs(GatewayCall call, int? maxTokens)

@@ -47,7 +47,7 @@ public static class GatewayHostedToolHosting
 
 internal sealed class HostedToolsEnabled;
 
-internal static class GatewayHostedTools
+internal static partial class GatewayHostedTools
 {
     private const string Prefix = "streaik_";
     private const int MaxRounds = 12;
@@ -175,7 +175,8 @@ internal static class GatewayHostedTools
 
     internal static async Task<Round> RunAsync(GatewayCall call, ResponseRequest request, HostedToolDefinition[] definitions,
         HostedMcpChatApproval? chatApproval = null, Func<HostedToolActivity, Task>? observe = null, NativeMcpApprovals? nativeApprovals = null,
-        IReadOnlyList<NativeMcpApprovals.Decision>? decisions = null, Func<ResponseRequest, Task<Round>>? readRound = null)
+        IReadOnlyList<NativeMcpApprovals.Decision>? decisions = null, Func<ResponseRequest, Task<Round>>? readRound = null,
+        bool nativeProtocol = false)
     {
         var services = call.Context.RequestServices;
         if (services.GetService<HostedToolsEnabled>() is null) throw new ContractException("Streaik hosted tools are not enabled on this gateway.", 422);
@@ -231,7 +232,10 @@ internal static class GatewayHostedTools
                 if (history.RemoveAll(item => item is ResponseMcpApprovalResponseItem or ResponseMcpApprovalRequestItem) > 0)
                     history.AddRange(result.Result.OutputItems.OfType<ResponseMcpCallItem>());
                 var outputItems = result.Result.OutputItems.ToArray();
+                if (nativeProtocol) RejectApproval(result);
                 var calls = outputItems.OfType<ResponseFunctionCallItem>().ToArray();
+                if (nativeProtocol && calls.Any(f => f.Namespace is not null && IsReserved(f.Name)))
+                    throw new ContractException("The provider returned an unexpected hosted tool call.", 502);
                 if (!calls.Any(f => f.Namespace is null && IsReserved(f.Name)))
                 {
                     nativeApprovals?.Observe(result.Result);
@@ -244,10 +248,22 @@ internal static class GatewayHostedTools
                     throw new ContractException("The provider returned an unexpected hosted tool call.", 502);
                 var function = calls[0];
                 using var input = JsonDocument.Parse(function.Arguments);
-                var outcome = await WithHostedToolAuthAsync(() => observe is null
-                    ? turn.InvokeAsync(function.Name, function.CallId, input.RootElement, call.Ct)
-                    : turn.InvokeAsync(function.Name, function.CallId, input.RootElement, observe, call.Ct));
+                McpCallOutcome outcome;
+                try
+                {
+                    outcome = await WithHostedToolAuthAsync(() => observe is null
+                        ? turn.InvokeAsync(function.Name, function.CallId, input.RootElement, call.Ct)
+                        : turn.InvokeAsync(function.Name, function.CallId, input.RootElement, observe, call.Ct));
+                }
+                catch (UnauthorizedAccessException) when (nativeProtocol && definitions.OfType<McpToolDefinition>().Any(tool => tool.RequireApproval is McpApprovalPolicy.Never))
+                {
+                    // A host can require approval even when the descriptor forbids prompting for it.
+                    throw new ContractException("The host did not authorize this hosted tool operation. If approval is required, use /v1/responses with an approval-enabled descriptor.", 403);
+                }
                 if (result.NativeAssistantTurn is { } assistant) history.Add(assistant);
+                else if (nativeProtocol)
+                    history.AddRange(outputItems.Where(item => item is ResponseReasoningItem or ResponseInputMessage or ResponseMcpListToolsItem
+                        or ResponseMcpCallItem || ReferenceEquals(item, function)));
                 else if (call.ProviderId is "deepseek" or "together")
                 {
                     // These native Responses APIs accept the preceding reasoning items as inline history.
@@ -261,6 +277,8 @@ internal static class GatewayHostedTools
                 if (outcome is McpCallOutcome.Completed done)
                 {
                     history.Add(Output(function.CallId, ModelToolOutput.Text(done.Output)));
+                    // This request's required tool choice has been satisfied by the hidden invocation.
+                    if (nativeProtocol && request.ToolChoice is "required") request.ToolChoice = "auto";
                     continue;
                 }
                 if (outcome is not McpCallOutcome.ApprovalRequired { Approval: var approval })
@@ -271,6 +289,7 @@ internal static class GatewayHostedTools
                     result.Result.Output = outputItems.Where(item => !ReferenceEquals(item, function)).ToArray();
                     return new(result.Result, [new ResponseCompleted { Response = result.Result, SequenceNumber = 0 }], parts);
                 }
+                if (nativeProtocol) throw ApprovalRequiresResponses();
                 if (nativeApprovals is null) throw new ContractException("MCP execution approval is unavailable.", 422);
                 var pending = new ResponseMcpApprovalRequestItem { Id = $"mcpr_{approval.ApprovalId}", ServerLabel = approval.ServerLabel,
                     Name = approval.ToolName, Arguments = function.Arguments };
@@ -320,7 +339,7 @@ internal static class GatewayHostedTools
         return round with { Events = events };
     }
 
-    private static async Task<Round> ReadRoundAsync(GatewayCall call, ResponseRequest request)
+    internal static async Task<Round> ReadRoundAsync(GatewayCall call, ResponseRequest request)
     {
         if (request.Stream != true) return new(await ProtocolAdapters.HostedResponseRoundAsync(call, request), []);
         List<ResponseStreamPart> events = [];

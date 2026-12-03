@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Streaik.ChatCompletions.Models;
+using Streaik.Messages;
 using Streaik.OpenAI.Models;
 using Streaik.OpenAI.Models.Decisions;
 using Streaik.Providers;
@@ -30,6 +32,16 @@ internal static class GatewayHostedModelSelection
         => SelectAsync(selector, selection, (request.Messages ?? []).Where(message => message.Role is Role.user or Role.assistant)
             .Select(message => new Evidence(message.Role == Role.user ? "user" : "assistant",
                 string.Join('\n', message.Parts.OfType<TextUIPart>().Select(part => part.Text)))));
+
+    internal static Task<GatewayCall> SelectAsync(GatewayCall selector, SelectModelDefinition selection, ChatCompletionOptions request)
+        => SelectAsync(selector, selection, request.Messages.Where(message => message.Role is "user" or "assistant")
+            .Select(message => new Evidence(message.Role, message.Content.Text
+                ?? string.Join('\n', (message.Content.Parts ?? []).OfType<ChatMessageTextPart>().Select(part => part.Text)))));
+
+    internal static Task<GatewayCall> SelectAsync(GatewayCall selector, SelectModelDefinition selection, MessagesRequest request)
+        => SelectAsync(selector, selection, request.Messages.Where(message => message.Role is "user" or "assistant")
+            .Select(message => new Evidence(message.Role, message.Content.Text
+                ?? string.Join('\n', (message.Content.Blocks ?? []).Where(block => block.Type == "text").Select(block => block.Text)))));
 
     private static async Task<GatewayCall> SelectAsync(GatewayCall selector, SelectModelDefinition selection, IEnumerable<Evidence> evidence)
     {
