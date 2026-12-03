@@ -108,6 +108,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAPIPod().AddBytePlus().AddSmallestAI()
     .AddDocketRouter().AddQuiverAI().AddVerbatik()
     .AddAPIPASS().AddEntrim().AddAlphaNeural()
+    .AddBaidu().AddNagaAI().AddSambaNova()
     .AddEdgee().AddEAGM().AddBytez()
     .AddBrainiall().AddIONOS().AddNarakeet()
     .AddAiApiWorld().AddCaseDev().AddCometAPI()

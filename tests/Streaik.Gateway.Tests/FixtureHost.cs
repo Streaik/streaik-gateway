@@ -85,7 +85,8 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool edgeeEagmBytez = false, bool brainiallIonosNarakeet = false, bool aiApiWorldCaseDevCometApi = false,
         bool concentrateClauddyAzerion = false, bool dedalusAssistersAIHubMix = false, bool caRouterDatabricksDeepInfra = false,
         bool emberCloudEuGPTAIgateway = false, bool verdaVocalStackZebracat = false, bool chainHubAkiAI302 = false,
-        bool circuitNotionTwelveLabsAiml = false, bool cheapGrokEcoiaCheaperInference = false, bool aurikoBeastLabEden = false)
+        bool circuitNotionTwelveLabsAiml = false, bool cheapGrokEcoiaCheaperInference = false, bool aurikoBeastLabEden = false,
+        bool baiduNagaAISambaNova = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -162,6 +163,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (verdaVocalStackZebracat) builder.Services.AddVerda().AddVocalStack().AddZebracat();
         if (circuitNotionTwelveLabsAiml) builder.Services.AddCircuitNotion().AddTwelveLabs().AddAIML();
         if (cheapGrokEcoiaCheaperInference) builder.Services.AddCheapGrok().AddEcoia().AddCheaperInference();
+        if (baiduNagaAISambaNova) builder.Services.AddBaidu().AddNagaAI().AddSambaNova();
         if (authorization is null) builder.Services.AddStreaikHeaderAuth();
         var ids = new List<string> { "openai", "anthropic" };
         if (apiYiChainGptAbacusAI) ids.AddRange(["apiyi", "chaingpt", "abacusai", "abacusai-assets"]);
@@ -177,6 +179,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (verdaVocalStackZebracat) ids.AddRange(["verda", "vocalstack", "zebracat", "zebracat-assets"]);
         if (circuitNotionTwelveLabsAiml) ids.AddRange(["circuitnotion", "twelvelabs", "aiml", "aiml-assets"]);
         if (cheapGrokEcoiaCheaperInference) ids.AddRange(["cheapgrok", "ecoia", "ecoia-assets", "cheaperinference", "cheaperinference-assets"]);
+        if (baiduNagaAISambaNova) ids.AddRange(["baidu", "nagaai", "sambanova", "sambanova-agents"]);
         if (media) ids.AddRange(["deepgram", "imagerouter"]);
         if (media || decisions) ids.Add("openrouter");
         if (decisions) ids.Add("fireworks");
