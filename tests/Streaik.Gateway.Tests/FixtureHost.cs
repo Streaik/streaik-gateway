@@ -81,7 +81,8 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool apiPodBytePlusSmallestAI = false, bool docketRouterQuiverVerbatik = false, bool apiPassEntrimAlphaNeural = false,
         bool edgeeEagmBytez = false, bool brainiallIonosNarakeet = false, bool aiApiWorldCaseDevCometApi = false,
         bool concentrateClauddyAzerion = false, bool dedalusAssistersAIHubMix = false, bool caRouterDatabricksDeepInfra = false,
-        bool emberCloudEuGPTAIgateway = false, bool verdaVocalStackZebracat = false, bool chainHubAkiAI302 = false)
+        bool emberCloudEuGPTAIgateway = false, bool verdaVocalStackZebracat = false, bool chainHubAkiAI302 = false,
+        bool circuitNotionTwelveLabsAiml = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -155,6 +156,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (dedalusAssistersAIHubMix) builder.Services.AddDedalusLabs().AddAssisters().AddAIHubMix();
         if (emberCloudEuGPTAIgateway) builder.Services.AddEmberCloud().AddEuGPT().AddAIgateway();
         if (verdaVocalStackZebracat) builder.Services.AddVerda().AddVocalStack().AddZebracat();
+        if (circuitNotionTwelveLabsAiml) builder.Services.AddCircuitNotion().AddTwelveLabs().AddAIML();
         if (authorization is null) builder.Services.AddStreaikHeaderAuth();
         var ids = new List<string> { "openai", "anthropic" };
         if (apiYiChainGptAbacusAI) ids.AddRange(["apiyi", "chaingpt", "abacusai", "abacusai-assets"]);
@@ -167,6 +169,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (dedalusAssistersAIHubMix) ids.AddRange(["dedaluslabs", "assisters", "aihubmix", "aihubmix-assets"]);
         if (emberCloudEuGPTAIgateway) ids.AddRange(["embercloud", "eugpt", "aigateway", "aigateway-assets"]);
         if (verdaVocalStackZebracat) ids.AddRange(["verda", "vocalstack", "zebracat", "zebracat-assets"]);
+        if (circuitNotionTwelveLabsAiml) ids.AddRange(["circuitnotion", "twelvelabs", "aiml", "aiml-assets"]);
         if (media) ids.AddRange(["deepgram", "imagerouter"]);
         if (media || decisions) ids.Add("openrouter");
         if (decisions) ids.Add("fireworks");

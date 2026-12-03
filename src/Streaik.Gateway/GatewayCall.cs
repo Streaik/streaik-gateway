@@ -55,7 +55,7 @@ internal sealed class GatewayCall
             CatalogModelType = await aiGateway.ResolveModelTypeAsync(NativeModel, Ct);
             return;
         }
-        if (ProviderId is not ("deapi" or "hedra" or "bytez")) return;
+        if (ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml")) return;
         if (string.IsNullOrWhiteSpace(Context.RequestServices.GetService<IProviderCredentials>()?.GetApiKey(ProviderId)))
             throw new ProviderCredentialException(ProviderId);
         await foreach (var model in Require<IModelListingProvider>().ListModelsAsync(Ct).WithCancellation(Ct))
