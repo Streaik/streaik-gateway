@@ -72,6 +72,8 @@ public static partial class StreaikGateway
             var json = new JsonObject();
             var replicate = form["model"].ToString().StartsWith("replicate/", StringComparison.OrdinalIgnoreCase);
             var clauddy = form["model"].ToString().StartsWith("clauddy/", StringComparison.OrdinalIgnoreCase);
+            var ecoia = form["model"].ToString().StartsWith("ecoia/", StringComparison.OrdinalIgnoreCase);
+            var cheaperInference = form["model"].ToString().StartsWith("cheaperinference/", StringComparison.OrdinalIgnoreCase);
             try
             {
                 foreach (var (key, value) in form)
@@ -83,6 +85,8 @@ public static partial class StreaikGateway
                         "svg" or "markup" => JsonNode.Parse(value.ToString()),
                         "replicate" or "providerOptions" or "inputOverrides" when replicate => JsonNode.Parse(value.ToString()),
                         "clauddy" or "providerOptions" when clauddy => JsonNode.Parse(value.ToString()),
+                        "ecoia" or "providerOptions" or "settings" when ecoia => JsonNode.Parse(value.ToString()),
+                        "cheaperinference" or "providerOptions" when cheaperInference => JsonNode.Parse(value.ToString()),
                         _ => JsonValue.Create(value.ToString())
                     };
                 request = BindImageSettings<OpenAIImageEditRequest>(json);
@@ -119,7 +123,7 @@ public static partial class StreaikGateway
             {
                 if (!completed && outbound.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                     call.ObserveUsage(usage, GatewayPricing.ImageEventCost(call, usage, type == "image_edit.completed"));
-                if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion")) return;
+                if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion" or "ecoia" or "cheaperinference")) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }

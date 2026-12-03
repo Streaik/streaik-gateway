@@ -126,6 +126,9 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddCircuitNotion().AddTwelveLabs().AddAIML()
     .AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
+if (builder.Configuration.GetValue<bool>("Providers:cheapgrok:Enabled")) builder.Services.AddCheapGrok();
+if (builder.Configuration.GetValue<bool>("Providers:ecoia:Enabled")) builder.Services.AddEcoia();
+if (builder.Configuration.GetValue<bool>("Providers:cheaperinference:Enabled")) builder.Services.AddCheaperInference();
 await VaultProviderKeys.LoadAsync(builder);
 
 builder.Services.AddStreaikGatewayMcp(builder.Configuration);
