@@ -37,7 +37,7 @@ internal static partial class ProtocolAdapters
         else
         {
             var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
-            var result = ChatResult(ToMessages(response));
+            var result = ChatResult(ToMessages(response, agent: HostedAgentResponse(metadataProvider)));
             if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider);
             await call.WriteAsync(result);
         }

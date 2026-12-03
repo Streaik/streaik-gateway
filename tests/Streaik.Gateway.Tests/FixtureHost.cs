@@ -86,7 +86,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool concentrateClauddyAzerion = false, bool dedalusAssistersAIHubMix = false, bool caRouterDatabricksDeepInfra = false,
         bool emberCloudEuGPTAIgateway = false, bool verdaVocalStackZebracat = false, bool chainHubAkiAI302 = false,
         bool circuitNotionTwelveLabsAiml = false, bool cheapGrokEcoiaCheaperInference = false, bool aurikoBeastLabEden = false,
-        bool baiduNagaAISambaNova = false)
+        bool baiduNagaAISambaNova = false, bool allternitAmntApertis = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -158,6 +158,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (brainiallIonosNarakeet) builder.Services.AddBrainiall().AddIONOS().AddNarakeet();
         if (aiApiWorldCaseDevCometApi) builder.Services.AddAiApiWorld().AddCaseDev().AddCometAPI();
         if (dedalusAssistersAIHubMix) builder.Services.AddDedalusLabs().AddAssisters().AddAIHubMix();
+        if (allternitAmntApertis) builder.Services.AddAllternit().AddAmnt().AddApertis();
         if (aurikoBeastLabEden) builder.Services.AddAuriko().AddBeastLabAI().AddEdenAI();
         if (emberCloudEuGPTAIgateway) builder.Services.AddEmberCloud().AddEuGPT().AddAIgateway();
         if (verdaVocalStackZebracat) builder.Services.AddVerda().AddVocalStack().AddZebracat();
@@ -237,6 +238,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (embyAIAIsaDepaza) ids.AddRange(["embyai", "aisa", "aisa-assets", "depaza"]);
         if (caRouterDatabricksDeepInfra) ids.AddRange(["carouter", "databricks", "deepinfra", "deepinfra-assets"]);
         if (concentrateClauddyAzerion) ids.AddRange(["concentrate", "clauddy", "clauddy-images", "azerion", "azerion-delivery"]);
+        if (allternitAmntApertis) ids.AddRange(["allternit", "amnt", "amnt-delivery", "apertis", "apertis-delivery"]);
         foreach (var id in ids)
             builder.Services.AddHttpClient(id).ConfigurePrimaryHttpMessageHandler(
                 () => new Handler(requests, upstream ?? Reply));

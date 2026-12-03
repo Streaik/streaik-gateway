@@ -132,6 +132,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddBrainiall().AddIONOS().AddNarakeet()
     .AddAiApiWorld().AddCaseDev().AddCometAPI()
     .AddDedalusLabs().AddAssisters().AddAIHubMix()
+    .AddAllternit().AddAmnt().AddApertis()
     .AddAuriko().AddBeastLabAI().AddEdenAI()
     .AddEmberCloud().AddEuGPT().AddAIgateway()
     .AddVerda().AddVocalStack().AddZebracat()

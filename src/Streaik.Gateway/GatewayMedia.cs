@@ -220,6 +220,7 @@ public static partial class StreaikGateway
             using var delivery = context.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient(AlphaNeuralProvider.Assets);
             await AlphaNeuralProvider.InlineImagesAsync(delivery, result, call.Ct);
         }
+        if (provider is ApertisProvider apertis) await apertis.InlineImagesAsync(result, call.Ct);
         var providerWarnings = result.AdditionalProperties?.GetValueOrDefault("warnings") is { ValueKind: JsonValueKind.Array } warnings
             ? warnings.EnumerateArray().Select(static item => (object)item).ToList() : [];
         if ((clarifai || aisa) && request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });

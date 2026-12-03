@@ -152,7 +152,7 @@ internal static class ImageAdapters
         return (prompt, mapped.Select(x => x.File).OfType<OpenAIImageReference>().ToArray());
     }
 
-    private static Task<OpenAIImagesResponse> RunAsync(GatewayCall call, IImageProvider provider, string prompt, OpenAIImageReference[] files, JsonObject options)
+    private static async Task<OpenAIImagesResponse> RunAsync(GatewayCall call, IImageProvider provider, string prompt, OpenAIImageReference[] files, JsonObject options)
     {
         if (call.ProviderId is not ("ideogram" or "vanceai") && string.IsNullOrWhiteSpace(prompt)
             && !(provider is DeepInfraProvider && DeepInfraProvider.AllowsEmptyImagePrompt(call.NativeModel))) throw MissingPrompt();
@@ -162,17 +162,23 @@ internal static class ImageAdapters
         foreach (var key in new[] { "model", "prompt", "stream", "partial_images", "action", "images", "response_format" }) options.Remove(key);
         options["model"] = call.NativeModel;
         options["prompt"] = prompt;
+        OpenAIImagesResponse result;
         if (files.Length == 0)
         {
             var generation = options.Deserialize<OpenAIImageGenerationRequest>(Json) ?? throw MissingPrompt();
             generation.ResponseFormat = "b64_json";
-            return provider is DeepInfraProvider deep ? deep.GeneratePrimitiveImageAsync(generation, call.Headers, call.Ct)
-                : provider.GenerateImageAsync(generation, call.Headers, call.Ct);
+            result = await (provider is DeepInfraProvider deep ? deep.GeneratePrimitiveImageAsync(generation, call.Headers, call.Ct)
+                : provider.GenerateImageAsync(generation, call.Headers, call.Ct));
         }
-        var edit = options.Deserialize<OpenAIImageEditRequest>(Json) ?? throw MissingPrompt();
-        edit.Images = files;
-        return provider is DeepInfraProvider deepInfra ? deepInfra.EditPrimitiveImageAsync(edit, call.Headers, call.Ct)
-            : provider.EditImageAsync(edit, call.Headers, call.Ct);
+        else
+        {
+            var edit = options.Deserialize<OpenAIImageEditRequest>(Json) ?? throw MissingPrompt();
+            edit.Images = files;
+            result = await (provider is DeepInfraProvider deep ? deep.EditPrimitiveImageAsync(edit, call.Headers, call.Ct)
+                : provider.EditImageAsync(edit, call.Headers, call.Ct));
+        }
+        if (provider is ApertisProvider apertis) await apertis.InlineImagesAsync(result, call.Ct);
+        return result;
     }
 
     private static JsonObject Options(GatewayCall call, Dictionary<string, JsonElement>? extras)

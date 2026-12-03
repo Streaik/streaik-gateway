@@ -292,6 +292,8 @@ internal static partial class VercelAdapter
         var shellOutput = call.ProviderId == "openai" ? new OpenAIShellOutput() : null;
         var calls = new Dictionary<string, string>(StringComparer.Ordinal);
         var sentCalls = new HashSet<string>(StringComparer.Ordinal);
+        var completedAgentTools = new HashSet<string>(StringComparer.Ordinal);
+        var hostedAgent = ProtocolAdapters.HostedAgentResponse(call.ProviderId);
         var searchItems = new HashSet<string>(StringComparer.Ordinal);
         var hostedSearches = new Queue<string>();
         var hostedCallIds = new HashSet<string>(StringComparer.Ordinal);
@@ -299,6 +301,24 @@ internal static partial class VercelAdapter
         var step = stepStarted;
         string TextId((string Item, int Index) key) => $"{key.Item}/{key.Index}";
         JsonElement Serialize(ResponseInputItem item) => JsonSerializer.SerializeToElement(item, ResponseJson.Default);
+
+        IEnumerable<UIMessagePart> AgentToolParts(ResponseMcpCallItem tool)
+        {
+            if (tool.Id is not { } handle || !completedAgentTools.Add(handle)) yield break;
+            var raw = Serialize(tool);
+            var metadata = ToolMetadata(call.ProviderId, NativeItem, raw);
+            if (tool.AdditionalProperties?.GetValueOrDefault(call.ProviderId) is { ValueKind: JsonValueKind.Object } native)
+                foreach (var field in native.EnumerateObject()) metadata[call.ProviderId]!.TryAdd(field.Name, field.Value);
+            yield return new ToolCallPart { ToolCallId = handle, ToolName = tool.Name!, ProviderExecuted = true, Dynamic = true,
+                Input = MessagesHistory.ParseArguments(tool.Arguments ?? "{}"), ProviderMetadata = metadata };
+            if (tool.Error is { } error)
+                yield return new ToolOutputErrorPart { ToolCallId = handle, ErrorText = error.ValueKind == JsonValueKind.String
+                    ? error.GetString()! : "Provider tool failed.", ProviderExecuted = true, Dynamic = true,
+                    ToolMetadata = new() { [call.ProviderId] = error } };
+            else if (tool.Output is { } output)
+                yield return new ToolOutputAvailablePart { ToolCallId = handle, Output = output, ProviderExecuted = true,
+                    Dynamic = true, ProviderMetadata = metadata };
+        }
 
         IEnumerable<UIMessagePart> SearchParts(ResponseInputItem item)
         {
@@ -360,6 +380,12 @@ internal static partial class VercelAdapter
                     yield return new ToolCallStreamingStartPart { ToolCallId = callId, ToolName = item.Name!, ProviderExecuted = false, Dynamic = true }; break;
                 case ResponseFunctionCallArgumentsDelta delta when calls.TryGetValue(delta.ItemId, out var handle):
                     yield return new ToolCallDeltaPart { ToolCallId = handle, InputTextDelta = delta.Delta }; break;
+                case ResponseOutputItemAdded { Item: { Type: "mcp_call", Id: { } id, Name: { } name } } when hostedAgent:
+                    yield return new ToolCallStreamingStartPart { ToolCallId = id, ToolName = name, ProviderExecuted = true, Dynamic = true }; break;
+                case ResponseOutputItemDone { Item: { Type: "mcp_call" } tool } when hostedAgent:
+                    if (JsonSerializer.SerializeToElement(tool, ResponseJson.Default).Deserialize<ResponseInputItem>(ResponseJson.Default) is ResponseMcpCallItem nativeTool)
+                        foreach (var part in AgentToolParts(nativeTool)) yield return part;
+                    break;
                 case ResponseOutputItemDone { Item: { Type: "tool_search_call" or "tool_search_output" } item }:
                     var nativeSearch = SearchItem(item);
                     if (nativeSearch is not null)
@@ -446,6 +472,9 @@ internal static partial class VercelAdapter
                         foreach (var part in shellOutput.CompleteItem(item)) yield return part;
                         break;
                     case ResponseWebSearchCallItem when multiAgent: break;
+                    case ResponseMcpCallItem tool when hostedAgent:
+                        foreach (var part in AgentToolParts(tool)) yield return part;
+                        break;
                     default:
                         if (ProviderTool(item) is ({ } handle, { } toolName, var _))
                         {
@@ -471,6 +500,11 @@ internal static partial class VercelAdapter
             if (call.ProviderId == CortecsProvider.Id && CortecsProvider.IsOcrModel(call.NativeModel))
                 foreach (var image in CortecsProvider.OcrImages(result))
                     yield return new FileUIPart { MediaType = image.MediaType, Url = image.Url, Filename = image.Filename };
+            if (call.ProviderId == "amnt" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } amntMetadata
+                && amntMetadata.TryGetProperty("amnt", out var amnt) && amnt.TryGetProperty("images", out var imageUrls) && imageUrls.ValueKind == JsonValueKind.Array)
+                foreach (var image in imageUrls.EnumerateArray())
+                    if (image.ValueKind == JsonValueKind.String && image.GetString() is { } url)
+                        yield return new FileUIPart { MediaType = "image/png", Url = url };
             if (hostedApproval is not null)
                 foreach (var approvalPart in hostedApproval) yield return approvalPart;
             var usage = result.NormalizedUsage;

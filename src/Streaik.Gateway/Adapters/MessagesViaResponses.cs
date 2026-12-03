@@ -10,23 +10,25 @@ internal static partial class ProtocolAdapters
 {
     public static async Task MessagesViaResponsesAsync(GatewayCall call, MessagesRequest request, IResponsesProvider provider)
     {
-        var providerId = call.ProviderId is "dataforseo" or "carouter" or EuGPTProvider.Id ? call.ProviderId : null;
+        var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or EuGPTProvider.Id ? call.ProviderId : null;
         var nativeOptions = providerId is not null && request.AdditionalProperties?.Remove(providerId, out var options) == true
             ? new Dictionary<string, JsonElement> { [providerId] = options } : null;
-        var native = ToResponses(request);
+        var native = ToResponses(request, agent: HostedAgentResponse(providerId));
         native.AdditionalProperties = nativeOptions;
         if (request.Stream == true)
-            await call.WriteMessagesStreamAsync(MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), providerId));
+            await call.WriteMessagesStreamAsync(MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), providerId, showAgentTools: true));
         else
         {
             var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
-            var result = ToMessages(response);
+            var result = ToMessages(response, agent: HostedAgentResponse(providerId), showAgentTools: true);
             if (providerId is not null) result.Metadata = ResponseBridgeMetadata(response, providerId);
             await call.WriteAsync(result);
         }
     }
 
-    private static ResponseRequest ToResponses(MessagesRequest request)
+    internal static bool HostedAgentResponse(string? provider) => provider is "allternit" or "amnt";
+
+    private static ResponseRequest ToResponses(MessagesRequest request, bool agent = false)
     {
         if (request.StopSequences?.Count > 0 || request.TopK is not null
             || request.Container is not null || request.CacheControl is not null || request.InferenceGeo is not null || request.Speed is not null
@@ -45,6 +47,7 @@ internal static partial class ProtocolAdapters
                 foreach (var block in blocks)
                 {
                     if (role == ResponseRole.Assistant && (block.Type is "thinking" or "redacted_thinking")) continue;
+                    if (agent && role == ResponseRole.Assistant && block.Type is "mcp_tool_use" or "mcp_tool_result") continue;
                     if (block.CacheControl is not null || block.AdditionalProperties?.Count > 0)
                         throw new ContractException("This Messages block has no Responses translation.");
                     input.Add(block switch
@@ -94,7 +97,7 @@ internal static partial class ProtocolAdapters
         return new ResponseToolDefinition { Type = "function", Extra = fields };
     }
 
-    private static MessagesResponse ToMessages(ResponseResult result)
+    private static MessagesResponse ToMessages(ResponseResult result, bool agent = false, bool showAgentTools = false)
     {
         if (result.Status is "failed" or "cancelled" || result.Error is not null)
             throw new UpstreamStreamException(result.Error?.Message);
@@ -115,6 +118,9 @@ internal static partial class ProtocolAdapters
                 case ResponseReasoningItem reasoning:
                     foreach (var part in reasoning.Summary.Where(part => part.Type == "summary_text" && !string.IsNullOrEmpty(part.Text)))
                         content.Add(new() { Type = "thinking", Thinking = part.Text, Signature = "" });
+                    break;
+                case ResponseMcpCallItem call when agent:
+                    if (showAgentTools) content.AddRange(AgentToolBlocks(call));
                     break;
                 default: throw new IOException("This Responses output cannot be represented as Messages.");
             }
@@ -138,6 +144,12 @@ internal static partial class ProtocolAdapters
     {
         var carouter = provider == "carouter";
         var metadata = GatewayPricing.CostMetadata(GatewayPricing.Cost(response) ?? (carouter ? GatewayPricing.Reported(provider!, response.Usage) : null));
+        if (HostedAgentResponse(provider) && response.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } scoped
+            && scoped.TryGetProperty(provider!, out var raw))
+        {
+            (metadata ??= [])[provider!] = raw;
+            return metadata;
+        }
         if (provider is not null && (response.AdditionalProperties?.Count > 0 || response.Metadata?.Count > 0 || carouter && response.Usage is not null))
             (metadata ??= [])[provider] = carouter
                 ? JsonSerializer.SerializeToElement(new { extensions = response.AdditionalProperties, metadata = response.Metadata, usage = response.Usage })
@@ -145,7 +157,18 @@ internal static partial class ProtocolAdapters
         return metadata;
     }
 
-    private static async IAsyncEnumerable<MessageStreamPart> MessageUpdates(IAsyncEnumerable<ResponseStreamPart> source, string? provider = null)
+    private static IEnumerable<MessageContentBlock> AgentToolBlocks(ResponseMcpCallItem call)
+    {
+        yield return new() { Type = "mcp_tool_use", Id = call.Id, Name = call.Name, ServerName = call.ServerLabel,
+            Input = MessagesHistory.ParseArguments(call.Arguments ?? "{}") };
+        if ((call.Error ?? call.Output) is { } value)
+            yield return new() { Type = "mcp_tool_result", ToolUseId = call.Id, IsError = call.Error is not null,
+                Content = new MessagesContent(value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText()),
+                AdditionalProperties = call.AdditionalProperties };
+    }
+
+    private static async IAsyncEnumerable<MessageStreamPart> MessageUpdates(IAsyncEnumerable<ResponseStreamPart> source, string? provider = null,
+        bool showAgentTools = false)
     {
         var blocks = new Dictionary<(string Item, int Content), int>();
         var closed = new HashSet<int>();
@@ -153,6 +176,8 @@ internal static partial class ProtocolAdapters
         var summaries = new Dictionary<(string Item, int Summary), int>();
         var toolCalls = false;
         var started = false;
+        var projected = 0;
+        int NextIndex() => blocks.Count + summaries.Count + projected;
         const int tool = -1;
         MessageStreamPart Start(int i, MessageContentBlock block) => new() { Type = "content_block_start", Index = i, ContentBlock = block };
         MessageStreamPart Delta(int i, MessageStreamDelta delta) => new() { Type = "content_block_delta", Index = i, Delta = delta };
@@ -167,18 +192,30 @@ internal static partial class ProtocolAdapters
                     { Id = evt.Response.Id, Role = "assistant", Type = "message", Usage = MessageUsage(evt.Response.NormalizedUsage) } };
                     break;
                 case ResponseOutputItemAdded { Item: { Type: "function_call", Id: { } id } item }:
-                    var functionIndex = blocks.Count + summaries.Count;
+                    var functionIndex = NextIndex();
                     blocks.Add((id, tool), functionIndex);
                     toolCalls = true;
                     yield return Start(functionIndex, new MessageContentBlock { Type = "tool_use", Id = item.CallId, Name = item.Name,
                         Input = JsonSerializer.SerializeToElement(new { }) }); break;
+                case ResponseOutputItemAdded { Item.Type: "mcp_call" } when HostedAgentResponse(provider): break;
+                case ResponseOutputItemDone { Item: { Type: "mcp_call" } agentItem } when HostedAgentResponse(provider) && showAgentTools:
+                    var agentCall = JsonSerializer.SerializeToElement(agentItem, ResponseJson.Default).Deserialize<ResponseInputItem>(ResponseJson.Default) as ResponseMcpCallItem
+                        ?? throw new IOException("Invalid provider-executed agent tool event.");
+                    foreach (var block in AgentToolBlocks(agentCall))
+                    {
+                        var i = NextIndex();
+                        projected++;
+                        yield return Start(i, block);
+                        yield return End(i);
+                    }
+                    break;
                 case ResponseOutputItemAdded { Item.Type: not ("message" or "reasoning") }:
                     throw new IOException("Unsupported Responses output item for Messages.");
                 case ResponseReasoningSummaryTextDelta thought when !string.IsNullOrEmpty(thought.Delta):
                     var summaryKey = (thought.ItemId, thought.SummaryIndex);
                     if (!summaries.TryGetValue(summaryKey, out var summary))
                     {
-                        summary = blocks.Count + summaries.Count;
+                        summary = NextIndex();
                         summaries.Add(summaryKey, summary);
                         yield return Start(summary, new() { Type = "thinking", Thinking = "", Signature = "" });
                     }
@@ -187,14 +224,14 @@ internal static partial class ProtocolAdapters
                     var doneKey = (thought.ItemId, thought.SummaryIndex);
                     if (!summaries.TryGetValue(doneKey, out var doneSummary) && !string.IsNullOrEmpty(thought.Text))
                     {
-                        doneSummary = blocks.Count + summaries.Count;
+                        doneSummary = NextIndex();
                         summaries.Add(doneKey, doneSummary);
                         yield return Start(doneSummary, new() { Type = "thinking", Thinking = thought.Text, Signature = "" });
                     }
                     if (summaries.ContainsKey(doneKey) && closed.Add(doneSummary)) yield return End(doneSummary);
                     break;
                 case ResponseContentPartAdded { Part.Type: "output_text" } evt:
-                    var textIndex = blocks.Count + summaries.Count;
+                    var textIndex = NextIndex();
                     if (blocks.TryAdd((evt.ItemId, evt.ContentIndex), textIndex))
                         yield return Start(textIndex, new MessageContentBlock { Type = "text", Text = evt.Part.Text ?? "" });
                     break;
@@ -202,7 +239,7 @@ internal static partial class ProtocolAdapters
                     var key = (evt.ItemId, evt.ContentIndex);
                     if (!blocks.TryGetValue(key, out var index))
                     {
-                        index = blocks.Count + summaries.Count; blocks.Add(key, index);
+                        index = NextIndex(); blocks.Add(key, index);
                         yield return Start(index, new MessageContentBlock { Type = "text", Text = "" });
                     }
                     yield return Delta(index, new MessageStreamDelta { Type = "text_delta", Text = evt.Delta }); break;
