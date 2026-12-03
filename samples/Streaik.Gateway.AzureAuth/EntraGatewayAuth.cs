@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Identity.Web;
+using Streaik.Providers.Copilot;
 
 namespace Streaik.Gateway.AzureAuth;
 
@@ -9,10 +10,19 @@ internal static class EntraGatewayAuth
 
     public static void Add(
         IServiceCollection services,
-        IConfigurationSection entra)
+        IConfigurationSection entra,
+        bool enableCopilot = false)
     {
-        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+        var identity = services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddMicrosoftIdentityWebApi(entra);
+        if (enableCopilot)
+        {
+            identity.EnableTokenAcquisitionToCallDownstreamApi().AddInMemoryTokenCaches();
+            services.AddHttpContextAccessor();
+            services.AddDataProtection();
+            services.AddScoped<ICopilotDelegation, EntraCopilotDelegation>();
+            services.AddCopilot();
+        }
 
         services.AddAuthorizationBuilder()
             .AddPolicy(Access, policy =>

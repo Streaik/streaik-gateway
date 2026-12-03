@@ -2,6 +2,7 @@ using Azure;
 using Azure.Identity;
 using Azure.Security.KeyVault.Secrets;
 using Streaik.Providers;
+using Streaik.Providers.Copilot;
 
 namespace Streaik.Gateway.AzureAuth;
 
@@ -12,6 +13,7 @@ internal static class VaultProviderKeys
         var providers = builder.Services
             .Select(service => service.ImplementationInstance)
             .OfType<ProviderRegistration>()
+            .Where(provider => provider.Id != CopilotProvider.Id) // Copilot uses delegated Graph auth, not an API key.
             .ToArray();
 
         AddLegacySettings(builder.Configuration, providers);

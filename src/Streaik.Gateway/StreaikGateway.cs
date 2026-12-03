@@ -8,6 +8,7 @@ using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
+using Streaik.Providers.Copilot;
 using Streaik.Responses;
 using Streaik.Vercel.Models;
 
@@ -132,6 +133,8 @@ public static partial class StreaikGateway
         await call.ResolveCatalogModelAsync();
         var tools = GatewayHostedTools.Extract(request);
         var hosted = tools.Local;
+        if (call.ProviderId == CopilotProvider.Id && tools.Any)
+            throw CopilotHostedToolsUnsupported();
         // These native Responses endpoints cannot execute remote MCP connectors themselves.
         if (call.ProviderId is "groq" or "deepseek" or "together"
             && (tools.Provider.Length != 0 || request.Tools?.Any(tool => tool.Type == "mcp") == true))
@@ -261,9 +264,12 @@ public static partial class StreaikGateway
 
     private static void ValidateHostedNativeRoute(GatewayCall call)
     {
+        if (call.ProviderId == CopilotProvider.Id) throw CopilotHostedToolsUnsupported();
         if (OpenAIManagedAgents.Matches(call) || ManagedAgents.Matches(call))
             throw new ContractException("Streaik hosted tools are not supported on managed agent routes for this protocol.", 422);
     }
+
+    private static ContractException CopilotHostedToolsUnsupported() => new("Microsoft 365 Copilot uses built-in grounding and does not support hosted tools.", 422);
 
     internal static void ValidateAnthropicMessageInputs(GatewayCall call, int? maxTokens)
     {
@@ -288,6 +294,12 @@ public static partial class StreaikGateway
         if (ManagedAgents.Matches(call)) { await ManagedAgents.RunVercelAsync(call, request); return; }
         await call.ResolveCatalogModelAsync();
         var tools = GatewayHostedTools.Extract(request);
+        if (call.ProviderId == CopilotProvider.Id && call.Get<IChatCompletionsProvider>() is CopilotProvider copilot)
+        {
+            if (tools.Any) throw CopilotHostedToolsUnsupported();
+            await call.WriteVercelStreamAsync(copilot.StreamVercelAsync(request, call.NativeModel, call.Ct));
+            return;
+        }
         if (tools.Any) await VercelAdapter.RunAsync(call, request, tools.Local, tools.Provider);
         else if (await ImageRouteAsync(call) is { } image) await ImageAdapters.VercelAsync(call, request, image);
         else if (VideoRoute(call) is { } video) await VideoViaVercelAsync(call, request, video);

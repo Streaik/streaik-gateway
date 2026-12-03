@@ -53,7 +53,14 @@ builder.WebHost.ConfigureKestrel(o =>
     o.Limits.MaxRequestBodySize = null;
 });
 
-EntraGatewayAuth.Add(builder.Services, builder.Configuration.GetSection("AzureAd"));
+var azureAd = builder.Configuration.GetSection("AzureAd");
+var hasClientSecret = !string.IsNullOrWhiteSpace(azureAd["ClientSecret"]);
+var enableCopilot = builder.Configuration.GetValue<bool?>("Providers:copilot:Enabled") ?? hasClientSecret;
+if (enableCopilot && !hasClientSecret)
+    throw new InvalidOperationException("Microsoft 365 Copilot requires a server-side AzureAd:ClientSecret.");
+
+EntraGatewayAuth.Add(builder.Services, azureAd, enableCopilot);
+
 builder.Services.AddStreaikSqlUsageTelemetry<EntraUsageUserIdResolver>(
     builder.Configuration.GetConnectionString(SqlUsageTelemetry.ConnectionStringName));
 if (builder.Configuration["Gateway:ApprovalSigningKey"] is { } secret && !string.IsNullOrWhiteSpace(secret))
