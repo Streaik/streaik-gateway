@@ -26,6 +26,9 @@ public sealed class ArkRouteBergetAsticaTests
             ("voice.astica.ai", "/api/voice_list") => FixtureHost.Json("""
                 {"voices":[{"voice":"voice-1","name":"First","use_cases":["news"]},{"id":"voice-1"},{"name":"Skip"}]}
                 """),
+            ("voice.astica.ai", "/api/voice_clone_list") => FixtureHost.Json("""
+                {"clones":[{"clone_id":42,"status":1,"nickname":"Private voice"},{"clone_id":43,"status":0}]}
+                """),
             _ => FixtureHost.Reply(request)
         });
         using var anonymous = await host.GetAsync("/v1/models");
@@ -44,9 +47,19 @@ public sealed class ArkRouteBergetAsticaTests
         Assert.Equal("reranking", (string?)models["bergetai/vendor/reranker"]!["type"]);
         Assert.Equal("image", (string?)models["astica/2.0_full"]!["type"]);
         Assert.Equal("speech", (string?)models["astica/voice-1"]!["type"]);
+        Assert.Equal("speech", (string?)models["astica/clone_42"]!["type"]);
+        Assert.Equal("Private voice", (string?)models["astica/clone_42"]!["name"]);
+        Assert.False(models.ContainsKey("astica/clone_43"));
         Assert.Equal("Bearer arkroute-key", host.Requests.Single(x => x.Host == "api.ark-route.com").Headers["Authorization"]);
         Assert.Equal("Bearer bergetai-key", host.Requests.Single(x => x.Host == "api.berget.ai").Headers["Authorization"]);
-        Assert.Equal("astica-key", (string?)host.Requests.Single(x => x.Host == "voice.astica.ai").Body!["tkn"]);
+        var asticaRequests = host.Requests.Where(x => x.Host == "voice.astica.ai").ToArray();
+        Assert.Equal(2, asticaRequests.Length);
+        foreach (var path in new[] { "/api/voice_list", "/api/voice_clone_list" })
+        {
+            var request = Assert.Single(asticaRequests, x => x.Path == path);
+            Assert.Equal("POST", request.Method);
+            Assert.Equal("astica-key", (string?)request.Body!["tkn"]);
+        }
 
         static decimal Decimal(JsonNode node) => decimal.Parse(node.ToString(), System.Globalization.CultureInfo.InvariantCulture);
     }
