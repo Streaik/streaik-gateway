@@ -176,8 +176,8 @@ public static partial class StreaikGateway
         var options = SelectedOptions(call, request.ProviderOptions, alphaNeural ? reserved : [.. reserved, "response_format"]);
         var vectorize = quiver && QuiverAIProvider.UseVectorization(options, files is { Length: > 0 }, request.Prompt);
         if (quiver && !vectorize) Need(request.Prompt, "prompt");
-        // Yollomi native options can share a name with a standard field but have a different shape.
-        var body = options is null ? new JsonObject() : call.ProviderId == "yollomi"
+        // Native options can share a name with a standard field but have a different shape.
+        var body = options is null ? new JsonObject() : call.ProviderId is "yollomi" or "edenai"
             ? new JsonObject { [call.ProviderId] = JsonSerializer.SerializeToNode(options, Web) }
             : JsonSerializer.SerializeToNode(options, Web)!.AsObject();
         body["model"] = call.NativeModel;

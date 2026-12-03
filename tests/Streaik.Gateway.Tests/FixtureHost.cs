@@ -8,6 +8,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Streaik.Providers;
 using Streaik.Providers.AIHubMix;
+using Streaik.Providers.Auriko;
+using Streaik.Providers.BeastLabAI;
+using Streaik.Providers.EdenAI;
 using Streaik.Providers.Assisters;
 using Streaik.Providers.AbacusAI;
 using Streaik.Providers.ChainGPT;
@@ -82,7 +85,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool edgeeEagmBytez = false, bool brainiallIonosNarakeet = false, bool aiApiWorldCaseDevCometApi = false,
         bool concentrateClauddyAzerion = false, bool dedalusAssistersAIHubMix = false, bool caRouterDatabricksDeepInfra = false,
         bool emberCloudEuGPTAIgateway = false, bool verdaVocalStackZebracat = false, bool chainHubAkiAI302 = false,
-        bool circuitNotionTwelveLabsAiml = false, bool cheapGrokEcoiaCheaperInference = false)
+        bool circuitNotionTwelveLabsAiml = false, bool cheapGrokEcoiaCheaperInference = false, bool aurikoBeastLabEden = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -154,6 +157,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (brainiallIonosNarakeet) builder.Services.AddBrainiall().AddIONOS().AddNarakeet();
         if (aiApiWorldCaseDevCometApi) builder.Services.AddAiApiWorld().AddCaseDev().AddCometAPI();
         if (dedalusAssistersAIHubMix) builder.Services.AddDedalusLabs().AddAssisters().AddAIHubMix();
+        if (aurikoBeastLabEden) builder.Services.AddAuriko().AddBeastLabAI().AddEdenAI();
         if (emberCloudEuGPTAIgateway) builder.Services.AddEmberCloud().AddEuGPT().AddAIgateway();
         if (verdaVocalStackZebracat) builder.Services.AddVerda().AddVocalStack().AddZebracat();
         if (circuitNotionTwelveLabsAiml) builder.Services.AddCircuitNotion().AddTwelveLabs().AddAIML();
@@ -168,6 +172,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (brainiallIonosNarakeet) ids.AddRange(["brainiall", "ionos", "ionos-media-delivery", "narakeet", "narakeet-media-delivery"]);
         if (aiApiWorldCaseDevCometApi) ids.AddRange(["aiapiworld", "casedev", "casedev-storage", "cometapi"]);
         if (dedalusAssistersAIHubMix) ids.AddRange(["dedaluslabs", "assisters", "aihubmix", "aihubmix-assets"]);
+        if (aurikoBeastLabEden) ids.AddRange(["auriko", "beastlabai", "edenai", "edenai-assets"]);
         if (emberCloudEuGPTAIgateway) ids.AddRange(["embercloud", "eugpt", "aigateway", "aigateway-assets"]);
         if (verdaVocalStackZebracat) ids.AddRange(["verda", "vocalstack", "zebracat", "zebracat-assets"]);
         if (circuitNotionTwelveLabsAiml) ids.AddRange(["circuitnotion", "twelvelabs", "aiml", "aiml-assets"]);

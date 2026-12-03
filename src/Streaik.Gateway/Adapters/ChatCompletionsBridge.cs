@@ -166,6 +166,14 @@ internal static class ChatCompletionsBridge
         if (metadataProvider is not null)
         {
             var raw = result.AdditionalProperties is { } fields ? new Dictionary<string, JsonElement>(fields) : new();
+            if (metadataProvider is "auriko" or "beastlabai")
+            {
+                var upstream = metadata is null ? new Dictionary<string, JsonElement>() : new(metadata);
+                if (result.Metadata is { } strings)
+                    foreach (var (name, value) in strings) upstream[name] = JsonSerializer.SerializeToElement(value);
+                upstream.Remove("gateway");
+                if (upstream.Count > 0) AddRaw(raw, "metadata", upstream);
+            }
             AddRaw(raw, "choice_extensions", choice.AdditionalProperties);
             AddRaw(raw, "message_extensions", message.AdditionalProperties);
             AddRaw(raw, "annotations", message.Annotations?.ToArray());
@@ -198,10 +206,25 @@ internal static class ChatCompletionsBridge
             if (part.AdditionalProperties?.TryGetValue("error", out var error) == true)
                 throw new UpstreamStreamException(ProviderErrorText.Message(error));
             if (nativeFields is not null && part.AdditionalProperties is { } extra)
-                foreach (var (name, value) in extra) nativeFields[name] = value;
+                foreach (var (name, value) in extra)
+                {
+                    if (metadataProvider is "auriko" or "beastlabai" && name == "metadata" && value.ValueKind == JsonValueKind.Object
+                        && nativeFields.GetValueOrDefault(name) is { ValueKind: JsonValueKind.Object } prior)
+                    {
+                        var merged = prior.Deserialize<Dictionary<string, JsonElement>>()!;
+                        foreach (var field in value.EnumerateObject()) merged[field.Name] = field.Value;
+                        nativeFields[name] = JsonSerializer.SerializeToElement(merged);
+                    }
+                    else nativeFields[name] = value;
+                }
             if (googleInteractions && part.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionReplayKey) is { ValueKind: JsonValueKind.Object } replay)
                 interactionReplay = replay;
-            usage = part.Usage ?? usage;
+            if (metadataProvider == "auriko" && part.Usage is { } summary && GatewayPricing.IsAurikoRoutingSummary(part, usage))
+            {
+                // Auriko's trailing routing summary is not a replacement for its billed usage.
+                if (nativeFields is not null) nativeFields["routing_usage"] = JsonSerializer.SerializeToElement(summary, JsonSerializerOptions.Web);
+            }
+            else usage = part.Usage ?? usage;
             cost = GatewayPricing.Cost(GatewayPricing.ChatMetadata(part.AdditionalProperties)) ?? cost;
             if (part.Choices?.FirstOrDefault(choice => choice.Index == 0) is not { } choice) continue;
             if (nativeDeltas is not null && (choice.AdditionalProperties?.Count > 0 || choice.Delta?.AdditionalProperties?.Count > 0))
@@ -317,7 +340,15 @@ internal static class ChatCompletionsBridge
             metadata = metadata is null ? new() : new(metadata);
             foreach (var property in supplied.EnumerateObject()) metadata.TryAdd(property.Name, property.Value);
         }
-        raw.Remove("metadata");
+        if (raw.Remove("metadata", out var upstream) && provider is "auriko" or "beastlabai")
+        {
+            if (upstream.ValueKind != JsonValueKind.Object) raw["metadata"] = upstream;
+            else
+            {
+                var native = upstream.EnumerateObject().Where(field => field.Name != "gateway").ToDictionary(field => field.Name, field => field.Value);
+                if (native.Count > 0) AddRaw(raw, "metadata", native);
+            }
+        }
         if (raw.Count == 0 && usage is null) return metadata;
         if (metadata?.GetValueOrDefault(provider) is { ValueKind: JsonValueKind.Object } existing)
             foreach (var property in existing.EnumerateObject()) scoped[property.Name] = property.Value;

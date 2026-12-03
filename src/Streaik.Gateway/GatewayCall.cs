@@ -142,6 +142,7 @@ internal sealed class GatewayCall
         BeginStream();
         var performance = Measure();
         string? upstreamModel = null;
+        ChatCompletionUsage? authoritativeUsage = null;
         await foreach (var part in source.WithCancellation(Ct))
         {
             if (part.AdditionalProperties?.TryGetValue("error", out var error) == true)
@@ -152,8 +153,11 @@ internal sealed class GatewayCall
                     await GatewayPricing.EstimateAsync(this, upstreamModel, part.Usage));
             performance.Observe(part);
             await WritePartAsync(part);
-            if (part.Usage is not null)
+            if (part.Usage is { } usage && (ProviderId != "auriko" || !GatewayPricing.IsAurikoRoutingSummary(part, authoritativeUsage)))
+            {
+                authoritativeUsage = usage;
                 ObserveUsage(part.Usage, GatewayPricing.Cost(GatewayPricing.ChatMetadata(part.AdditionalProperties)));
+            }
         }
         await WriteFrameAsync(Context.Response, "[DONE]", null, Ct);
 

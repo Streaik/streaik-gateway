@@ -112,6 +112,13 @@ internal static partial class GatewayPricing
         return amount is { } value ? new GatewayPrice(provider == "cortecs" ? value / 1_000_000m : value) : null;
     }
 
+    internal static bool IsAurikoRoutingSummary(ChatCompletionUpdate part, ChatCompletionUsage? previous)
+        => part.Usage is { } usage && part.Choices?.Any() != true && AurikoCost(previous) is not null && AurikoCost(usage) is null;
+
+    private static decimal? AurikoCost(ChatCompletionUsage? usage)
+        => Amount(usage?.AdditionalProperties?.GetValueOrDefault("estimated_cost") ?? default)
+            ?? Amount(usage?.AdditionalProperties?.GetValueOrDefault("cost") ?? default);
+
     public static GatewayPrice? Cost(Dictionary<string, JsonElement>? metadata)
         => metadata?.TryGetValue("gateway", out var gateway) == true && gateway.ValueKind == JsonValueKind.Object
            && gateway.TryGetProperty("cost", out var cost) && Amount(cost) is { } amount

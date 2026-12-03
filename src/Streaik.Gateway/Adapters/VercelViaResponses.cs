@@ -480,7 +480,7 @@ internal static partial class VercelAdapter
                 : sentCalls.Count > 0 || hostedApproval is not null ? "tool-calls" : "stop", usage?.InputTokens, usage?.OutputTokens, call.ProviderId,
                 result.Usage, result.AdditionalProperties, result.CreatedAt,
                 GatewayPricing.Cost(result) ?? await GatewayPricing.EstimateAsync(call, result.Model, result.Usage),
-                nativeMetadata: call.ProviderId == "carouter" && result.Metadata?.Count > 0 ? result.Metadata : null);
+                nativeMetadata: call.ProviderId is "carouter" or "edenai" && result.Metadata?.Count > 0 ? result.Metadata : null);
             yield break;
         }
         throw new IOException("Responses ended without a terminal event.");

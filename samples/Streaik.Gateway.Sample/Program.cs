@@ -3,6 +3,9 @@ using Streaik.Gateway;
 using Streaik.Gateway.Sample;
 using Streaik.Providers;
 using Streaik.Providers.AIHubMix;
+using Streaik.Providers.Auriko;
+using Streaik.Providers.BeastLabAI;
+using Streaik.Providers.EdenAI;
 using Streaik.Providers.Assisters;
 using Streaik.Providers.AbacusAI;
 using Streaik.Providers.ChainGPT;
@@ -109,6 +112,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddBrainiall().AddIONOS().AddNarakeet()
     .AddAiApiWorld().AddCaseDev().AddCometAPI()
     .AddDedalusLabs().AddAssisters().AddAIHubMix()
+    .AddAuriko().AddBeastLabAI().AddEdenAI()
     .AddEmberCloud().AddEuGPT().AddAIgateway()
     .AddVerda().AddVocalStack().AddZebracat()
     .AddCircuitNotion().AddTwelveLabs().AddAIML()
