@@ -55,6 +55,22 @@ public sealed class CopilotTests
         Assert.DoesNotContain("fixture/123", body);
         Assert.DoesNotContain("private-attribution-data", body);
         Assert.DoesNotContain("graph-token", body);
+        var creation = Creation(events, route, stream);
+        Assert.NotEmpty((string)creation["output"]!["continuation"]!);
+        if (route == ApiChat)
+        {
+            var call = Assert.Single(events, e => (string?)e["type"] == "tool-input-available");
+            Assert.Equal("create_conversation", (string?)call["toolName"]);
+            Assert.True((bool)call["providerExecuted"]!);
+            Assert.True((bool)creation["providerExecuted"]!);
+            Assert.Equal((string?)call["toolCallId"], (string?)creation["toolCallId"]);
+            Assert.True(Array.IndexOf(events, creation) < Array.FindIndex(events, e => (string?)e["type"] == "text-delta"));
+        }
+        else
+        {
+            Assert.Equal("create_conversation", (string?)creation["name"]);
+            Assert.True((bool)creation["provider_executed"]!);
+        }
         if (route == ApiChat) Assert.Equal(SourceUrl, (string?)Assert.Single(events, e => (string?)e["type"] == "source-url")["url"]);
         Assert.Collection(graph.Calls, create => Assert.Equal(Base, create.Path), chat =>
         {
@@ -63,6 +79,83 @@ public sealed class CopilotTests
             Assert.Equal("Europe/Amsterdam", (string?)chat.Body["locationHint"]?["timeZone"]);
         });
         Assert.All(graph.Calls, call => Assert.Equal($"Bearer graph-token-{Tenant}-{User}", call.Auth));
+    }
+
+    [Theory]
+    [InlineData(ApiChat, false)]
+    [InlineData(Responses, false)]
+    [InlineData(ApiChat, true)]
+    [InlineData(Responses, true)]
+    public async Task Commits_the_last_Graph_event_at_EOF_without_a_blank_line_or_done_marker(string route, bool differentEcho)
+    {
+        var graph = new Graph { FinalEventAtEof = true, DifferentEcho = differentEcho };
+        await using var host = await StartAsync(graph);
+        using var reply = await host.PostAsync(route, Request(route, true).ToJsonString(), Caller());
+        var wire = await reply.Content.ReadAsStringAsync();
+        var events = Parse(wire, true);
+        Assert.DoesNotContain(events, e => (string?)e["type"] == "error");
+        Assert.Equal("Grounded answer", Text(events, route, true));
+        Assert.NotEmpty((string)ResultMetadata(events, route, true)["continuation"]!);
+    }
+
+    [Theory]
+    [InlineData(ApiChat)]
+    [InlineData(Responses)]
+    public async Task Creation_receipt_survives_an_incomplete_answer_and_can_resume_only_as_its_owner(string route)
+    {
+        var graph = new Graph { Truncated = true };
+        await using var host = await StartAsync(graph);
+        using var incomplete = await host.PostAsync(route, Request(route, true).ToJsonString(), Caller());
+        var events = Parse(await incomplete.Content.ReadAsStringAsync(), true);
+        Assert.Contains(events, e => (string?)e["type"] == "error");
+        Assert.DoesNotContain(events, e => (string?)e["type"] is "finish" or "response.completed");
+        var activity = Creation(events, route, true);
+        var reference = (string)activity["output"]!["continuation"]!;
+
+        var follow = Request(route, true, "When is it due?");
+        if (route == ApiChat)
+        {
+            var metadata = Assert.Single(events, e => (string?)e["type"] == "message-metadata")["messageMetadata"]!;
+            follow["messages"]!.AsArray().Insert(0, new JsonObject { ["id"] = "prior", ["role"] = "assistant",
+                ["metadata"] = metadata.DeepClone(), ["parts"] = new JsonArray(new JsonObject {
+                    ["type"] = "dynamic-tool", ["toolName"] = "create_conversation", ["toolCallId"] = activity["toolCallId"]!.DeepClone(),
+                    ["providerExecuted"] = true, ["state"] = "output-available", ["output"] = activity["output"]!.DeepClone() }) });
+        }
+        else SetOptions(follow, route, new JsonObject { ["continuation"] = reference });
+
+        var body = follow.ToJsonString();
+        using var otherUser = await host.PostAsync(route, body, Caller(OtherUser));
+        Assert.Equal(HttpStatusCode.BadRequest, otherUser.StatusCode);
+        using var tampered = await host.PostAsync(route, body.Replace(reference, "invalid-reference"), Caller());
+        Assert.Equal(HttpStatusCode.BadRequest, tampered.StatusCode);
+        Assert.Equal(2, graph.Calls.Count);
+        Assert.Single(graph.Tokens);
+
+        graph.Truncated = false;
+        using var recovered = await host.PostAsync(route, body, Caller());
+        var recoveredWire = await recovered.Content.ReadAsStringAsync();
+        var recoveredEvents = Parse(recoveredWire, true);
+        Assert.Equal("Follow-up answer", Text(recoveredEvents, route, true));
+        Assert.DoesNotContain("create_conversation", recoveredWire);
+        Assert.DoesNotContain("streaik_copilot_activity", recoveredWire);
+        Assert.NotEmpty((string)ResultMetadata(recoveredEvents, route, true)["continuation"]!);
+        Assert.Equal(1, graph.Calls.Count(call => call.Path == Base));
+        Assert.DoesNotContain(reference, graph.Calls.Last().Body.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("event: error\r\ndata: {\"message\":\"tenant-private\"}")]
+    [InlineData("data: {\"messages\":[")]
+    public async Task An_incomplete_or_explicitly_failed_tail_is_not_a_successful_turn(string tail)
+    {
+        var graph = new Graph { Tail = tail };
+        await using var host = await StartAsync(graph);
+        using var reply = await host.PostAsync(Responses, Request(Responses, true).ToJsonString(), Caller());
+        var wire = await reply.Content.ReadAsStringAsync();
+        var events = Parse(wire, true);
+        Assert.Contains(events, e => (string?)e["type"] == "error");
+        Assert.DoesNotContain(events, e => (string?)e["type"] == "response.completed");
+        Assert.DoesNotContain("tenant-private", wire);
     }
 
     [Fact]
@@ -270,6 +363,9 @@ public sealed class CopilotTests
         public bool WaitForCancellation { get; init; }
         public bool ConsentRequired { get; set; }
         public bool Truncated { get; set; }
+        public bool FinalEventAtEof { get; init; }
+        public bool DifferentEcho { get; init; }
+        public string? Tail { get; init; }
         public HttpStatusCode? Failure { get; set; }
     }
 
@@ -298,9 +394,9 @@ public sealed class CopilotTests
             var first = follow ? "Follow-up" : "Grounded";
             var answer = first + " answer";
             var id = follow ? "assistant-2" : "assistant-1";
-            var result = Snapshot(follow ? 2 : 1, new { id = "user", text = prompt, role = "user" }, new
+            var result = Snapshot(follow ? 2 : 1, new { id = "user", text = graph.DifferentEcho ? "Graph-normalized prompt" : prompt }, new
             {
-                id, text = answer, role = "assistant", attributions = new[]
+                id, text = answer, attributions = new[]
                 {
                     new { seeMoreWebUrl = SourceUrl, providerDisplayName = "", raw = "private-attribution-data" },
                     new { seeMoreWebUrl = SourceUrl, providerDisplayName = "Project plan", raw = "private-attribution-data" },
@@ -308,6 +404,10 @@ public sealed class CopilotTests
                 }
             });
             var partial = Snapshot(0, new { id, text = first });
+            if (graph.Tail is { } tail && path.EndsWith("/chatOverStream", StringComparison.Ordinal))
+                return new(HttpStatusCode.OK) { Content = new StringContent($"data: {partial}\r\n\r\n{tail}", Encoding.UTF8, "text/event-stream") };
+            if (graph.FinalEventAtEof && path.EndsWith("/chatOverStream", StringComparison.Ordinal))
+                return new(HttpStatusCode.OK) { Content = new StringContent($"data: {partial}\r\nid:137\r\n\r\ndata: {Snapshot(0)}\r\nid:141\r\n\r\ndata: {result}\r\nid:142", Encoding.UTF8, "text/event-stream") };
             return path.EndsWith("/chatOverStream", StringComparison.Ordinal)
                 ? graph.Truncated ? FixtureHost.Sse(partial) : FixtureHost.Sse(Snapshot(0), Snapshot(0, new { text = prompt }),
                     Snapshot(0, new { id = "assistant-1", text = follow ? "Grounded answer" : prompt }), partial, partial, result, "[DONE]")
@@ -350,6 +450,14 @@ public sealed class CopilotTests
         (Messages, _) => events.Last()["metadata"]!["copilot"]!,
         (Responses, true) => events.Last()["response"]!["copilot"]!,
         _ => events.Last()["copilot"]!
+    };
+
+    private static JsonNode Creation(JsonNode[] events, string route, bool stream) => (route, stream) switch
+    {
+        (ApiChat, _) => Assert.Single(events, e => (string?)e["type"] == "tool-output-available"),
+        (Responses, true) => Assert.Single(events, e => e["response"]?["streaik_copilot_activity"] is not null)["response"]!["streaik_copilot_activity"]!,
+        (Messages, true) => Assert.Single(events, e => e["message"]?["streaik_copilot_activity"] is not null)["message"]!["streaik_copilot_activity"]!,
+        _ => Assert.Single(events, e => e["streaik_copilot_activity"] is not null)["streaik_copilot_activity"]!
     };
 
     private static string? Text(JsonNode[] events, string route, bool stream) => stream ? string.Concat(events.Select(item => route switch

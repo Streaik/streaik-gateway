@@ -300,6 +300,8 @@ public static partial class StreaikGateway
             await call.WriteVercelStreamAsync(copilot.StreamVercelAsync(request, call.NativeModel, call.Ct));
             return;
         }
+        request.Messages?.RemoveAll(message => message.Parts.RemoveAll(CopilotProvider.IsCreationActivity) > 0
+            && message.Role == Role.assistant && message.Parts.All(part => part is StartStepUIPart or StepStartUIPart));
         if (tools.Any) await VercelAdapter.RunAsync(call, request, tools.Local, tools.Provider);
         else if (await ImageRouteAsync(call) is { } image) await ImageAdapters.VercelAsync(call, request, image);
         else if (VideoRoute(call) is { } video) await VideoViaVercelAsync(call, request, video);
