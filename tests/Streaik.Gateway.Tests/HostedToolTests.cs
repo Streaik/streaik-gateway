@@ -87,6 +87,31 @@ public sealed class HostedToolTests
         }
     }
 
+    [Fact]
+    public async Task Hosted_plugins_register_skills_but_never_forward_the_archive_to_inference()
+    {
+        using var memory = new MemoryStream();
+        using (var archive = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var manifest = new StreamWriter(archive.CreateEntry("plugin.json").Open()))
+                manifest.Write("""{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"fixture"}""");
+            using var skill = new StreamWriter(archive.CreateEntry("skills/example/SKILL.md").Open());
+            skill.Write("---\nname: example\ndescription: Fixture skill\n---\nRead me.");
+        }
+        var data = Convert.ToBase64String(memory.ToArray());
+        await using var host = await FixtureHost.StartAsync(configure: services => services.AddStreaikPublicHostedTools());
+        var body = JsonSerializer.Serialize(new { model = "openai/test", input = "hello", tools = new[]
+        {
+            new { name = "plugins", type = "plugins", plugins = new[] { new { type = "base64", media_type = "application/zip", data } } }
+        } });
+        using var response = await host.PostAsync("/v1/responses", body, Key);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        var upstream = host.Requests.Last().Body!.ToJsonString();
+        Assert.Contains("activate_skill", upstream);
+        Assert.Contains("fixture/example", upstream);
+        Assert.DoesNotContain(data, upstream);
+    }
+
     [Theory]
     [InlineData("/v1/responses", """{"model":"openai/test","input":"hello","tools":[{"name":"mcp","type":"mcp","server_label":"inventory","server_url":"https://inventory.example.test/mcp"}]}""")]
     [InlineData("/api/chat", """{"model":"openai/test","id":"one","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"hello"}]}],"tools":[{"name":"mcp","inputSchema":{"type":"object","mcp":{"server_label":"inventory","server_url":"https://inventory.example.test/mcp"}}}]}""")]

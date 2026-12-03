@@ -15,6 +15,7 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
     internal sealed record Result(ResponseInputItem[] Items, bool Denied);
     internal List<UIMessagePart> CompletedParts { get; } = [];
     private readonly HostedToolContinuation wire = new(signer);
+    private string? scope;
     private static readonly JsonElement Denied = JsonSerializer.SerializeToElement("The user declined to run the MCP tool.");
     internal static bool IsApproval(ToolInvocationPart tool) => HostedToolContinuation.IsApproval(tool);
     internal static bool IsContinuation(ToolInvocationPart tool) => IsApproval(tool) || HostedToolContinuation.IsResult(tool);
@@ -22,7 +23,7 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
     private string Scope()
     {
         if (chat.Id is not { Length: > 0 and <= 256 }) throw new ContractException("MCP execution approval requires a chat ID.");
-        return signer is null ? "" : NativeMcpApprovals.Hash(new { Route = "gateway-api-chat", Caller = GatewayReferences.CallerBinding(call),
+        return scope ??= signer is null ? "" : NativeMcpApprovals.Hash(new { Route = "gateway-api-chat", Caller = GatewayReferences.CallerBinding(call),
             chat.Id, call.ProviderId, call.NativeModel, nativeTools,
             hosted = (hosted ?? []).Select(tool => JsonSerializer.SerializeToElement(tool, HostedToolsJson.Options)).ToArray(),
             provider = (providerMcp ?? []).Select(tool => JsonSerializer.SerializeToElement<HostedToolDefinition>(tool, HostedToolsJson.Options)).ToArray() });
@@ -66,7 +67,7 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
                 if (HostedToolContinuation.IsResult(part))
                 {
                     var (receipt, input, output) = wire.ReadResult<Receipt>(message.Role, part, Scope());
-                    _ = Descriptor(receipt.Call);
+                    _ = await ContinuationDescriptorAsync(receipt.Call);
                     if (receipt.Call.Kind == "provider") throw Invalid();
                     historical.Add(part.ToolCallId[4..]);
                     results.Add(part.ToolCallId, Project(receipt.Call, input, receipt.Approved, receipt.Approved ? output : Denied));
@@ -74,7 +75,7 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
                 else if (ReferenceEquals(message, chat.Messages.LastOrDefault()))
                 {
                     var (proposal, input, approved) = wire.ReadDecision<Call>(message.Role, part, Scope());
-                    pending.Add((part.ToolCallId, proposal, input, approved, Descriptor(proposal)));
+                    pending.Add((part.ToolCallId, proposal, input, approved, await ContinuationDescriptorAsync(proposal)));
                 }
             }
             foreach (var item in pending.Where(item => !historical.Contains(item.Id)))
@@ -85,21 +86,36 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
         return results;
     }
 
-    private McpToolDefinition Descriptor(Call proposal)
+    private async Task<McpToolDefinition> ContinuationDescriptorAsync(Call proposal)
+    {
+        if (proposal.Kind != "local") return Descriptor(proposal);
+        Validate(proposal);
+        var descriptor = enabled ? await HostedToolTurn.FindMcpAsync(hosted ?? [], proposal.Server, ToolCaller.Direct, call.Ct) : null;
+        return RequireApproval(descriptor);
+    }
+
+    private static void Validate(Call proposal)
     {
         if (proposal is not { Server.Length: > 0 and <= 256, Name.Length: > 0 and <= 256, CallId.Length: > 0 and <= 256 }) throw Invalid();
+    }
+
+    private McpToolDefinition Descriptor(Call proposal)
+    {
+        Validate(proposal);
         var descriptor = proposal.Kind switch
         {
-            "local" when enabled => (hosted ?? []).OfType<McpToolDefinition>().SingleOrDefault(server => server.ServerLabel == proposal.Server),
             "provider" => (providerMcp ?? []).SingleOrDefault(server => server.ServerLabel == proposal.Server),
             "upstream" when enabled && nativeTools is { ValueKind: JsonValueKind.Array } tools => McpResultReviews.FromNative(
                 (tools.Deserialize<ResponseToolDefinition[]>(ResponseJson.Default) ?? []).Where(tool => tool.Type == "mcp")
                     .Select(tool => tool.Extra).OfType<Dictionary<string, JsonElement>>(), proposal.Server, proposal.Name),
             _ => null
         };
-        if (descriptor is null || !descriptor.Allows(ToolCaller.Direct) || descriptor.RequireApproval is McpApprovalPolicy.Never) throw Invalid();
-        return descriptor;
+        return RequireApproval(descriptor);
     }
+
+    private static McpToolDefinition RequireApproval(McpToolDefinition? descriptor) =>
+        descriptor is not null && descriptor.Allows(ToolCaller.Direct) && descriptor.RequireApproval is not McpApprovalPolicy.Never
+            ? descriptor : throw Invalid();
 
     private async Task<Result> ExecuteAsync(string id, Call proposal, JsonElement input, bool approved, McpToolDefinition descriptor)
     {
