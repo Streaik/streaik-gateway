@@ -66,6 +66,65 @@ public sealed class GoogleInteractionsTests
     }
 
     [Fact]
+    public async Task Api_chat_forwards_only_selected_native_Google_options_and_keeps_client_tools()
+    {
+        var metadata = JsonNode.Parse("""
+            {"generation_config":{"thinking_level":"low","thinking_summaries":"none","seed":0,"future_config":{"flag":false}},
+             "tools":[{"type":"google_search","search_types":["web_search"]},{"type":"google_maps","enable_widget":false,"latitude":0,"longitude":4.8},
+                      {"type":"url_context"},{"type":"code_execution"}],
+             "response_format":[{"type":"text","mime_type":"application/json","schema":{"type":"object"}}],
+             "service_tier":"standard","future_option":{"items":[0,false,null,{"keep_exact_case":"yes"}]},
+             "MODEL":"ignored","agent":"ignored","stream":false,"store":true,"background":true,"input":"ignored",
+             "previous_interaction_id":"ignored","webhook_config":{},"api_key":"ignored","headers":{"x-test":"ignored"}}
+            """)!;
+        var body = GatewayTests.Request("/api/chat", PricedModel, true);
+        body["maxOutputTokens"] = 128;
+        body["tools"] = JsonNode.Parse("""[{"name":"lookup","inputSchema":{"type":"object"}}]""");
+        body["providerMetadata"] = new JsonObject { ["google"] = metadata, ["openai"] = new JsonObject { ["unrelated"] = true } };
+
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            AssertInteraction(request, stream: true);
+            return FixtureHost.Sse(Completed(Answer));
+        }, liveProviders: true);
+        using var response = await host.PostAsync("/api/chat", body.ToJsonString(), ("x-google-key", "gemini-test"));
+        Assert.Contains("From Gemini", await GatewayTests.Success(response));
+
+        var sent = Assert.Single(host.Requests).Body!.AsObject();
+        Assert.Equal("gemini-3.8-flash", (string?)sent["model"]);
+        Assert.True((bool?)sent["stream"]);
+        Assert.False((bool?)sent["store"]);
+        Assert.Equal("user_input", (string?)sent["input"]![0]!["type"]);
+        foreach (var key in new[] { "response_format", "service_tier", "future_option" })
+            Assert.True(JsonNode.DeepEquals(metadata[key], sent[key]), key);
+        var generation = metadata["generation_config"]!.DeepClone();
+        generation["max_output_tokens"] = 128;
+        Assert.True(JsonNode.DeepEquals(generation, sent["generation_config"]));
+        var tools = sent["tools"]!.AsArray();
+        Assert.Equal("function", (string?)tools[0]!["type"]);
+        Assert.Equal("lookup", (string?)tools[0]!["name"]);
+        Assert.Equal(metadata["tools"]!.AsArray().Count + 1, tools.Count);
+        Assert.All(tools.Skip(1).Select((tool, i) => (tool, i)), entry =>
+            Assert.True(JsonNode.DeepEquals(metadata["tools"]![entry.i], entry.tool)));
+        foreach (var key in new[] { "MODEL", "agent", "background", "previous_interaction_id", "webhook_config", "api_key", "headers", "unrelated", "providerMetadata" })
+            Assert.False(sent.ContainsKey(key), key);
+    }
+
+    [Theory]
+    [InlineData("function")]
+    [InlineData("mcp_server")]
+    public async Task Api_chat_does_not_accept_client_or_Mcp_tools_in_Google_metadata(string type)
+    {
+        var body = GatewayTests.Request("/api/chat", PricedModel, true);
+        body["providerMetadata"] = new JsonObject { ["google"] = new JsonObject
+            { ["tools"] = new JsonArray(new JsonObject { ["type"] = type, ["name"] = "lookup" }) } };
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Sse(Completed(Answer)), liveProviders: true);
+        using var response = await host.PostAsync("/api/chat", body.ToJsonString(), ("x-google-key", "gemini-test"));
+        Assert.Contains("Google chat metadata must contain only provider-native tools.", await response.Content.ReadAsStringAsync());
+        Assert.Empty(host.Requests);
+    }
+
+    [Fact]
     public async Task Api_chat_uses_latest_cumulative_usage_even_without_a_step_index_or_reported_total()
     {
         await using var host = await FixtureHost.StartAsync(request =>

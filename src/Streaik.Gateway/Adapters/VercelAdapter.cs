@@ -240,7 +240,14 @@ internal static partial class VercelAdapter
         else if (call.GetChatBridge() is { } chat)
         {
             var nativeOptions = call.Get<INativeChatOptionsProvider>() is not null;
-            if ((!nativeOptions && request.ProviderMetadata?.ContainsKey(call.ProviderId) == true)
+            var google = call.ProviderId == "google" ? call.Get<IChatBridgeProvider>() as GoogleGeminiProvider : null;
+            JsonElement? googleOptions = null;
+            if (google is not null && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var supplied) == true)
+            {
+                if (supplied.ValueKind != JsonValueKind.Object) throw new ContractException("Provider-specific chat options must be an object.");
+                googleOptions = supplied;
+            }
+            if ((!nativeOptions && google is null && request.ProviderMetadata?.ContainsKey(call.ProviderId) == true)
                 || request.Messages.SelectMany(message => message.Parts).OfType<ToolInvocationPart>().Any(tool => tool.ProviderExecuted == true))
                 throw new ContractException("Provider-specific Vercel options require a native adapter.");
             var translatePresentation = call.ProviderId is "cohere" or "mistral" or "brave";
@@ -249,7 +256,10 @@ internal static partial class VercelAdapter
                 translatePresentation, documentUrls: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
             if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);
-            stream = MessageParts(call, ChatCompletionsBridge.Updates(chat.StreamChatAsync(native, call.Headers, call.Ct), nativeOptions,
+            var updates = google is not null && googleOptions is { } options
+                ? google.StreamInteractionChatAsync(native, includeUsage: true, call.Ct, options)
+                : chat.StreamChatAsync(native, call.Headers, call.Ct);
+            stream = MessageParts(call, ChatCompletionsBridge.Updates(updates, nativeOptions,
                 translatePresentation: translatePresentation, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
                 includeBraveActivity: call.ProviderId == "brave"));
         }
