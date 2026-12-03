@@ -133,7 +133,7 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
         var arguments = input.GetRawText();
         var text = ModelToolOutput.Text(output);
         if (proposal.Kind == "local")
-            return new([new ResponseFunctionCallItem { Name = HostedToolTurn.McpFunctionName("streaik_", proposal.Server, proposal.Name),
+            return new([new ResponseFunctionCallItem { Name = HostedToolTurn.McpFunctionName("", proposal.Server, proposal.Name),
                             CallId = proposal.CallId, Arguments = arguments },
                         new ResponseFunctionCallOutputItem { CallId = proposal.CallId, Output = text }], !approved);
         return new([new ResponseMcpCallItem { Id = $"mcp_{proposal.CallId}", ServerLabel = proposal.Server, Name = proposal.Name,

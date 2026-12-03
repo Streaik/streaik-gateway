@@ -39,10 +39,19 @@ internal static partial class ProtocolAdapters
             ToolChoice = available ? native.ToolChoice ?? "auto" : "none" };
         var history = native.Messages.ToList();
         var clientTools = native.Tools?.ToArray() ?? [];
+        var clientNames = clientTools.Select(tool => tool switch
+        {
+            ChatCompletionTool function => function.Function?.Name,
+            ChatCompletionCustomTool custom => custom.Custom?.Name,
+            _ => null
+        }).ToArray();
+        var clientHistory = history.SelectMany(message => message.ToolCalls ?? [])
+            .OfType<ChatCompletionMessageToolCall>().Select(tool => tool.Function?.Name).ToArray();
         ChatCompletion? result = null;
         List<ChatCompletionUpdate> events = [];
         await RunHostedNativeAsync(call, roundRequest, tools, async round =>
         {
+            var hostedNames = (round.Tools ?? []).Select(GatewayHostedTools.FunctionName).OfType<string>().ToHashSet(StringComparer.Ordinal);
             if (available && round.Tools is { Count: > 0 } generated)
             {
                 native.Tools = [.. clientTools, .. generated.Select(tool =>
@@ -72,7 +81,7 @@ internal static partial class ProtocolAdapters
                         throw new UpstreamStreamException(ProviderErrorText.Message(error));
                     events.Add(chunk);
                 }
-                return await HostedChatStreamResultAsync(call, events);
+                return await HostedChatStreamResultAsync(call, events, hostedNames);
             }
 
             result = await provider.CompleteChatAsync(native, call.Headers, call.Ct);
@@ -80,7 +89,7 @@ internal static partial class ProtocolAdapters
                 throw new UpstreamStreamException(ProviderErrorText.Message(failure));
             if (result.Choices?.Take(2).ToArray() is not [{ Index: 0, Message: { } message } choice])
                 throw new IOException("Invalid hosted Chat Completions result.");
-            if (GatewayHostedTools.IsReserved(message.FunctionCall?.Name))
+            if (GatewayHostedTools.IsReserved(message.FunctionCall?.Name) || message.FunctionCall?.Name is { } name && hostedNames.Contains(name))
                 throw new ContractException("The provider returned an unexpected hosted tool call.", 502);
             var calls = message.ToolCalls?.ToArray() ?? [];
             var projected = ChatHostedResult(calls, choice.FinishReason);
@@ -90,18 +99,19 @@ internal static partial class ProtocolAdapters
                     ToolCalls = calls, AdditionalProperties = message.AdditionalProperties }));
             if (calls.Length != 0) projected.Status = "incomplete";
             return new(projected, []);
-        });
+        }, clientNames, clientHistory);
         return (result, events);
     }
 
-    private static async Task<GatewayHostedTools.Round> HostedChatStreamResultAsync(GatewayCall call, IReadOnlyList<ChatCompletionUpdate> events)
+    private static async Task<GatewayHostedTools.Round> HostedChatStreamResultAsync(GatewayCall call, IReadOnlyList<ChatCompletionUpdate> events,
+        IReadOnlySet<string> hostedNames)
     {
         var choices = events.SelectMany(chunk => chunk.Choices ?? []).ToArray();
         var finish = choices.LastOrDefault(choice => choice.FinishReason is not null)?.FinishReason;
         if (finish is null || choices.Any(choice => choice.Index != 0)) throw new IOException("Invalid hosted Chat Completions stream.");
         var deltas = choices.Select(choice => choice.Delta).OfType<ChatCompletionDelta>().ToArray();
-        if (!deltas.Any(delta => GatewayHostedTools.IsReserved(delta.FunctionCall?.Name)
-            || (delta.ToolCalls ?? []).Any(call => GatewayHostedTools.IsReserved(call.Function?.Name))))
+        bool IsHosted(string? name) => GatewayHostedTools.IsReserved(name) || name is not null && hostedNames.Contains(name);
+        if (!deltas.Any(delta => IsHosted(delta.FunctionCall?.Name) || (delta.ToolCalls ?? []).Any(call => IsHosted(call.Function?.Name))))
             return new(new ResponseResult { Status = "completed", Output = [] }, []);
         if (finish != "tool_calls" || deltas.Any(delta => delta.FunctionCall is not null || delta.Audio is not null || delta.Refusal is not null))
             throw new ContractException("The provider returned an unexpected hosted tool call.", 502);

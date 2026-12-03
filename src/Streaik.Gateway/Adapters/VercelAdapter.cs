@@ -99,6 +99,8 @@ internal static partial class VercelAdapter
             var named => JsonSerializer.SerializeToElement(new { type = "function", name = named })
         } };
 
+        var clientHistoryNames = request.Messages.Where(message => message.Role == Role.assistant).SelectMany(message => message.Parts)
+            .OfType<ToolInvocationPart>().Where(tool => tool.ProviderExecuted != true && !HostedMcpChatApproval.IsContinuation(tool)).Select(ToolName);
         IAsyncEnumerable<UIMessagePart> stream;
         if (hosted is { Length: > 0 } && useChatCompletions)
         {
@@ -136,8 +138,8 @@ internal static partial class VercelAdapter
                         ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), preserveNativeFields: nativeOptions,
                             translatePresentation: mistralChat, replayReasoning: replayChatReasoning),
                         captureChat: parts => events = parts);
-                });
-                return WithApprovals(HostedMessageParts(call, events, [], handled.Approval, started));
+                }, clientFunctionNames: initial.Tools?.Select(tool => tool.Name), clientHistoryNames: clientHistoryNames);
+                return WithApprovals(HostedMessageParts(call, events, [], handled.Approval, started, hostedNames: handled.HostedNames));
             });
             return;
         }
@@ -179,8 +181,8 @@ internal static partial class VercelAdapter
                             events = parts;
                             foreach (var part in parts) artifacts.Observe(part);
                         });
-                });
-                return WithApprovals(HostedMessageParts(call, events, earlierMcp, handled.Approval, started, artifacts));
+                }, clientFunctionNames: tools.Select(ProtocolAdapters.WireName), clientHistoryNames: clientHistoryNames);
+                return WithApprovals(HostedMessageParts(call, events, earlierMcp, handled.Approval, started, artifacts, handled.HostedNames));
             });
             return;
         }
@@ -198,7 +200,7 @@ internal static partial class VercelAdapter
                     await write(HostedActivityPart(activity));
                 }
                 started = await WriteApprovedActivity(write);
-                var handled = await GatewayHostedTools.RunAsync(call, native, hosted, hostedApproval, Observe);
+                var handled = await GatewayHostedTools.RunAsync(call, native, hosted, hostedApproval, Observe, clientHistoryNames: clientHistoryNames);
                 return WithApprovals(ResponseParts(call, GatewayHostedTools.Events(handled.Events, call.Ct), new GatewayContainerArtifacts.Turn(call),
                     native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), handled.Approval, started, multiAgent));
             });

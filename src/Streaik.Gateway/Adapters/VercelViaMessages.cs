@@ -230,10 +230,11 @@ internal static partial class VercelAdapter
     }
 
     private static async IAsyncEnumerable<UIMessagePart> HostedMessageParts(GatewayCall call, IReadOnlyList<MessageStreamPart> events,
-        IReadOnlyList<IReadOnlyList<MessageStreamPart>> earlierMcp, IReadOnlyList<UIMessagePart>? approval, bool stepStarted, GatewayMessagesArtifacts.Turn? artifacts = null)
+        IReadOnlyList<IReadOnlyList<MessageStreamPart>> earlierMcp, IReadOnlyList<UIMessagePart>? approval, bool stepStarted,
+        GatewayMessagesArtifacts.Turn? artifacts = null, IReadOnlySet<string>? hostedNames = null)
     {
         HashSet<int> hidden = approval is null ? [] : events.Where(part => part.Index.HasValue && part.ContentBlock is { Type: "tool_use" } block
-            && GatewayHostedTools.IsReserved(block.Name)).Select(part => part.Index!.Value).ToHashSet();
+            && (GatewayHostedTools.IsReserved(block.Name) || block.Name is { } name && hostedNames?.Contains(name) == true)).Select(part => part.Index!.Value).ToHashSet();
         static async IAsyncEnumerable<MessageStreamPart> Replay(IEnumerable<MessageStreamPart> parts)
         {
             await Task.CompletedTask;
