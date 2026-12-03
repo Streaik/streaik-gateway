@@ -19,7 +19,11 @@ public sealed class AllternitAmntApertisTests
             "/v1/agents?limit=100" => FixtureHost.Json("""{"data":[{"id":"a1","name":"Research"}],"has_more":true}"""),
             "/v1/agents?limit=100&after=a1" => FixtureHost.Json("""{"data":[{"id":"a2"}],"has_more":false}"""),
             "/api/v1/agents?limit=100&offset=0" => FixtureHost.Json("""{"agents":[{"agent":"acme/writer","name":"Writer","connector":"custom"}],"total":1}"""),
-            "/v1/models" => FixtureHost.Json("""[{"id":"vendor/Model","owned_by":"vendor"},{"id":"text-embedding-3-small"},{"id":"veo_3_1"}]"""),
+            "/v1/models" => FixtureHost.Json("""
+                [{"id":"vendor/Model","owned_by":"vendor"},{"id":"text-embedding-3-small"},
+                 {"id":"veo_3_1"},{"id":"vendor/reranker","type":"language"},
+                 {"id":"vendor/clip-maker","type":"video"},{"id":"vendor/ranker","type":"rerank"}]
+                """),
             _ => throw new InvalidOperationException(r.Path)
         });
         using var anonymous = await host.GetAsync("/v1/models");
@@ -32,10 +36,9 @@ public sealed class AllternitAmntApertisTests
         Assert.True(models.ContainsKey("allternit/a2"));
         Assert.True(models.ContainsKey("amnt/agents/acme/writer"));
         Assert.Equal("image", (string?)models["amnt/svg/vectorize"]!["type"]);
-        Assert.True(models.ContainsKey("apertis/vendor/Model:web"));
+        Assert.Equal(new[] { "apertis/text-embedding-3-small", "apertis/vendor/Model", "apertis/vendor/Model:web" },
+            models.Keys.Where(id => id.StartsWith("apertis/", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
         Assert.Equal("embedding", (string?)models["apertis/text-embedding-3-small"]!["type"]);
-        Assert.Equal("video", (string?)models["apertis/veo_3_1"]!["type"]);
-        Assert.Equal("Veo 2 Fast Components", (string?)models["apertis/veo2-fast-components"]!["name"]);
         Assert.All(host.Requests, r => Assert.Equal($"Bearer {(r.Host switch { "api.allternit.com" => Allternit.Item2, "www.amnt.io" => Amnt.Item2, _ => Apertis.Item2 })}",
             r.Headers["Authorization"]));
     }
@@ -182,23 +185,17 @@ public sealed class AllternitAmntApertisTests
     }
 
     [Fact]
-    public async Task Apertis_embeddings_reranking_speech_and_translations_use_existing_media_contracts()
+    public async Task Apertis_embeddings_speech_and_translations_use_existing_media_contracts()
     {
         await using var host = await Start(r => r.Path switch
         {
             "/v1/embeddings" => FixtureHost.Json("""{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.5]}],"model":"embed"}"""),
-            "/v1/rerank" => FixtureHost.Json($$"""{"results":[{"index":0,"relevance_score":0.5}],"future":{{Future}}}"""),
             "/v1/audio/speech" => Binary("audio/mpeg"),
             "/v1/audio/translations" => FixtureHost.Json($$"""{"text":"hello","future":{{Future}}}"""),
             _ => throw new InvalidOperationException(r.Path)
         });
         using var embedding = await host.PostAsync("/v1/embeddings", """{"model":"apertis/embed","input":"hi"}""", Apertis);
         Assert.Equal(.5, (double)(await Body(embedding))["data"]![0]!["embedding"]![0]!);
-        using var rank = await host.PostAsync("/api/rerank", $$"""
-            {"model":"apertis/rerank","query":"hi","documents":{"type":"text","values":["hi"]},"providerOptions":{"apertis":{"future":{{Future}} } } }
-            """, Apertis);
-        Assert.Equal(Future, (await Body(rank))["providerMetadata"]!["apertis"]!["future"]!.ToJsonString());
-        Assert.Equal(Future, Assert.Single(host.Requests, r => r.Path == "/v1/rerank").Body!["future"]!.ToJsonString());
         using var speech = await host.PostAsync("/v1/audio/speech", """{"model":"apertis/tts-1","voice":"nova","input":"hello"}""", Apertis);
         Assert.Equal(HttpStatusCode.OK, speech.StatusCode);
         Assert.Equal(new byte[] { 1, 2, 3 }, await speech.Content.ReadAsByteArrayAsync());
@@ -239,26 +236,18 @@ public sealed class AllternitAmntApertisTests
     }
 
     [Theory]
-    [InlineData("veo3", "/v1/video/create", "/v1/video/query?id=job")]
-    [InlineData("veo_3_1", "/v1/videos", "/v1/videos/job")]
-    public async Task Apertis_routes_veo_variants_to_the_matching_poll_and_download(string model, string start, string poll)
+    [InlineData("/api/rerank", """{"model":"apertis/rerank","query":"hi","documents":{"type":"text","values":["hi"]}}""")]
+    [InlineData("/api/videos", """{"model":"apertis/veo3","prompt":"pan"}""")]
+    [InlineData("/api/videos", """{"model":"apertis/veo_3_1","prompt":"pan"}""")]
+    public async Task Apertis_rejects_rerank_and_video_before_contacting_upstream(string route, string body)
     {
-        await using var host = await Start(r => r.Path == start ? FixtureHost.Json("""{"id":"job","status":"queued"}""")
-            : r.Path == poll ? FixtureHost.Json($$"""{"status":"completed","video_url":"https://cdn.example.test/out.mp4?signature=private","future":{{Future}}}""")
-            : r.Host == "cdn.example.test" ? Binary("video/mp4") : throw new InvalidOperationException(r.Path));
-        using var created = await host.PostAsync("/api/videos", $$"""
-            {"model":"apertis/{{model}}","prompt":"pan","image":{"type":"file","data":"AQID","mediaType":"image/png"},"providerOptions":{"apertis":{"future":{{Future}} } } }
-            """, Apertis);
-        var operation = (string?)(await Body(created))["operation"];
-        Assert.NotNull(operation);
-        using var status = await host.GetAsync($"/api/videos/{operation}", Apertis);
-        var completed = await Body(status);
-        Assert.Equal("AQID", (string?)completed["videos"]![0]!["data"]);
-        Assert.Equal(Future, completed["providerMetadata"]!["apertis"]!["future"]!.ToJsonString());
-        Assert.DoesNotContain("signature=private", completed.ToJsonString());
-        var submit = Assert.Single(host.Requests, r => r.Path == start);
-        Assert.Contains(Future, submit.RawBody!);
-        Assert.False(Assert.Single(host.Requests, r => r.Host == "cdn.example.test").Headers.ContainsKey("Authorization"));
+        await using var host = await Start(r => throw new InvalidOperationException(r.Path));
+        using var response = await host.PostAsync(route, body, Apertis);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var error = JsonNode.Parse(await response.Content.ReadAsStringAsync())!["error"]!;
+        Assert.Equal("invalid_request_error", (string?)error["type"]);
+        Assert.Equal("Provider does not support this protocol.", (string?)error["message"]);
+        Assert.Empty(host.Requests);
     }
 
     [Fact]
