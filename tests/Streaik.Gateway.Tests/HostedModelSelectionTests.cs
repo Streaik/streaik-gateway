@@ -7,6 +7,8 @@ public sealed class HostedModelSelectionTests
 {
     private const string Responses = "/v1/responses";
     private const string Chat = "/api/chat";
+    private const string Messages = "/v1/messages";
+    private const string Completions = "/v1/chat/completions";
     private const string Selector = "openai/gpt-6-luna";
     private const string OpenAIModel = "openai/gpt-4.1-mini";
     private const string Claude = "anthropic/claude-sonnet-4-6";
@@ -21,6 +23,8 @@ public sealed class HostedModelSelectionTests
     [InlineData(Responses, false)]
     [InlineData(Responses, true)]
     [InlineData(Chat, true)]
+    [InlineData(Messages, false)]
+    [InlineData(Completions, false)]
     public async Task Selects_once_using_catalog_metadata_and_runs_the_selected_route(string path, bool stream)
     {
         await using var host = await StartAsync(request => request.Path switch
@@ -203,12 +207,22 @@ public sealed class HostedModelSelectionTests
 
     private static string Turn(string path, string model = Selector, string models = Models, bool stream = false, bool addFunction = false)
     {
-        var selector = path == Chat
-            ? $$$$"""{"name":"select_model","inputSchema":{"type":"object","select_model":{"models":{{{{models}}}}}}}"""
-            : $$"""{"name":"select_model","type":"select_model","models":{{models}}}""";
-        var function = !addFunction ? "" : path == Chat
-            ? """,{"name":"lookup","inputSchema":{"type":"object","properties":{}}}"""
-            : """,{"name":"lookup","type":"function","parameters":{"type":"object","properties":{}}}""";
+        var selector = path switch
+        {
+            Chat => $$$$"""{"name":"select_model","inputSchema":{"type":"object","select_model":{"models":{{{{models}}}}}}}""",
+            Messages => $$$$"""{"name":"select_model","input_schema":{"type":"object","select_model":{"models":{{{{models}}}}}}}""",
+            Completions => $$$$$"""{"type":"function","function":{"name":"select_model","parameters":{"type":"object","select_model":{"models":{{{{{models}}}}}}}}}""",
+            _ => $$"""{"name":"select_model","type":"select_model","models":{{models}}}"""
+        };
+        var function = !addFunction ? "" : path switch
+        {
+            Chat => """,{"name":"lookup","inputSchema":{"type":"object","properties":{}}}""",
+            Messages => """,{"name":"lookup","input_schema":{"type":"object","properties":{}}}""",
+            Completions => """,{"type":"function","function":{"name":"lookup","parameters":{"type":"object","properties":{}}}}""",
+            _ => """,{"name":"lookup","type":"function","parameters":{"type":"object","properties":{}}}"""
+        };
+        if (path is Messages or Completions)
+            return $$"""{"model":"{{model}}","messages":[{"role":"user","content":"Help with the latest request"}],"max_tokens":64,"tools":[{{selector}}{{function}}]}""";
         return path == Chat
             ? $$"""{"model":"{{model}}","messages":[{"id":"m1","role":"user","parts":[{"type":"text","text":"Help with the latest request"}]}],"maxOutputTokens":64,"tools":[{{selector}}{{function}}]}"""
             : $$"""{"model":"{{model}}","input":"Help with the latest request","max_output_tokens":64,"stream":{{(stream ? "true" : "false")}},"tools":[{{selector}}{{function}}]}""";
