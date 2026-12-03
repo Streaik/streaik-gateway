@@ -45,7 +45,8 @@ internal static class ChatCompletionsBridge
             }
             void Flush()
             {
-                if (text.Length == 0 && calls.Count == 0 && parts.Count == 0) return;
+                if (text.Length == 0 && calls.Count == 0 && parts.Count == 0
+                    && (!googleInteractions || extensions?.ContainsKey(GoogleGeminiProvider.InteractionReplayKey) != true)) return;
                 ChatMessageContent content;
                 if (parts.Count > 0) { FlushText(); content = new ChatMessageContent(parts); }
                 else content = text.Length == 0 ? ChatMessageContent.Null : text.ToString();

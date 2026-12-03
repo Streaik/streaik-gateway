@@ -126,11 +126,11 @@ internal static partial class VercelAdapter
         var nativeRequest = history.Build(call.NativeModel, maxTokens, temperature: null, topP: null, stream: true);
         var tools = (request.Tools ?? []).DistinctBy(tool => tool.Name).Select(tool => new MessageToolDefinition
         { Name = tool.Name, Description = tool.Description, InputSchema = ToolInput(tool.InputSchema ?? new ToolSchema { Type = "object" }),
-            DeferLoading = call.ProviderId == "anthropic" && tool.Name == ClientToolSearch ? null : tool.DeferLoading,
+            DeferLoading = googleInteractions || call.ProviderId == "anthropic" && tool.Name == ClientToolSearch ? null : tool.DeferLoading,
             AllowedCallers = tool.AllowedCallers?.ToList() }).ToList();
         if (!viaChat && !anthropic && Option(request, call.ProviderId, "tools") is { ValueKind: JsonValueKind.Array } nativeTools)
             tools.AddRange(nativeTools.Deserialize<List<MessageToolDefinition>>(MessagesJson.Default) ?? []);
-        var toolsAllowed = request.ToolChoice != "none" || deferred.Count > 0;
+        var toolsAllowed = request.ToolChoice != "none" || deferred.Count > 0 || googleInteractions;
         var hasTools = toolsAllowed && tools.Count != 0;
         if (options is { } supplied)
         {
@@ -153,7 +153,7 @@ internal static partial class VercelAdapter
         }
         // Extension data adds properties; it does not replace typed ones.
         if (hasTools && nativeRequest.AdditionalProperties?.ContainsKey("tools") != true) nativeRequest.Tools = tools;
-        if (hasTools && request.ToolChoice is { } choice)
+        if ((hasTools || googleInteractions) && request.ToolChoice is { } choice)
             nativeRequest.ToolChoice = choice switch
             { "auto" => new MessageToolChoice(), "required" => new MessageToolChoice { Type = "any" },
                 "none" => new MessageToolChoice { Type = "none" },

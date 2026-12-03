@@ -25,6 +25,8 @@ internal static partial class ProtocolAdapters
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
         var native = ChatCompletionsBridge.Request(ToMessages(request), request.MaxOutputTokens);
+        if (call.ProviderId == "google" && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
+            native.ToolChoice = "none";
         native.AdditionalProperties = options;
         if (request.Stream == true)
             await call.WriteResponsesStreamAsync(ResponseUpdates(ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct),
@@ -35,6 +37,24 @@ internal static partial class ProtocolAdapters
             var message = ChatCompletionsBridge.Result(completion, metadataProvider);
             await WriteMessageAsResponseAsync(call, message, completion.Created, metadataProvider);
         }
+    }
+
+    internal static async Task<GatewayHostedTools.Round> ReadGoogleHostedResponsesAsync(GatewayCall call, ResponseRequest request,
+        IChatCompletionsProvider provider)
+    {
+        var native = ChatCompletionsBridge.Request(ToMessages(request), request.MaxOutputTokens, googleInteractions: true);
+        if (request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none")) native.ToolChoice = "none";
+        if (request.Stream == true)
+            return await ReadHostedMessageUpdatesAsync(call, ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct),
+                googleInteractions: true));
+
+        var completion = await provider.CompleteChatAsync(native, call.Headers, call.Ct);
+        var message = ChatCompletionsBridge.Result(completion);
+        var result = MessageAsResponse(call, message, completion.Created, metadataProvider: null);
+        if (completion.Choices?.FirstOrDefault()?.Message?.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionReplayKey)
+            is { ValueKind: JsonValueKind.Object } replay)
+            message.Content.Add(new() { Type = GoogleGeminiProvider.InteractionReplayKey, Data = replay.GetRawText() });
+        return new(result, [], NativeAssistantTurn: new NativeAssistantTurn(message.Content));
     }
 
     internal static async Task<ResponseResult> HostedResponseRoundAsync(GatewayCall call, ResponseRequest request)

@@ -131,6 +131,9 @@ internal static partial class ProtocolAdapters
                 .Where(field => field is { ValueKind: JsonValueKind.String }).Select(field => field!.Value.GetString()));
             if (value.Length != 0) reasoning[key] = JsonSerializer.SerializeToElement(value);
         }
+        if (call.ProviderId == "google" && events.Select(part => part.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionReplayKey))
+            .LastOrDefault(value => value is { ValueKind: JsonValueKind.Object }) is { } googleReplay)
+            reasoning[GoogleGeminiProvider.InteractionReplayKey] = googleReplay;
         return projected with { NativeAssistantTurn = new NativeChatTurn(new() { Role = "assistant",
             Content = text.Length == 0 ? ChatMessageContent.Null : text, ToolCalls = calls,
             AdditionalProperties = reasoning.Count == 0 ? null : reasoning }) };

@@ -137,11 +137,13 @@ public static partial class StreaikGateway
             && (tools.Provider.Length != 0 || request.Tools?.Any(tool => tool.Type == "mcp") == true))
             throw new ContractException("The selected provider route cannot forward provider-executed MCP.", 422);
         IMessagesProvider? messagesMcp = null;
+        IChatCompletionsProvider? googleMcp = null;
         if (tools.Provider.Length != 0)
         {
             if (call.Get<IResponsesProvider>() is not null)
                 GatewayHostedTools.AddProviderTools(request.Tools ??= [], tools.Provider);
             else if (call.ProviderId == "anthropic" && call.Get<IMessagesProvider>() is { } messages) messagesMcp = messages;
+            else if (GoogleMcp.Provider(call) is { } google) googleMcp = google.InteractionChat(null, GoogleMcp.Tools(tools.Provider));
             else
                 throw new ContractException("The selected provider route cannot forward provider-executed MCP.", 422);
         }
@@ -154,6 +156,7 @@ public static partial class StreaikGateway
             var readRound = call.ProviderId == "anthropic" && !call.PreferChatBridge && call.Get<IResponsesProvider>() is null
                 && call.Get<IMessagesProvider>() is { } anthropic
                 ? ProtocolAdapters.HostedMessagesReader(call, anthropic, request, tools.Provider) : null;
+            if (googleMcp is not null) readRound = next => ProtocolAdapters.ReadGoogleHostedResponsesAsync(call, next, googleMcp);
             var handled = await GatewayHostedTools.RunAsync(call, request, hosted, observe: reportActivity ? call.WriteHostedActivityAsync : null,
                 nativeApprovals: nativeApprovals, decisions: decisions, readRound: readRound);
             if (request.Stream == true) await call.WriteResponsesStreamAsync(GatewayHostedTools.Events(reportActivity
@@ -163,6 +166,7 @@ public static partial class StreaikGateway
         }
         if (request.Input?.Items is { } history) request.Input = nativeApprovals.RestoreHistory(request, history.ToList());
         if (messagesMcp is not null) { await ProtocolAdapters.ResponsesViaMessagesAsync(call, request, messagesMcp, tools.Provider); return; }
+        if (googleMcp is not null) { await ProtocolAdapters.ResponsesViaChatAsync(call, request, googleMcp); return; }
         if (tools.Provider.Length == 0)
         {
             if (UseSpeechFileAdapter(call)) { await SpeechViaResponsesAsync(call, request); return; }

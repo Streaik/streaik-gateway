@@ -475,6 +475,163 @@ public sealed class GoogleInteractionsTests
         }
     }
 
+    [Theory]
+    [InlineData("/api/chat", true)]
+    [InlineData("/v1/responses", true)]
+    [InlineData("/v1/responses", false)]
+    [InlineData("/v1/messages", true)]
+    [InlineData("/v1/messages", false)]
+    [InlineData("/v1/chat/completions", true)]
+    [InlineData("/v1/chat/completions", false)]
+    public async Task Named_Google_MCP_is_forwarded_without_gateway_execution(string route, bool stream)
+    {
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            AssertInteraction(request, stream);
+            return stream ? FixtureHost.Sse(Completed(Answer)) : FixtureHost.Json(Answer);
+        }, liveProviders: true);
+        var body = GatewayTests.Request(route, PricedModel, stream);
+        var tool = JsonNode.Parse("""{"execution":"server","server_label":"inventory","server_url":"https://inventory.example.com/mcp","headers":{"Authorization":"Bearer mcp-only","X-Region":"eu"},"allowed_tools":["lookup"],"require_approval":"never","defer_loading":false}""")!;
+        var schema = new JsonObject { ["type"] = "object" };
+        JsonNode descriptor;
+        if (route == "/v1/responses")
+        {
+            tool["type"] = "mcp";
+            tool["name"] = "mcp";
+            body["tool_choice"] = "none";
+            descriptor = tool;
+        }
+        else
+        {
+            schema["mcp"] = tool;
+            descriptor = route switch
+            {
+                "/api/chat" => new JsonObject { ["name"] = "mcp", ["inputSchema"] = schema },
+                "/v1/messages" => new JsonObject { ["name"] = "mcp", ["input_schema"] = schema },
+                _ => new JsonObject { ["type"] = "function", ["function"] = new JsonObject { ["name"] = "mcp", ["parameters"] = schema } }
+            };
+        }
+        body["tools"] = new JsonArray(descriptor);
+        using var response = await host.PostAsync(route, body.ToJsonString(), ("x-google-key", "gemini-test"));
+        Assert.Contains("From Gemini", await GatewayTests.Success(response));
+        var outbound = Assert.Single(host.Requests).Body!;
+        if (route == "/v1/responses") Assert.Equal("none", (string?)outbound["generation_config"]?["tool_choice"]);
+        var wire = Assert.Single(outbound["tools"]!.AsArray());
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""
+            {"type":"mcp_server","name":"inventory","url":"https://inventory.example.com/mcp","headers":{"Authorization":"Bearer mcp-only","X-Region":"eu"},
+             "allowed_tools":[{"mode":"validated","tools":["lookup"]}],"defer_loading":false}
+            """), wire), wire?.ToJsonString());
+    }
+
+    [Fact]
+    public async Task Google_hosted_search_replays_signed_steps_before_the_function_result()
+    {
+        var steps = JsonNode.Parse("""
+            [{"type":"tool_search_call","id":"tsc_1","arguments":{"function_names":["lookup"]},"signature":"search-call"},
+             {"type":"tool_search_result","call_id":"tsc_1","result":[{"type":"function","name":"lookup","parameters":{"type":"object"}}],"signature":"search-result"},
+             {"type":"function_call","id":"fn_1","name":"lookup","arguments":{},"signature":"lookup-call"}]
+            """)!.AsArray();
+        var first = true;
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            AssertInteraction(request, true);
+            var tools = request.Body!["tools"]!.AsArray();
+            Assert.True((bool?)tools[0]!["defer_loading"]);
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"type":"tool_search"}"""), tools[1]));
+            if (first)
+            {
+                first = false;
+                return FixtureHost.Sse(steps.Select((step, i) => $$"""{"event_type":"step.start","index":{{i}},"step":{{step!.ToJsonString()}}}""")
+                    .Append(Completed("""{"id":"private-google-run","status":"requires_action"}""")).ToArray());
+            }
+            var input = request.Body["input"]!.AsArray();
+            Assert.Equal(5, input.Count);
+            for (var i = 0; i < steps.Count; i++) Assert.True(JsonNode.DeepEquals(steps[i], input[i + 1]), input[i + 1]?.ToJsonString());
+            Assert.Equal("fn_1", (string?)input[4]!["call_id"]);
+            return FixtureHost.Sse(Completed(Answer));
+        }, liveProviders: true);
+        var body = SearchRequest("""{"type":"tool_search"}""");
+        using var response = await host.PostAsync("/api/chat", body.ToJsonString(), ("x-google-key", "gemini-test"));
+        var frames = Frames(await GatewayTests.Success(response));
+        Assert.Equal("lookup", (string?)Assert.Single(frames, f => (string?)f["type"] == "tool-input-available")["toolName"]);
+        ContinueSearchRequest(body, frames, JsonValue.Create("Found"), approved: true);
+        using var continuation = await host.PostAsync("/api/chat", body.ToJsonString(), ("x-google-key", "gemini-test"));
+        Assert.Contains("From Gemini", await GatewayTests.Success(continuation));
+        Assert.Equal(2, host.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Google_client_search_returns_only_approved_request_function_schemas(bool approved)
+    {
+        var rounds = 0;
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            AssertInteraction(request, true);
+            var declaration = Assert.Single(request.Body!["tools"]!.AsArray());
+            Assert.Equal("client", (string?)declaration!["execution"]);
+            if (++rounds == 1) return FixtureHost.Json("""
+                {"id":"private-google-run","status":"requires_action","steps":[{"type":"function_call","id":"find_1","name":"search_tool_registry","arguments":{"query":"lookup"},"signature":"search-signature"}]}
+                """);
+            var input = request.Body["input"]!.AsArray();
+            Assert.Equal("search-signature", (string?)input[1]!["signature"]);
+            var result = input[2]!;
+            Assert.Equal("function_result", (string?)result["type"]);
+            Assert.Equal("find_1", (string?)result["call_id"]);
+            Assert.Equal("search_tool_registry", (string?)result["name"]);
+            if (approved)
+            {
+                return FixtureHost.Json("""
+                    {"id":"private-google-run","status":"requires_action","steps":[{"type":"function_call","id":"lookup_1","name":"lookup","arguments":{},"signature":"lookup-signature"}]}
+                    """);
+            }
+            return FixtureHost.Sse(Completed(Answer));
+        }, services => services.AddSingleton(new ToolApprovalSigner("google-interactions-fixture-signing-secret")), liveProviders: true);
+        var body = SearchRequest("""{"type":"tool_search","execution":"client","name":"search_tool_registry","description":"Search the tool registry","parameters":{"type":"object"}}""");
+        using var response = await host.PostAsync("/api/chat", body.ToJsonString(), ("x-google-key", "gemini-test"));
+        var frames = Frames(await GatewayTests.Success(response));
+        Assert.Equal("search_tool_registry", (string?)Assert.Single(frames, f => (string?)f["type"] == "tool-input-available")["toolName"]);
+        ContinueSearchRequest(body, frames, approved ? JsonNode.Parse("""
+            [{"type":"function","name":"lookup","parameters":{"type":"string"}},{"type":"function","name":"not_in_registry"}]
+            """) : null, approved);
+        using var continuation = await host.PostAsync("/api/chat", body.ToJsonString(), ("x-google-key", "gemini-test"));
+        var wire = await GatewayTests.Success(continuation);
+        Assert.Contains(approved ? "\"toolName\":\"lookup\"" : "From Gemini", wire);
+        Assert.Equal(2, host.Requests.Count);
+        var selected = Assert.Single(host.Requests.Last().Body!["input"]![2]!["result"]!.AsArray())!;
+        if (approved)
+        {
+            Assert.Equal("function", (string?)selected["type"]);
+            Assert.Equal("lookup", (string?)selected["name"]);
+            Assert.Equal("Look up a record", (string?)selected["description"]);
+            Assert.Equal("object", (string?)selected["parameters"]!["type"]);
+        }
+        else Assert.Equal("text", (string?)selected["type"]);
+    }
+
+    private static JsonObject SearchRequest(string search)
+    {
+        var body = GatewayTests.Request("/api/chat", PricedModel, true);
+        body["tools"] = JsonNode.Parse("""[{"name":"lookup","description":"Look up a record","defer_loading":true,"inputSchema":{"type":"object"}}]""");
+        body["providerMetadata"] = new JsonObject { ["google"] = new JsonObject { ["tools"] = new JsonArray(JsonNode.Parse(search)) } };
+        return body;
+    }
+
+    private static void ContinueSearchRequest(JsonObject body, JsonNode[] frames, JsonNode? output, bool approved)
+    {
+        var parts = new JsonArray(new JsonObject { ["type"] = "step-start" });
+        var call = Assert.Single(frames, f => (string?)f["type"] == "tool-input-available");
+        var approval = Assert.Single(frames, f => (string?)f["type"] == "tool-approval-request");
+        parts.Add(new JsonObject { ["type"] = "dynamic-tool", ["state"] = approved ? "output-available" : "output-denied",
+            ["toolCallId"] = call["toolCallId"]!.DeepClone(), ["toolName"] = call["toolName"]!.DeepClone(), ["input"] = call["input"]!.DeepClone(),
+            ["output"] = output, ["approval"] = new JsonObject { ["id"] = approval["approvalId"]!.DeepClone(), ["approved"] = approved,
+                ["signature"] = approval["signature"]?.DeepClone() } });
+        foreach (var reasoning in frames.Where(frame => (string?)frame["type"] == "reasoning-end" && frame["providerMetadata"] is not null))
+            parts.Add(new JsonObject { ["type"] = "reasoning", ["text"] = "", ["state"] = "done", ["providerMetadata"] = reasoning["providerMetadata"]!.DeepClone() });
+        body["messages"]!.AsArray().Add(new JsonObject { ["role"] = "assistant", ["id"] = "tool-turn", ["parts"] = parts });
+    }
+
     private static async Task<string> Post(FixtureHost host, string route, string model, bool stream, bool includeUsage = false)
     {
         var request = GatewayTests.Request(route, model, stream);

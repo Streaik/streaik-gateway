@@ -20,10 +20,13 @@ internal static partial class ProtocolAdapters
         var messages = call.Get<IMessagesProvider>();
         var responses = call.Get<IResponsesProvider>();
         var chat = call.Get<IChatCompletionsProvider>();
-        if (tools.Provider.Length == 0 && chat is not null)
+        var google = tools.Provider.Length != 0 ? GoogleMcp.Provider(call) : null;
+        if (google is not null) chat = google.InteractionChat(null, GoogleMcp.Tools(tools.Provider));
+        if ((tools.Provider.Length == 0 || google is not null) && chat is not null)
         {
             var (result, events) = await HostedChatRoundsAsync(call, chat, request, tools.Local);
-            if (request.Stream == true) await call.WriteChatStreamAsync(NativeEvents(events, call.Ct));
+            if (request.Stream == true) await call.WriteChatStreamAsync(NativeEvents(google is not null && !includeUsage
+                ? events.Where(chunk => chunk.Usage is null) : events, call.Ct));
             else await call.WriteAsync(result!);
             return;
         }
@@ -80,7 +83,8 @@ internal static partial class ProtocolAdapters
         }
 
         var responses = call.Get<IResponsesProvider>();
-        if (tools.Provider.Length != 0 || !call.PreferChatBridge && responses is not null)
+        var google = tools.Provider.Length != 0 ? GoogleMcp.Provider(call) : null;
+        if (google is null && (tools.Provider.Length != 0 || !call.PreferChatBridge && responses is not null))
         {
             ValidateHostedResponsesRoute(call, responses, tools);
             var metadataProvider = call.ProviderId is "dataforseo" or "carouter" or EuGPTProvider.Id ? call.ProviderId : null;
@@ -99,6 +103,7 @@ internal static partial class ProtocolAdapters
         }
 
         if (call.GetChatBridge() is not { } chat) throw UnsupportedHostedRoute();
+        if (google is not null) chat = google.InteractionChat(null, GoogleMcp.Tools(tools.Provider));
         var provider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var options = TakeChatOptions(provider, request.AdditionalProperties);
         var native = ChatCompletionsBridge.Request(request, request.MaxTokens);

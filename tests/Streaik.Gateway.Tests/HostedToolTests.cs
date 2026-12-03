@@ -497,6 +497,66 @@ public sealed class HostedToolTests
         }
     }
 
+    [Theory]
+    [InlineData("/api/chat", true)]
+    [InlineData("/v1/responses", true)]
+    [InlineData("/v1/responses", false)]
+    public async Task Google_provider_MCP_and_gateway_MCP_keep_execution_and_history_separate(string route, bool stream)
+    {
+        const string model = "google/gemini-3.8-flash";
+        const string remoteUrl = "https://upstream.example.test/mcp";
+        var localCalls = 0;
+        var rounds = 0;
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            Assert.Equal("/v1beta/interactions", request.Path);
+            var tools = request.Body!["tools"]!.AsArray();
+            var remote = Assert.Single(tools, tool => (string?)tool?["type"] == "mcp_server")!;
+            Assert.Equal(remoteUrl, (string?)remote["url"]);
+            var function = Assert.Single(tools, tool => ((string?)tool?["name"])?.StartsWith("mcp_lookup_", StringComparison.Ordinal) == true)!;
+            Assert.Null(function["headers"]);
+            var input = request.Body["input"]!.AsArray();
+            var steps = ++rounds == 1 ? $$$"""
+                [{"type":"mcp_server_tool_call","id":"remote_1","name":"status","server_name":"upstream","arguments":{},"signature":"remote-call"},
+                 {"type":"mcp_server_tool_result","call_id":"remote_1","name":"status","server_name":"upstream","signature":"remote-result","result":[{"type":"text","text":"Provider result"}]},
+                 {"type":"function_call","id":"local_1","name":{{{function["name"]!.ToJsonString()}}},"arguments":{},"signature":"local-call"}]
+                """ : """[{"type":"model_output","content":[{"type":"text","text":"Finished mixed turn"}]}]""";
+            if (rounds == 2)
+            {
+                Assert.Equal(new[] { "user_input", "mcp_server_tool_call", "mcp_server_tool_result", "function_call", "function_result" }, input.Select(step => (string?)step?["type"]));
+                Assert.Equal("remote-result", (string?)input[2]!["signature"]);
+                Assert.Equal("local-call", (string?)input[3]!["signature"]);
+                Assert.Equal("local_1", (string?)input[4]!["call_id"]);
+                Assert.Contains("Found", input[4]!["result"]?.ToJsonString());
+            }
+            var result = new JsonObject { ["id"] = "native-round", ["status"] = rounds == 1 ? "requires_action" : "completed", ["steps"] = JsonNode.Parse(steps) };
+            return stream ? FixtureHost.Sse(new JsonObject { ["event_type"] = "interaction.completed", ["interaction"] = result }.ToJsonString())
+                : FixtureHost.Json(result.ToJsonString());
+        }, services =>
+        {
+            services.AddStreaikPublicHostedTools();
+            var access = PublicMcpAccess.Create(allowLoopback: false, allowRequestCredentials: true);
+            services.AddSingleton(access with { CreateMcpHandler = endpoint =>
+            {
+                Assert.Equal(Endpoint, endpoint);
+                return new McpFixture(() => localCalls++);
+            } });
+        }, liveProviders: true);
+        var body = McpRequest(route, "client", model);
+        if (route != "/api/chat") body["stream"] = stream;
+        var remoteTool = McpRequest(route, "server", model)["tools"]![0]!.DeepClone();
+        JsonNode Options(JsonNode tool) => route == "/api/chat" ? tool["inputSchema"]!["mcp"]! : tool;
+        Options(body["tools"]![0]!)["require_approval"] = "never";
+        Options(remoteTool)["server_label"] = "upstream";
+        Options(remoteTool)["server_url"] = remoteUrl;
+        Options(remoteTool)["allowed_tools"] = new JsonArray("status");
+        body["tools"]!.AsArray().Add(remoteTool);
+        using var response = await host.PostAsync(route, body.ToJsonString(), ("x-google-key", "gemini-test"));
+        Assert.Contains("Finished mixed turn", await GatewayTests.Success(response));
+        Assert.Equal(1, localCalls);
+        Assert.Equal(2, rounds);
+    }
+
     private static HttpResponseMessage AnthropicMcpFixtureReply(bool stream, string stop, IReadOnlyList<string> blocks)
     {
         if (!stream) return FixtureHost.Json($$$"""

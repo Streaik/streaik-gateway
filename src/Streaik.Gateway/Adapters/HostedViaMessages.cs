@@ -160,6 +160,8 @@ internal static partial class ProtocolAdapters
                     case { Type: "message_delta" }: stop = part.Delta?.StopReason ?? stop; break;
                     case { Type: "message_stop" }:
                         if (id.Length == 0) throw new IOException("Missing upstream message ID.");
+                        if (part.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionReplayKey) is { ValueKind: JsonValueKind.Object } snapshot)
+                            blocks.Add(int.MaxValue, (new() { Type = GoogleGeminiProvider.InteractionReplayKey, Data = snapshot.GetRawText() }, new()));
                         yield return part;
                         yield break;
                     case { Type: "error" }: throw new UpstreamStreamException(part.Error?.Message);
