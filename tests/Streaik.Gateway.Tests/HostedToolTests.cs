@@ -112,6 +112,86 @@ public sealed class HostedToolTests
         Assert.DoesNotContain(data, upstream);
     }
 
+    [Fact]
+    public async Task Hosted_plugin_MCP_uses_a_safe_alias_and_resumes_with_the_original_tool_name()
+    {
+        const string label = "fixture/region.us:reports";
+        const string callId = "call_plugin_report";
+        using var memory = new MemoryStream();
+        using (var archive = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var manifest = new StreamWriter(archive.CreateEntry("plugin.json").Open()))
+                manifest.Write("""{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"fixture"}""");
+            using var mcp = new StreamWriter(archive.CreateEntry("mcp.json").Open());
+            mcp.Write($$$"""
+                {"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json","mcpServers":{
+                  "region.us:reports":{"type":"streamable-http","url":"{{{Endpoint}}}"}
+                }}
+                """);
+        }
+        var data = Convert.ToBase64String(memory.ToArray());
+        var calls = 0;
+        string? alias = null;
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            Assert.DoesNotContain(data, request.RawBody!);
+            var tool = Assert.Single(request.Body!["tools"]!.AsArray())!;
+            Assert.Equal("function", (string?)tool["type"]);
+            var name = tool["name"]!.GetValue<string>();
+            Assert.Matches(@"\A[A-Za-z0-9_-]{1,64}\z", name);
+            if (alias is null)
+            {
+                alias = name;
+                return FixtureHost.Json(Result(new { type = "function_call", id = "fc_plugin_report", call_id = callId, name, arguments = "{\"country\":\"Poland\"}" }));
+            }
+
+            Assert.Equal(alias, name);
+            var input = request.Body["input"]!.AsArray();
+            var call = Assert.Single(input, item => (string?)item?["type"] == "function_call")!;
+            var output = Assert.Single(input, item => (string?)item?["type"] == "function_call_output")!;
+            Assert.Equal(alias, (string?)call["name"]);
+            Assert.Equal(callId, (string?)output["call_id"]);
+            Assert.Contains("Found", (string?)output["output"]);
+            return FixtureHost.Reply(request);
+        }, configure: services =>
+        {
+            services.AddStreaikHostedTools();
+            services.AddSingleton(new HostedToolAccess((server, endpoint, _, _) => ValueTask.FromResult(
+                server == label && endpoint == Endpoint ? new McpEndpointAccess { ToolNames = new HashSet<string> { "lookup" } } : null),
+                CreateMcpHandler: _ => new McpFixture(() => Interlocked.Increment(ref calls), observeCall: parameters =>
+                {
+                    Assert.Equal("lookup", parameters.GetProperty("name").GetString());
+                    Assert.Equal("Poland", parameters.GetProperty("arguments").GetProperty("country").GetString());
+                })));
+        });
+        var body = new JsonObject
+        {
+            ["model"] = "openai/test",
+            ["input"] = JsonNode.Parse("""[{"role":"user","content":[{"type":"input_text","text":"Look up a report"}]}]"""),
+            ["tools"] = JsonSerializer.SerializeToNode(new[]
+            {
+                new { name = "plugins", type = "plugins", plugins = new[] { new { type = "base64", media_type = "application/zip", data } } }
+            })
+        };
+        using var first = await host.PostAsync("/v1/responses", body.ToJsonString(), Key);
+        var response = JsonNode.Parse(await GatewayTests.Success(first))!;
+        var pending = Assert.Single(response["output"]!.AsArray())!;
+        Assert.Equal("mcp_approval_request", (string?)pending["type"]);
+        Assert.Equal(label, (string?)pending["server_label"]);
+        Assert.Equal("lookup", (string?)pending["name"]);
+        Assert.Equal(0, calls);
+
+        var history = body["input"]!.AsArray();
+        history.Add(pending.DeepClone());
+        history.Add(new JsonObject { ["type"] = "mcp_approval_response", ["approval_request_id"] = (string?)pending["id"], ["approve"] = true });
+        body["streaik_mcp_approvals"] = response["metadata"]!["streaik_mcp_approvals"]!.DeepClone();
+        using var resumed = await host.PostAsync("/v1/responses", body.ToJsonString(), Key);
+        var result = JsonNode.Parse(await GatewayTests.Success(resumed))!;
+        var completed = Assert.Single(result["output"]!.AsArray(), item => (string?)item?["type"] == "mcp_call")!;
+        Assert.Equal("completed", (string?)completed["status"]);
+        Assert.Equal(1, calls);
+    }
+
     [Theory]
     [InlineData("/v1/responses", """{"model":"openai/test","input":"hello","tools":[{"name":"mcp","type":"mcp","server_label":"inventory","server_url":"https://inventory.example.test/mcp"}]}""")]
     [InlineData("/api/chat", """{"model":"openai/test","id":"one","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"hello"}]}],"tools":[{"name":"mcp","inputSchema":{"type":"object","mcp":{"server_label":"inventory","server_url":"https://inventory.example.test/mcp"}}}]}""")]
@@ -1262,7 +1342,7 @@ public sealed class HostedToolTests
     private static string Result(object item) => JsonSerializer.Serialize(new { id = "resp_test", @object = "response", model = "test", status = "completed", output = new[] { item } });
 
     internal sealed class McpFixture(Action invoked, Func<CancellationToken, Task>? beforeResult = null, Action<HttpRequestMessage>? observe = null,
-        string? toolResult = null) : HttpMessageHandler
+        string? toolResult = null, Action<JsonElement>? observeCall = null) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -1282,6 +1362,7 @@ public sealed class HostedToolTests
             };
             if (method == "tools/call")
             {
+                observeCall?.Invoke(json.GetProperty("params"));
                 invoked();
                 if (beforeResult is not null) await beforeResult(ct);
             }
