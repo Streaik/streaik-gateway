@@ -6,6 +6,7 @@
     <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
     <ProjectReference Include="../../../streaik-providers/src/Streaik.Providers/Streaik.Providers.csproj" />
     <ProjectReference Include="../../../streaik-mcp-servers/src/Streaik.Mcp.Hosting/Streaik.Mcp.Hosting.csproj" />
+    <ProjectReference Include="../../../streaik-telemetry/src/Streaik.Telemetry.Mcp/Streaik.Telemetry.Mcp.csproj" />
     <ProjectReference Include="../../../streaik-vercel/src/Streaik.Vercel/Streaik.Vercel.csproj" />
     <ProjectReference Include="../../../streaik-tools/src/Streaik.Tools/Streaik.Tools.csproj" />
     <ProjectReference Include="../../../streaik-telemetry/src/Streaik.Telemetry/Streaik.Telemetry.csproj" />

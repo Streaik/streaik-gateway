@@ -14,6 +14,7 @@ using Streaik.Messages;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
 using Streaik.Responses;
+using Streaik.Telemetry.Mcp;
 
 namespace Streaik.Gateway;
 
@@ -33,12 +34,8 @@ public static partial class StreaikGateway
     {
         services.AddHttpContextAccessor();
         services.AddStreaikMcpTransport();
-        services.AddCors(options => options.AddPolicy(GatewayMcpCors, policy =>
-        {
-            if (headerAuth) policy.AllowAnyOrigin();
-            else policy.WithOrigins(configuration.GetSection("Mcp:BrowserOrigins").Get<string[]>() ?? []);
-            policy.WithMethods("GET", "POST").AllowAnyHeader().WithExposedHeaders("Mcp-Protocol-Version", "WWW-Authenticate");
-        }));
+        services.AddStreaikMcpBrowserCors(GatewayMcpCors,
+            headerAuth ? [] : configuration.GetSection("Mcp:BrowserOrigins").Get<string[]>() ?? [], allowAnyOrigin: headerAuth);
         return services;
     }
 
@@ -64,6 +61,7 @@ public static partial class StreaikGateway
                 session.ToolCollection = new McpServerPrimitiveCollection<McpServerTool> { tool };
             }, authorizationPolicy, GatewayMcpCors);
         }
+        if (authorizationPolicy is not null) app.MapStreaikTelemetryMcp(authorizationPolicy, GatewayMcpCors);
         app.MapStreaikMcpDiscovery(advertiseEntraBearer ? authorizationPolicy : null);
     }
 

@@ -12,6 +12,9 @@ using Microsoft.Identity.Web;
 using Streaik.Gateway.AzureAuth;
 using Streaik.ChatCompletions.Models;
 using Streaik.Providers;
+using Streaik.Telemetry;
+using Streaik.Telemetry.Mcp;
+using Streaik.Telemetry.SqlServer;
 
 namespace Streaik.Gateway.Tests;
 
@@ -65,9 +68,9 @@ public sealed class PricingAndAuthTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Entra_identity_is_checked_and_never_forwarded_as_provider_auth(bool legacyIssuer)
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Entra_identity_is_checked_and_never_forwarded_as_provider_auth(bool legacyIssuer, bool telemetry)
     {
         var tenant = Guid.NewGuid().ToString("D");
         using var rsa = RSA.Create(2048);
@@ -80,6 +83,8 @@ public sealed class PricingAndAuthTests
                 ["AzureAd:Audience"] = "streaik-fixture",
                 ["Providers:openai:ApiKey"] = "host-owned-fixture-key" });
             EntraGatewayAuth.Add(builder.Services, builder.Configuration.GetSection("AzureAd"));
+            builder.Services.AddStreaikSqlUsageTelemetry<EntraUsageUserIdResolver>(telemetry
+                ? "Server=localhost;Database=StreaikTelemetry;Integrated Security=true" : null);
             builder.Services.AddStreaikGatewayMcp(builder.Configuration);
             // JwtBearer and Microsoft.Identity.Web's issuer validator each load discovery metadata.
             const string discoveryClient = "entra-fixture";
@@ -115,7 +120,8 @@ public sealed class PricingAndAuthTests
 
         using var export = await host.Client.GetAsync("/v0.1/servers");
         var servers = (await GatewayMcpTests.ReadAsync(export))["servers"]!.AsArray();
-        Assert.Equal(4, servers.Count);
+        Assert.Equal(telemetry ? 5 : 4, servers.Count);
+        Assert.Equal(telemetry, servers.Any(entry => entry!["server"]!["name"]!.GetValue<string>().EndsWith("/ai-telemetry", StringComparison.Ordinal)));
         foreach (var entry in servers)
         {
             var server = entry!["server"]!;
@@ -139,6 +145,15 @@ public sealed class PricingAndAuthTests
         using var mcpResult = await GatewayMcpTests.SendAsync(host.Client, endpoint, "tools/call", "ai_responses_execute",
             "openai/test", bearer: Token(scope: "Fixture.Read"));
         Assert.NotNull((await GatewayMcpTests.ReadAsync(mcpResult))["result"]?["structuredContent"]);
+        using var telemetryChallenge = await GatewayMcpTests.SendAsync(host.Client, TelemetryMcp.Path, "tools/list");
+        Assert.Equal(telemetry ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound, telemetryChallenge.StatusCode);
+        if (telemetry)
+        {
+            using var invalidTelemetry = await GatewayMcpTests.SendAsync(host.Client, TelemetryMcp.Path, "tools/list", bearer: Token(scope: "Fixture.Read", aud: "agents"));
+            Assert.Equal(HttpStatusCode.Unauthorized, invalidTelemetry.StatusCode);
+            using var tools = await GatewayMcpTests.SendAsync(host.Client, TelemetryMcp.Path, "tools/list", bearer: Token(scope: "Fixture.Read"));
+            Assert.Equal(4, (await GatewayMcpTests.ReadAsync(tools))["result"]!["tools"]!.AsArray().Count);
+        }
 
         Assert.All(host.Requests, received =>
         {
