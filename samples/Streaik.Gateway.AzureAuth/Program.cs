@@ -138,6 +138,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddEmberCloud().AddEuGPT().AddAIgateway()
     .AddVerda().AddVocalStack().AddZebracat()
     .AddCircuitNotion().AddTwelveLabs().AddAIML()
+    .AddCreeksideCompute().AddEuqai().AddLOVO()
     .AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 if (builder.Configuration.GetValue<bool>("Providers:cheapgrok:Enabled")) builder.Services.AddCheapGrok();

@@ -86,13 +86,15 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool concentrateClauddyAzerion = false, bool dedalusAssistersAIHubMix = false, bool caRouterDatabricksDeepInfra = false,
         bool emberCloudEuGPTAIgateway = false, bool verdaVocalStackZebracat = false, bool chainHubAkiAI302 = false,
         bool circuitNotionTwelveLabsAiml = false, bool cheapGrokEcoiaCheaperInference = false, bool aurikoBeastLabEden = false,
-        bool baiduNagaAISambaNova = false, bool allternitAmntApertis = false, bool antbaseARKLabsApiAirforce = false)
+        bool baiduNagaAISambaNova = false, bool allternitAmntApertis = false, bool antbaseARKLabsApiAirforce = false,
+        bool creeksideComputeEuqaiLOVO = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
         builder.Services.AddOpenAI().AddAnthropic();
+        if (creeksideComputeEuqaiLOVO) builder.Services.AddCreeksideCompute().AddEuqai().AddLOVO();
         if (media) builder.Services.AddImageRouter().AddDeepgram();
         if (media || decisions) builder.Services.AddOpenRouter();
         if (decisions) builder.Services.AddFireworks();
@@ -168,6 +170,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (baiduNagaAISambaNova) builder.Services.AddBaidu().AddNagaAI().AddSambaNova();
         if (authorization is null) builder.Services.AddStreaikHeaderAuth();
         var ids = new List<string> { "openai", "anthropic" };
+        if (creeksideComputeEuqaiLOVO) ids.AddRange(["creeksidecompute", "euqai", "euqai-assets", "lovo", "lovo-assets"]);
         if (apiYiChainGptAbacusAI) ids.AddRange(["apiyi", "chaingpt", "abacusai", "abacusai-assets"]);
         if (apiPodBytePlusSmallestAI) ids.AddRange(["apipod", "byteplus", "byteplus-delivery", "smallestai"]);
         if (docketRouterQuiverVerbatik) ids.AddRange(["docketrouter", "quiverai", "quiverai-assets", "verbatik", "verbatik-assets"]);

@@ -123,7 +123,7 @@ public static partial class StreaikGateway
             {
                 if (!completed && outbound.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                     call.ObserveUsage(usage, GatewayPricing.ImageEventCost(call, usage, type == "image_edit.completed"));
-                if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion" or "ecoia" or "cheaperinference")) return;
+                if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion" or "ecoia" or "cheaperinference" or EuqaiProvider.Id)) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }
@@ -167,7 +167,7 @@ public static partial class StreaikGateway
             && !(call.ProviderId == "picsart" && call.NativeModel.StartsWith("logo/", StringComparison.Ordinal))) Need(request.Prompt, "prompt");
         var provider = call.Require<IImageProvider>();
         var alphaNeural = call.ProviderId == "alphaneural";
-        var warnOnUnusedFiles = alphaNeural || call.ProviderId is "bytez" or "arklabs";
+        var warnOnUnusedFiles = alphaNeural || call.ProviderId is "bytez" or "arklabs" or EuqaiProvider.Id;
         var warnOnUnusedMask = warnOnUnusedFiles || call.ProviderId == "apiairforce";
         var files = request.Files?.Select(ImageReference).ToArray();
         if (!warnOnUnusedMask && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("A mask requires an image.");
@@ -208,8 +208,12 @@ public static partial class StreaikGateway
                 (generation.AdditionalProperties ??= []).TryAdd("references", JsonSerializer.SerializeToElement(
                     files.Select(file => QuiverAIProvider.ImageInput(file.ImageUrl ?? throw new ContractException("QuiverAI requires image references."))), Web));
             if (clarifai || call.ProviderId == "openai" && call.NativeModel is "dall-e-2" or "dall-e-3") generation.ResponseFormat = "b64_json";
-            result = provider is DeepInfraProvider deepInfra ? await deepInfra.GeneratePrimitiveImageAsync(generation, call.Headers, call.Ct)
-                : await provider.GenerateImageAsync(generation, call.Headers, call.Ct);
+            result = provider switch
+            {
+                DeepInfraProvider deepInfra => await deepInfra.GeneratePrimitiveImageAsync(generation, call.Headers, call.Ct),
+                EuqaiProvider euqai => await euqai.GeneratePrimitiveImageAsync(generation, call.Headers, call.Ct),
+                _ => await provider.GenerateImageAsync(generation, call.Headers, call.Ct)
+            };
         }
         if (aisa)
         {
@@ -226,7 +230,8 @@ public static partial class StreaikGateway
             && format.GetString() == "url") await airforce.InlineImagesAsync(result, call.Ct);
         var providerWarnings = result.AdditionalProperties?.GetValueOrDefault("warnings") is { ValueKind: JsonValueKind.Array } warnings
             ? warnings.EnumerateArray().Select(static item => (object)item).ToList() : [];
-        if ((clarifai || aisa) && request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });
+        if ((clarifai || aisa || call.ProviderId == EuqaiProvider.Id) && request.Seed.HasValue)
+            providerWarnings.Add(new { type = "unsupported", feature = "seed" });
         if ((clarifai || aisa && string.IsNullOrWhiteSpace(request.Size)) && !string.IsNullOrWhiteSpace(request.AspectRatio))
             providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
         if (call.ProviderId == "aether")
