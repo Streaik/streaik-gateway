@@ -62,7 +62,12 @@ public static partial class StreaikGateway
         => context.RequestServices.GetKeyedService<ILocalFixtureProvider>(id) is not null;
 
     private static bool HasSkillAccess(HttpContext context, string id)
-        => CredentialFreeSkill(context, id) || !string.IsNullOrWhiteSpace(context.RequestServices.GetService<IProviderCredentials>()?.GetApiKey(id));
+    {
+        var credentials = context.RequestServices.GetService<IProviderCredentials>();
+        if (context.RequestServices.GetService<IServiceProviderIsKeyedService>()?.IsKeyedService(typeof(IHostAuthenticatedSkillProvider), id) == true)
+            return credentials is not IHeaderProviderCredentials && context.User.Identity?.IsAuthenticated == true;
+        return CredentialFreeSkill(context, id) || !string.IsNullOrWhiteSpace(credentials?.GetApiKey(id));
+    }
 
     private static string SkillRouteValue(HttpContext context, string name)
         => context.Request.RouteValues[name] is string value && ValidSkillSegment(value) ? value
@@ -130,7 +135,7 @@ public static partial class StreaikGateway
         {
             var route = new SkillRoute(OpenAIProvider.Id, "", false);
             context.Items[GatewayHeaderAuth.ActiveProvider] = route.Provider;
-            var provider = route.Require<ISkillManagementProvider>(context);
+            var provider = route.Require<ISkillLifecycleProvider>(context);
             await WriteSkillsAsync(context, await provider.ListSkillPageAsync(SkillQuery(context, native: true), SkillScope(context), ct));
             return;
         }
@@ -161,7 +166,7 @@ public static partial class StreaikGateway
         var query = SkillQuery(context, native: !route.Qualified);
         if (!route.Qualified)
         {
-            var provider = route.Require<ISkillManagementProvider>(context);
+            var provider = route.Require<ISkillLifecycleProvider>(context);
             await WriteSkillsAsync(context, await provider.ListSkillVersionPageAsync(route.Id, query, SkillScope(context), ct));
             return;
         }
@@ -177,7 +182,7 @@ public static partial class StreaikGateway
     private static async Task GetSkillAsync(HttpContext context)
     {
         var route = ResolveSkill(context);
-        var provider = route.Require<ISkillManagementProvider>(context);
+        var provider = route.Require<ISkillLifecycleProvider>(context);
         var skill = await provider.GetSkillAsync(route.Id, SkillScope(context), context.RequestAborted);
         await WriteSkillsAsync(context, QualifySkill(route, skill));
     }
@@ -185,7 +190,7 @@ public static partial class StreaikGateway
     private static async Task UpdateSkillAsync(HttpContext context)
     {
         var route = ResolveSkill(context);
-        var provider = route.Require<ISkillManagementProvider>(context);
+        var provider = route.Require<ISkillLifecycleProvider>(context);
         var body = await ReadAsync<SkillUpdateBody>(context, JsonSerializerOptions.Web);
         if (!ValidSkillSegment(body.DefaultVersion)) throw new ContractException("A valid 'default_version' is required.");
         var skill = await provider.UpdateSkillDefaultVersionAsync(route.Id, body.DefaultVersion!, SkillScope(context), context.RequestAborted);
@@ -195,7 +200,7 @@ public static partial class StreaikGateway
     private static async Task DeleteSkillAsync(HttpContext context)
     {
         var route = ResolveSkill(context);
-        var provider = route.Require<ISkillManagementProvider>(context);
+        var provider = route.Require<ISkillLifecycleProvider>(context);
         var deleted = await provider.DeleteSkillAsync(route.Id, SkillScope(context), context.RequestAborted);
         await WriteSkillsAsync(context, deleted with { Id = route.PublicId(deleted.Id) });
     }
@@ -203,16 +208,26 @@ public static partial class StreaikGateway
     private static async Task CreateSkillVersionAsync(HttpContext context)
     {
         var route = ResolveSkill(context);
-        var provider = route.Require<ISkillManagementProvider>(context);
-        using var content = await ReadOpenAISkillUploadAsync(context.Request, version: true, allowRootManifest: true, context.RequestAborted);
-        var result = await provider.CreateSkillVersionAsync(route.Id, content, SkillScope(context), context.RequestAborted);
+        ProviderSkillVersion result;
+        if (context.RequestServices.GetKeyedService<ISkillArchiveManagementProvider>(route.Provider) is not null)
+        {
+            var provider = route.Require<ISkillArchiveManagementProvider>(context);
+            var (archive, setDefault) = await ReadSkillArchiveUploadAsync(context.Request, version: true, context.RequestAborted);
+            result = await provider.CreateSkillVersionAsync(route.Id, archive, setDefault, context.RequestAborted);
+        }
+        else
+        {
+            var provider = route.Require<ISkillManagementProvider>(context);
+            using var content = await ReadOpenAISkillUploadAsync(context.Request, version: true, allowRootManifest: true, context.RequestAborted);
+            result = await provider.CreateSkillVersionAsync(route.Id, content, SkillScope(context), context.RequestAborted);
+        }
         await WriteSkillsAsync(context, result with { SkillId = route.PublicId(result.SkillId) });
     }
 
     private static async Task GetSkillVersionAsync(HttpContext context)
     {
         var route = ResolveSkill(context);
-        var provider = route.Require<ISkillManagementProvider>(context);
+        var provider = route.Require<ISkillLifecycleProvider>(context);
         var version = await provider.GetSkillVersionAsync(route.Id, SkillRouteValue(context, "version"), SkillScope(context), context.RequestAborted);
         await WriteSkillsAsync(context, version with { SkillId = route.PublicId(version.SkillId) });
     }
@@ -220,7 +235,7 @@ public static partial class StreaikGateway
     private static async Task DeleteSkillVersionAsync(HttpContext context)
     {
         var route = ResolveSkill(context);
-        var provider = route.Require<ISkillManagementProvider>(context);
+        var provider = route.Require<ISkillLifecycleProvider>(context);
         var deleted = await provider.DeleteSkillVersionAsync(route.Id, SkillRouteValue(context, "version"), SkillScope(context), context.RequestAborted);
         await WriteSkillsAsync(context, deleted);
     }
@@ -231,7 +246,7 @@ public static partial class StreaikGateway
         var version = context.Request.RouteValues.ContainsKey("version") ? SkillRouteValue(context, "version") : null;
         var archive = route.Qualified
             ? await route.Require<ISkillReadProvider>(context).DownloadSkillAsync(route.Id, version, context.RequestAborted)
-            : await route.Require<ISkillManagementProvider>(context).DownloadSkillAsync(route.Id, version, SkillScope(context), context.RequestAborted);
+            : await route.Require<ISkillLifecycleProvider>(context).DownloadSkillAsync(route.Id, version, SkillScope(context), context.RequestAborted);
         var mediaType = !route.Qualified && context.Request.GetTypedHeaders().Accept.Any(x =>
             x.MediaType.Equals("application/binary", StringComparison.OrdinalIgnoreCase) && x.Quality is not 0)
             ? "application/binary" : "application/zip";
@@ -287,7 +302,13 @@ public static partial class StreaikGateway
         var route = new SkillRoute(id, "", !native);
         // With an explicit destination, do not mark ActiveProvider; the bearer is not the selected upstream key.
         ProviderSkill skill;
-        if (context.RequestServices.GetKeyedService<ISkillManagementProvider>(id) is { } management)
+        if (context.RequestServices.GetKeyedService<ISkillArchiveManagementProvider>(id) is not null)
+        {
+            var provider = route.Require<ISkillArchiveManagementProvider>(context);
+            var (archive, _) = await ReadSkillArchiveUploadAsync(context.Request, version: false, context.RequestAborted);
+            skill = await provider.CreateSkillAsync(archive, context.RequestAborted);
+        }
+        else if (context.RequestServices.GetKeyedService<ISkillManagementProvider>(id) is { } management)
         {
             if (!HasSkillAccess(context, id)) throw new ProviderCredentialException(id);
             using var content = await ReadOpenAISkillUploadAsync(context.Request, version: false, allowRootManifest: native, context.RequestAborted);

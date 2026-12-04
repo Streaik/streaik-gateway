@@ -145,6 +145,7 @@ if (builder.Configuration.GetValue<bool>("Providers:cheapgrok:Enabled")) builder
 if (builder.Configuration.GetValue<bool>("Providers:ecoia:Enabled")) builder.Services.AddEcoia();
 if (builder.Configuration.GetValue<bool>("Providers:cheaperinference:Enabled")) builder.Services.AddCheaperInference();
 await VaultProviderKeys.LoadAsync(builder);
+AzureServices.Add(builder.Services, builder.Configuration.GetSection("AIServices:Azure"));
 
 builder.Services.AddStreaikGatewayMcp(builder.Configuration);
 var app = builder.Build();

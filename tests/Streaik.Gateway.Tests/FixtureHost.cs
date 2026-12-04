@@ -87,7 +87,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool emberCloudEuGPTAIgateway = false, bool verdaVocalStackZebracat = false, bool chainHubAkiAI302 = false,
         bool circuitNotionTwelveLabsAiml = false, bool cheapGrokEcoiaCheaperInference = false, bool aurikoBeastLabEden = false,
         bool baiduNagaAISambaNova = false, bool allternitAmntApertis = false, bool antbaseARKLabsApiAirforce = false,
-        bool creeksideComputeEuqaiLOVO = false)
+        bool creeksideComputeEuqaiLOVO = false, IEnumerable<string>? additionalHttpClients = null)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -249,6 +249,8 @@ internal sealed class FixtureHost : IAsyncDisposable
                 () => new Handler(requests, upstream ?? Reply));
         configure?.Invoke(builder.Services);
         configureHost?.Invoke(builder);
+        foreach (var id in additionalHttpClients ?? [])
+            builder.Services.AddHttpClient(id).ConfigurePrimaryHttpMessageHandler(() => new Handler(requests, upstream ?? Reply));
         var app = builder.Build();
         if (authorization is not null)
         {
