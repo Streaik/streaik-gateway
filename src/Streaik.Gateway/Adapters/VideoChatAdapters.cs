@@ -34,6 +34,7 @@ public static partial class StreaikGateway
             || call.ProviderId == "byteplus" && BytePlusProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "azerion" && AzerionProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "aihubmix" && AIHubMixProvider.IsVideoModel(call.NativeModel)
+            || call.ProviderId == "apiairforce" && ApiAirforceProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == ZebracatProvider.Id && ZebracatProvider.IsVideoModel(call.NativeModel)
             ? call.Get<IVideoProvider>() : null;
 
@@ -53,8 +54,9 @@ public static partial class StreaikGateway
         async IAsyncEnumerable<UIMessagePart> Parts()
         {
             var id = $"call_{Guid.NewGuid():N}";
+            var references = new GatewayReferences(call, "video");
             var started = await provider.StartVideoAsync(video, call.Headers, call.Ct);
-            var operation = ProtectVideo(call, started.Operation);
+            var operation = ProtectVideo(call, references, started.Operation);
             yield return new StartStepUIPart();
             yield return new ToolCallPart { ToolCallId = id, ToolName = VideoTool, Input = VideoToolInput(call, video),
                 ProviderExecuted = true, Title = "Generate video", ToolMetadata = started.ProviderMetadata };
@@ -92,8 +94,9 @@ public static partial class StreaikGateway
             var id = $"chatcmpl_{Guid.NewGuid():N}";
             var tool = $"call_{Guid.NewGuid():N}";
             var created = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var references = new GatewayReferences(call, "video");
             var started = await provider.StartVideoAsync(video, call.Headers, call.Ct);
-            var operation = ProtectVideo(call, started.Operation);
+            var operation = ProtectVideo(call, references, started.Operation);
             yield return Chunk(new() { Name = VideoTool, Arguments = JsonSerializer.Serialize(VideoToolInput(call, video), Web) }, started.ProviderMetadata);
             yield return Chunk(Output(VideoToolResult("submitted", operation, warnings: started.Warnings), true), started.ProviderMetadata);
             await foreach (var status in PollVideoAsync(call, provider, started.Operation, call.Ct))
@@ -136,8 +139,9 @@ public static partial class StreaikGateway
             var tool = $"call_{Guid.NewGuid():N}";
             var created = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var sequence = 0;
+            var references = new GatewayReferences(call, "video");
             var started = await provider.StartVideoAsync(video, call.Headers, call.Ct);
-            var operation = ProtectVideo(call, started.Operation);
+            var operation = ProtectVideo(call, references, started.Operation);
             var toolCall = new ResponseOutputItem<ResponseCustomToolCallItem>(new() { Id = itemId, CallId = tool, Name = VideoTool,
                 Input = JsonSerializer.Serialize(VideoToolInput(call, video), Web), AdditionalProperties = new() { ["provider_executed"] = JsonSerializer.SerializeToElement(true) } });
             // Bytez returns its native inference envelope at start; completion only downloads the asset.
@@ -200,8 +204,8 @@ public static partial class StreaikGateway
         }
     }
 
-    private static string ProtectVideo(GatewayCall call, string operation)
-        => $"{call.ProviderId}/{new GatewayReferences(call, "video").Protect(new VideoReference(operation, call.Model))}";
+    private static string ProtectVideo(GatewayCall call, GatewayReferences references, string operation)
+        => $"{call.ProviderId}/{references.Protect(new VideoReference(operation, call.Model))}";
 
     private static object VideoToolInput(GatewayCall call, VideoRequest video) => new { model = call.Model, prompt = video.Prompt };
 

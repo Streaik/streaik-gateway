@@ -86,7 +86,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool concentrateClauddyAzerion = false, bool dedalusAssistersAIHubMix = false, bool caRouterDatabricksDeepInfra = false,
         bool emberCloudEuGPTAIgateway = false, bool verdaVocalStackZebracat = false, bool chainHubAkiAI302 = false,
         bool circuitNotionTwelveLabsAiml = false, bool cheapGrokEcoiaCheaperInference = false, bool aurikoBeastLabEden = false,
-        bool baiduNagaAISambaNova = false, bool allternitAmntApertis = false)
+        bool baiduNagaAISambaNova = false, bool allternitAmntApertis = false, bool antbaseARKLabsApiAirforce = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -97,6 +97,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (media || decisions) builder.Services.AddOpenRouter();
         if (decisions) builder.Services.AddFireworks();
         if (compatibleChat) builder.Services.AddDeepSeek().AddGroq().AddTogether().AddCerebras();
+        if (antbaseARKLabsApiAirforce) builder.Services.AddAntbase().AddARKLabs().AddApiAirforce();
         if (liveProviders) builder.Services.AddGoogle().AddXai().AddAssemblyAI();
         if (gladia) builder.Services.AddGladia();
         if (portedProviders) builder.Services.AddCanopyWave().AddDaglo().AddVoyageAI();
@@ -239,6 +240,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (caRouterDatabricksDeepInfra) ids.AddRange(["carouter", "databricks", "deepinfra", "deepinfra-assets"]);
         if (concentrateClauddyAzerion) ids.AddRange(["concentrate", "clauddy", "clauddy-images", "azerion", "azerion-delivery"]);
         if (allternitAmntApertis) ids.AddRange(["allternit", "amnt", "amnt-delivery", "apertis", "apertis-delivery"]);
+        if (antbaseARKLabsApiAirforce) ids.AddRange(["antbase", "arklabs", "arklabs-assets", "apiairforce", "apiairforce-assets"]);
         foreach (var id in ids)
             builder.Services.AddHttpClient(id).ConfigurePrimaryHttpMessageHandler(
                 () => new Handler(requests, upstream ?? Reply));

@@ -292,7 +292,7 @@ public static partial class StreaikGateway
         }
         if (OpenAIManagedAgents.Matches(call)) { await OpenAIManagedAgents.RunVercelAsync(call, request); return; }
         if (ManagedAgents.Matches(call)) { await ManagedAgents.RunVercelAsync(call, request); return; }
-        await call.ResolveCatalogModelAsync();
+        await call.ResolveCatalogModelAsync(vercel: true);
         var tools = GatewayHostedTools.Extract(request);
         if (call.ProviderId == CopilotProvider.Id && call.Get<IChatCompletionsProvider>() is CopilotProvider copilot)
         {

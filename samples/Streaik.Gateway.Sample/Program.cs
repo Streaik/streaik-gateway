@@ -72,6 +72,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddDoubleword().AddBananaPeel().AddCreora()
     .AddAkumi().AddClarifai().AddBespokeLabs()
     .AddArkRoute().AddBergetAI().AddAstica()
+    .AddAntbase().AddARKLabs().AddApiAirforce()
     .AddBastionGPT().AddTensorBlock().AddUnrealSpeech().AddAichixia().AddIsaacus()
     .AddAbliteration().AddAIMagicx().AddSpeechmatics()
     .AddDandolo().AddBineric().AddAstria()

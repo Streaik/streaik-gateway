@@ -167,13 +167,14 @@ public static partial class StreaikGateway
             && !(call.ProviderId == "picsart" && call.NativeModel.StartsWith("logo/", StringComparison.Ordinal))) Need(request.Prompt, "prompt");
         var provider = call.Require<IImageProvider>();
         var alphaNeural = call.ProviderId == "alphaneural";
-        var warnOnUnusedFiles = alphaNeural || call.ProviderId == "bytez";
+        var warnOnUnusedFiles = alphaNeural || call.ProviderId is "bytez" or "arklabs";
+        var warnOnUnusedMask = warnOnUnusedFiles || call.ProviderId == "apiairforce";
         var files = request.Files?.Select(ImageReference).ToArray();
-        if (!warnOnUnusedFiles && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("A mask requires an image.");
+        if (!warnOnUnusedMask && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("A mask requires an image.");
         // Bind the same typed fields as the native endpoints, while preserving provider extensions.
         // Gateway-owned routing, input and transport fields cannot be supplied through provider options.
         string[] reserved = ["model", "prompt", "n", "size", "stream", "partial_images", "files", "images", "mask"];
-        var options = SelectedOptions(call, request.ProviderOptions, alphaNeural ? reserved : [.. reserved, "response_format"]);
+        var options = SelectedOptions(call, request.ProviderOptions, alphaNeural || call.ProviderId == "apiairforce" ? reserved : [.. reserved, "response_format"]);
         var vectorize = quiver && QuiverAIProvider.UseVectorization(options, files is { Length: > 0 }, request.Prompt);
         if (quiver && !vectorize) Need(request.Prompt, "prompt");
         // Native options can share a name with a standard field but have a different shape.
@@ -196,7 +197,7 @@ public static partial class StreaikGateway
         {
             var edit = BindImageSettings<OpenAIImageEditRequest>(body);
             edit.Images = files;
-            edit.Mask = request.Mask is null ? null : ImageReference(request.Mask);
+            edit.Mask = request.Mask is null || warnOnUnusedMask ? null : ImageReference(request.Mask);
             result = provider is DeepInfraProvider deepInfra ? await deepInfra.EditPrimitiveImageAsync(edit, call.Headers, call.Ct)
                 : await provider.EditImageAsync(edit, call.Headers, call.Ct);
         }
@@ -221,6 +222,8 @@ public static partial class StreaikGateway
             await AlphaNeuralProvider.InlineImagesAsync(delivery, result, call.Ct);
         }
         if (provider is ApertisProvider apertis) await apertis.InlineImagesAsync(result, call.Ct);
+        if (!editImage && provider is ApiAirforceProvider airforce && options?.GetValueOrDefault("response_format") is { ValueKind: JsonValueKind.String } format
+            && format.GetString() == "url") await airforce.InlineImagesAsync(result, call.Ct);
         var providerWarnings = result.AdditionalProperties?.GetValueOrDefault("warnings") is { ValueKind: JsonValueKind.Array } warnings
             ? warnings.EnumerateArray().Select(static item => (object)item).ToList() : [];
         if ((clarifai || aisa) && request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });
@@ -232,11 +235,8 @@ public static partial class StreaikGateway
             if (request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });
             if (!string.IsNullOrWhiteSpace(request.AspectRatio)) providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
         }
-        if (warnOnUnusedFiles)
-        {
-            if (files is { Length: > 0 }) providerWarnings.Add(new { type = "unsupported", feature = "files" });
-            if (request.Mask is not null) providerWarnings.Add(new { type = "unsupported", feature = "mask" });
-        }
+        if (warnOnUnusedFiles && files is { Length: > 0 }) providerWarnings.Add(new { type = "unsupported", feature = "files" });
+        if (warnOnUnusedMask && request.Mask is not null) providerWarnings.Add(new { type = "unsupported", feature = "mask" });
         if (alphaNeural)
         {
             if (request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });
