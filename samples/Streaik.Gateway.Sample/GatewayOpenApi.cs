@@ -35,18 +35,26 @@ internal static class GatewayOpenApi
                     In = ParameterLocation.Path,
                     Required = true,
                     Schema = Text(),
-                    Description = parameter.Name == "model" ? "A provider-qualified model ID (provider/model)." : null
+                    Description = parameter.Name switch
+                    {
+                        "model" => "A provider-qualified model ID (provider/model).",
+                        "skill_id" => "A native OpenAI skill ID, or a Streaik provider-qualified ID encoded as one path segment.",
+                        "version" => "The skill version number, as a string.",
+                        _ => null
+                    }
                 });
             }
         }
 
         var relativePath = context.Description.RelativePath?.TrimEnd('/');
-        if (context.Description.HttpMethod == "GET" && relativePath is "v1/skills" or "v1/skills/{providerId}/{skillId}/versions")
+        if (context.Description.HttpMethod == "GET" && relativePath is "v1/skills" or "v1/skills/{skill_id}/versions")
         {
             operation.Parameters ??= [];
-            operation.Parameters.Add(new OpenApiParameter { Name = "after", In = ParameterLocation.Query, Schema = Text() });
-            operation.Parameters.Add(new OpenApiParameter { Name = "limit", In = ParameterLocation.Query, Schema = new OpenApiSchema { Type = JsonSchemaType.Integer } });
-            operation.Parameters.Add(new OpenApiParameter { Name = "order", In = ParameterLocation.Query, Schema = Text() });
+            operation.Parameters.Add(new OpenApiParameter { Name = "after", In = ParameterLocation.Query, Schema = Text(), Description = "The last ID from the previous page." });
+            operation.Parameters.Add(new OpenApiParameter { Name = "limit", In = ParameterLocation.Query,
+                Schema = new OpenApiSchema { Type = JsonSchemaType.Integer, Minimum = "0", Maximum = "100" } });
+            operation.Parameters.Add(new OpenApiParameter { Name = "order", In = ParameterLocation.Query,
+                Schema = new OpenApiSchema { Type = JsonSchemaType.String, Enum = [JsonValue.Create("asc")!, JsonValue.Create("desc")!] } });
         }
 
         if (context.Description.ActionDescriptor.EndpointMetadata.OfType<GatewayRequestBodyMetadata>().LastOrDefault() is { } body)
@@ -56,7 +64,13 @@ internal static class GatewayOpenApi
             {
                 requestBody.Content["application/json"] = new OpenApiMediaType
                 {
-                    Schema = jsonType == typeof(JsonObject) ? RealtimeClientSecret() : await context.GetOrCreateSchemaAsync(jsonType, cancellationToken: ct),
+                    Schema = body.Multipart switch
+                    {
+                        GatewayMultipartBody.SkillUpload => SkillUploadSchema(version: false, multipart: false),
+                        GatewayMultipartBody.SkillVersionUpload => SkillUploadSchema(version: true, multipart: false),
+                        _ when jsonType == typeof(JsonObject) => RealtimeClientSecret(),
+                        _ => await context.GetOrCreateSchemaAsync(jsonType, cancellationToken: ct)
+                    },
                     Example = RequestExample(jsonType)
                 };
             }
@@ -74,7 +88,7 @@ internal static class GatewayOpenApi
             {
                 if (mediaType is "text/event-stream" or "text/plain" or "text/vtt")
                     content[mediaType] = new OpenApiMediaType { Schema = Text() };
-                else if (mediaType.StartsWith("audio/", StringComparison.Ordinal) || mediaType is "application/octet-stream" or "application/zip")
+                else if (mediaType.StartsWith("audio/", StringComparison.Ordinal) || mediaType is "application/octet-stream" or "application/zip" or "application/binary")
                     content[mediaType] = new OpenApiMediaType { Schema = Binary() };
             }
         }
@@ -157,12 +171,8 @@ internal static class GatewayOpenApi
 
     private static OpenApiSchema MultipartSchema(GatewayMultipartBody multipart) => multipart switch
     {
-        GatewayMultipartBody.SkillUpload => new OpenApiSchema
-        {
-            Type = JsonSchemaType.Object,
-            Required = new HashSet<string> { "files" },
-            Properties = new Dictionary<string, IOpenApiSchema> { ["files"] = Binary() }
-        },
+        GatewayMultipartBody.SkillUpload => SkillUploadSchema(version: false, multipart: true),
+        GatewayMultipartBody.SkillVersionUpload => SkillUploadSchema(version: true, multipart: true),
         GatewayMultipartBody.ImageEdit => new OpenApiSchema
         {
             Type = JsonSchemaType.Object,
@@ -186,6 +196,24 @@ internal static class GatewayOpenApi
         },
         _ => throw new ArgumentOutOfRangeException(nameof(multipart))
     };
+
+    private static OpenApiSchema SkillUploadSchema(bool version, bool multipart)
+    {
+        var properties = new Dictionary<string, IOpenApiSchema>
+        {
+            ["files"] = new OpenApiSchema
+            {
+                Description = "A single ZIP or up to 500 directory files.",
+                AnyOf = [multipart ? Binary() : Text(), new OpenApiSchema
+                {
+                    Type = JsonSchemaType.Array, Items = multipart ? Binary() : Text(), MinItems = 1, MaxItems = 500
+                }]
+            }
+        };
+        if (version) properties["default"] = new OpenApiSchema { Type = JsonSchemaType.Boolean,
+            Description = "Whether to set this version as the default." };
+        return new OpenApiSchema { Type = JsonSchemaType.Object, Required = new HashSet<string> { "files" }, Properties = properties };
+    }
 
     private static OpenApiSchema Text() => new() { Type = JsonSchemaType.String };
     private static OpenApiSchema Binary() => new() { Type = JsonSchemaType.String, Format = "binary" };

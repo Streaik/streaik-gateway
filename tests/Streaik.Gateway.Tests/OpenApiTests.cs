@@ -25,12 +25,12 @@ public sealed class OpenApiTests
             ("/v1/audio/speech", "input"), ("/api/speech", "text"), ("/api/speech/stream", "text"), ("/v1/audio/transcriptions", null),
             ("/api/transcriptions", "audio"), ("/api/transcriptions/stream", "audio"), ("/api/realtime/token/{model}", null),
             ("/api/realtime/session/{model}", "sdp"), ("/v1/realtime/client_secrets", "session"), ("/v1/live/sessions", "transport"),
-            ("/v1/embeddings", "input"), ("/api/embeddings", "values"), ("/api/rerank", "documents"), ("/v1/skills", null)
+            ("/v1/embeddings", "input"), ("/api/embeddings", "values"), ("/api/rerank", "documents"), ("/v1/skills", "files"),
+            ("/v1/skills/{skill_id}", "default_version"), ("/v1/skills/{skill_id}/versions", "default")
         ];
         Assert.Equal(posts.Length, paths.EnumerateObject().Count(p => p.Value.TryGetProperty("post", out _)));
-        Assert.Equal(7, paths.EnumerateObject().Count(p => p.Value.TryGetProperty("get", out _)));
-        AssertPathParameters(paths.GetProperty("/v1/skills/{providerId}/{skillId}/versions/{version}/content").GetProperty("get"),
-            "providerId", "skillId", "version");
+        Assert.Equal(8, paths.EnumerateObject().Count(p => p.Value.TryGetProperty("get", out _)));
+        AssertPathParameters(paths.GetProperty("/v1/skills/{skill_id}/versions/{version}/content").GetProperty("get"), "skill_id", "version");
         Assert.DoesNotContain(paths.EnumerateObject(), path => path.Name.StartsWith("/v1beta/", StringComparison.Ordinal));
         Assert.Equal(new[] { "Anthropic", "OpenAI", "Vercel" },
             root.GetProperty("tags").EnumerateArray().Select(t => t.GetProperty("name").GetString()).Order(StringComparer.Ordinal));
@@ -49,7 +49,7 @@ public sealed class OpenApiTests
             var tag = path == "/v1/messages" ? "Anthropic" : path.StartsWith("/api/", StringComparison.Ordinal) ? "Vercel" : "OpenAI";
             AssertTag(operation, tag);
             Assert.True(operation.GetProperty("requestBody").GetProperty("required").GetBoolean());
-            if (path == "/v1/audio/transcriptions" || path == "/v1/skills") continue;
+            if (path == "/v1/audio/transcriptions") continue;
             var schema = ResolveSchema(root, RequestContent(path).GetProperty("application/json").GetProperty("schema"));
             Assert.Equal("object", schema.GetProperty("type").GetString());
             if (property is not null) Assert.True(schema.GetProperty("properties").TryGetProperty(property, out _), $"{path} is missing {property}.");
@@ -93,6 +93,58 @@ public sealed class OpenApiTests
     }
 
     [Fact]
+    public async Task Skills_use_only_OpenAI_paths_and_describe_both_upload_formats()
+    {
+        await using var host = await StartAsync();
+        using var document = JsonDocument.Parse(await host.Client.GetStringAsync("/openapi/v1.json"));
+        var root = document.RootElement;
+        var paths = root.GetProperty("paths").EnumerateObject().Where(path => path.Name.StartsWith("/v1/skills", StringComparison.Ordinal))
+            .ToDictionary(path => path.Name, path => path.Value);
+        var expected = new Dictionary<string, string[]>
+        {
+            ["/v1/skills"] = ["get", "post"], ["/v1/skills/{skill_id}"] = ["delete", "get", "post"],
+            ["/v1/skills/{skill_id}/content"] = ["get"], ["/v1/skills/{skill_id}/versions"] = ["get", "post"],
+            ["/v1/skills/{skill_id}/versions/{version}"] = ["delete", "get"],
+            ["/v1/skills/{skill_id}/versions/{version}/content"] = ["get"]
+        };
+        Assert.Equal(expected.Keys.Order(), paths.Keys.Order());
+        foreach (var (path, operations) in expected)
+            Assert.Equal(operations, paths[path].EnumerateObject().Select(operation => operation.Name).Order());
+
+        foreach (var listPath in new[] { "/v1/skills", "/v1/skills/{skill_id}/versions" })
+        {
+            var pagination = paths[listPath].GetProperty("get").GetProperty("parameters").EnumerateArray()
+                .Where(p => p.GetProperty("in").GetString() == "query")
+                .ToDictionary(p => p.GetProperty("name").GetString()!, p => p.GetProperty("schema"));
+            Assert.Equal(new[] { "after", "limit", "order" }, pagination.Keys.Order());
+            Assert.Equal(0, pagination["limit"].GetProperty("minimum").GetInt32());
+            Assert.Equal(100, pagination["limit"].GetProperty("maximum").GetInt32());
+            var upload = paths[listPath].GetProperty("post").GetProperty("requestBody").GetProperty("content");
+            foreach (var media in new[] { "application/json", "multipart/form-data" })
+            {
+                var schema = upload.GetProperty(media).GetProperty("schema");
+                var properties = schema.GetProperty("properties");
+                var files = properties.GetProperty("files").GetProperty("anyOf").EnumerateArray().ToArray();
+                Assert.Equal("string", files[0].GetProperty("type").GetString());
+                if (media == "multipart/form-data") Assert.Equal("binary", files[0].GetProperty("format").GetString());
+                Assert.Equal(500, files[1].GetProperty("maxItems").GetInt32());
+                Assert.Equal("files", Assert.Single(schema.GetProperty("required").EnumerateArray()).GetString());
+                Assert.Equal(listPath.EndsWith("/versions"), properties.TryGetProperty("default", out _));
+            }
+        }
+
+        var update = paths["/v1/skills/{skill_id}"].GetProperty("post").GetProperty("requestBody").GetProperty("content");
+        var updateSchema = ResolveSchema(root, update.GetProperty("application/json").GetProperty("schema"));
+        Assert.Equal("default_version", Assert.Single(updateSchema.GetProperty("required").EnumerateArray()).GetString());
+        foreach (var path in expected.Keys.Where(path => path.EndsWith("/content")))
+        {
+            var content = paths[path].GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content");
+            foreach (var media in new[] { "application/binary", "application/zip" })
+                Assert.Equal("binary", content.GetProperty(media).GetProperty("schema").GetProperty("format").GetString());
+        }
+    }
+
+    [Fact]
     public async Task CapabilityViewGroupsTheSameOperationsByCapabilityThenRoutePrefix()
     {
         await using var host = await StartAsync();
@@ -115,8 +167,8 @@ public sealed class OpenApiTests
             ("Embeddings", ["/v1/embeddings"], ["/api/embeddings"]),
             ("Rerank", [], ["/api/rerank"]),
             ("LLM", ["/v1/models"], []),
-            ("Skills", ["/v1/skills", "/v1/skills/providers", "/v1/skills/{providerId}/{skillId}/versions",
-                "/v1/skills/{providerId}/{skillId}/content", "/v1/skills/{providerId}/{skillId}/versions/{version}/content"], [])
+            ("Skills", ["/v1/skills", "/v1/skills/{skill_id}", "/v1/skills/{skill_id}/content", "/v1/skills/{skill_id}/versions",
+                "/v1/skills/{skill_id}/versions/{version}", "/v1/skills/{skill_id}/versions/{version}/content"], [])
         ];
         Assert.Equal(expected.Select(item => item.Name), groups.Select(group => group!["name"]!.GetValue<string>()));
         Assert.Equal(expected.SelectMany(item => item.V1.Concat(item.Api)).Order(StringComparer.Ordinal),
