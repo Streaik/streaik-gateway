@@ -45,7 +45,7 @@ public static partial class StreaikGateway
         foreach (var (id, title, description, method) in McpServices)
         {
             var tool = McpServerTool.Create(typeof(StreaikGateway).GetMethod(method, BindingFlags.Static | BindingFlags.NonPublic)!);
-            var path = $"/mcp/{id}";
+            var path = $"/{id}";
             var server = JsonSerializer.SerializeToElement(new Dictionary<string, object>
             {
                 ["$schema"] = McpDiscovery.ServerSchema,

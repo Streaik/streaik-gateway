@@ -40,7 +40,7 @@ public class GatewayMcpTests
                 var name = server["name"]!.GetValue<string>();
                 Assert.StartsWith($"{dnsNamespace}/", name);
                 var id = name[(dnsNamespace.Length + 1)..];
-                Assert.Equal($"https://{authority}/prefix/mcp/{id}", server["remotes"]![0]!["url"]!.GetValue<string>());
+                Assert.Equal($"https://{authority}/prefix/{id}", server["remotes"]![0]!["url"]!.GetValue<string>());
             }
         }
 
@@ -72,11 +72,13 @@ public class GatewayMcpTests
         var baseAddress = host.Client.BaseAddress!;
         var server = Assert.Single(discovery["servers"]!.AsArray(), entry => entry!["server"]!["name"]!.GetValue<string>() == $"127.0.0.1-{baseAddress.Port}/{id}")!["server"]!;
         var remote = server["remotes"]![0]!;
-        Assert.Equal(new Uri(baseAddress, $"/mcp/{id}").AbsoluteUri, remote["url"]!.GetValue<string>());
+        var path = $"/{id}";
+        Assert.Equal(new Uri(baseAddress, path).AbsoluteUri, remote["url"]!.GetValue<string>());
         Assert.Equal("Bearer {provider_api_key}", remote["headers"]![0]!["value"]!.GetValue<string>());
         Assert.Null(server["_meta"]);
 
-        var path = $"/mcp/{id}";
+        using var legacy = await SendAsync(host.Client, $"/mcp/{id}", "tools/list");
+        Assert.Equal(HttpStatusCode.NotFound, legacy.StatusCode);
         using var listed = await SendAsync(host.Client, path, "tools/list");
         var advertised = Assert.Single((await ReadAsync(listed))["result"]!["tools"]!.AsArray())!;
         Assert.Equal(tool, advertised["name"]!.GetValue<string>());

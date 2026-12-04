@@ -126,6 +126,8 @@ public sealed class PricingAndAuthTests
         {
             var server = entry!["server"]!;
             var remote = server["remotes"]![0]!;
+            var id = server["name"]!.GetValue<string>().Split('/')[^1];
+            Assert.Equal(new Uri(host.Client.BaseAddress!, $"/{id}").AbsoluteUri, remote["url"]!.GetValue<string>());
             var header = Assert.Single(remote["headers"]!.AsArray())!;
             Assert.Equal("Authorization", header["name"]!.GetValue<string>());
             Assert.Equal("Bearer {access_token}", header["value"]!.GetValue<string>());
@@ -136,7 +138,9 @@ public sealed class PricingAndAuthTests
             Assert.False(tokenInput.Value.AsObject().ContainsKey("default"));
             Assert.Equal(remote["url"]!.GetValue<string>(), server["_meta"]!["net.streaik/entra-protected-remotes"]![0]!.GetValue<string>());
         }
-        const string endpoint = "/mcp/ai-responses";
+        const string endpoint = "/ai-responses";
+        using var legacy = await GatewayMcpTests.SendAsync(host.Client, "/mcp/ai-responses", "tools/list");
+        Assert.Equal(HttpStatusCode.NotFound, legacy.StatusCode);
         using var challenge = await GatewayMcpTests.SendAsync(host.Client, endpoint, "tools/list");
         Assert.Equal(HttpStatusCode.Unauthorized, challenge.StatusCode);
         Assert.Equal("Bearer", Assert.Single(challenge.Headers.WwwAuthenticate).Scheme);
