@@ -139,6 +139,10 @@ public static partial class StreaikGateway
         if (call.ProviderId is "groq" or "deepseek" or "together"
             && (tools.Provider.Length != 0 || request.Tools?.Any(tool => tool.Type == "mcp") == true))
             throw new ContractException("The selected provider route cannot forward provider-executed MCP.", 422);
+        if (call.Get<IResponsesProvider>() is null && request.Tools?.Any(tool => tool.Type == "mcp"
+            && tool.Extra?.GetValueOrDefault("allowed_tools") is { ValueKind: JsonValueKind.Object } filter
+            && filter.TryGetProperty("read_only", out var readOnly) && readOnly.ValueKind is JsonValueKind.True or JsonValueKind.False) == true)
+            throw new ContractException("The selected provider route cannot forward a native MCP read-only filter.", 422);
         IMessagesProvider? messagesMcp = null;
         IChatCompletionsProvider? googleMcp = null;
         if (tools.Provider.Length != 0)

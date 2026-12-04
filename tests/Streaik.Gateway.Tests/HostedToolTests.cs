@@ -323,12 +323,13 @@ public sealed class HostedToolTests
                 {
                     Assert.Equal(Endpoint, request.RequestUri);
                     Assert.Equal("Bearer mcp-only", request.Headers.Authorization?.ToString());
-                })
+                }, toolList: """{"tools":[{"name":"lookup","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},{"name":"update","inputSchema":{"type":"object"}}]}""")
             });
         }, compatibleChat: true);
 
         var body = McpRequest(route, null, $"{provider}/{model}");
         var descriptor = web ? body["tools"]![0]!["inputSchema"]!["mcp"]! : body["tools"]![0]!;
+        descriptor["allowed_tools"] = new JsonObject { ["read_only"] = true };
         descriptor["require_approval"] = "never";
         if (web) body["reasoning"] = "medium";
         if (web && provider != "groq") body["providerMetadata"] = new JsonObject
@@ -419,24 +420,42 @@ public sealed class HostedToolTests
     }
 
     [Theory]
-    [InlineData("/api/chat")]
-    [InlineData("/v1/responses")]
-    public async Task Provider_MCP_forwards_the_native_descriptor_without_a_local_harness(string route)
+    [InlineData("/api/chat", false)]
+    [InlineData("/api/chat", true)]
+    [InlineData("/v1/responses", false)]
+    [InlineData("/v1/responses", true)]
+    public async Task Provider_MCP_forwards_the_native_descriptor_without_a_local_harness(string route, bool readOnly)
     {
         await using var host = await FixtureHost.StartAsync(configure: services => services.AddSingleton(
             new HostedToolAccess((_, _, _, _) => throw new InvalidOperationException("Must not authorize an MCP connection."))));
-        using var result = await host.PostAsync(route, McpRequest(route, "server").ToJsonString(), Key);
+        var request = McpRequest(route, "server");
+        var descriptor = route == "/api/chat" ? request["tools"]![0]!["inputSchema"]!["mcp"]! : request["tools"]![0]!;
+        if (readOnly) descriptor["allowed_tools"] = JsonNode.Parse("""{"read_only":true,"tool_names":["lookup"]}""");
+        using var result = await host.PostAsync(route, request.ToJsonString(), Key);
         await GatewayTests.Success(result);
         var outbound = host.Requests.Single().Body!;
         var tool = Assert.Single(outbound["tools"]!.AsArray())!;
         Assert.Equal("mcp", (string?)tool["type"]);
         Assert.Equal("inventory", (string?)tool["server_label"]);
         Assert.Equal(Endpoint.AbsoluteUri, (string?)tool["server_url"]);
-        Assert.Equal("lookup", (string?)tool["allowed_tools"]![0]);
+        Assert.True(JsonNode.DeepEquals(descriptor["allowed_tools"], tool["allowed_tools"]));
         Assert.Equal("Bearer mcp-only", (string?)tool["headers"]!["Authorization"]);
         Assert.Equal("eu", (string?)tool["headers"]!["X-Region"]);
         Assert.Null(tool["execution"]);
         Assert.Null(tool["name"]);
+    }
+
+    [Fact]
+    public async Task Responses_rejects_native_MCP_read_only_when_provider_cannot_forward_the_filter()
+    {
+        await using var host = await FixtureHost.StartAsync();
+        using var response = await host.PostAsync("/v1/responses", """
+            {"model":"anthropic/test","input":"Look up inventory","tools":[{"type":"mcp","server_label":"inventory",
+              "server_url":"https://inventory.example.test/mcp","allowed_tools":{"read_only":true}}]}
+            """, ("x-anthropic-key", "inference-only"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("MCP read-only filter", await response.Content.ReadAsStringAsync());
+        Assert.Empty(host.Requests);
     }
 
     [Theory]
@@ -1342,7 +1361,7 @@ public sealed class HostedToolTests
     private static string Result(object item) => JsonSerializer.Serialize(new { id = "resp_test", @object = "response", model = "test", status = "completed", output = new[] { item } });
 
     internal sealed class McpFixture(Action invoked, Func<CancellationToken, Task>? beforeResult = null, Action<HttpRequestMessage>? observe = null,
-        string? toolResult = null, Action<JsonElement>? observeCall = null) : HttpMessageHandler
+        string? toolResult = null, Action<JsonElement>? observeCall = null, string? toolList = null) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -1356,7 +1375,7 @@ public sealed class HostedToolTests
             var result = method switch
             {
                 "initialize" => """{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"fixture","version":"1"}}""",
-                "tools/list" => """{"tools":[{"name":"lookup","inputSchema":{"type":"object"}}]}""",
+                "tools/list" => toolList ?? """{"tools":[{"name":"lookup","inputSchema":{"type":"object"}}]}""",
                 "tools/call" => toolResult ?? """{"content":[{"type":"text","text":"Found"}]}""",
                 _ => throw new InvalidOperationException("Unexpected MCP request.")
             };
