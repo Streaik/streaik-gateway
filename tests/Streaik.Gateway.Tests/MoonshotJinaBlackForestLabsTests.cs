@@ -20,7 +20,7 @@ public sealed class MoonshotJinaBlackForestLabsTests
             Assert.Equal("Bearer test-moonshot", request.Headers["Authorization"]);
             return FixtureHost.Json("""{"data":[{"id":"kimi-fixture","owned_by":"moonshot","context_length":256000,"pricing":{"input":"0.000001","output":0.000002}}]}""");
         }, moonshotJinaBlackForestLabs: true);
-        using var response = await host.GetAsync("/v1/models", MoonshotKey);
+        using var response = await host.GetAsync("/v1/models", MoonshotKey, JinaKey, BflKey);
         var models = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray();
         var moonshot = Assert.Single(models, model => (string?)model?["id"] == "moonshot/kimi-fixture")!;
         Assert.Equal(256000, (int?)moonshot["context_window"]);

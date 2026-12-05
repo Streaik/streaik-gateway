@@ -27,15 +27,14 @@ public sealed class SluisZyphraZeroEntropyTests
         }, sluisZyphraZeroEntropy: true);
 
         using var anonymous = await host.GetAsync("/v1/models");
-        var defaults = await GatewayTests.Success(anonymous);
-        Assert.Contains("sluis/sluis/auto", defaults);
-        Assert.Contains("zyphra/zyphra/ZONOS2", defaults);
-        Assert.Contains("zeroentropy/zembed-1", defaults);
-        Assert.Contains("zeroentropy/zerank-2", defaults);
+        Assert.Empty(JsonNode.Parse(await GatewayTests.Success(anonymous))!["data"]!.AsArray());
         Assert.Empty(host.Requests);
 
-        using var keyed = await host.GetAsync("/v1/models", SluisKey, ZyphraKey);
+        using var keyed = await host.GetAsync("/v1/models", SluisKey, ZyphraKey, ZeroEntropyKey);
         var models = JsonNode.Parse(await GatewayTests.Success(keyed))!["data"]!.AsArray();
+        Assert.Contains(models, item => (string?)item?["id"] == "zyphra/zyphra/ZONOS2");
+        Assert.Contains(models, item => (string?)item?["id"] == "zeroentropy/zembed-1");
+        Assert.Contains(models, item => (string?)item?["id"] == "zeroentropy/zerank-2");
         Assert.Null(Assert.Single(models, item => (string?)item?["id"] == "sluis/sluis/auto")!["tags"]);
         var agents = Assert.Single(models, item => (string?)item?["id"] == "sluis/sluis/agents")!;
         Assert.Equal("agent", (string?)Assert.Single(agents["tags"]!.AsArray()));
@@ -51,6 +50,8 @@ public sealed class SluisZyphraZeroEntropyTests
         var secondModels = await GatewayTests.Success(second);
         Assert.Contains("ZONOS2/second", secondModels);
         Assert.DoesNotContain("ZONOS2/private", secondModels);
+        Assert.DoesNotContain("sluis/", secondModels);
+        Assert.DoesNotContain("zeroentropy/", secondModels);
         Assert.Equal(5, host.Requests.Count);
     }
 

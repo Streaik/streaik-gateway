@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Streaik.ChatCompletions.Models;
@@ -58,15 +59,26 @@ public static partial class StreaikGateway
         => (HttpContext context) => RunAsync(context, action, protocol);
 
     private static async Task<IResult> ModelsAsync(HttpContext context, IEnumerable<ProviderRegistration> registrations,
-        ILoggerFactory logs, CancellationToken ct)
+        IConfiguration configuration, ILoggerFactory logs, CancellationToken ct)
     {
+        context.Response.Headers.CacheControl = "no-store";
         var models = new List<Model>();
+        var credentials = context.RequestServices.GetService<IProviderCredentials>();
+        var capabilities = context.RequestServices.GetRequiredService<IServiceProviderIsKeyedService>();
         foreach (var registration in registrations)
         {
             var id = registration.Id;
-            if (context.RequestServices.GetKeyedService<IModelListingProvider>(id) is not { } provider) continue;
+            if (!capabilities.IsKeyedService(typeof(IModelListingProvider), id)) continue;
             try
             {
+                // Discovery has no model to bind a bearer credential to. Echo's named header is only a local opt-in.
+                var include = id == "echo" ? GatewayHeaderAuth.ReadProviderKeyHeader(context.Request.Headers, id) is not null
+                    : capabilities.IsKeyedService(typeof(IHostAuthenticatedModelProvider), id)
+                        ? credentials is not IHeaderProviderCredentials && context.User.Identity?.IsAuthenticated == true
+                        : !string.IsNullOrWhiteSpace(credentials?.GetApiKey(id))
+                            || configuration.GetValue<bool>($"Providers:{id}:AllowKeylessModelListing");
+                if (!include) continue;
+                var provider = context.RequestServices.GetRequiredKeyedService<IModelListingProvider>(id);
                 var listing = GatewayModelCatalog.ListAsync(provider, GatewayHeaders.Select(context.Request.Headers, registration), ct);
                 await foreach (var model in listing.WithCancellation(ct))
                 {

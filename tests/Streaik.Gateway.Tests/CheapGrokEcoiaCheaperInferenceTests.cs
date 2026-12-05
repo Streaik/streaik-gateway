@@ -16,7 +16,7 @@ public sealed class CheapGrokEcoiaCheaperInferenceTests
                 FixtureHost.Json("""{"data":[{"id":"nova","context_length":8192,"max_output_tokens":512,"type":"chat"},{"id":"motion","capabilities":{"video":"true"}},{"id":"canvas","endpoint":"/v1/images/edits"}]}"""),
             _ => throw new InvalidOperationException(request.Path)
         });
-        using var response = await host.GetAsync("/v1/models", Key("ecoia"), Key("cheaperinference"));
+        using var response = await host.GetAsync("/v1/models", Key("cheapgrok"), Key("ecoia"), Key("cheaperinference"));
         var models = (await Read(response))["data"]!.AsArray().ToDictionary(model => model!["id"]!.GetValue<string>());
         Assert.Equal("grok", models["cheapgrok/vendor/grok"]!["owned_by"]!.GetValue<string>());
         Assert.Equal("image", models["ecoia/gpt-image-2"]!["type"]!.GetValue<string>());

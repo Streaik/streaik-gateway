@@ -32,7 +32,7 @@ public sealed class AugureCognitivessAIHordeTests
                 _ => throw new InvalidOperationException(request.Host)
             };
         }, augureCognitivessAIHorde: true);
-        using var response = await host.GetAsync("/v1/models", ("x-augure-key", "fixture"));
+        using var response = await host.GetAsync("/v1/models", ("x-augure-key", "fixture"), ("x-cognitivessai-key", "opt-in"), HordeKey);
         var models = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray()
             .ToDictionary(model => (string)model!["id"]!, model => model!);
         Assert.Equal(0.0000015m, Rate(models["augure/ossington-5"], "input"));

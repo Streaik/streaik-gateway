@@ -123,7 +123,8 @@ public sealed class EchoTests
     public async Task Catalog_video_and_skill_fixtures_are_readable_and_upload_does_not_persist()
     {
         await using var host = await FixtureHost.StartAsync(configure: services => services.AddEcho().AddStreaikReferences());
-        var catalog = await host.Client.GetFromJsonAsync<JsonObject>("/v1/models");
+        using var responseWithEcho = await host.GetAsync("/v1/models", ("X-Echo-Key", "arbitrary-fixture-opt-in"));
+        var catalog = await responseWithEcho.Content.ReadFromJsonAsync<JsonObject>();
         var models = catalog!["data"]!.AsArray();
         Assert.Equal(3, models.Count(m => (string?)m?["owned_by"] == "echo" && (string?)m?["type"] == "language"));
         var started = JsonNode.Parse(await Send(host, "/api/videos", """{"model":"echo/echo-video","prompt":"sample"}"""));

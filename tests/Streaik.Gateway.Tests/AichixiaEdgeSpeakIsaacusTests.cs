@@ -24,7 +24,7 @@ public sealed class AichixiaEdgeSpeakIsaacusTests
     {
         await using var host = await Start(request => request.Host == "edgespeak.test" ? FixtureHost.Json(EdgeModels)
             : FixtureHost.Json("""{"data":[{"id":"vendor/model","context_window":65536,"owned_by":"vendor","description":"Text"}]}"""));
-        using var response = await host.GetAsync("/v1/models", AichixiaKey);
+        using var response = await host.GetAsync("/v1/models", AichixiaKey, ("X-EdgeSpeak-Key", "opt-in"), IsaacusKey);
         var data = (await Body(response))["data"]!.AsArray().ToDictionary(item => (string)item!["id"]!);
         Assert.Equal(65536, (int?)data["aichixia/vendor/model"]!["context_window"]);
         Assert.Equal("speech", (string?)data["edgespeak/vendor/reader"]!["type"]);
@@ -34,7 +34,7 @@ public sealed class AichixiaEdgeSpeakIsaacusTests
         Assert.Contains(host.Requests, request => request is { Host: "www.aichixia.xyz", Path: "/api/v1/models" }
             && request.Headers["Authorization"] == "Bearer chat-key");
         Assert.Contains(host.Requests, request => request is { Host: "edgespeak.test", Path: "/local/v1/models" }
-            && !request.Headers.ContainsKey("Authorization"));
+            && request.Headers["Authorization"] == "Bearer opt-in");
     }
 
     [Theory]

@@ -37,7 +37,7 @@ internal static partial class AzureServices
 
             if (!Container().IsMatch(storage.ContainerName)
                 || storage.ContainerName.Contains("--", StringComparison.Ordinal))
-                throw new InvalidOperationException("Invalid ContainerName.");
+                throw new InvalidOperationException("AIServices:Azure:SkillsStorage requires a valid ContainerName for a pre-created private container.");
 
             var options = new BlobClientOptions
             {
@@ -48,7 +48,11 @@ internal static partial class AzureServices
 
             if (!string.IsNullOrWhiteSpace(storage.ConnectionString))
             {
-                client = new BlobServiceClient(storage.ConnectionString, options);
+                try { client = new BlobServiceClient(storage.ConnectionString, options); }
+                catch (Exception error) when (error is FormatException or ArgumentException)
+                {
+                    throw new InvalidOperationException("AIServices:Azure:SkillsStorage has an invalid ConnectionString.");
+                }
             }
             else
             {

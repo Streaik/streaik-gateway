@@ -1,6 +1,7 @@
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Streaik.Catalog;
 using Streaik.Messages;
 using Streaik.OpenAI.Models;
@@ -101,6 +102,44 @@ public sealed class GatewayTests
     }
 
     [Fact]
+    public async Task Model_listing_never_resolves_unselected_providers_and_echo_requires_its_own_opt_in()
+    {
+        await using var host = await FixtureHost.StartAsync(configure: services =>
+        {
+            services.AddScoped<UnselectedCatalog>(_ => throw new InvalidOperationException("Unselected catalog was resolved."));
+            services.AddProvider<UnselectedCatalog>("unselected").AddEcho();
+        }, configureHost: builder => builder.Configuration["Providers:echo:AllowKeylessModelListing"] = "true",
+            docketRouterQuiverVerbatik: true);
+
+        using var unkeyed = await host.GetAsync(Models, ("Authorization", "Bearer unscoped"),
+            ("X-Unknown-Key", "ignored"), ("X-Unselected-Key", " "), ("X-Echo-Key", " "));
+        Assert.Empty(JsonNode.Parse(await Success(unkeyed))!["data"]!.AsArray());
+        Assert.Empty(host.Requests);
+
+        using var selected = await host.GetAsync(Models, ("X-OpenAI-Key", "only-openai"));
+        var one = Assert.Single(JsonNode.Parse(await Success(selected))!["data"]!.AsArray());
+        Assert.Equal("openai/vendor/Model", (string?)one!["id"]);
+        Assert.NotEmpty(host.Requests);
+        Assert.All(host.Requests, request =>
+        {
+            Assert.Equal("api.openai.com", request.Host);
+            Assert.Equal("Bearer only-openai", request.Headers["Authorization"]);
+        });
+        var upstreamCount = host.Requests.Count;
+
+        using var echo = await host.GetAsync(Models, ("x-eCho-KEy", "random-not-a-secret"));
+        var fixtures = JsonNode.Parse(await Success(echo))!["data"]!.AsArray();
+        Assert.Contains(fixtures, row => (string?)row?["id"] == "echo/echo");
+        Assert.All(fixtures, row => Assert.StartsWith("echo/", (string?)row?["id"]));
+        Assert.Equal(upstreamCount, host.Requests.Count);
+    }
+
+    private sealed class UnselectedCatalog : IModelListingProvider
+    {
+        public IAsyncEnumerable<Model> ListModelsAsync(CancellationToken ct) => throw new InvalidOperationException();
+    }
+
+    [Fact]
     public async Task Header_passthrough_isolated_across_concurrent_native_and_adapted_calls()
     {
         await using var host = await FixtureHost.StartAsync();
@@ -166,7 +205,7 @@ public sealed class GatewayTests
             using var response = await host.PostAsync(route, Request(route, "fixture/org/Anything", false).ToJsonString());
             Assert.Contains("org/Anything", await Success(response));
         }
-        using var listing = await host.GetAsync(Models);
+        using var listing = await host.GetAsync(Models, ("X-Fixture-Key", "opt-in"));
         Assert.Contains("fixture/org/Anything", await Success(listing));
         Assert.Empty(host.Requests);
     }

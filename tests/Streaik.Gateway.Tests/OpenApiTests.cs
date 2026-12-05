@@ -29,12 +29,13 @@ public sealed class OpenApiTests
             ("/v1/skills/{skill_id}", "default_version"), ("/v1/skills/{skill_id}/versions", "default")
         ];
         Assert.Equal(posts.Length, paths.EnumerateObject().Count(p => p.Value.TryGetProperty("post", out _)));
-        Assert.Equal(8, paths.EnumerateObject().Count(p => p.Value.TryGetProperty("get", out _)));
+        Assert.Equal(9, paths.EnumerateObject().Count(p => p.Value.TryGetProperty("get", out _)));
         AssertPathParameters(paths.GetProperty("/v1/skills/{skill_id}/versions/{version}/content").GetProperty("get"), "skill_id", "version");
         Assert.DoesNotContain(paths.EnumerateObject(), path => path.Name.StartsWith("/v1beta/", StringComparison.Ordinal));
         Assert.Equal(new[] { "Anthropic", "OpenAI", "Vercel" },
             root.GetProperty("tags").EnumerateArray().Select(t => t.GetProperty("name").GetString()).Order(StringComparer.Ordinal));
         AssertTag(paths.GetProperty("/v1/models").GetProperty("get"), "OpenAI");
+        AssertTag(paths.GetProperty("/api/skills/upload-targets").GetProperty("get"), "Vercel");
         var video = paths.GetProperty("/api/videos/{providerId}/{operation}").GetProperty("get");
         AssertTag(video, "Vercel");
         AssertPathParameters(video, "operation", "providerId");
@@ -168,7 +169,7 @@ public sealed class OpenApiTests
             ("Rerank", [], ["/api/rerank"]),
             ("LLM", ["/v1/models"], []),
             ("Skills", ["/v1/skills", "/v1/skills/{skill_id}", "/v1/skills/{skill_id}/content", "/v1/skills/{skill_id}/versions",
-                "/v1/skills/{skill_id}/versions/{version}", "/v1/skills/{skill_id}/versions/{version}/content"], [])
+                "/v1/skills/{skill_id}/versions/{version}", "/v1/skills/{skill_id}/versions/{version}/content"], ["/api/skills/upload-targets"])
         ];
         Assert.Equal(expected.Select(item => item.Name), groups.Select(group => group!["name"]!.GetValue<string>()));
         Assert.Equal(expected.SelectMany(item => item.V1.Concat(item.Api)).Order(StringComparer.Ordinal),

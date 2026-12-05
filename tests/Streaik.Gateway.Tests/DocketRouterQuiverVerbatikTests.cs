@@ -35,7 +35,7 @@ public class DocketRouterQuiverVerbatikTests
             _ => throw new InvalidOperationException(request.Path)
         });
 
-        using var response = await host.GetAsync("/v1/models", Quiver, Verbatik);
+        using var response = await host.GetAsync("/v1/models", Docket, Quiver, Verbatik);
         var models = (await Body(response))["data"]!.AsArray().ToDictionary(row => (string)row!["id"]!);
         var chat = models["docketrouter/lab/chat"]!;
         Assert.Equal(8192, (int?)chat["max_tokens"]);

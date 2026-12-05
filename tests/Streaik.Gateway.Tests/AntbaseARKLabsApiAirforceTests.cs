@@ -63,7 +63,7 @@ public sealed class AntbaseARKLabsApiAirforceTests
     }
 
     [Fact]
-    public async Task Catalogs_keep_model_identity_and_modalities_and_airforce_does_not_require_a_key()
+    public async Task Catalogs_keep_model_identity_and_modalities_and_airforce_needs_no_upstream_catalog_key()
     {
         await using var host = await Start(request => request.Host switch
         {
@@ -73,9 +73,8 @@ public sealed class AntbaseARKLabsApiAirforceTests
         });
         using var publicModels = await host.GetAsync("/v1/models");
         var anonymous = (await Body(publicModels))["data"]!.AsArray();
-        Assert.All(anonymous, item => Assert.StartsWith("apiairforce/", (string)item!["id"]!));
-        Assert.Equal(3, anonymous.Count);
-        Assert.False(Assert.Single(host.Requests).Headers.ContainsKey("Authorization"));
+        Assert.Empty(anonymous);
+        Assert.Empty(host.Requests);
         using var modelsResponse = await host.GetAsync("/v1/models", Ant, Ark, Air);
         var models = (await Body(modelsResponse))["data"]!.AsArray().ToDictionary(item => (string)item!["id"]!);
         Assert.Equal("fixture", (string?)models["antbase/vendor/Model"]!["owned_by"]);
@@ -84,6 +83,7 @@ public sealed class AntbaseARKLabsApiAirforceTests
         Assert.Equal("speech", (string?)models["arklabs/tts-1-hd"]!["type"]);
         Assert.Equal("transcription", (string?)models["arklabs/openai/whisper-large-v3-turbo"]!["type"]);
         Assert.Equal("video", (string?)models["apiairforce/veo-3"]!["type"]);
+        Assert.False(Assert.Single(host.Requests, request => request is { Host: "api.airforce", Path: "/v1/models" }).Headers.ContainsKey("Authorization"));
         using var keyed = await host.PostAsync(Chat, """{"model":"apiairforce/chat","messages":[{"role":"user","content":"Hi"}]}""", Air);
         await GatewayTests.Success(keyed);
         using var unkeyed = await host.PostAsync(Chat, """{"model":"apiairforce/chat","messages":[{"role":"user","content":"Hi"}]}""", Ant, Ark);

@@ -22,6 +22,9 @@ public static partial class StreaikGateway
 
     private static void MapSkills(IEndpointRouteBuilder endpoints)
     {
+        // A separate route avoids reserving any valid native skill ID under /v1/skills.
+        endpoints.MapGet("/api/skills/upload-targets", ListSkillUploadTargets).WithTags("Vercel")
+            .Produces<SkillUploadTargets>().Produces(StatusCodes.Status401Unauthorized);
         var skills = endpoints.MapGroup("/v1/skills").WithTags("OpenAI");
         skills.MapGet("", GatewayHandler(ListSkillsAsync)).Produces<ProviderSkillPage<ProviderSkill>>();
         skills.MapPost("", GatewayHandler(UploadSkillAsync))
@@ -59,7 +62,7 @@ public static partial class StreaikGateway
         => context.RequestServices.GetServices<ProviderRegistration>().Select(x => x.Id);
 
     private static bool CredentialFreeSkill(HttpContext context, string id)
-        => context.RequestServices.GetKeyedService<ILocalFixtureProvider>(id) is not null;
+        => context.RequestServices.GetService<IServiceProviderIsKeyedService>()?.IsKeyedService(typeof(ILocalFixtureProvider), id) == true;
 
     private static bool HasSkillAccess(HttpContext context, string id)
     {
@@ -67,6 +70,22 @@ public static partial class StreaikGateway
         if (context.RequestServices.GetService<IServiceProviderIsKeyedService>()?.IsKeyedService(typeof(IHostAuthenticatedSkillProvider), id) == true)
             return credentials is not IHeaderProviderCredentials && context.User.Identity?.IsAuthenticated == true;
         return CredentialFreeSkill(context, id) || !string.IsNullOrWhiteSpace(credentials?.GetApiKey(id));
+    }
+
+    private sealed record SkillUploadTargets(string[] Providers);
+
+    private static IResult ListSkillUploadTargets(HttpContext context)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (context.RequestServices.GetService<IProviderCredentials>() is IHeaderProviderCredentials
+            || context.User.Identity?.IsAuthenticated != true) return Results.Unauthorized();
+
+        var capabilities = context.RequestServices.GetRequiredService<IServiceProviderIsKeyedService>();
+        var providers = SkillProviderIds(context).Where(id =>
+            (capabilities.IsKeyedService(typeof(ISkillArchiveManagementProvider), id)
+                || capabilities.IsKeyedService(typeof(ISkillManagementProvider), id)
+                || capabilities.IsKeyedService(typeof(ISkillUploadProvider), id)) && HasSkillAccess(context, id));
+        return Results.Ok(new SkillUploadTargets(providers.Order(StringComparer.Ordinal).ToArray()));
     }
 
     private static string SkillRouteValue(HttpContext context, string name)

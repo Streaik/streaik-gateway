@@ -20,7 +20,7 @@ internal static class GatewayCapabilityOpenApi
         ("Embeddings", ["/v1/embeddings", "/api/embeddings"]),
         ("Rerank", ["/api/rerank"]),
         ("LLM", ["/v1/models"]),
-        ("Skills", ["/v1/skills"])
+        ("Skills", ["/v1/skills", "/api/skills"])
     ];
 
     public static void Configure(OpenApiOptions options)

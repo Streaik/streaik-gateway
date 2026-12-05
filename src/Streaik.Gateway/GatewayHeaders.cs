@@ -21,6 +21,13 @@ public static class GatewayHeaderAuth
     internal static readonly object ActiveProvider = new();
     internal static readonly object BearerProvider = new();
 
+    internal static string? ReadProviderKeyHeader(IHeaderDictionary headers, string providerId)
+    {
+        var values = headers[$"x-{providerId}-key"];
+        if (values.Count == 0 && providerId == "ai302") values = headers["x-302ai-key"];
+        return values.Count == 1 && !string.IsNullOrWhiteSpace(values[0]) ? values[0]!.Trim() : null;
+    }
+
     private sealed class HeaderCredentials(IHttpContextAccessor accessor) : IHeaderProviderCredentials
     {
         public string? GetApiKey(string providerId)
@@ -34,9 +41,7 @@ public static class GatewayHeaderAuth
                 && auth.Scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(auth.Parameter))
                 return auth.Parameter;
 
-            var values = context.Request.Headers[$"x-{providerId}-key"];
-            if (values.Count == 0 && providerId == "ai302") values = context.Request.Headers["x-302ai-key"];
-            return values.Count == 1 && !string.IsNullOrWhiteSpace(values[0]) ? values[0]!.Trim() : null;
+            return ReadProviderKeyHeader(context.Request.Headers, providerId);
         }
     }
 }

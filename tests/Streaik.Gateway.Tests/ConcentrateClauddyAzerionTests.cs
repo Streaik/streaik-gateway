@@ -15,7 +15,7 @@ public sealed class ConcentrateClauddyAzerionTests
     private static readonly (string, string) Azerion = Key("azerion");
 
     [Fact]
-    public async Task Models_use_native_discovery_and_only_concentrate_is_anonymous()
+    public async Task Models_use_native_discovery_and_explicitly_configured_public_catalogs()
     {
         await using var host = await FixtureHost.StartAsync(request => request.Host switch
         {
@@ -23,7 +23,8 @@ public sealed class ConcentrateClauddyAzerionTests
             "clauddy.com" => FixtureHost.Json("""{"data":[{"id":"gemini-3-pro-image-preview","owned_by":"google"}]}"""),
             "api.azerion.ai" => FixtureHost.Json("""{"data":[{"id":"gpt-oss-120b"},{"id":"bytedance-seedance-2-0"},{"id":"seedream-4"},{"id":"tts-1"},{"id":"google-veo-3-1"}]}"""),
             _ => throw new InvalidOperationException(request.Host)
-        }, concentrateClauddyAzerion: true);
+        }, concentrateClauddyAzerion: true,
+            configureHost: builder => builder.Configuration["Providers:concentrate:AllowKeylessModelListing"] = "true");
         using var anonymous = await host.GetAsync("/v1/models");
         var one = Assert.Single((await Json(anonymous))["data"]!.AsArray());
         Assert.Equal("concentrate/vendor/Model", (string?)one!["id"]);
