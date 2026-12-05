@@ -8,6 +8,7 @@ using Streaik.OpenAI.Model.Providers.OpenAI.Live;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
 using Streaik.Providers.DeepInfra;
+using Streaik.Providers.ElectronHub;
 using Streaik.Vercel.Models;
 
 namespace Streaik.Gateway;
@@ -74,6 +75,7 @@ public static partial class StreaikGateway
             var clauddy = form["model"].ToString().StartsWith("clauddy/", StringComparison.OrdinalIgnoreCase);
             var ecoia = form["model"].ToString().StartsWith("ecoia/", StringComparison.OrdinalIgnoreCase);
             var cheaperInference = form["model"].ToString().StartsWith("cheaperinference/", StringComparison.OrdinalIgnoreCase);
+            var electronHub = form["model"].ToString().StartsWith("electronhub/", StringComparison.OrdinalIgnoreCase);
             try
             {
                 foreach (var (key, value) in form)
@@ -87,6 +89,7 @@ public static partial class StreaikGateway
                         "clauddy" or "providerOptions" when clauddy => JsonNode.Parse(value.ToString()),
                         "ecoia" or "providerOptions" or "settings" when ecoia => JsonNode.Parse(value.ToString()),
                         "cheaperinference" or "providerOptions" when cheaperInference => JsonNode.Parse(value.ToString()),
+                        "electronhub" or "providerOptions" when electronHub => JsonNode.Parse(value.ToString()),
                         _ => JsonValue.Create(value.ToString())
                     };
                 request = BindImageSettings<OpenAIImageEditRequest>(json);
@@ -123,7 +126,7 @@ public static partial class StreaikGateway
             {
                 if (!completed && outbound.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                     call.ObserveUsage(usage, GatewayPricing.ImageEventCost(call, usage, type == "image_edit.completed"));
-                if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion" or "ecoia" or "cheaperinference" or EuqaiProvider.Id)) return;
+                if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion" or "ecoia" or "cheaperinference" or EuqaiProvider.Id or "electronhub")) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }
@@ -167,7 +170,8 @@ public static partial class StreaikGateway
             && !(call.ProviderId == "picsart" && call.NativeModel.StartsWith("logo/", StringComparison.Ordinal))) Need(request.Prompt, "prompt");
         var provider = call.Require<IImageProvider>();
         var alphaNeural = call.ProviderId == "alphaneural";
-        var warnOnUnusedFiles = alphaNeural || call.ProviderId is "bytez" or "arklabs" or EuqaiProvider.Id;
+        var electronHub = call.ProviderId == "electronhub";
+        var warnOnUnusedFiles = alphaNeural || call.ProviderId is "bytez" or "arklabs" or EuqaiProvider.Id || electronHub;
         var warnOnUnusedMask = warnOnUnusedFiles || call.ProviderId == "apiairforce";
         var files = request.Files?.Select(ImageReference).ToArray();
         if (!warnOnUnusedMask && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("A mask requires an image.");
@@ -189,8 +193,8 @@ public static partial class StreaikGateway
         var clarifai = call.ProviderId == "clarifai";
         var aisa = call.ProviderId == "aisa";
         if (aisa && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("AIsa image editing requires at least one image.");
-        if (!clarifai && !aisa && request.AspectRatio is not null && (call.ProviderId != "segmind" || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
-        if (!clarifai && !aisa && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
+        if (!clarifai && !aisa && !electronHub && request.AspectRatio is not null && (call.ProviderId != "segmind" || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
+        if (!clarifai && !aisa && !electronHub && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
         OpenAIImagesResponse result;
         var editImage = quiver ? vectorize : !warnOnUnusedFiles && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
         if (editImage)
@@ -208,6 +212,7 @@ public static partial class StreaikGateway
                 (generation.AdditionalProperties ??= []).TryAdd("references", JsonSerializer.SerializeToElement(
                     files.Select(file => QuiverAIProvider.ImageInput(file.ImageUrl ?? throw new ContractException("QuiverAI requires image references."))), Web));
             if (clarifai || call.ProviderId == "openai" && call.NativeModel is "dall-e-2" or "dall-e-3") generation.ResponseFormat = "b64_json";
+            if (electronHub) generation.ResponseFormat = "b64_json";
             result = provider switch
             {
                 DeepInfraProvider deepInfra => await deepInfra.GeneratePrimitiveImageAsync(generation, call.Headers, call.Ct),
@@ -226,13 +231,14 @@ public static partial class StreaikGateway
             await AlphaNeuralProvider.InlineImagesAsync(delivery, result, call.Ct);
         }
         if (provider is ApertisProvider apertis) await apertis.InlineImagesAsync(result, call.Ct);
+        if (provider is ElectronHubProvider electronHubProvider) await electronHubProvider.InlineImagesAsync(result, call.Ct);
         if (!editImage && provider is ApiAirforceProvider airforce && options?.GetValueOrDefault("response_format") is { ValueKind: JsonValueKind.String } format
             && format.GetString() == "url") await airforce.InlineImagesAsync(result, call.Ct);
         var providerWarnings = result.AdditionalProperties?.GetValueOrDefault("warnings") is { ValueKind: JsonValueKind.Array } warnings
             ? warnings.EnumerateArray().Select(static item => (object)item).ToList() : [];
-        if ((clarifai || aisa || call.ProviderId == EuqaiProvider.Id) && request.Seed.HasValue)
+        if ((clarifai || aisa || electronHub || call.ProviderId == EuqaiProvider.Id) && request.Seed.HasValue)
             providerWarnings.Add(new { type = "unsupported", feature = "seed" });
-        if ((clarifai || aisa && string.IsNullOrWhiteSpace(request.Size)) && !string.IsNullOrWhiteSpace(request.AspectRatio))
+        if ((clarifai || electronHub || aisa && string.IsNullOrWhiteSpace(request.Size)) && !string.IsNullOrWhiteSpace(request.AspectRatio))
             providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
         if (call.ProviderId == "aether")
         {

@@ -8,6 +8,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Streaik.Providers;
 using Streaik.Providers.AIHubMix;
+using Streaik.Providers.Blackbox;
+using Streaik.Providers.ElectronHub;
+using Streaik.Providers.HostYourAI;
 using Streaik.Providers.Auriko;
 using Streaik.Providers.BeastLabAI;
 using Streaik.Providers.EdenAI;
@@ -87,7 +90,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool emberCloudEuGPTAIgateway = false, bool verdaVocalStackZebracat = false, bool chainHubAkiAI302 = false,
         bool circuitNotionTwelveLabsAiml = false, bool cheapGrokEcoiaCheaperInference = false, bool aurikoBeastLabEden = false,
         bool baiduNagaAISambaNova = false, bool allternitAmntApertis = false, bool antbaseARKLabsApiAirforce = false,
-        bool creeksideComputeEuqaiLOVO = false, IEnumerable<string>? additionalHttpClients = null)
+        bool creeksideComputeEuqaiLOVO = false, IEnumerable<string>? additionalHttpClients = null, bool blackboxElectronHubHostYourAI = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -95,6 +98,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
         builder.Services.AddOpenAI().AddAnthropic();
         if (creeksideComputeEuqaiLOVO) builder.Services.AddCreeksideCompute().AddEuqai().AddLOVO();
+        if (blackboxElectronHubHostYourAI) builder.Services.AddBlackbox().AddElectronHub().AddHostYourAI();
         if (media) builder.Services.AddImageRouter().AddDeepgram();
         if (media || decisions) builder.Services.AddOpenRouter();
         if (decisions) builder.Services.AddFireworks();
@@ -171,6 +175,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (authorization is null) builder.Services.AddStreaikHeaderAuth();
         var ids = new List<string> { "openai", "anthropic" };
         if (creeksideComputeEuqaiLOVO) ids.AddRange(["creeksidecompute", "euqai", "euqai-assets", "lovo", "lovo-assets"]);
+        if (blackboxElectronHubHostYourAI) ids.AddRange(["blackbox", "blackbox-cloud", "electronhub", "electronhub-assets", "hostyourai"]);
         if (apiYiChainGptAbacusAI) ids.AddRange(["apiyi", "chaingpt", "abacusai", "abacusai-assets"]);
         if (apiPodBytePlusSmallestAI) ids.AddRange(["apipod", "byteplus", "byteplus-delivery", "smallestai"]);
         if (docketRouterQuiverVerbatik) ids.AddRange(["docketrouter", "quiverai", "quiverai-assets", "verbatik", "verbatik-assets"]);

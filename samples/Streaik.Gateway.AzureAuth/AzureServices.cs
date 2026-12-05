@@ -34,28 +34,58 @@ internal static partial class AzureServices
         if (storageSection.Exists())
         {
             var storage = storageSection.Get<SkillsStorageOptions>() ?? new();
-            if (!Uri.TryCreate(storage.ServiceUri, UriKind.Absolute, out var service) || service.Scheme != Uri.UriSchemeHttps
-                || service.HostNameType != UriHostNameType.Dns || service.AbsolutePath != "/" || !service.IsDefaultPort
-                || service.UserInfo.Length != 0 || service.Query.Length != 0 || service.Fragment.Length != 0
-                || !Container().IsMatch(storage.ContainerName) || storage.ContainerName.Contains("--", StringComparison.Ordinal))
-                throw new InvalidOperationException("AIServices:Azure:SkillsStorage requires an HTTPS storage service origin and valid ContainerName.");
-            if (storage.ManagedIdentityClientId is { Length: > 0 } clientId && !Guid.TryParse(clientId, out _))
-                throw new InvalidOperationException("AIServices:Azure:SkillsStorage:ManagedIdentityClientId must be a client ID GUID.");
 
-            var identity = string.IsNullOrEmpty(storage.ManagedIdentityClientId) ? ManagedIdentityId.SystemAssigned
-                : ManagedIdentityId.FromUserAssignedClientId(storage.ManagedIdentityClientId);
-            var client = new BlobServiceClient(service, new ManagedIdentityCredential(identity), new BlobClientOptions
+            if (!Container().IsMatch(storage.ContainerName)
+                || storage.ContainerName.Contains("--", StringComparison.Ordinal))
+                throw new InvalidOperationException("Invalid ContainerName.");
+
+            var options = new BlobClientOptions
             {
                 Diagnostics = { IsLoggingContentEnabled = false }
-            });
-            store = new AzureBlobSkillStore(client.GetBlobContainerClient(storage.ContainerName));
+            };
+
+            BlobServiceClient client;
+
+            if (!string.IsNullOrWhiteSpace(storage.ConnectionString))
+            {
+                client = new BlobServiceClient(storage.ConnectionString, options);
+            }
+            else
+            {
+                if (!Uri.TryCreate(storage.ServiceUri, UriKind.Absolute, out var service)
+                    || service.Scheme != Uri.UriSchemeHttps
+                    || service.HostNameType != UriHostNameType.Dns
+                    || service.AbsolutePath != "/"
+                    || !service.IsDefaultPort
+                    || service.UserInfo.Length != 0
+                    || service.Query.Length != 0
+                    || service.Fragment.Length != 0)
+                    throw new InvalidOperationException("Invalid storage ServiceUri.");
+
+                if (storage.ManagedIdentityClientId is { Length: > 0 } clientId
+                    && !Guid.TryParse(clientId, out _))
+                    throw new InvalidOperationException("Invalid ManagedIdentityClientId.");
+
+                var identity = string.IsNullOrEmpty(storage.ManagedIdentityClientId)
+                    ? ManagedIdentityId.SystemAssigned
+                    : ManagedIdentityId.FromUserAssignedClientId(storage.ManagedIdentityClientId);
+
+                client = new BlobServiceClient(
+                    service, new ManagedIdentityCredential(identity), options);
+            }
+
+            store = new AzureBlobSkillStore(
+                client.GetBlobContainerClient(storage.ContainerName));
         }
+
 
         services.AddAzure(speech, translator, store);
     }
 
     private sealed class SkillsStorageOptions
     {
+
+        public string ConnectionString { get; set; } = "";
         public string ServiceUri { get; set; } = "";
         public string ContainerName { get; set; } = "";
         public string? ManagedIdentityClientId { get; set; }

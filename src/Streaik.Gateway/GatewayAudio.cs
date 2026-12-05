@@ -28,7 +28,7 @@ public static partial class StreaikGateway
                 else if (part is SpeechFinishPart finish)
                 {
                     var done = new AudioSpeechStreamDone();
-                    if (call.ProviderId is "edgespeak" or "aihubmix" && finish.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
+                    if (call.ProviderId is "edgespeak" or "aihubmix" or "hostyourai" && finish.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
                         && native.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                         done.Usage = usage.Deserialize<AudioSpeechUsage>(Web);
                     await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(done, Web), null, call.Ct);
@@ -87,6 +87,8 @@ public static partial class StreaikGateway
             && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         var warnings = new List<object>();
+        if (call.ProviderId == "electronhub" && !string.IsNullOrWhiteSpace(request.Language))
+            warnings.Add(new { type = "unsupported", feature = "language" });
         if (call.ProviderId == "azerion")
         {
             if (!string.IsNullOrWhiteSpace(request.Instructions)) warnings.Add(new { type = "unsupported", feature = "instructions" });

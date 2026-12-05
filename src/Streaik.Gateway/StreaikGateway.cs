@@ -8,6 +8,7 @@ using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
+using Streaik.Providers.Blackbox;
 using Streaik.Providers.Copilot;
 using Streaik.Responses;
 using Streaik.Vercel.Models;
@@ -298,6 +299,13 @@ public static partial class StreaikGateway
         if (ManagedAgents.Matches(call)) { await ManagedAgents.RunVercelAsync(call, request); return; }
         await call.ResolveCatalogModelAsync(vercel: true);
         var tools = GatewayHostedTools.Extract(request);
+        if (call.ProviderId == BlackboxProvider.Id && BlackboxTasks.Matches(call.NativeModel)
+            && call.Get<IChatCompletionsProvider>() is BlackboxProvider blackbox)
+        {
+            if (tools.Any) throw new ContractException("BLACKBOX cloud tasks do not accept hosted tools.", 422);
+            await call.WriteVercelStreamAsync(blackbox.StreamVercelAsync(request, call.NativeModel, call.Ct));
+            return;
+        }
         if (call.ProviderId == CopilotProvider.Id && call.Get<IChatCompletionsProvider>() is CopilotProvider copilot)
         {
             if (tools.Any) throw CopilotHostedToolsUnsupported();
