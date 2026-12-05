@@ -3,6 +3,7 @@ using Streaik.ChatCompletions.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Streaik.Messages;
 using Streaik.Providers;
+using Streaik.Providers.EUrouter;
 using Streaik.Tools;
 using Streaik.Vercel.Models;
 using Streaik.Vercel.Security;
@@ -32,7 +33,9 @@ internal static partial class VercelAdapter
         // API Chat keeps the same inference dialect for ordinary and gateway-hosted turns,
         // independently of which protocols the provider exposes on native ingress routes.
         var useChatCompletions = call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi" or "aihubmix"
-            or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub";
+            or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub" or "boundless" or "empiriolabsai"
+            || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
+                && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
         var replayChatReasoning = call.ProviderId is "deepseek" or "together";
         var nativeResponses = !useChatCompletions && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
         var multiAgent = nativeResponses && OpenAIMultiAgent(call, request);

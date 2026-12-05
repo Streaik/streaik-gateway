@@ -5,7 +5,10 @@ using Streaik.Providers.BotVerse;
 using Streaik.Providers.ByteIT;
 using Streaik.Providers.EvoLinkAI;
 using Streaik.Providers.Blackbox;
+using Streaik.Providers.Boundless;
 using Streaik.Providers.ElectronHub;
+using Streaik.Providers.EmpirioLabsAI;
+using Streaik.Providers.EUrouter;
 using Streaik.Providers.HostYourAI;
 using Streaik.Providers.Auriko;
 using Streaik.Providers.BeastLabAI;
@@ -118,6 +121,7 @@ internal static class HeaderAuthProviders
             .AddCircuitNotion().AddTwelveLabs().AddAIML()
             .AddCreeksideCompute().AddEuqai().AddLOVO()
             .AddBlackbox().AddElectronHub().AddHostYourAI()
+            .AddBoundless().AddEUrouter().AddEmpirioLabsAI()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (configuration.GetValue<bool>("Providers:edgespeak:Enabled")) services.AddEdgeSpeak();
         if (configuration.GetValue<bool>("Providers:cheapgrok:Enabled")) services.AddCheapGrok();

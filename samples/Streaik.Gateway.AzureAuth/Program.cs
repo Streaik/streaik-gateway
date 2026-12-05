@@ -10,6 +10,9 @@ using Streaik.Providers.EvoLinkAI;
 using Streaik.Providers.Blackbox;
 using Streaik.Providers.ElectronHub;
 using Streaik.Providers.HostYourAI;
+using Streaik.Providers.Boundless;
+using Streaik.Providers.EmpirioLabsAI;
+using Streaik.Providers.EUrouter;
 using Streaik.Providers.Auriko;
 using Streaik.Providers.BeastLabAI;
 using Streaik.Providers.EdenAI;
@@ -147,6 +150,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddCircuitNotion().AddTwelveLabs().AddAIML()
     .AddCreeksideCompute().AddEuqai().AddLOVO()
     .AddBlackbox().AddElectronHub().AddHostYourAI()
+    .AddBoundless().AddEUrouter().AddEmpirioLabsAI()
     .AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 if (builder.Configuration.GetValue<bool>("Providers:cheapgrok:Enabled")) builder.Services.AddCheapGrok();

@@ -65,7 +65,7 @@ internal static partial class GatewayPricing
         if (uncached < 0 || output < 0 || read < 0 || write < 0 || uncached + output + read + write == 0) return null;
 
         var rates = (upstreamModel is null ? null : TurnRates(upstreamModel)) ?? TurnRates(call.NativeModel);
-        if (rates is null && call.ProviderId is ("arceeai" or "aionlabs" or "hyperbolic") && call.Get<IModelListingProvider>() is { } listing)
+        if (rates is null && call.ProviderId is ("arceeai" or "aionlabs" or "hyperbolic" or "eurouter") && call.Get<IModelListingProvider>() is { } listing)
         {
             // These providers publish rates via model discovery rather than the static catalog.
             ModelPricing? fallback = null;
@@ -103,7 +103,7 @@ internal static partial class GatewayPricing
 
     public static GatewayPrice? Reported(string provider, object? usage)
     {
-        var field = provider switch { "openrouter" or "carouter" or "cortecs" => "cost", "deepinfra" => "estimated_cost", _ => null };
+        var field = provider switch { "openrouter" or "carouter" or "cortecs" or "eurouter" => "cost", "deepinfra" => "estimated_cost", _ => null };
         if (field is null) return null;
         var amount = usage switch
         {

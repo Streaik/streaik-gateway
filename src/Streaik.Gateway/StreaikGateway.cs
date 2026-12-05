@@ -12,6 +12,8 @@ using Streaik.Providers;
 using Streaik.Providers.Blackbox;
 using Streaik.Providers.ByteIT;
 using Streaik.Providers.Copilot;
+using Streaik.Providers.EmpirioLabsAI;
+using Streaik.Providers.EUrouter;
 using Streaik.Responses;
 using Streaik.Vercel.Models;
 
@@ -239,7 +241,9 @@ public static partial class StreaikGateway
         if (VideoRoute(call) is not null) throw new ContractException("Use the video endpoint for video generation with Messages.", 422);
         if (call.Get<IMessagesProvider>() is not { } native)
         {
-            if (!call.PreferChatBridge && call.Get<IResponsesProvider>() is { } responses) await ProtocolAdapters.MessagesViaResponsesAsync(call, request, responses);
+            if (!call.PreferChatBridge && call.Get<IResponsesProvider>() is { } responses
+                && (responses is not EUrouterProvider eu || await eu.SupportsResponsesAsync(call.NativeModel, call.Ct)))
+                await ProtocolAdapters.MessagesViaResponsesAsync(call, request, responses);
             else if (call.GetChatBridge() is { } chat) await ProtocolAdapters.MessagesViaChatAsync(call, request, chat);
             else if (call.ProviderId != "deapi" && call.Get<IImageProvider>() is { } images) await ImageAdapters.MessagesAsync(call, request, images);
             else await GatewayCall.ErrorAsync(context, Protocol.Messages, 400, "Provider does not support this protocol.");
@@ -323,6 +327,12 @@ public static partial class StreaikGateway
         {
             if (tools.Any) throw new ContractException("BLACKBOX cloud tasks do not accept hosted tools.", 422);
             await call.WriteVercelStreamAsync(blackbox.StreamVercelAsync(request, call.NativeModel, call.Ct));
+            return;
+        }
+        if (EmpirioLabsAIProvider.IsManus(call.NativeModel) && call.Get<IChatCompletionsProvider>() is EmpirioLabsAIProvider empirio)
+        {
+            if (tools.Any) throw new ContractException("EmpirioLabsAI Manus does not accept hosted tools.", 422);
+            await call.WriteVercelStreamAsync(empirio.StreamManusAsync(request, call.Headers, call.Ct));
             return;
         }
         if (call.ProviderId == CopilotProvider.Id && call.Get<IChatCompletionsProvider>() is CopilotProvider copilot)
