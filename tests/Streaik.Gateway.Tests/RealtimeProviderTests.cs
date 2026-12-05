@@ -7,7 +7,7 @@ public sealed class RealtimeProviderTests
 {
     [Theory]
     [InlineData("google/gemini-2.5-flash-native-audio-preview", "X-Google-Key", "generativelanguage.googleapis.com", "/v1alpha/auth_tokens", "x-goog-api-key", "fixture", "name", "Constrained")]
-    [InlineData("xai/grok-voice-latest", "X-Xai-Key", "api.x.ai", "/v1/realtime/client_secrets", "Authorization", "Bearer fixture", "value", "grok-voice-latest")]
+    [InlineData("spacexsi/grok-voice-latest", "X-SpaceXSI-Key", "api.x.ai", "/v1/realtime/client_secrets", "Authorization", "Bearer fixture", "value", "grok-voice-latest")]
     [InlineData("assemblyai/universal-streaming-english", "X-AssemblyAI-Key", "streaming.assemblyai.com", "/v3/token?expires_in_seconds=60", "Authorization", "fixture", "token", "speech_model=universal-streaming-english")]
     [InlineData("assemblyai/assemblyai-stt-3-7-realtime", "X-AssemblyAI-Key", "streaming.assemblyai.com", "/v3/token?expires_in_seconds=60", "Authorization", "fixture", "token", "speech_model=assemblyai-stt-3-7-realtime")]
     public async Task Temporary_tokens_use_provider_scoped_auth_and_return_no_store(string model, string header, string hostName,
@@ -29,26 +29,37 @@ public sealed class RealtimeProviderTests
             Assert.Equal("models/" + model.Split('/')[1], (string?)upstream.Body!["bidiGenerateContentSetup"]!["model"]);
     }
 
+    [Theory]
+    [InlineData("xai")]
+    [InlineData("spacexai")]
+    public async Task Retired_provider_prefixes_do_not_route_to_SpaceXSI(string provider)
+    {
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("{}"), liveProviders: true);
+        using var response = await host.PostAsync($"/api/realtime/token/{provider}/grok-voice-latest", "{}", ("X-SpaceXSI-Key", "fixture"));
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Empty(host.Requests);
+    }
+
     [Fact]
     public async Task Voice_token_providers_preserve_native_options_without_a_shared_session_translation()
     {
         await using var host = await FixtureHost.StartAsync(request => request.Host == "api.x.ai"
-            ? FixtureHost.Json("""{"value":"temporary-xai"}""")
+            ? FixtureHost.Json("""{"value":"temporary-spacexsi"}""")
             : FixtureHost.Json("""{"name":"auth_tokens/temporary-google"}"""), liveProviders: true);
-        using var xai = await host.PostAsync("/api/realtime/token/xai/grok-voice-latest", """
-            {"sessionConfig":{"providerOptions":{"xai":{"expires_after":{"seconds":60}}}}}
-            """, ("X-Xai-Key", "fixture"));
+        using var spacexsi = await host.PostAsync("/api/realtime/token/spacexsi/grok-voice-latest", """
+            {"sessionConfig":{"providerOptions":{"spacexsi":{"expires_after":{"seconds":60}}}}}
+            """, ("X-SpaceXSI-Key", "fixture"));
         using var google = await host.PostAsync("/api/realtime/token/google/gemini-2.5-flash-native-audio-preview", """
             {"sessionConfig":{"providerOptions":{"google":{"bidiGenerateContentSetup":{"model":"models/gemini-2.5-flash-native-audio-preview",
               "generationConfig":{"responseModalities":["AUDIO"],"speechConfig":{"voiceConfig":{"prebuiltVoiceConfig":{"voiceName":"Puck"}}}},
               "inputAudioTranscription":{},"realtimeInputConfig":{"automaticActivityDetection":{"disabled":true}}}}}}}
             """, ("X-Google-Key", "fixture"));
-        Assert.True(xai.Headers.CacheControl?.NoStore);
+        Assert.True(spacexsi.Headers.CacheControl?.NoStore);
         Assert.True(google.Headers.CacheControl?.NoStore);
-        Assert.Contains("temporary-xai", await GatewayTests.Success(xai));
+        Assert.Contains("temporary-spacexsi", await GatewayTests.Success(spacexsi));
         Assert.Contains("auth_tokens/temporary-google", await GatewayTests.Success(google));
-        var xaiRequest = Assert.Single(host.Requests, request => request.Host == "api.x.ai").Body!;
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"expires_after":{"seconds":60}}"""), xaiRequest));
+        var spacexsiRequest = Assert.Single(host.Requests, request => request.Host == "api.x.ai").Body!;
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"expires_after":{"seconds":60}}"""), spacexsiRequest));
         var googleRequest = Assert.Single(host.Requests, request => request.Host == "generativelanguage.googleapis.com").Body!;
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""
             {"model":"models/gemini-2.5-flash-native-audio-preview",
@@ -90,7 +101,7 @@ public sealed class RealtimeProviderTests
 
     [Theory]
     [InlineData("google/gemini-2.5-flash", "X-Google-Key", "/v1beta/openai/chat/completions")]
-    [InlineData("xai/grok-4", "X-Xai-Key", "/v1/chat/completions")]
+    [InlineData("spacexsi/grok-4", "X-SpaceXSI-Key", "/v1/chat/completions")]
     public async Task Compatible_chat_providers_keep_the_gateway_wire_shape(string model, string header, string upstreamPath)
     {
         await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""

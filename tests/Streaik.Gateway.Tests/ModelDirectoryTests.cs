@@ -57,13 +57,13 @@ public sealed class ModelDirectoryTests
                   {"id":"models/gemini-embedding-001","tags":["real-time","translate","provider-tag"]}]}
                 """),
             "api.x.ai" => FixtureHost.Json("""
-                {"data":[{"id":"grok-voice-latest","type":"model"}]}
+                {"data":[{"id":"grok-voice-latest","type":"model","owned_by":"xai"},{"id":"grok-4"}]}
                 """),
             _ => new HttpResponseMessage(HttpStatusCode.NotFound),
         }, media: true, liveProviders: true);
 
         using var response = await host.GetAsync("/v1/models", ("X-OpenAI-Key", "fixture"), ("X-Google-Key", "fixture"),
-            ("X-Xai-Key", "fixture"), ("X-AssemblyAI-Key", "fixture"), ("X-Deepgram-Key", "fixture"));
+            ("X-SpaceXSI-Key", "fixture"), ("X-AssemblyAI-Key", "fixture"), ("X-Deepgram-Key", "fixture"));
         var models = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray()
             .ToDictionary(item => (string)item!["id"]!, item => item!);
         Check("openai/gpt-6.2", "language");
@@ -86,7 +86,10 @@ public sealed class ModelDirectoryTests
         Check("openai/whisper-1", "transcription");
         Check("google/gemini-2.5-flash-native-audio-preview", "audio", "realtime");
         Check("google/gemini-embedding-001", "embedding");
-        Check("xai/grok-voice-latest", "audio", "realtime");
+        Check("spacexsi/grok-voice-latest", "audio", "realtime");
+        Check("spacexsi/grok-4", "language");
+        Assert.Equal("spacexsi", (string?)models["spacexsi/grok-voice-latest"]["owned_by"]);
+        Assert.DoesNotContain("xai/grok-voice-latest", models.Keys);
         Check("assemblyai/assemblyai-stt-3-7-realtime", "transcription", "realtime");
         Check("assemblyai/universal-streaming-english", "transcription", "realtime");
         Check("deepgram/nova-3", "transcription", "realtime");
@@ -102,13 +105,14 @@ public sealed class ModelDirectoryTests
     }
 
     [Fact]
-    public async Task Xai_exposes_grok_voice_when_the_language_model_directory_omits_it()
+    public async Task SpaceXSI_exposes_grok_voice_when_the_language_model_directory_omits_it()
     {
         await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""{"data":[{"id":"grok-4"}]}"""), liveProviders: true);
-        using var response = await host.GetAsync("/v1/models", ("X-Xai-Key", "fixture"));
+        using var response = await host.GetAsync("/v1/models", ("X-SpaceXSI-Key", "fixture"));
         var models = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray();
-        var voice = Assert.Single(models, model => (string?)model?["id"] == "xai/grok-voice-latest")!;
+        var voice = Assert.Single(models, model => (string?)model?["id"] == "spacexsi/grok-voice-latest")!;
         Assert.Equal("audio", (string?)voice["type"]);
+        Assert.Equal("spacexsi", (string?)voice["owned_by"]);
         Assert.Equal("realtime", (string?)Assert.Single(voice["tags"]!.AsArray()));
     }
 

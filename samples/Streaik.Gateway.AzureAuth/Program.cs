@@ -82,7 +82,7 @@ if (builder.Configuration["Gateway:ApprovalSigningKey"] is { } secret && !string
     });
 }
 builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
-    .AddDeepSeek().AddGroq().AddTogether().AddCerebras().AddGoogle().AddXai().AddAssemblyAI()
+    .AddDeepSeek().AddGroq().AddTogether().AddCerebras().AddGoogle().AddSpaceXSI().AddAssemblyAI()
     .AddCanopyWave().AddDaglo().AddVoyageAI().AddSluis().AddZyphra().AddZeroEntropy()
     .AddMoonshot().AddJina().AddBlackForestLabs().AddChutes().AddPinecone().AddRecraft()
     .AddArliAI().AddCartesia().AddCeleris().AddBaseten().AddCohere().AddBria()

@@ -93,6 +93,10 @@ public sealed class GatewayTests
         Assert.False(agents.Headers.ContainsKey("Authorization"));
         Assert.Equal("openai", ProviderCatalog.ReadProviderIndex()[0]!["id"]!.GetValue<string>());
         Assert.Equal("OpenAI", ProviderCatalog.ReadProvider("openai")!["name"]!.GetValue<string>());
+        Assert.Equal("Google", ProviderCatalog.ReadProvider("google")!["name"]!.GetValue<string>());
+        Assert.Equal("SpaceXSI", ProviderCatalog.ReadProvider("spacexsi")!["name"]!.GetValue<string>());
+        Assert.NotNull(ProviderCatalog.ReadPricing("spacexsi")?["spacexsi/grok-voice-transcribe-2.0"]);
+        Assert.NotNull(ProviderCatalog.ReadPricing("spacexsi/long_context")?["spacexsi/grok-4.7"]);
         Assert.NotEmpty(ProviderCatalog.ReadPricing("anthropic")!);
     }
 

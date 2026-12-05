@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Streaik.OpenAI.Models;
+using Streaik.Providers;
 
 namespace Streaik.Gateway;
 
@@ -44,7 +45,7 @@ internal static partial class GatewayModelMetadata
     {
         "google" => name.StartsWith("gemini-", StringComparison.Ordinal) &&
             (name.Contains("-live", StringComparison.Ordinal) || name.Contains("-native-audio", StringComparison.Ordinal)),
-        "xai" => name == "grok-voice-latest",
+        SpaceXSIProvider.Id => name == SpaceXSIProvider.RealtimeModel,
         _ => false,
     };
 
@@ -63,7 +64,7 @@ internal static partial class GatewayModelMetadata
             return OpenAiLanguage().IsMatch(name) && !OpenAiNonChat().IsMatch(name) ? "language" : "other";
         if (provider == "anthropic" && name.StartsWith("claude-", StringComparison.Ordinal)) return "language";
         if (provider == "google" && name.StartsWith("gemini-", StringComparison.Ordinal)) return "language";
-        if (provider == "xai" && name.StartsWith("grok-", StringComparison.Ordinal) && !XaiNonChat().IsMatch(name)) return "language";
+        if (provider == SpaceXSIProvider.Id && name.StartsWith("grok-", StringComparison.Ordinal) && !SpaceXSINonChat().IsMatch(name)) return "language";
         // These adapters use chat-oriented listings; special-purpose IDs above still take precedence.
         return provider is "aiapiworld" or "ambient" or "andyapi" or "apiyi" or "arkroute" or "arwriter" or "askcodi" or "auriko" or "beastlabai"
             or "casedev" or "cencori" or "cerebras" or "chutes" or "clauddy" or "clod" or "cloudrift" or "cometapi" or "cortecs" or "crusoe"
@@ -83,7 +84,7 @@ internal static partial class GatewayModelMetadata
     [GeneratedRegex("(?:^|[-_.])(?:search|vision)(?:[-_.]|$)")]
     private static partial Regex OpenAiNonChat();
     [GeneratedRegex("(?:^|[-_.])(?:voice|imagine)(?:[-_.]|$)")]
-    private static partial Regex XaiNonChat();
+    private static partial Regex SpaceXSINonChat();
     [GeneratedRegex("(?:^|[-_.])(?:whisper|transcribe|transcription|stt|asr|speech-to-text)(?:[-_.]|$)")]
     private static partial Regex Transcription();
     [GeneratedRegex("(?:^|[-_.])(?:tts|text-to-speech|cartesia|orpheus|kokoro|chatterbox)(?:[-_.]|$)")]

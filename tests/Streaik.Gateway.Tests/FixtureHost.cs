@@ -108,7 +108,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (decisions) builder.Services.AddFireworks();
         if (compatibleChat) builder.Services.AddDeepSeek().AddGroq().AddTogether().AddCerebras();
         if (antbaseARKLabsApiAirforce) builder.Services.AddAntbase().AddARKLabs().AddApiAirforce();
-        if (liveProviders) builder.Services.AddGoogle().AddXai().AddAssemblyAI();
+        if (liveProviders) builder.Services.AddGoogle().AddSpaceXSI().AddAssemblyAI();
         if (gladia) builder.Services.AddGladia();
         if (portedProviders) builder.Services.AddCanopyWave().AddDaglo().AddVoyageAI();
         if (sluisZyphraZeroEntropy) builder.Services.AddSluis().AddZyphra().AddZeroEntropy();
@@ -200,7 +200,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (media || decisions) ids.Add("openrouter");
         if (decisions) ids.Add("fireworks");
         if (compatibleChat) ids.AddRange(["deepseek", "groq", "together", "cerebras"]);
-        if (liveProviders) ids.AddRange(["google", "xai", "assemblyai"]);
+        if (liveProviders) ids.AddRange(["google", "spacexsi", "assemblyai"]);
         if (gladia) ids.Add("gladia");
         if (portedProviders) ids.AddRange(["canopywave", "daglo", "voyageai"]);
         if (sluisZyphraZeroEntropy) ids.AddRange(["sluis", "zyphra", "zeroentropy"]);
