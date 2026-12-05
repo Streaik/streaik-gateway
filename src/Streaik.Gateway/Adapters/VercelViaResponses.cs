@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Streaik.Providers;
+using Streaik.Providers.OpenAI;
 using Streaik.Responses;
 using Streaik.Responses.Streaming;
 using Streaik.Tools;
@@ -30,6 +31,7 @@ internal static partial class VercelAdapter
         var clientSearch = call.ProviderId == "openai" && tools.Any(tool => tool.Type == "tool_search" && ToolField(tool, "execution") == "client");
         var input = new List<ResponseInputItem>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<ResponseContentPart>? nativeAttachments = null;
         var protectedContainers = GatewayContainerArtifacts.Enabled(call);
         string? containerToken = null, containerId = null;
         // CAMBAI translates the last user turn rather than sending conversation history to the translation API.
@@ -137,6 +139,8 @@ internal static partial class VercelAdapter
                             if (!protectedContainers || !file.ProviderReference.TryGetValue(call.ProviderId, out var reference))
                                 throw new ContractException("This file reference belongs to a different provider.", 422);
                             attachment = await GatewayContainerArtifacts.ReplayFileAsync(call, reference);
+                            // Artifacts reopened as model inputs are not new container uploads.
+                            (nativeAttachments ??= new(ReferenceEqualityComparer.Instance)).Add(attachment);
                         }
                         else if (ChatAttachments.IsLink(file.Url))
                             attachment = ChatAttachments.IsImage(file.MediaType) ? new InputImagePart { ImageUrl = file.Url }
@@ -208,6 +212,7 @@ internal static partial class VercelAdapter
             Reasoning = !nativeOptions && rawReasoning is { ValueKind: JsonValueKind.Object }
                 ? ReadNativeOption<Reasoning>(rawReasoning, ResponseJson.Default, "reasoning") : null
         };
+        if (nativeAttachments is not null) OpenAIProvider.KeepNativeAttachments(upstream, nativeAttachments);
         if (nativeOptions)
             upstream.AdditionalProperties = ApplyNativeOptions(call, request, upstream, ResponseJson.Default);
         if (request.Reasoning is { } effort && (rawReasoning is null || (rawReasoning is { ValueKind: JsonValueKind.Object } config

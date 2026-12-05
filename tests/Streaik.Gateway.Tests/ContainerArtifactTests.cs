@@ -87,6 +87,47 @@ public sealed class ContainerArtifactTests
         Assert.Equal("file-explicit", sent["tools"]![0]!["container"]!["file_ids"]![0]!.GetValue<string>());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Follow_up_stages_in_signed_container_or_rebuilds_from_inline_files_if_expired(bool expired)
+    {
+        const string fresh = "/v1/containers/cntr_fresh";
+        await using var host = await FixtureHost.StartAsync(request => request.Path switch
+        {
+            Container when expired => FixtureHost.Json("""{"status":"expired"}"""),
+            "/v1/containers" => FixtureHost.Json("""{"id":"cntr_fresh"}"""),
+            Container + "/files" or fresh + "/files" => FixtureHost.Json("""{"id":"cfile_template","path":"/mnt/data/template.dotx"}"""),
+            _ => Reply(request)
+        }, s => s.AddStreaikReferences().AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider()));
+        using var first = await host.PostAsync(Responses, Prompt().ToJsonString(), Key);
+        var result = JsonNode.Parse(await GatewayTests.Success(first))!;
+        var request = Prompt();
+        request["input"] = new JsonArray(result["output"]![0]!.DeepClone(), JsonNode.Parse("""
+            {"type":"message","role":"user","content":[{"type":"input_file","filename":"template.dotx",
+             "file_data":"data:application/vnd.openxmlformats-officedocument.wordprocessingml.template;base64,UEsDBA=="}]}
+            """));
+        var reference = result["metadata"]!["streaik"]!["containers"]![0]!["reference"]!.DeepClone();
+        request["tools"]![0]!["container"] = "cntr_other";
+        var before = host.Requests.Count;
+        using var unsigned = await host.PostAsync(Responses, request.ToJsonString(), Key);
+        Assert.Equal(HttpStatusCode.BadRequest, unsigned.StatusCode);
+        Assert.Equal(before, host.Requests.Count);
+
+        request["tools"]![0]!["container"] = JsonNode.Parse("""{"type":"auto"}""");
+        request["tools"]![0]!["streaik_container_ref"] = reference;
+        using var continued = await host.PostAsync(Responses, request.ToJsonString(), Key);
+        await GatewayTests.Success(continued);
+        var posted = host.Requests.Skip(before).Where(r => r.Method == "POST").ToArray();
+        Assert.Equal(expired ? ["/v1/containers", fresh + "/files", Responses] : [Container + "/files", Responses], posted.Select(r => r.Path));
+        var sent = posted[^1].Body!;
+        Assert.Equal(expired ? "cntr_fresh" : "cntr_demo", (string?)sent["tools"]![0]!["container"]);
+        Assert.Null(sent["tools"]![0]!["streaik_container_ref"]);
+        Assert.Contains("/mnt/data/template.dotx", sent["input"]!.ToJsonString());
+        Assert.DoesNotContain("input_file", sent["input"]!.ToJsonString());
+        Assert.Equal(!expired, sent["input"]!.AsArray().Any(item => (string?)item?["id"] == "ci_1"));
+    }
+
     [Fact]
     public async Task Vercel_replays_signed_code_and_round_trips_explicit_container_attachment()
     {

@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Streaik.Messages;
 using Streaik.Providers;
+using Streaik.Providers.Anthropic;
 using Streaik.Responses;
 using Streaik.Tools;
 using Streaik.Vercel.Models;
@@ -24,6 +25,11 @@ internal static partial class VercelAdapter
     {
         if (request.ResponseFormat is not null || request.Verbosity is not null || request.MaxToolCalls is not null)
             throw new ContractException("This Vercel option has no Messages translation.");
+        var anthropic = !viaChat && call.ProviderId == AnthropicProvider.Id;
+        var stageAttachments = anthropic && (request.ToolChoice is null or "auto" or "required" or AnthropicProvider.CodeExecutionName)
+            && request.Tools?.Any(tool => tool.Name == AnthropicProvider.CodeExecutionName) != true
+            && Option(request, call.ProviderId, "tools") is { ValueKind: JsonValueKind.Array } requestedTools
+            && requestedTools.EnumerateArray().Any(AnthropicProvider.IsCodeExecutionTool);
         var history = new MessagesHistory();
         var googleInteractions = viaChat && call.ProviderId == "google";
         var deferred = !viaChat && call.ProviderId == "anthropic" && request.Tools?.Any(tool => tool.Name == ClientToolSearch) == true
@@ -53,7 +59,7 @@ internal static partial class VercelAdapter
                         break;
                     case TextUIPart text: history.Text(message.Role.ToString(), text.Text); break;
                     case FileUIPart file when message.Role == Role.user:
-                        history.Add("user", ChatAttachments.ToMessages(file, viaChat, viaChat && call.ProviderId == "mistral")); break;
+                        history.Add("user", ChatAttachments.ToMessages(file, viaChat, viaChat && call.ProviderId == "mistral", stageAttachments)); break;
                     case FileUIPart when message.Role == Role.assistant: break;
                     case ReasoningUIPart reasoning when message.Role == Role.assistant:
                         if (googleInteractions)
@@ -105,7 +111,6 @@ internal static partial class VercelAdapter
                 }
             FlushResults();
         }
-        var anthropic = !viaChat && call.ProviderId == "anthropic";
         var maxTokens = request.MaxOutputTokens;
         JsonElement? options = null;
         if (anthropic)

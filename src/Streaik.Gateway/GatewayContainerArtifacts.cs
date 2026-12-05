@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Streaik.Providers;
+using Streaik.Providers.OpenAI;
 using Streaik.Responses;
 using Streaik.Responses.Output;
 using Streaik.Responses.Streaming;
@@ -54,11 +55,12 @@ internal static class GatewayContainerArtifacts
             return;
         }
 
-        // Only an explicitly supplied automatic container with reusable upstream Files API IDs
-        // can rebuild an expired container. Never replay the old code against that fresh container.
+        // An explicitly supplied automatic container can be rebuilt from original inline
+        // attachments or reusable Files API IDs. Never replay old code against the new container.
         if (!options.TryGetValue("container", out var fallback) || fallback.ValueKind != JsonValueKind.Object
-            || Text(fallback, "type") != "auto" || !fallback.TryGetProperty("file_ids", out var files) || files.ValueKind != JsonValueKind.Array
-            || files.GetArrayLength() == 0 || files.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String || !Valid(x.GetString(), "file-")))
+            || Text(fallback, "type") != "auto" || !(OpenAIProvider.HasInterpreterAttachments(request)
+                || fallback.TryGetProperty("file_ids", out var files) && files.ValueKind == JsonValueKind.Array
+                && files.GetArrayLength() > 0 && files.EnumerateArray().All(x => x.ValueKind == JsonValueKind.String && Valid(x.GetString(), "file-"))))
             throw new ContractException("The OpenAI container expired. Reattach original files or start a new turn without the expired reference.", 410);
         if (input is not null)
         {
