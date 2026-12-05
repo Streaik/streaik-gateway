@@ -2,6 +2,7 @@
   <PropertyGroup><TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
   <ItemGroup><ProjectReference Include="../../src/Streaik.Gateway/Streaik.Gateway.csproj" /></ItemGroup>
   <ItemGroup>
+    <Compile Include="../Shared/HeaderAuthProviders.cs" Link="HeaderAuthProviders.cs" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
     <PackageReference Include="Scalar.AspNetCore" Version="3.4.3" />
   </ItemGroup>

@@ -5,6 +5,7 @@
   <Folder Name="/samples/">
     <Project Path="samples/Streaik.Gateway.AzureAuth/Streaik.Gateway.AzureAuth.csproj" />
     <Project Path="samples/Streaik.Gateway.Sample/Streaik.Gateway.Sample.csproj" />
+    <Project Path="samples/Streaik.Gateway.Windows/Streaik.Gateway.Windows.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Streaik.Gateway.Tests/Streaik.Gateway.Tests.csproj" />

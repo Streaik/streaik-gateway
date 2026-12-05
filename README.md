@@ -105,10 +105,10 @@ curl "https://ai.streaik.net/v1/responses" \
 ## Run standalone on Windows
 
 Run the gateway standalone on your own Windows machine. Download the latest standalone Windows x64 build:
-[streaik-windows-x64.zip](https://github.com/Streaik/streaik-gateway/releases/download/latest/streaik-windows-x64.zip)
+[streaik-gateway-windows-x64.zip](https://github.com/Streaik/streaik-gateway/releases/download/latest/streaik-gateway-windows-x64.zip)
 
 Provider credentials are loaded from: `%LOCALAPPDATA%\streaik\headers.json`  
 Example: `{"X-OpenAI-Key":"sk-...","X-Anthropic-Key":"sk-ant-..."}`
 
-Start `streaik.Windows.exe` and use the same APIs locally at `http://localhost:5000`.
+Start `streaik.Gateway.Windows.exe` and use the same APIs locally at `http://localhost:5000`.
 
