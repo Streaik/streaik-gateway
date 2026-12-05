@@ -30,6 +30,7 @@ internal static partial class VercelAdapter
             && request.Tools?.Any(tool => tool.Name == AnthropicProvider.CodeExecutionName) != true
             && Option(request, call.ProviderId, "tools") is { ValueKind: JsonValueKind.Array } requestedTools
             && requestedTools.EnumerateArray().Any(AnthropicProvider.IsCodeExecutionTool);
+        var latestUser = stageAttachments ? request.Messages.LastOrDefault(message => message.Role == Role.user) : null;
         var history = new MessagesHistory();
         var googleInteractions = viaChat && call.ProviderId == "google";
         var deferred = !viaChat && call.ProviderId == "anthropic" && request.Tools?.Any(tool => tool.Name == ClientToolSearch) == true
@@ -59,7 +60,12 @@ internal static partial class VercelAdapter
                         break;
                     case TextUIPart text: history.Text(message.Role.ToString(), text.Text); break;
                     case FileUIPart file when message.Role == Role.user:
-                        history.Add("user", ChatAttachments.ToMessages(file, viaChat, viaChat && call.ProviderId == "mistral", stageAttachments)); break;
+                        var attachment = ChatAttachments.ToMessages(file, viaChat, viaChat && call.ProviderId == "mistral", stageAttachments);
+                        // Filter by the original chat turn before MessagesHistory coalesces adjacent user messages.
+                        if (stageAttachments && !ReferenceEquals(message, latestUser) && attachment.Source?.Type == "base64")
+                            attachment = new() { Type = "text", Text = EmbeddedAttachment.HistoryText(file.Filename) };
+                        history.Add("user", attachment);
+                        break;
                     case FileUIPart when message.Role == Role.assistant: break;
                     case ReasoningUIPart reasoning when message.Role == Role.assistant:
                         if (googleInteractions)

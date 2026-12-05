@@ -488,20 +488,23 @@ public sealed class HostedToolTests
     }
 
     [Theory]
-    [InlineData("/api/chat", true, false)]
-    [InlineData("/api/chat", true, true)]
-    [InlineData("/v1/responses", true, false)]
-    [InlineData("/v1/responses", true, true)]
-    [InlineData("/v1/responses", false, true)]
-    public async Task Anthropic_hosted_MCP_preserves_native_rounds_and_keeps_credentials_separate(string route, bool stream, bool mixed)
+    [InlineData("/api/chat", true, false, false)]
+    [InlineData("/api/chat", true, true, false)]
+    [InlineData("/api/chat", true, false, true)]
+    [InlineData("/v1/responses", true, false, false)]
+    [InlineData("/v1/responses", true, true, false)]
+    [InlineData("/v1/responses", false, true, false)]
+    public async Task Anthropic_hosted_MCP_preserves_native_rounds_and_keeps_credentials_separate(string route, bool stream, bool mixed, bool attach)
     {
         const string providerUrl = "https://provider.example.test/mcp";
         const string listingBeta = "mcp-client-2026-09-15";
+        const string filesBeta = "files-api-2025-04-14";
         const string artifact = "/v1/files/file_hosted";
         var chat = route == "/api/chat";
         var calls = 0;
         await using var host = await FixtureHost.StartAsync(upstream =>
         {
+            if (attach && upstream.Path == "/v1/files") return FixtureHost.Json("""{"id":"file_input"}""");
             if (chat && upstream.Path == artifact) return FixtureHost.Json("""{"filename":"early-round.csv","downloadable":true}""");
             if (chat && upstream.Path == artifact + "/content") return new(HttpStatusCode.OK) { Content = new StringContent("total\n42\n") };
             Assert.Equal("/v1/messages", upstream.Path);
@@ -532,6 +535,12 @@ public sealed class HostedToolTests
             else Assert.Null(body["mcp_servers"]);
 
             var messages = body["messages"]!.AsArray();
+            if (attach)
+            {
+                var upload = Assert.Single(messages[0]!["content"]!.AsArray(), block => (string?)block?["type"] == "container_upload")!;
+                Assert.Equal("file_input", (string?)upload["file_id"]);
+                Assert.Contains(filesBeta, upstream.Headers["anthropic-beta"].Split(','));
+            }
             if (messages.Count == 1)
             {
                 var blocks = new List<string>();
@@ -586,6 +595,13 @@ public sealed class HostedToolTests
         {
             request["providerMetadata"] = JsonNode.Parse("""{"anthropic":{"max_tokens":512}}""");
             request["reasoning"] = "medium";
+            if (attach)
+            {
+                request["providerMetadata"]!["anthropic"]!["tools"] = JsonNode.Parse("""[{"type":"code_execution_20260521","name":"code_execution"}]""");
+                request["messages"]![0]!["parts"]!.AsArray().Add(JsonNode.Parse("""
+                    {"type":"file","filename":"notes.txt","mediaType":"text/plain","url":"data:text/plain;base64,bm90ZXM="}
+                    """));
+            }
         }
         else
         {
@@ -613,6 +629,7 @@ public sealed class HostedToolTests
         }
         Assert.Equal(1, calls);
         Assert.Equal(2, host.Requests.Count(item => item.Path == "/v1/messages"));
+        if (attach) Assert.Single(host.Requests, item => item.Path == "/v1/files" && item.Method == "POST");
         if (chat)
         {
             Assert.Contains("download_file", wire);

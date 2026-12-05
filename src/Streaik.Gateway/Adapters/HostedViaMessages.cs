@@ -66,7 +66,8 @@ internal static partial class ProtocolAdapters
         MessagesContent? system, IEnumerable<JsonElement> tools, ResponseRequest round)
     {
         var request = HostedChatHistory(native, initial, system, round);
-        native.Messages = request.Messages;
+        // Share the already-coalesced messages on the first round so staged file IDs stay in the continuation history.
+        native.Messages = round.Input?.Items is { Count: > 0 } ? request.Messages : [.. initial];
         native.System = request.System;
         if (native.ToolChoice?.Type != "none")
         {

@@ -16,6 +16,10 @@ public sealed class ContainerArtifactTests
     private const string List = Container + "/files?limit=100&order=desc";
     private const string Cited = Container + "/files/cfile_demo/content";
     private const string Csv = "\uFEFFname,city\r\nZoë,Utrecht\r\n";
+    private const string PreviousAttachment = """
+        {"type":"message","role":"user","content":[{"type":"input_file","filename":"previous.dotx",
+         "file_data":"data:application/vnd.openxmlformats-officedocument.wordprocessingml.template;base64,UEsDBA=="}]}
+        """;
     private static readonly (string, string) Key = ("X-OpenAI-Key", "caller-key");
     private const string Generated = """
         {"id":"resp_1","object":"response","model":"test","status":"completed","created_at":1700000000,
@@ -47,6 +51,7 @@ public sealed class ContainerArtifactTests
         await using var fresh = await FixtureHost.StartAsync(Reply, Configure);
         var next = Prompt();
         next["input"] = output.DeepClone();
+        next["input"]!.AsArray().Insert(0, JsonNode.Parse(PreviousAttachment));
         next["input"]!.AsArray().Add(JsonNode.Parse("""{"type":"message","role":"user","content":"Continue"}"""));
         next["tools"]![0]!["streaik_container_ref"] = token;
         using var retired = await fresh.GetAsync("/api/files/openai/containers/retired", Key);
@@ -60,6 +65,9 @@ public sealed class ContainerArtifactTests
         Assert.Equal("cntr_demo", sent["tools"]![0]!["container"]!.GetValue<string>());
         Assert.Null(sent["tools"]![0]!["streaik_container_ref"]);
         Assert.DoesNotContain("download_file", sent.ToJsonString());
+        Assert.Contains("previous.dotx", sent["input"]!.ToJsonString());
+        Assert.DoesNotContain("input_file", sent["input"]!.ToJsonString());
+        Assert.Single(fresh.Requests, x => x.Method == "POST");
     }
 
     [Fact]
@@ -73,12 +81,13 @@ public sealed class ContainerArtifactTests
         using var first = await host.PostAsync(Responses, Prompt().ToJsonString(), Key);
         var result = JsonNode.Parse(await GatewayTests.Success(first))!;
         var request = Prompt();
-        request["input"] = new JsonArray(result["output"]![0]!.DeepClone(), JsonNode.Parse("""{"type":"message","role":"user","content":"next"}"""));
+        request["input"] = new JsonArray(JsonNode.Parse(PreviousAttachment), result["output"]![0]!.DeepClone(),
+            JsonNode.Parse("""{"type":"message","role":"user","content":"next"}"""));
         request["tools"]![0]!["streaik_container_ref"] = result["metadata"]!["streaik"]!["containers"]![0]!["reference"]!.DeepClone();
         expired = true;
         using var withoutFiles = await host.PostAsync(Responses, request.ToJsonString(), Key);
         Assert.Equal(HttpStatusCode.Gone, withoutFiles.StatusCode);
-        Assert.Single(host.Requests, x => x.Path == Responses);
+        Assert.Single(host.Requests, x => x.Method == "POST");
         request["tools"]![0]!["container"]!["file_ids"] = new JsonArray("file-explicit");
         using var withFiles = await host.PostAsync(Responses, request.ToJsonString(), Key);
         await GatewayTests.Success(withFiles);
@@ -103,7 +112,7 @@ public sealed class ContainerArtifactTests
         using var first = await host.PostAsync(Responses, Prompt().ToJsonString(), Key);
         var result = JsonNode.Parse(await GatewayTests.Success(first))!;
         var request = Prompt();
-        request["input"] = new JsonArray(result["output"]![0]!.DeepClone(), JsonNode.Parse("""
+        request["input"] = new JsonArray(JsonNode.Parse(PreviousAttachment), result["output"]![0]!.DeepClone(), JsonNode.Parse("""
             {"type":"message","role":"user","content":[{"type":"input_file","filename":"template.dotx",
              "file_data":"data:application/vnd.openxmlformats-officedocument.wordprocessingml.template;base64,UEsDBA=="}]}
             """));
@@ -120,10 +129,13 @@ public sealed class ContainerArtifactTests
         await GatewayTests.Success(continued);
         var posted = host.Requests.Skip(before).Where(r => r.Method == "POST").ToArray();
         Assert.Equal(expired ? ["/v1/containers", fresh + "/files", Responses] : [Container + "/files", Responses], posted.Select(r => r.Path));
+        Assert.Contains("template.dotx", posted[^2].RawBody);
+        Assert.DoesNotContain("previous.dotx", posted[^2].RawBody);
         var sent = posted[^1].Body!;
         Assert.Equal(expired ? "cntr_fresh" : "cntr_demo", (string?)sent["tools"]![0]!["container"]);
         Assert.Null(sent["tools"]![0]!["streaik_container_ref"]);
         Assert.Contains("/mnt/data/template.dotx", sent["input"]!.ToJsonString());
+        Assert.Contains("previous.dotx", sent["input"]!.ToJsonString());
         Assert.DoesNotContain("input_file", sent["input"]!.ToJsonString());
         Assert.Equal(!expired, sent["input"]!.AsArray().Any(item => (string?)item?["id"] == "ci_1"));
     }

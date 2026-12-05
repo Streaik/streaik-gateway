@@ -87,6 +87,65 @@ public sealed class CodeToolAttachmentTests
     }
 
     [Theory]
+    [InlineData("openai", false)]
+    [InlineData("openai", true)]
+    [InlineData("anthropic", false)]
+    [InlineData("anthropic", true)]
+    public async Task Chat_stages_only_files_from_the_latest_user_message(string provider, bool attach)
+    {
+        var openAI = provider == "openai";
+        await using var host = await FixtureHost.StartAsync(openAI ? OpenAIReply : AnthropicReply);
+        var request = GatewayTests.Request(Chat, $"{provider}/test", true);
+        SelectTools(request, Chat, provider, openAI ? OpenAITools : AnthropicTools);
+        AddChatFile(request, "previous.dotx", Dotx);
+
+        // Adjacent user messages can coalesce into a single Anthropic wire message.
+        request["messages"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"user_2","role":"user","parts":[{"type":"text","text":"Follow up"}]}
+            """));
+        if (attach) AddChatFile(request, "contract.dotx", Dotx);
+        using var response = await host.PostAsync(Chat, request.ToJsonString(), openAI ? [OpenAIKey] : AnthropicHeaders);
+        await GatewayTests.Success(response);
+
+        string[] expected = (openAI, attach) switch
+        {
+            (true, true) => [Containers, ContainerFiles, Responses],
+            (true, false) => [Responses],
+            (false, true) => [Files, Messages],
+            _ => [Messages]
+        };
+        Assert.Equal(expected, host.Requests.Select(r => r.Path));
+        if (attach) AssertMultipart(host.Requests.Single(r => r.Path == (openAI ? ContainerFiles : Files)), "contract.dotx", Dotx);
+        var sent = host.Requests.Last();
+        Assert.Contains("previous.dotx", sent.RawBody);
+        Assert.Contains("Follow up", sent.RawBody);
+        Assert.DoesNotContain(Data, sent.RawBody);
+        Assert.Equal(attach, sent.RawBody.Contains(openAI ? "/mnt/data/contract.dotx" : "file_contract", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Anthropic_text_follow_up_keeps_existing_file_references_and_the_Files_beta()
+    {
+        await using var host = await FixtureHost.StartAsync(AnthropicReply);
+        var request = GatewayTests.Request(Messages, "anthropic/test", false);
+        SelectTools(request, Messages, "anthropic", AnthropicTools);
+        var previous = MessageBlocks("previous.docx", Docx);
+        previous.Add(JsonNode.Parse("""{"type":"container_upload","file_id":"file_existing"}"""));
+        request["messages"]![0]!["content"] = previous;
+        request["messages"]!.AsArray().Add(JsonNode.Parse("""{"role":"assistant","content":"I have the file."}"""));
+        request["messages"]!.AsArray().Add(JsonNode.Parse("""{"role":"user","content":"Follow up"}"""));
+
+        using var response = await host.PostAsync(Messages, request.ToJsonString(), AnthropicHeaders);
+        await GatewayTests.Success(response);
+        var sent = Assert.Single(host.Requests);
+        Assert.Equal(Messages, sent.Path);
+        Assert.Contains(FilesBeta, sent.Headers["anthropic-beta"].Split(','));
+        Assert.Contains("file_existing", sent.RawBody);
+        Assert.Contains("previous.docx", sent.RawBody);
+        Assert.DoesNotContain(Data, sent.RawBody);
+    }
+
+    [Theory]
     [InlineData(Responses, "openai", null, null)]
     [InlineData(Responses, "openai", OpenAITools, "\"none\"")]
     [InlineData(Responses, "openai", OpenAITools, """{"type":"allowed_tools","mode":"auto","tools":[{"type":"web_search"}]}""")]
@@ -173,7 +232,7 @@ public sealed class CodeToolAttachmentTests
         else request["tools"] = JsonNode.Parse(tools);
     }
 
-    private static void AddChatFile(JsonObject request, string filename, string mime, string? url = null) => request["messages"]![0]!["parts"]!.AsArray().Add(
+    private static void AddChatFile(JsonObject request, string filename, string mime, string? url = null) => request["messages"]!.AsArray().Last()!["parts"]!.AsArray().Add(
         new JsonObject { ["type"] = "file", ["url"] = url ?? $"data:{mime};base64,{Data}", ["filename"] = filename, ["mediaType"] = mime });
 
     private static JsonArray ResponseInput(string filename, string mime, string data = Data) => new(new JsonObject

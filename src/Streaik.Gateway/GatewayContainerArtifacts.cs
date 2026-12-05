@@ -55,8 +55,8 @@ internal static class GatewayContainerArtifacts
             return;
         }
 
-        // An explicitly supplied automatic container can be rebuilt from original inline
-        // attachments or reusable Files API IDs. Never replay old code against the new container.
+        // An explicitly supplied automatic container can be rebuilt from attachments in the
+        // latest user message or reusable Files API IDs. Never replay old code against it.
         if (!options.TryGetValue("container", out var fallback) || fallback.ValueKind != JsonValueKind.Object
             || Text(fallback, "type") != "auto" || !(OpenAIProvider.HasInterpreterAttachments(request)
                 || fallback.TryGetProperty("file_ids", out var files) && files.ValueKind == JsonValueKind.Array

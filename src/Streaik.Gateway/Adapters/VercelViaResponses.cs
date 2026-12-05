@@ -37,6 +37,8 @@ internal static partial class VercelAdapter
         // CAMBAI translates the last user turn rather than sending conversation history to the translation API.
         var translation = call.ProviderId == "cambai";
         var messages = translation ? request.Messages.Where(message => message.Role == Role.user).TakeLast(1) : request.Messages;
+        var latestChatUser = call.ProviderId == OpenAIProvider.Id ? request.Messages.LastOrDefault(message => message.Role == Role.user) : null;
+        ResponseInputMessage? latestUser = null;
         var multiAgent = OpenAIMultiAgent(call, request);
         foreach (var message in messages)
         foreach (var step in multiAgent && message.Role == Role.assistant ? ResponseSteps(message.Parts) : new[] { message.Parts })
@@ -180,7 +182,12 @@ internal static partial class VercelAdapter
                     default: throw new ContractException($"Vercel part '{part.Type}' has no Responses translation.");
                 }
             }
-            if (userParts.Count > 0) input.Add(new ResponseInputMessage { Role = ResponseRole.User, Content = new ResponseMessageContent(userParts) });
+            if (userParts.Count > 0)
+            {
+                var user = new ResponseInputMessage { Role = ResponseRole.User, Content = new ResponseMessageContent(userParts) };
+                input.Add(user);
+                if (ReferenceEquals(message, latestChatUser)) latestUser = user;
+            }
             input.AddRange(results);
         }
 
@@ -212,6 +219,8 @@ internal static partial class VercelAdapter
             Reasoning = !nativeOptions && rawReasoning is { ValueKind: JsonValueKind.Object }
                 ? ReadNativeOption<Reasoning>(rawReasoning, ResponseJson.Default, "reasoning") : null
         };
+        // A latest user message with no translatable parts must not promote old attachments.
+        if (latestChatUser is not null) OpenAIProvider.SetLatestUserMessage(upstream, latestUser);
         if (nativeAttachments is not null) OpenAIProvider.KeepNativeAttachments(upstream, nativeAttachments);
         if (nativeOptions)
             upstream.AdditionalProperties = ApplyNativeOptions(call, request, upstream, ResponseJson.Default);
