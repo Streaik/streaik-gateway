@@ -5,6 +5,7 @@ using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Providers.DeepInfra;
+using Streaik.Providers.EvoLinkAI;
 using Streaik.Responses;
 using Streaik.Responses.Output;
 using Streaik.Responses.Streaming;
@@ -60,7 +61,8 @@ internal sealed class GatewayCall
             CatalogModelType = await aiGateway.ResolveModelTypeAsync(NativeModel, Ct);
             return;
         }
-        if (ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml")) return;
+        var evoLinkMedia = vercel && ProviderId == EvoLinkAIProvider.Id;
+        if (!evoLinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml")) return;
         if (string.IsNullOrWhiteSpace(Context.RequestServices.GetService<IProviderCredentials>()?.GetApiKey(ProviderId)))
             throw new ProviderCredentialException(ProviderId);
         await foreach (var model in Require<IModelListingProvider>().ListModelsAsync(Ct).WithCancellation(Ct))
@@ -70,12 +72,13 @@ internal sealed class GatewayCall
             return;
         }
         if (ProviderId == "deapi") throw new ContractException("Unknown DeAPI model.", 404);
+        if (evoLinkMedia) CatalogModelType = EvoLinkAIProvider.ModelType(NativeModel);
     }
 
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
     public bool PreferChatBridge => ProviderId == VerdaProvider.Id
         || ProviderId is "groq" or "nebius" or "mixedbread" or "tetrate" or "upstage" or "akashml" or "coralbricks" or "doubleword" or "clarifai" or "tensorblock" or "aichixia" or "edgespeak" or "cognitivessai" or "baseapi" or "agnesai" or "aether" or "anyrouter" or "ambient" or "mistral" or "wafer" or "darkbloom" or "aicredits" or "aionlabs" or "aibadgr" or "aisa" or "depaza" or "byteplus" or "apipass" or "edgee"
-            or "chainhub" or "aki" or "ai302" or "cheaperinference" or "antbase" or "hostyourai";
+            or "chainhub" or "aki" or "ai302" or "cheaperinference" or "antbase" or "hostyourai" or EvoLinkAIProvider.Id;
     public T? Get<T>() where T : class => Context.RequestServices.GetKeyedService<T>(ProviderId);
     public IChatCompletionsProvider? GetChatBridge() => Get<IChatBridgeProvider>()?.ChatBridge ?? Get<IChatCompletionsProvider>();
     public T Require<T>() where T : class => Get<T>() ?? throw new ContractException("Provider does not support this protocol.");

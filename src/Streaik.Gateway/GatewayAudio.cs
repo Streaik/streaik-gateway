@@ -64,7 +64,7 @@ public static partial class StreaikGateway
         var request = await ReadAsync<SpeechRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
         var options = SpeechOptions(call, request.ProviderOptions);
-        if (request.Language is { } language && (call.ProviderId == "deapi" || call.Get<IStreamingSpeechEventsProvider>() is not null
+        if (request.Language is { } language && (call.ProviderId is "deapi" or "evolinkai" || call.Get<IStreamingSpeechEventsProvider>() is not null
                 || call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true))
             (options ??= new())["language"] = JsonSerializer.SerializeToElement(language, Web);
         using var upstream = await SpeakAsync(call, new() { Model = call.NativeModel, Input = request.Text,
@@ -80,13 +80,15 @@ public static partial class StreaikGateway
             buffer.Write(chunk, 0, length);
         }
         var metadata = (upstream as SpeechProviderResponse)?.ProviderMetadata;
-        var format = call.ProviderId is "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or LOVOProvider.Id
+        var format = call.ProviderId is "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or LOVOProvider.Id
             ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
         if (call.ProviderId is "rime" or "neuphonic" or "gradium" or "casedev" && metadata?.TryGetValue(call.ProviderId, out var native) == true
             && native.ValueKind == JsonValueKind.Object && native.TryGetProperty("audioFormat", out var nativeFormat)
             && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         var warnings = new List<object>();
+        if (call.ProviderId == "evolinkai" && !string.IsNullOrWhiteSpace(request.Instructions))
+            warnings.Add(new { type = "unsupported", feature = "instructions" });
         if (call.ProviderId == "electronhub" && !string.IsNullOrWhiteSpace(request.Language))
             warnings.Add(new { type = "unsupported", feature = "language" });
         if (call.ProviderId == "azerion")

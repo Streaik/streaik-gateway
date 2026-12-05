@@ -9,6 +9,7 @@ using Streaik.Messages;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
 using Streaik.Providers.Blackbox;
+using Streaik.Providers.ByteIT;
 using Streaik.Providers.Copilot;
 using Streaik.Responses;
 using Streaik.Vercel.Models;
@@ -299,6 +300,12 @@ public static partial class StreaikGateway
         if (ManagedAgents.Matches(call)) { await ManagedAgents.RunVercelAsync(call, request); return; }
         await call.ResolveCatalogModelAsync(vercel: true);
         var tools = GatewayHostedTools.Extract(request);
+        if (call.Get<IChatCompletionsProvider>() is ByteITProvider byteIT)
+        {
+            if (tools.Any) throw new ContractException("ByteIT document jobs do not accept hosted tools.", 422);
+            await call.WriteVercelStreamAsync(byteIT.StreamVercelAsync(request, call.NativeModel, call.Ct));
+            return;
+        }
         if (call.ProviderId == BlackboxProvider.Id && BlackboxTasks.Matches(call.NativeModel)
             && call.Get<IChatCompletionsProvider>() is BlackboxProvider blackbox)
         {

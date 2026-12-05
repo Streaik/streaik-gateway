@@ -3,6 +3,9 @@ using Streaik.Gateway;
 using Streaik.Gateway.Sample;
 using Streaik.Providers;
 using Streaik.Providers.AIHubMix;
+using Streaik.Providers.BotVerse;
+using Streaik.Providers.ByteIT;
+using Streaik.Providers.EvoLinkAI;
 using Streaik.Providers.Blackbox;
 using Streaik.Providers.ElectronHub;
 using Streaik.Providers.HostYourAI;
@@ -117,6 +120,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddBrainiall().AddIONOS().AddNarakeet()
     .AddAiApiWorld().AddCaseDev().AddCometAPI()
     .AddDedalusLabs().AddAssisters().AddAIHubMix()
+    .AddBotVerse().AddByteIT().AddEvoLinkAI()
     .AddAllternit().AddAmnt().AddApertis()
     .AddAuriko().AddBeastLabAI().AddEdenAI()
     .AddEmberCloud().AddEuGPT().AddAIgateway()
