@@ -7,6 +7,7 @@ using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
+using Streaik.Providers.Mistral;
 using Streaik.Responses;
 
 namespace Streaik.Gateway;
@@ -31,6 +32,9 @@ internal static partial class GatewayPricing
     {
         var data = Catalog.GetOrAdd(variant is null ? provider : $"{provider}/{variant}", id => ProviderCatalog.ReadPricing(id) ?? new());
         var qualified = model.StartsWith(provider + "/", StringComparison.Ordinal) ? model : $"{provider}/{model}";
+        // The two Mistral IDs share a rate card; leave the requested model ID unchanged for routing.
+        if (provider == MistralProvider.Id && string.Equals(qualified, $"{MistralProvider.Id}/{MistralProvider.Medium35DottedAlias}", StringComparison.OrdinalIgnoreCase))
+            qualified = $"{MistralProvider.Id}/{MistralProvider.Medium35Model}";
         return (data[qualified] as JsonObject)?["pricing"] as JsonObject;
     }
 

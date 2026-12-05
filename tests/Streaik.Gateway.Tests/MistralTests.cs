@@ -28,6 +28,9 @@ public sealed class MistralTests
         using var chat = await host.PostAsync("/v1/chat/completions", """
             {"model":"mistral/mistral-small-latest","messages":[{"role":"developer","content":"Be concise"},{"role":"user","content":"hello"}],
              "seed":7,"max_completion_tokens":12,"stream_options":{"include_usage":true},
+             "reasoning_effort":"high","repetition_penalty":1.05,
+             "tools":[{"type":"function","function":{"name":"browser_lookup","parameters":{"type":"object"}}},
+                      {"type":"image_generation","tool_configuration":{"include":null}}],
              "response_format":{"type":"json_schema","json_schema":{"name":"test","schema":{"type":"object"}}}}
             """, Key, ("X-OpenAI-Key", "not-forwarded"));
         Assert.Equal("Bonjour", (string?)(await Json(chat))["choices"]![0]!["message"]!["content"]);
@@ -35,6 +38,14 @@ public sealed class MistralTests
         Assert.Equal("mistral-small-latest", (string?)nativeChat.Body!["model"]);
         Assert.Equal(7, (int?)nativeChat.Body["random_seed"]);
         Assert.Equal(12, (int?)nativeChat.Body["max_tokens"]);
+        Assert.Equal("high", (string?)nativeChat.Body["reasoning_effort"]);
+        Assert.Equal(1.05, (double?)nativeChat.Body["repetition_penalty"]);
+        var tools = nativeChat.Body["tools"]!.AsArray();
+        Assert.Equal("browser_lookup", (string?)tools[0]!["function"]!["name"]);
+        Assert.Equal("image_generation", (string?)tools[1]!["type"]);
+        var configuration = tools[1]!["tool_configuration"]!.AsObject();
+        Assert.True(configuration.ContainsKey("include"));
+        Assert.Null(configuration["include"]);
         Assert.Equal("system", (string?)nativeChat.Body["messages"]![0]!["role"]);
         Assert.Equal("object", (string?)nativeChat.Body["response_format"]!["json_schema"]!["schema_definition"]!["type"]);
         Assert.Null(nativeChat.Body["stream_options"]);
