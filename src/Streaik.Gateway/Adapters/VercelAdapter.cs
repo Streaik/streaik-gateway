@@ -153,7 +153,8 @@ internal static partial class VercelAdapter
                         round.ToolChoice = choice;
                     }
                     var native = ChatCompletionsBridge.Request(round, request.MaxOutputTokens, translatePresentation: mistralChat,
-                        documentUrls: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning);
+                        documentUrls: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
+                        preserveDocuments: ChatAttachments.PreserveDocuments(call));
                     if (request.Reasoning is { } effort) native.ReasoningEffort = new(effort);
                     if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web, hostedChat: true);
                     return await ProtocolAdapters.ReadHostedMessageUpdatesAsync(call,
@@ -272,7 +273,8 @@ internal static partial class VercelAdapter
             var translatePresentation = call.ProviderId is "cohere" or "mistral" or "brave";
             var googleInteractions = call.ProviderId == "google";
             var native = ChatCompletionsBridge.Request(MessagesRequestFrom(call, request, viaChat: true), request.MaxOutputTokens,
-                translatePresentation, documentUrls: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning);
+                translatePresentation, documentUrls: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
+                preserveDocuments: ChatAttachments.PreserveDocuments(call));
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
             if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);
             var updates = (googleBridge ?? chat).StreamChatAsync(native, call.Headers, call.Ct);

@@ -1,5 +1,8 @@
 using Streaik.Gateway;
 using Streaik.Providers;
+using Streaik.Providers.AIRouter;
+using Streaik.Providers.DocsRouter;
+using Streaik.Providers.ModelScope;
 using Streaik.Providers.AIHubMix;
 using Streaik.Providers.BotVerse;
 using Streaik.Providers.ByteIT;
@@ -114,6 +117,7 @@ internal static class HeaderAuthProviders
             .AddAiApiWorld().AddCaseDev().AddCometAPI()
             .AddDedalusLabs().AddAssisters().AddAIHubMix()
             .AddBotVerse().AddByteIT().AddEvoLinkAI()
+            .AddAIRouter().AddDocsRouter().AddModelScope()
             .AddAllternit().AddAmnt().AddApertis()
             .AddAuriko().AddBeastLabAI().AddEdenAI()
             .AddEmberCloud().AddEuGPT().AddAIgateway()

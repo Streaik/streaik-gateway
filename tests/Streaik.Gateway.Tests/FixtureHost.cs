@@ -7,6 +7,9 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Streaik.Providers;
+using Streaik.Providers.AIRouter;
+using Streaik.Providers.DocsRouter;
+using Streaik.Providers.ModelScope;
 using Streaik.Providers.AIHubMix;
 using Streaik.Providers.BotVerse;
 using Streaik.Providers.ByteIT;
@@ -94,7 +97,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool circuitNotionTwelveLabsAiml = false, bool cheapGrokEcoiaCheaperInference = false, bool aurikoBeastLabEden = false,
         bool baiduNagaAISambaNova = false, bool allternitAmntApertis = false, bool antbaseARKLabsApiAirforce = false,
         bool creeksideComputeEuqaiLOVO = false, IEnumerable<string>? additionalHttpClients = null, bool blackboxElectronHubHostYourAI = false,
-        bool botVerseByteITEvoLinkAI = false)
+        bool botVerseByteITEvoLinkAI = false, bool airouterDocsRouterModelScope = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -170,6 +173,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (aiApiWorldCaseDevCometApi) builder.Services.AddAiApiWorld().AddCaseDev().AddCometAPI();
         if (dedalusAssistersAIHubMix) builder.Services.AddDedalusLabs().AddAssisters().AddAIHubMix();
         if (botVerseByteITEvoLinkAI) builder.Services.AddBotVerse().AddByteIT().AddEvoLinkAI();
+        if (airouterDocsRouterModelScope) builder.Services.AddAIRouter().AddDocsRouter().AddModelScope();
         if (allternitAmntApertis) builder.Services.AddAllternit().AddAmnt().AddApertis();
         if (aurikoBeastLabEden) builder.Services.AddAuriko().AddBeastLabAI().AddEdenAI();
         if (emberCloudEuGPTAIgateway) builder.Services.AddEmberCloud().AddEuGPT().AddAIgateway();
@@ -190,6 +194,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (aiApiWorldCaseDevCometApi) ids.AddRange(["aiapiworld", "casedev", "casedev-storage", "cometapi"]);
         if (dedalusAssistersAIHubMix) ids.AddRange(["dedaluslabs", "assisters", "aihubmix", "aihubmix-assets"]);
         if (botVerseByteITEvoLinkAI) ids.AddRange(["botverse", "byteit", "byteit-documents", "evolinkai", "evolinkai-uploads", "evolinkai-assets"]);
+        if (airouterDocsRouterModelScope) ids.AddRange(["airouter", "docsrouter", "modelscope", "modelscope-assets"]);
         if (aurikoBeastLabEden) ids.AddRange(["auriko", "beastlabai", "edenai", "edenai-assets"]);
         if (emberCloudEuGPTAIgateway) ids.AddRange(["embercloud", "eugpt", "aigateway", "aigateway-assets"]);
         if (verdaVocalStackZebracat) ids.AddRange(["verda", "vocalstack", "zebracat", "zebracat-assets"]);

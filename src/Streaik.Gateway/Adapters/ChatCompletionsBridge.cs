@@ -13,7 +13,7 @@ internal static class ChatCompletionsBridge
     private const string ReasoningField = "streaik_chat_reasoning_field";
 
     public static ChatCompletionOptions Request(MessagesRequest request, int? maxTokens, bool translatePresentation = false,
-        bool documentUrls = false, bool googleInteractions = false, bool replayReasoning = false)
+        bool documentUrls = false, bool googleInteractions = false, bool replayReasoning = false, bool preserveDocuments = false)
     {
         if (request.CacheControl is not null || request.Container is not null || request.InferenceGeo is not null
             || request.Metadata is not null || request.ServiceTier is not null
@@ -77,6 +77,13 @@ internal static class ChatCompletionsBridge
                     case { Type: "image", Source: { Type: "base64", MediaType: { } media, Data: { } data, AdditionalProperties: null } }
                         when message.Role == "user" && ChatAttachments.IsImage(media):
                         FlushText(); parts.Add(new ChatMessageImagePart { ImageUrl = new() { Url = $"data:{media};base64,{data}" } }); break;
+                    case { Type: "document", Source: { Type: "base64", Data: { } data, AdditionalProperties: null } source }
+                        when preserveDocuments && message.Role == "user":
+                        FlushText(); parts.Add(new ChatMessageFilePart { File = new() { Filename = block.Title,
+                            FileData = source.MediaType is { } mime ? $"data:{mime};base64,{data}" : data } }); break;
+                    case { Type: "document", Source: { Type: "url", Url: { } url, AdditionalProperties: null } }
+                        when preserveDocuments && message.Role == "user" && ChatAttachments.IsLink(url):
+                        FlushText(); parts.Add(new ChatMessageFilePart { File = new() { Filename = block.Title, FileData = url } }); break;
                     case { Type: "document", Source: { Type: "base64", MediaType: "application/pdf", Data: { } pdf, AdditionalProperties: null } }
                         when message.Role == "user":
                         FlushText(); parts.Add(new ChatMessageFilePart { File = new() { Filename = block.Title ?? "attachment.pdf",

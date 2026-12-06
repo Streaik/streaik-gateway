@@ -1,10 +1,13 @@
 using Streaik.Messages;
+using Streaik.Providers.DocsRouter;
 using Streaik.Vercel.Models;
 
 namespace Streaik.Gateway;
 
 internal static class ChatAttachments
 {
+    public static bool PreserveDocuments(GatewayCall call) => call.ProviderId == DocsRouterProvider.Id && DocsRouterProvider.IsOcrModel(call.NativeModel);
+
     public static bool IsImage(string mediaType) => mediaType.StartsWith("image/", StringComparison.Ordinal);
 
     // Validate the input shape; never resolve or download an attached URL in the gateway.
@@ -22,18 +25,19 @@ internal static class ChatAttachments
 
     public static ContractException Unsupported() => new("This route does not support one of the attached file types. Use a compatible route or convert text files to text.", 422);
 
-    public static MessageContentBlock ToMessages(FileUIPart file, bool viaChat, bool documentUrls = false, bool containerUpload = false)
+    public static MessageContentBlock ToMessages(FileUIPart file, bool viaChat, bool documentUrls = false, bool containerUpload = false,
+        bool preserveDocuments = false)
     {
         if (file.ProviderReference is { Count: > 0 }) throw Unsupported();
         var image = IsImage(file.MediaType);
         var pdf = file.MediaType == "application/pdf";
         if (IsLink(file.Url))
-            return image || documentUrls || (pdf && !viaChat)
+            return image || documentUrls || preserveDocuments || (pdf && !viaChat)
                 ? new() { Type = image ? "image" : "document", Source = new() { Type = "url", Url = file.Url }, Title = image ? null : file.Filename }
                 : new() { Type = "text", Text = LinkText(file.Url) };
 
         var data = InlineData(file.Url, file.MediaType) ?? throw Unsupported();
-        if (image || pdf || containerUpload) return new() { Type = image ? "image" : "document", Title = !image || containerUpload ? file.Filename : null,
+        if (image || pdf || containerUpload || preserveDocuments) return new() { Type = image ? "image" : "document", Title = !image || containerUpload ? file.Filename : null,
             Source = new() { Type = "base64", MediaType = file.MediaType, Data = data } };
         if (file.MediaType != "text/plain" || viaChat) throw Unsupported();
         try

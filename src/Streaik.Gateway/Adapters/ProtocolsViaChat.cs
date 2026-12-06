@@ -13,7 +13,7 @@ internal static partial class ProtocolAdapters
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
-        var native = ChatCompletionsBridge.Request(request, request.MaxTokens);
+        var native = ChatCompletionsBridge.Request(request, request.MaxTokens, preserveDocuments: ChatAttachments.PreserveDocuments(call));
         native.AdditionalProperties = options;
         if (request.Stream == true)
             await call.WriteMessagesStreamAsync(ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), metadataProvider is not null, metadataProvider));
@@ -24,7 +24,9 @@ internal static partial class ProtocolAdapters
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
-        var native = ChatCompletionsBridge.Request(ToMessages(request), request.MaxOutputTokens);
+        var preserveDocuments = ChatAttachments.PreserveDocuments(call);
+        var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments), request.MaxOutputTokens,
+            preserveDocuments: preserveDocuments);
         if (call.ProviderId == "google" && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
             native.ToolChoice = "none";
         native.AdditionalProperties = options;

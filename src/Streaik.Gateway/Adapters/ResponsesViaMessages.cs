@@ -28,7 +28,8 @@ internal static partial class ProtocolAdapters
         }
     }
 
-    private static MessagesRequest ToMessages(ResponseRequest request, McpToolDefinition[]? mcp = null, bool listings = false, bool anthropic = false)
+    private static MessagesRequest ToMessages(ResponseRequest request, McpToolDefinition[]? mcp = null, bool listings = false, bool anthropic = false,
+        bool preserveDocuments = false)
     {
         if (request.Text is not null || request.Prompt is not null || request.Include?.Count > 0
             || request.ContextManagement?.Length > 0 || request.AdditionalProperties?.Keys.Any(key => !anthropic || key != "anthropic") == true || request.TopLogprobs is not null
@@ -38,6 +39,8 @@ internal static partial class ProtocolAdapters
         var history = new MessagesHistory();
         history.Text("system", request.Instructions);
         history.Text("user", request.Input?.Text);
+        var latestUser = preserveDocuments ? request.Input?.Items?.OfType<ResponseInputMessage>()
+            .LastOrDefault(message => message.Role.ToString().Equals("user", StringComparison.OrdinalIgnoreCase)) : null;
         var labels = (mcp ?? []).Select(server => server.ServerLabel).ToHashSet(StringComparer.Ordinal);
         foreach (var item in request.Input?.Items ?? [])
         {
@@ -50,6 +53,11 @@ internal static partial class ProtocolAdapters
                     {
                         if (part.AdditionalProperties?.Any(p => p.Key != "annotations" || p.Value.ValueKind != JsonValueKind.Array || p.Value.GetArrayLength() != 0) == true)
                             throw new ContractException("This Responses content has no Messages translation.");
+                        if (preserveDocuments && role == "user" && part is InputFilePart or InputImagePart)
+                        {
+                            if (ReferenceEquals(message, latestUser)) history.Add(role, OcrAttachment(part));
+                            continue;
+                        }
                         history.Text(role, part switch { InputTextPart text => text.Text, OutputTextPart text => text.Text,
                             _ => throw new ContractException("This Responses adapter supports only text messages.") });
                     }
@@ -105,6 +113,25 @@ internal static partial class ProtocolAdapters
         if (MessagesMcp.WireTools(native).Any() && request.ParallelToolCalls.HasValue)
             (native.ToolChoice ??= new MessageToolChoice()).DisableParallelToolUse = !request.ParallelToolCalls.Value;
         return native;
+    }
+
+    private static MessageContentBlock OcrAttachment(ResponseContentPart part)
+    {
+        var (value, filename) = part switch
+        {
+            InputFilePart { FileId: null, FileUrl: { } url, FileData: null } file when ChatAttachments.IsLink(url) => (url, file.Filename),
+            InputFilePart { FileId: null, FileData: { } data, FileUrl: null } file => (data, file.Filename),
+            InputImagePart { FileId: null, ImageUrl: { } image } => (image, null),
+            _ => throw ChatAttachments.Unsupported()
+        };
+        if (ChatAttachments.IsLink(value)) return new() { Type = "document", Title = filename, Source = new() { Type = "url", Url = value } };
+        if (value.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            var comma = value.IndexOf(',');
+            if (comma <= 12 || !value.AsSpan(0, comma).EndsWith(";base64", StringComparison.OrdinalIgnoreCase)) throw ChatAttachments.Unsupported();
+            return new() { Type = "document", Title = filename, Source = new() { Type = "base64", MediaType = value[5..(comma - 7)], Data = value[(comma + 1)..] } };
+        }
+        return new() { Type = "document", Title = filename, Source = new() { Type = "base64", Data = value } };
     }
 
     private static void ApplyAnthropicOptions(MessagesRequest native, JsonElement options, bool toolsAllowed)
