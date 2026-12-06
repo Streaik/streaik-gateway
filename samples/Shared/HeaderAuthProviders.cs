@@ -122,6 +122,7 @@ internal static class HeaderAuthProviders
             .AddCreeksideCompute().AddEuqai().AddLOVO()
             .AddBlackbox().AddElectronHub().AddHostYourAI()
             .AddBoundless().AddEUrouter().AddEmpirioLabsAI()
+            .AddLongCat().AddSubQ().AddTTSReader()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (configuration.GetValue<bool>("Providers:edgespeak:Enabled")) services.AddEdgeSpeak();
         if (configuration.GetValue<bool>("Providers:cheapgrok:Enabled")) services.AddCheapGrok();

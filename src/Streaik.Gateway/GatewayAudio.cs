@@ -66,7 +66,10 @@ public static partial class StreaikGateway
         var options = SpeechOptions(call, request.ProviderOptions);
         if (request.Language is { } language && (call.ProviderId is "deapi" or "evolinkai" || call.Get<IStreamingSpeechEventsProvider>() is not null
                 || call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true))
-            (options ??= new())["language"] = JsonSerializer.SerializeToElement(language, Web);
+        {
+            if (call.ProviderId == TTSReaderProvider.Id) NativeMediaOptions.Set(options ??= new(), "language", language);
+            else (options ??= new())["language"] = JsonSerializer.SerializeToElement(language, Web);
+        }
         using var upstream = await SpeakAsync(call, new() { Model = call.NativeModel, Input = request.Text,
             Voice = request.Voice, ResponseFormat = request.OutputFormat, Instructions = request.Instructions, Speed = request.Speed,
             AdditionalProperties = options });
@@ -89,6 +92,11 @@ public static partial class StreaikGateway
         var warnings = new List<object>();
         if (call.ProviderId == "evolinkai" && !string.IsNullOrWhiteSpace(request.Instructions))
             warnings.Add(new { type = "unsupported", feature = "instructions" });
+        if (call.ProviderId == TTSReaderProvider.Id)
+        {
+            format = AudioFormatName(type);
+            if (!string.IsNullOrWhiteSpace(request.Instructions)) warnings.Add(new { type = "unsupported", feature = "instructions" });
+        }
         if (call.ProviderId == "electronhub" && !string.IsNullOrWhiteSpace(request.Language))
             warnings.Add(new { type = "unsupported", feature = "language" });
         if (call.ProviderId == "azerion")
@@ -156,6 +164,7 @@ public static partial class StreaikGateway
             && native.TryGetProperty("audioFormat", out var nativeFormat) && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         if (call.ProviderId == "bytez") format = BytezSpeechFormat(type);
+        if (call.ProviderId == TTSReaderProvider.Id) format = AudioFormatName(type);
         while (await stream.ReadAsync(chunk, call.Ct) is > 0 and var length)
             await Part(new SpeechAudioPart { Audio = Convert.ToBase64String(chunk, 0, length), AudioFormat = new() { Type = format } });
         await Part(new SpeechFinishPart { ProviderMetadata = GatewayPricing.Speech(call, (upstream as SpeechProviderResponse)?.ProviderMetadata, text.Length) });
@@ -164,7 +173,7 @@ public static partial class StreaikGateway
     }
 
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
-        => call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" || call.Get<IStreamingSpeechProvider>() is not null
+        => call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" or TTSReaderProvider.Id || call.Get<IStreamingSpeechProvider>() is not null
             ? SelectedOptions(call, options, "model", "input", "response_format", "stream_format", "stream")
             : SelectedOptions(call, options, "model", "input", "voice", "response_format", "stream_format");
 
