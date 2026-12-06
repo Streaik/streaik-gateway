@@ -148,6 +148,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddBotVerse().AddByteIT().AddEvoLinkAI()
     .AddAIRouter().AddDocsRouter().AddModelScope()
     .AddAllternit().AddAmnt().AddApertis()
+    .AddConway().AddCoze().AddEliza()
     .AddAuriko().AddBeastLabAI().AddEdenAI()
     .AddEmberCloud().AddEuGPT().AddAIgateway()
     .AddVerda().AddVocalStack().AddZebracat()

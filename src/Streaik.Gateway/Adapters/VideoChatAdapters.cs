@@ -35,6 +35,7 @@ public static partial class StreaikGateway
             || call.ProviderId == "azerion" && AzerionProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "aihubmix" && AIHubMixProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "apiairforce" && ApiAirforceProvider.IsVideoModel(call.NativeModel)
+            || call.ProviderId == ElizaProvider.Id && call.NativeModel.Equals(ElizaProvider.DefaultVideoModel, StringComparison.OrdinalIgnoreCase)
             || call.ProviderId == ZebracatProvider.Id && ZebracatProvider.IsVideoModel(call.NativeModel)
             ? call.Get<IVideoProvider>() : null;
 

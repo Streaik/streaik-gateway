@@ -64,7 +64,7 @@ public static partial class StreaikGateway
         var request = await ReadAsync<SpeechRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
         var options = SpeechOptions(call, request.ProviderOptions);
-        if (request.Language is { } language && (call.ProviderId is "deapi" or "evolinkai" || call.Get<IStreamingSpeechEventsProvider>() is not null
+        if (request.Language is { } language && call.ProviderId != ElizaProvider.Id && (call.ProviderId is "deapi" or "evolinkai" || call.Get<IStreamingSpeechEventsProvider>() is not null
                 || call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true))
         {
             if (call.ProviderId == TTSReaderProvider.Id) NativeMediaOptions.Set(options ??= new(), "language", language);
@@ -90,6 +90,15 @@ public static partial class StreaikGateway
             && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         var warnings = new List<object>();
+        if (call.ProviderId == ElizaProvider.Id)
+        {
+            format = AudioFormatName(type);
+            if (!string.IsNullOrWhiteSpace(request.OutputFormat) && !string.Equals(request.OutputFormat, format, StringComparison.OrdinalIgnoreCase))
+                warnings.Add(new { type = "unsupported", feature = "outputFormat" });
+            if (!string.IsNullOrWhiteSpace(request.Instructions)) warnings.Add(new { type = "unsupported", feature = "instructions" });
+            if (request.Speed is not null) warnings.Add(new { type = "unsupported", feature = "speed" });
+            if (!string.IsNullOrWhiteSpace(request.Language)) warnings.Add(new { type = "unsupported", feature = "language" });
+        }
         if (call.ProviderId == "evolinkai" && !string.IsNullOrWhiteSpace(request.Instructions))
             warnings.Add(new { type = "unsupported", feature = "instructions" });
         if (call.ProviderId == TTSReaderProvider.Id)
@@ -159,7 +168,7 @@ public static partial class StreaikGateway
         await Part(new SpeechResponseMetadataPart { ModelId = call.Model, Timestamp = DateTime.UtcNow });
         await using var stream = await upstream.Content.ReadAsStreamAsync(call.Ct);
         var chunk = new byte[16384];
-        var format = call.ProviderId is "unrealspeech" or "bineric" or "cambai" or "addisai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or LOVOProvider.Id ? AudioFormatName(type) : request.OutputFormat?.Type ?? AudioFormatName(type);
+        var format = call.ProviderId is "unrealspeech" or "bineric" or "cambai" or "addisai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or LOVOProvider.Id or ElizaProvider.Id ? AudioFormatName(type) : request.OutputFormat?.Type ?? AudioFormatName(type);
         if (call.ProviderId == "casedev" && (upstream as SpeechProviderResponse)?.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
             && native.TryGetProperty("audioFormat", out var nativeFormat) && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
