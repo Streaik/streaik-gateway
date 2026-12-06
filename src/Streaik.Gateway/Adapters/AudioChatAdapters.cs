@@ -138,6 +138,17 @@ public static partial class StreaikGateway
         var route = call.Get<IChatAudioRoutingProvider>();
         var speech = call.CatalogModelType == "speech" || route?.IsSpeechModel(call.NativeModel) == true;
         var transcription = call.CatalogModelType == "transcription" || route?.IsTranscriptionModel(call.NativeModel) == true;
+        if (!transcription && call.ProviderId == InfercomProvider.Id && call.Get<IModelListingProvider>() is { } infercom
+            && request.Messages.LastOrDefault(message => message.Role == Role.user)?.Parts.OfType<FileUIPart>()
+                .Any(file => file.Url?.StartsWith("data:audio/", StringComparison.OrdinalIgnoreCase) == true) == true)
+        {
+            await foreach (var model in infercom.ListModelsAsync(call.Ct).WithCancellation(call.Ct))
+            {
+                if (model.Id != call.NativeModel) continue;
+                transcription = model.Type == "transcription";
+                break;
+            }
+        }
         var edgeSpeak = call.ProviderId == "edgespeak";
         if (edgeSpeak && call.Get<IModelListingProvider>() is { } listing)
         {

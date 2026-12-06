@@ -34,6 +34,7 @@ internal static partial class VercelAdapter
         // independently of which protocols the provider exposes on native ingress routes.
         var useChatCompletions = call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi" or "aihubmix"
             or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub" or "boundless" or "empiriolabsai"
+            || call.ProviderId == InfercomProvider.Id && !InfercomProvider.UsesResponsesForChat(call.NativeModel)
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
         var replayChatReasoning = call.ProviderId is "deepseek" or "together";

@@ -89,19 +89,6 @@ curl "https://ai.streaik.net/v1/responses" \
 }
 ```
 
-**Tool shapes**
-
-- **Responses:** match `type` and `name`; put options directly on the entry.
-- **API Chat / Messages / Chat Completions:** put options under the tool name in `inputSchema`, `input_schema`, or `function.parameters`, respectively.
-
-**MCP execution and approvals**
-
-- **Where it runs:** omit `execution` or use `client` for Gateway; use `server` for a compatible provider.
-- **Credentials:** put MCP credentials in the tool's `headers`, separate from the model key.
-- **Responses:** if required, approval comes before execution. Replay `mcp_approval_request` and `mcp_approval_response` in `input`; copy `response.metadata.streaik_mcp_approvals` to top-level `streaik_mcp_approvals`. Keep the same caller, credentials, model and tools. Submit once.
-- **API Chat:** Gateway-hosted calls run before review; denying doesn't undo them. Providers can ask before execution.
-- **Messages / Chat Completions:** use Responses if the call requires approval.
-
 ## Run standalone on Windows
 
 Run the gateway standalone on your own Windows machine. Download the latest standalone Windows x64 build:
