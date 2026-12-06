@@ -143,6 +143,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddBaidu().AddNagaAI().AddSambaNova()
     .AddAINative().AddCloudFerro().AddAppNZ()
     .AddEdgee().AddEAGM().AddBytez()
+    .AddBazaarLink().AddKugelAudio().AddUVoiceAI()
     .AddBrainiall().AddIONOS().AddNarakeet()
     .AddAiApiWorld().AddCaseDev().AddCometAPI()
     .AddDedalusLabs().AddAssisters().AddAIHubMix()

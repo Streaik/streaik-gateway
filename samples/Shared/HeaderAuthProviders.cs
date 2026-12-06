@@ -114,6 +114,7 @@ internal static class HeaderAuthProviders
             .AddBaidu().AddNagaAI().AddSambaNova()
             .AddAINative().AddCloudFerro().AddAppNZ()
             .AddEdgee().AddEAGM().AddBytez()
+            .AddBazaarLink().AddKugelAudio().AddUVoiceAI()
             .AddBrainiall().AddIONOS().AddNarakeet()
             .AddAiApiWorld().AddCaseDev().AddCometAPI()
             .AddDedalusLabs().AddAssisters().AddAIHubMix()

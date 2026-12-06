@@ -85,11 +85,21 @@ public static partial class StreaikGateway
         var metadata = (upstream as SpeechProviderResponse)?.ProviderMetadata;
         var format = call.ProviderId is "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or LOVOProvider.Id or EverypixelLabsProvider.Id
             ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
-        if (call.ProviderId is "rime" or "neuphonic" or "gradium" or "casedev" && metadata?.TryGetValue(call.ProviderId, out var native) == true
+        if (call.ProviderId is "rime" or "neuphonic" or "gradium" or "casedev" or KugelAudioProvider.Id or UVoiceAIProvider.Id
+            && metadata?.TryGetValue(call.ProviderId, out var native) == true
             && native.ValueKind == JsonValueKind.Object && native.TryGetProperty("audioFormat", out var nativeFormat)
             && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         var warnings = new List<object>();
+        if (call.ProviderId is KugelAudioProvider.Id or UVoiceAIProvider.Id && !string.IsNullOrWhiteSpace(request.Instructions))
+            warnings.Add(new { type = "unsupported", feature = "instructions" });
+        if (call.ProviderId == UVoiceAIProvider.Id)
+        {
+            if (!string.IsNullOrWhiteSpace(request.Voice) && !string.Equals(request.Voice.Trim(), UVoiceAIProvider.ModelVoice(call.NativeModel), StringComparison.OrdinalIgnoreCase))
+                warnings.Add(new { type = "ignored", feature = "voice", reason = "voice is derived from model id" });
+            if (!string.IsNullOrWhiteSpace(request.Language))
+                warnings.Add(new { type = "ignored", feature = "language", reason = "language is derived from selected voice model" });
+        }
         if (call.ProviderId == ElizaProvider.Id)
         {
             format = AudioFormatName(type);
@@ -169,7 +179,8 @@ public static partial class StreaikGateway
         await using var stream = await upstream.Content.ReadAsStreamAsync(call.Ct);
         var chunk = new byte[16384];
         var format = call.ProviderId is "unrealspeech" or "bineric" or "cambai" or "addisai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or LOVOProvider.Id or ElizaProvider.Id ? AudioFormatName(type) : request.OutputFormat?.Type ?? AudioFormatName(type);
-        if (call.ProviderId == "casedev" && (upstream as SpeechProviderResponse)?.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
+        if (call.ProviderId is "casedev" or KugelAudioProvider.Id or UVoiceAIProvider.Id
+            && (upstream as SpeechProviderResponse)?.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
             && native.TryGetProperty("audioFormat", out var nativeFormat) && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         if (call.ProviderId == "bytez") format = BytezSpeechFormat(type);
