@@ -134,8 +134,8 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
             if (access.AuthorizeMcp is not { } authorize) throw new UnauthorizedAccessException();
             await using var session = new McpToolSession([descriptor], ToolCaller.Direct, authorize, access.CreateMcpHandler);
             var binding = McpToolSession.EndpointBinding(descriptor.ServerUrl);
-            if (await GatewayHostedTools.WithHostedToolAuthAsync(() => session.ResumeApprovedAsync(
-                new(id, proposal.CallId, proposal.Server, binding, proposal.Name, ToolCaller.Direct, input), call.Ct))
+            if (await HostedToolFailure.RunAsync(() => session.ResumeApprovedAsync(
+                new(id, proposal.CallId, proposal.Server, binding, proposal.Name, ToolCaller.Direct, input), call.Ct), call.Ct)
                 is not McpCallOutcome.Completed done) throw new ContractException("The approved MCP call did not complete.", 502);
             output = done.Output;
             if (output.GetRawText().Length > 512 * 1024) throw new ContractException("The MCP result is too large.", 422);
@@ -147,7 +147,7 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
     private static Result Project(Call proposal, JsonElement input, bool approved, JsonElement output)
     {
         var arguments = input.GetRawText();
-        var text = ModelToolOutput.Text(output);
+        var text = HostedToolOutput.Text(output);
         if (proposal.Kind == "local")
             return new([new ResponseFunctionCallItem { Name = HostedToolTurn.McpFunctionName("", proposal.Server, proposal.Name),
                             CallId = proposal.CallId, Arguments = arguments },

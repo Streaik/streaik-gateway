@@ -33,8 +33,8 @@ internal static class UpstreamMcpReview
             var receipt = Issue(references, call, chat, server, name, descriptor.ServerUrl.AbsoluteUri, input, id);
             if (access.AuthorizeMcp is not { } authorize) throw new UnauthorizedAccessException();
             await using var session = new McpToolSession([descriptor], ToolCaller.Direct, authorize, access.CreateMcpHandler);
-            if (!(await session.DiscoverAsync(call.Ct)).Any(tool => tool.Name == name)) throw new UnauthorizedAccessException();
-            var output = ReviewOutput(await session.InvokeAsync(server, name, id, input, call.Ct));
+            if (!(await HostedToolFailure.RunAsync(() => session.DiscoverAsync(call.Ct), call.Ct)).Any(tool => tool.Name == name)) throw new UnauthorizedAccessException();
+            var output = ReviewOutput(await HostedToolFailure.RunAsync(() => session.InvokeAsync(server, name, id, input, call.Ct), call.Ct));
             return Parts(new(receipt, server, name, input.Clone(), output));
         }
         catch (UnauthorizedAccessException) { throw new ContractException("The gateway did not authorize this MCP call.", 403); }
@@ -99,12 +99,12 @@ internal static class UpstreamMcpReview
                 var descriptor = (hosted ?? []).OfType<McpToolDefinition>().Where(tool => tool.ServerLabel == receipt.Server).ToArray();
                 if (descriptor is not [var server] || HostedBinding(server) != receipt.Binding) throw Invalid();
                 return [new ResponseFunctionCallItem { CallId = receipt.CallId, Name = function, Arguments = input.GetRawText() },
-                    new ResponseFunctionCallOutputItem { CallId = receipt.CallId, Output = output is { } client ? ModelToolOutput.Text(client) : denied }];
+                    new ResponseFunctionCallOutputItem { CallId = receipt.CallId, Output = output is { } client ? HostedToolOutput.Text(client) : denied }];
             }
             if (Descriptor(tools, receipt.Server, receipt.Name).ServerUrl.AbsoluteUri != receipt.Binding) throw Invalid();
             return [new ResponseMcpCallItem { Id = $"mcp_{receipt.CallId}", ServerLabel = receipt.Server, Name = receipt.Name,
                 Arguments = input.GetRawText(), Status = approved ? "completed" : "failed",
-                Output = output is { } result ? JsonSerializer.SerializeToElement(ModelToolOutput.Text(result)) : null,
+                Output = output is { } result ? JsonSerializer.SerializeToElement(HostedToolOutput.Text(result)) : null,
                 Error = approved ? null : JsonSerializer.SerializeToElement(denied) }];
         }
         catch (Exception error) when (error is UnauthorizedAccessException or ContractException) { throw Invalid(); }

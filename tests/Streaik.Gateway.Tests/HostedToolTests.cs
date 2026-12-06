@@ -925,18 +925,37 @@ public sealed class HostedToolTests
         else Assert.DoesNotContain("tool-input-available", wire);
     }
 
+    private const string HostedMediaResult = """
+        {"content":[{"type":"text","text":"Found"},{"type":"image","mimeType":"image/png","data":"c3RyZWFr"},
+          {"type":"resource_link","uri":"https://example.test/video.mp4","name":"Video","mimeType":"video/mp4"}],"structuredContent":{"count":1}}
+        """;
+
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public async Task Hosted_activity_reaches_the_client_before_the_tool_returns(bool relay, bool fail)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    public async Task Hosted_activity_reaches_the_client_before_the_tool_returns(bool relay, bool fail, bool toolError)
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var host = await FixtureHost.StartAsync(request =>
         {
-            if (request.Body!["input"]!.AsArray().Any(item => (string?)item?["type"] == "function_call_output"))
+            if (request.Body!["input"]!.AsArray().FirstOrDefault(item => (string?)item?["type"] == "function_call_output") is { } output)
+            {
+                var inference = (string?)output["output"];
+                if (toolError) Assert.Contains("The inventory item is out of stock.", inference);
+                else
+                {
+                    Assert.Contains("Image returned by tool; payload omitted.", inference);
+                    Assert.Contains("https://example.test/video.mp4", inference);
+                    Assert.Contains("\"count\":1", inference);
+                    Assert.DoesNotContain("c3RyZWFr", inference);
+                }
                 return FixtureHost.Reply(request);
+            }
             var name = (string?)Assert.Single(request.Body["tools"]!.AsArray())!["name"];
             var result = Result(new { type = "function_call", call_id = "call_live", name, arguments = "{\"sku\":\"A-1\"}" });
             return FixtureHost.Sse($$"""{"type":"response.completed","sequence_number":0,"response":{{result}}}""");
@@ -949,7 +968,7 @@ public sealed class HostedToolTests
                 {
                     await release.Task.WaitAsync(ct);
                     if (fail) throw new HttpRequestException("Private downstream failure details");
-                })));
+                }, toolResult: toolError ? """{"isError":true,"content":[{"type":"text","text":"The inventory item is out of stock."}]}""" : HostedMediaResult)));
         });
         const string body = """
             {"model":"openai/test","id":"live","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"hello"}]}],
@@ -989,19 +1008,23 @@ public sealed class HostedToolTests
             release.SetResult();
             var rest = await reader.ReadToEndAsync(timeout.Token);
             Assert.DoesNotContain("tool-approval-request", rest);
-            if (fail)
+            if (fail || toolError)
             {
-                var output = GatewayTests.Part(rest, "tool-output-error");
-                Assert.Equal("call_live", (string?)output["toolCallId"]);
-                Assert.True((bool?)output["providerExecuted"]);
+                var output = relay ? GatewayTests.Part(rest, HostedToolActivity.ResponsesEvent)["activity"]! : GatewayTests.Part(rest, "tool-output-error");
+                Assert.Equal("call_live", (string?)output[relay ? "callId" : "toolCallId"]);
+                if (!relay) Assert.True((bool?)output["providerExecuted"]);
+                var diagnostic = toolError ? "The inventory item is out of stock." : "Could not communicate with the hosted tool service.";
+                Assert.Contains(diagnostic, (string?)output[relay ? "error" : "errorText"]);
                 Assert.DoesNotContain("Private downstream failure details", rest);
-                Assert.Contains("[DONE]", rest);
-                Assert.Single(host.Requests);
+                if (fail) Assert.Contains(diagnostic, GatewayTests.Part(rest, "error").ToJsonString());
+                if (!relay) Assert.Contains("[DONE]", rest);
+                Assert.Equal(fail ? 1 : 2, host.Requests.Count);
             }
             else
             {
                 Assert.Contains(relay ? HostedToolActivity.ResponsesEvent : "tool-output-available", rest);
                 Assert.Contains("Found", rest);
+                Assert.Contains("c3RyZWFr", rest);
                 Assert.Equal(2, host.Requests.Count);
             }
         }
@@ -1055,7 +1078,7 @@ public sealed class HostedToolTests
             services.AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(keys);
             services.AddSingleton(new HostedToolAccess((label, endpoint, _, _) => ValueTask.FromResult(
                 label == "inventory" && endpoint == Endpoint ? new McpEndpointAccess { ToolNames = new HashSet<string> { "lookup" } } : null),
-                CreateMcpHandler: _ => new McpFixture(() => invoked++)));
+                CreateMcpHandler: _ => new McpFixture(() => invoked++, toolResult: HostedMediaResult)));
         }
         await using var host = await FixtureHost.StartAsync(request =>
         {
@@ -1074,6 +1097,8 @@ public sealed class HostedToolTests
             Assert.Equal("call_fixture", (string?)call["call_id"]);
             Assert.Equal("call_fixture", (string?)output["call_id"]);
             Assert.Equal(approve, ((string?)output["output"])!.Contains("Found", StringComparison.Ordinal));
+            Assert.DoesNotContain("c3RyZWFr", (string?)output["output"]);
+            if (approve) Assert.Contains("payload omitted", (string?)output["output"]);
             return FixtureHost.Reply(request);
         }, Configure);
 
@@ -1105,6 +1130,7 @@ public sealed class HostedToolTests
         var completed = resumedResponse["output"]!.AsArray().Single(item => (string?)item?["type"] == "mcp_call")!;
         Assert.Equal((string?)pending["id"], (string?)completed["approval_request_id"]);
         Assert.Equal(approve ? "completed" : "failed", (string?)completed["status"]);
+        if (approve) Assert.Contains("c3RyZWFr", (string?)completed["output"]);
         Assert.Equal(approve ? 1 : 0, invoked);
 
         completed.AsObject().Remove("approval_request_id");
@@ -1231,9 +1257,11 @@ public sealed class HostedToolTests
         {
             var modelOutput = (string)forwarded["output"]!;
             Assert.Contains("Found", modelOutput);
-            Assert.Contains(onlyBytes, modelOutput);
+            Assert.Contains("payload omitted", modelOutput);
+            Assert.DoesNotContain(onlyBytes, modelOutput);
             Assert.DoesNotContain(pairedBytes, modelOutput);
             Assert.Contains(pairedBytes, completed);
+            Assert.Contains(onlyBytes, completed);
         }
         else Assert.Equal("The user declined to run the MCP tool.", (string?)forwarded["output"]);
         Assert.DoesNotContain("client-selected result", input.ToJsonString());
@@ -1249,6 +1277,7 @@ public sealed class HostedToolTests
         await GatewayTests.Success(next);
         Assert.Contains(host.Requests.Last().Body!["input"]!.AsArray(), item => (string?)item?["type"] == "function_call_output");
         Assert.DoesNotContain(pairedBytes, host.Requests.Last().Body!.ToJsonString());
+        Assert.DoesNotContain(onlyBytes, host.Requests.Last().Body!.ToJsonString());
         Assert.Equal(approve ? 1 : 0, invoked);
     }
 

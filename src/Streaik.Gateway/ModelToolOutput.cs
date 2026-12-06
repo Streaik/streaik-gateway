@@ -5,19 +5,6 @@ namespace Streaik.Gateway;
 
 internal static class ModelToolOutput
 {
-    // Native Responses wraps completed MCP results in a JSON string on the wire.
-    public static string Serialized(string value)
-    {
-        if (!value.AsSpan().TrimStart().StartsWith("{", StringComparison.Ordinal)) return value;
-        try
-        {
-            using var document = JsonDocument.Parse(value);
-            var projected = Text(document.RootElement);
-            return projected == document.RootElement.GetRawText() ? value : projected;
-        }
-        catch (JsonException) { return value; }
-    }
-
     public static string Text(JsonElement value)
     {
         if (value.ValueKind == JsonValueKind.String) return value.GetString()!;

@@ -198,8 +198,8 @@ internal static partial class GatewayHostedTools
             .OfType<string>().ToHashSet(StringComparer.Ordinal);
         try
         {
-            await using var turn = await WithHostedToolAuthAsync(() => HostedToolTurn.CreateAsync(definitions, ToolCaller.Direct, access, call.Ct,
-                defaultSearchModel: call.Model, resolveSearchModel: (model, ct) => GatewayHostedSearch.ResolveAsync(call, model, ct)));
+            await using var turn = await HostedToolFailure.RunAsync(() => HostedToolTurn.CreateAsync(definitions, ToolCaller.Direct, access, call.Ct,
+                defaultSearchModel: call.Model, resolveSearchModel: (model, ct) => GatewayHostedSearch.ResolveAsync(call, model, ct)), call.Ct);
             void CheckHostedName(string name)
             {
                 if (clientNames.Contains(name)) throw new ContractException($"Client function '{name}' conflicts with a hosted function.");
@@ -222,13 +222,13 @@ internal static partial class GatewayHostedTools
                 {
                     using var input = JsonDocument.Parse(arguments);
                     // The proof authenticates the exact call. The new turn still checks current access, including deferred tools.
-                    var executed = await WithHostedToolAuthAsync(() => turn.ResumeApprovedAsync(new(item.Id!, proof.CallId!, proof.Server, proof.EndpointBinding!,
-                        proof.Name, ToolCaller.Direct, input.RootElement), call.Ct));
+                    var executed = await turn.ResumeApprovedAsync(new(item.Id!, proof.CallId!, proof.Server, proof.EndpointBinding!,
+                        proof.Name, ToolCaller.Direct, input.RootElement), call.Ct);
                     if (executed is not McpCallOutcome.Completed execution) throw new ContractException("The approved MCP call did not complete.", 502);
                     output = execution.Output;
                 }
                 history.Add(new ResponseFunctionCallItem { CallId = proof.CallId!, Name = name, Arguments = arguments });
-                history.Add(Output(proof.CallId!, output is { } value ? ModelToolOutput.Text(value) : denied));
+                history.Add(Output(proof.CallId!, output is { } value ? HostedToolOutput.Text(value) : denied));
                 completed.Add(nativeApprovals!.Complete(new ResponseMcpCallItem { ServerLabel = proof.Server, Name = proof.Name,
                     ApprovalRequestId = item.Id, Arguments = arguments, Status = decision.Approve ? "completed" : "failed",
                     Output = output is { } resultValue ? JsonSerializer.SerializeToElement(resultValue.GetRawText()) : null,
@@ -269,7 +269,7 @@ internal static partial class GatewayHostedTools
                 McpCallOutcome outcome;
                 try
                 {
-                    outcome = await WithHostedToolAuthAsync(() => observe is null
+                    outcome = await (observe is null
                         ? turn.InvokeAsync(function.Name, function.CallId, input.RootElement, call.Ct)
                         : turn.InvokeAsync(function.Name, function.CallId, input.RootElement, observe, call.Ct));
                 }
@@ -294,7 +294,7 @@ internal static partial class GatewayHostedTools
                 }
                 if (outcome is McpCallOutcome.Completed done)
                 {
-                    history.Add(Output(function.CallId, ModelToolOutput.Text(done.Output)));
+                    history.Add(Output(function.CallId, HostedToolOutput.Text(done.Output)));
                     // This request's required tool choice has been satisfied by the hidden invocation.
                     if (nativeProtocol && request.ToolChoice is "required") request.ToolChoice = "auto";
                     continue;
@@ -323,16 +323,6 @@ internal static partial class GatewayHostedTools
         }
         catch (UnauthorizedAccessException) { throw new ContractException("The host did not authorize this hosted tool operation.", 403); }
         catch (InvalidDataException) { throw new ContractException("Invalid hosted tool data.", 422); }
-    }
-
-    // Keep downstream tool authentication errors distinct from inference-provider authentication errors.
-    internal static async Task<T> WithHostedToolAuthAsync<T>(Func<Task<T>> operation)
-    {
-        try { return await operation(); }
-        catch (HttpRequestException error) when (error.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
-        {
-            throw new ContractException("A hosted tool service rejected the request. For MCP, check the server's credentials in Model Context.", 403);
-        }
     }
 
     private static Round WithMcpItems(Round round, IReadOnlyList<ResponseInputItem> added)

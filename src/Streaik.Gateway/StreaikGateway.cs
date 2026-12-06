@@ -379,7 +379,7 @@ public static partial class StreaikGateway
         try { await run(context); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception error) when (error is HttpRequestException or JsonException or IOException or OperationCanceledException
-            or ContractException or ProviderCredentialException or ProviderRequestException or System.Net.WebSockets.WebSocketException)
+            or ContractException or ProviderCredentialException or ProviderRequestException or Streaik.Tools.HostedToolFailure or System.Net.WebSockets.WebSocketException)
         {
             if (ct.IsCancellationRequested) return;
             var diagnostic = error switch
@@ -387,7 +387,7 @@ public static partial class StreaikGateway
                 UpstreamHttpException upstream => GatewayCall.SafeProviderMessage(context, upstream.Diagnostic),
                 UpstreamStreamException upstream => GatewayCall.SafeProviderMessage(context, upstream.Diagnostic),
                 ProviderRequestException => GatewayCall.SafeProviderMessage(context, error.Message),
-                ContractException or ProviderCredentialException => error.Message,
+                ContractException or ProviderCredentialException or Streaik.Tools.HostedToolFailure => error.Message,
                 _ => null
             };
             if (context.Response.HasStarted)
@@ -399,6 +399,7 @@ public static partial class StreaikGateway
             var (status, fallback) = error switch
             {
                 ContractException contract => (contract.Status, contract.Message),
+                Streaik.Tools.HostedToolFailure failure => (failure.Status, failure.Message),
                 ProviderCredentialException => (401, error.Message),
                 ProviderRequestException provider => (provider.Status, "The upstream provider rejected the request."),
                 HttpRequestException http when (int?)http.StatusCode >= 400 =>
