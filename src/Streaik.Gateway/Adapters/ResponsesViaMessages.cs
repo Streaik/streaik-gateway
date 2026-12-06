@@ -15,16 +15,25 @@ internal static partial class ProtocolAdapters
     {
         StreaikGateway.ValidateAnthropicMessageInputs(call, request.MaxOutputTokens);
         var anthropic = call.ProviderId == "anthropic";
+        var proxy = call.ProviderId == CondenseChatProvider.Id;
+        var options = proxy ? TakeScopedOptions(request.AdditionalProperties, call.ProviderId) : null;
         var native = ToMessages(request, mcp, MessagesMcp.CanReplayListings(call.Headers), anthropic);
+        if (options is not null) native.AdditionalProperties = options;
         var headers = mcp is { Length: > 0 } ? MessagesMcp.Add(mcp, native, call.Headers) : call.Headers;
         if (mcp is { Length: > 0 } && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
             native.ToolChoice = new() { Type = "none" };
         if (request.Stream == true)
-            await call.WriteResponsesStreamAsync(ResponseUpdates(provider.StreamMessageAsync(native, headers, call.Ct), nativeMcp: mcp is { Length: > 0 }, anthropic: anthropic));
+        {
+            var stream = provider.StreamMessageAsync(native, headers, call.Ct);
+            await call.WriteResponsesStreamAsync(ResponseUpdates(proxy ? PreserveProxyMessageExtensions(stream, call.Ct) : stream,
+                metadataProvider: proxy ? call.ProviderId : null, nativeMcp: mcp is { Length: > 0 }, anthropic: anthropic));
+        }
         else
         {
             var result = await provider.CreateMessageAsync(native, headers, call.Ct);
-            await call.WriteAsync(MessagesRoundResult(call, result, mcp is { Length: > 0 }, anthropic: anthropic));
+            var response = MessagesRoundResult(call, result, mcp is { Length: > 0 }, anthropic: anthropic);
+            if (proxy) AttachProviderMetadata(response, new() { [call.ProviderId] = ProxyMessageExtensions(result) }, call.ProviderId);
+            await call.WriteAsync(response);
         }
     }
 

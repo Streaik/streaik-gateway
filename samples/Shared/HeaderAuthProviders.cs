@@ -123,6 +123,7 @@ internal static class HeaderAuthProviders
             .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
             .AddAllternit().AddAmnt().AddApertis()
             .AddConway().AddCoze().AddEliza()
+            .AddAgDev().AddBlockRun()
             .AddAuriko().AddBeastLabAI().AddEdenAI()
             .AddEmberCloud().AddEuGPT().AddAIgateway()
             .AddVerda().AddVocalStack().AddZebracat()
@@ -133,6 +134,8 @@ internal static class HeaderAuthProviders
             .AddLongCat().AddSubQ().AddTTSReader()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (configuration.GetValue<bool>("Providers:edgespeak:Enabled")) services.AddEdgeSpeak();
+        // CondenseChat receives the selected upstream provider credential as well as its own.
+        if (configuration.GetValue<bool>("Providers:condensechat:Enabled")) services.AddCondenseChat();
         if (configuration.GetValue<bool>("Providers:cheapgrok:Enabled")) services.AddCheapGrok();
         if (configuration.GetValue<bool>("Providers:ecoia:Enabled")) services.AddEcoia();
         if (configuration.GetValue<bool>("Providers:cheaperinference:Enabled")) services.AddCheaperInference();

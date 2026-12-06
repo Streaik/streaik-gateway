@@ -10,9 +10,9 @@ internal static partial class ProtocolAdapters
 {
     public static async Task MessagesViaResponsesAsync(GatewayCall call, MessagesRequest request, IResponsesProvider provider)
     {
-        var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or EuGPTProvider.Id or SubQProvider.Id ? call.ProviderId : null;
-        var nativeOptions = providerId is not null && request.AdditionalProperties?.Remove(providerId, out var options) == true
-            ? new Dictionary<string, JsonElement> { [providerId] = options } : null;
+        var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or EuGPTProvider.Id or SubQProvider.Id
+            or CondenseChatProvider.Id or AgDevProvider.Id ? call.ProviderId : null;
+        var nativeOptions = providerId is not null ? TakeScopedOptions(request.AdditionalProperties, providerId) : null;
         var native = ToResponses(request, agent: HostedAgentResponse(providerId));
         native.AdditionalProperties = nativeOptions;
         if (request.Stream == true)
@@ -26,7 +26,10 @@ internal static partial class ProtocolAdapters
         }
     }
 
-    internal static bool HostedAgentResponse(string? provider) => provider is "allternit" or "amnt";
+    private static Dictionary<string, JsonElement>? TakeScopedOptions(Dictionary<string, JsonElement>? properties, string provider)
+        => properties?.Remove(provider, out var options) == true ? new() { [provider] = options } : null;
+
+    internal static bool HostedAgentResponse(string? provider) => provider is "allternit" or "amnt" or AgDevProvider.Id;
 
     private static ResponseRequest ToResponses(MessagesRequest request, bool agent = false)
     {

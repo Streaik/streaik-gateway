@@ -152,6 +152,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
     .AddAllternit().AddAmnt().AddApertis()
     .AddConway().AddCoze().AddEliza()
+    .AddAgDev().AddBlockRun()
     .AddAuriko().AddBeastLabAI().AddEdenAI()
     .AddEmberCloud().AddEuGPT().AddAIgateway()
     .AddVerda().AddVocalStack().AddZebracat()
@@ -162,6 +163,8 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddLongCat().AddSubQ().AddTTSReader()
     .AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
+// CondenseChat receives the selected upstream provider credential as well as its own.
+if (builder.Configuration.GetValue<bool>("Providers:condensechat:Enabled")) builder.Services.AddCondenseChat();
 if (builder.Configuration.GetValue<bool>("Providers:cheapgrok:Enabled")) builder.Services.AddCheapGrok();
 if (builder.Configuration.GetValue<bool>("Providers:ecoia:Enabled")) builder.Services.AddEcoia();
 if (builder.Configuration.GetValue<bool>("Providers:cheaperinference:Enabled")) builder.Services.AddCheaperInference();

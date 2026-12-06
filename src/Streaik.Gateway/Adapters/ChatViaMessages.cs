@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Runtime.CompilerServices;
 using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Providers;
@@ -17,10 +18,44 @@ internal static partial class ProtocolAdapters
     public static async Task ChatViaMessagesAsync(GatewayCall call, ChatCompletionOptions request, IMessagesProvider provider)
     {
         StreaikGateway.ValidateAnthropicMessageInputs(call, request.MaxCompletionTokens ?? request.MaxTokens);
+        var proxy = call.ProviderId == CondenseChatProvider.Id;
+        var options = proxy ? TakeScopedOptions(request.AdditionalProperties, call.ProviderId) : null;
         var native = ToMessages(request);
+        if (options is not null) native.AdditionalProperties = options;
         if (request.Stream == true)
-            await call.WriteChatStreamAsync(ChatUpdates(call, provider.StreamMessageAsync(native, call.Headers, call.Ct), request.StreamOptions?.IncludeUsage == true));
-        else await call.WriteAsync(ChatResult(await provider.CreateMessageAsync(native, call.Headers, call.Ct)));
+        {
+            var stream = provider.StreamMessageAsync(native, call.Headers, call.Ct);
+            await call.WriteChatStreamAsync(ChatUpdates(call, proxy ? PreserveProxyMessageExtensions(stream, call.Ct) : stream,
+                request.StreamOptions?.IncludeUsage == true, proxy ? call.ProviderId : null));
+        }
+        else
+        {
+            var message = await provider.CreateMessageAsync(native, call.Headers, call.Ct);
+            var result = ChatResult(message);
+            if (proxy) (result.MetadataExtensions ??= new())[call.ProviderId] = ProxyMessageExtensions(message);
+            await call.WriteAsync(result);
+        }
+    }
+
+    // Native Messages consumers already get extension fields directly. Bridges carry them as scoped metadata instead.
+    private static JsonElement ProxyMessageExtensions(MessagesResponse message)
+        => JsonSerializer.SerializeToElement(new { extensions = message.AdditionalProperties, metadata = message.Metadata,
+            content = message.Content.Select(block => block.AdditionalProperties) }, MessagesJson.Default);
+
+    internal static async IAsyncEnumerable<MessageStreamPart> PreserveProxyMessageExtensions(IAsyncEnumerable<MessageStreamPart> stream,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        var extensions = new List<JsonElement>();
+        await foreach (var part in stream.WithCancellation(ct))
+        {
+            if (extensions.Count < 128 && (part.AdditionalProperties?.Count > 0 || part.Message?.AdditionalProperties?.Count > 0
+                || part.ContentBlock?.AdditionalProperties?.Count > 0 || part.Delta?.AdditionalProperties?.Count > 0))
+                extensions.Add(JsonSerializer.SerializeToElement(new { part.Type, part.Index, extensions = part.AdditionalProperties,
+                    message = part.Message?.AdditionalProperties, block = part.ContentBlock?.AdditionalProperties, delta = part.Delta?.AdditionalProperties }, MessagesJson.Default));
+            if (part.Type == "message_stop" && extensions.Count != 0)
+                (part.Metadata ??= new()).TryAdd(CondenseChatProvider.Id, JsonSerializer.SerializeToElement(new { events = extensions }));
+            yield return part;
+        }
     }
 
     public static async Task ChatViaResponsesAsync(GatewayCall call, ChatCompletionOptions request, IResponsesProvider provider)

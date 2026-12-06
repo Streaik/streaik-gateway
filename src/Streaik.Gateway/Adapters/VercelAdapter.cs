@@ -252,6 +252,8 @@ internal static partial class VercelAdapter
         else if (!useChatCompletions && !call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages)
         {
             var native = MessagesRequestFrom(call, request);
+            if (call.ProviderId == CondenseChatProvider.Id)
+                native.AdditionalProperties = ApplyNativeOptions(call, request, native, MessagesJson.Default);
             var headers = MessagesHeaders(call, request);
             if (messagesMcp)
             {
@@ -262,7 +264,9 @@ internal static partial class VercelAdapter
                     "none" => new() { Type = "none" }, var name => new() { Type = "tool", Name = name }
                 };
             }
-            stream = MessageParts(call, messages.StreamMessageAsync(native, headers, call.Ct), artifacts: new(call), observeArtifacts: true);
+            var upstream = messages.StreamMessageAsync(native, headers, call.Ct);
+            if (call.ProviderId == CondenseChatProvider.Id) upstream = ProtocolAdapters.PreserveProxyMessageExtensions(upstream, call.Ct);
+            stream = MessageParts(call, upstream, artifacts: new(call), observeArtifacts: true);
         }
         else if (call.GetChatBridge() is { } chat)
         {
