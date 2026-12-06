@@ -1,4 +1,5 @@
 using Streaik.Messages;
+using Streaik.Providers;
 using Streaik.Providers.DocsRouter;
 using Streaik.Vercel.Models;
 
@@ -6,7 +7,8 @@ namespace Streaik.Gateway;
 
 internal static class ChatAttachments
 {
-    public static bool PreserveDocuments(GatewayCall call) => call.ProviderId == DocsRouterProvider.Id && DocsRouterProvider.IsOcrModel(call.NativeModel);
+    public static bool PreserveDocuments(GatewayCall call) => call.ProviderId == DocsRouterProvider.Id && DocsRouterProvider.IsOcrModel(call.NativeModel)
+        || call.ProviderId == CloudFerroProvider.Id && CloudFerroProvider.IsOcrModel(call.NativeModel);
 
     public static bool IsImage(string mediaType) => mediaType.StartsWith("image/", StringComparison.Ordinal);
 

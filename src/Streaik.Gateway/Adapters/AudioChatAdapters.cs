@@ -33,7 +33,7 @@ public static partial class StreaikGateway
             if (parts?.Any(part => part is not ChatMessageTextPart) == true)
                 throw new ContractException("Speech turns require text input only.", 422);
             var format = request.Audio?.Format;
-            var nativeSpeechOptions = call.ProviderId is "casedev" or "cometapi" or "azerion" or "nagaai" or LOVOProvider.Id or TTSReaderProvider.Id;
+            var nativeSpeechOptions = call.ProviderId is "casedev" or "cometapi" or "azerion" or "nagaai" or LOVOProvider.Id or TTSReaderProvider.Id or EverypixelLabsProvider.Id;
             var speechRequest = new AudioSpeechRequest { Model = call.NativeModel,
                 Input = user.Content.Text ?? string.Concat((parts ?? []).OfType<ChatMessageTextPart>().Select(part => part.Text)),
                 Voice = nativeSpeechOptions || call.ProviderId is "deepdub" or "speechmatics" or "bineric" or "rime" or "fishaudio" or "neuphonic" or "murfai" or "deapi" or "soniox" or "runway" or "speechactors" or "yourvoic" or "gradium" or "aicredits" or "vidu" or "voiceai" or "smallestai" ? request.Audio?.Voice switch
@@ -71,7 +71,7 @@ public static partial class StreaikGateway
             var inputType = audio.Format switch { "wav" => "audio/wav", "mp3" => "audio/mpeg", _ => throw new ContractException("Use wav or mp3 input audio.", 422) };
             var (bytes, mediaType) = ReadAudio(audio.Data, inputType);
             using var input = new MemoryStream(bytes, writable: false);
-            var options = call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "deapi" or "soniox" or "yourvoic" or "gradium" or "aicredits" or "aibadgr" or "smallestai" or "casedev" or "nagaai" or "sambanova"
+            var options = call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "deapi" or "soniox" or "yourvoic" or "gradium" or "aicredits" or "aibadgr" or "smallestai" or "casedev" or "nagaai" or "sambanova" or EverypixelLabsProvider.Id or EvrocProvider.Id
                 ? MergeAudioOptions(call, request, audio.AdditionalProperties) : audio.AdditionalProperties;
             var result = await call.Require<ITranscriptionProvider>().TranscribeAsync(call.NativeModel, input, mediaType, $"audio.{audio.Format}",
                 null, options, call.Headers, call.Ct);
@@ -257,11 +257,11 @@ public static partial class StreaikGateway
     }
 
     private static bool UseSpeechFileAdapter(GatewayCall call) => call.CatalogModelType == "speech" || call.ProviderId is "typecast" or "async" or "audixa" or "deepdub" or "astica" or "unrealspeech" or "speechmatics" or "bineric" or "rime" or "stabilityai" or "fishaudio" or "wellsaid" or "neuphonic" or "murfai" or "resembleai" or "soniox" or "runway" or "mistral" or "yourvoic" or "humeai" or "gradium" or "aicredits" or "vidu" or "voiceai" or "aibadgr" or "apipie" or "smallestai" or "verbatik" or "narakeet" or "nagaai" or "arklabs" or LOVOProvider.Id or TTSReaderProvider.Id
-        or ElizaProvider.Id
+        or ElizaProvider.Id or EverypixelLabsProvider.Id
         && call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true;
 
     private static bool UseTranscriptionFileAdapter(GatewayCall call) => call.CatalogModelType == "transcription" || call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "addisai" or "resembleai" or "soniox" or "mistral" or "yourvoic" or "gradium" or "aicredits" or "regoloai" or "aibadgr" or "apipie" or "smallestai" or "cortecs" or "nagaai" or "sambanova" or "arklabs" or "electronhub"
-        or ElizaProvider.Id
+        or ElizaProvider.Id or EverypixelLabsProvider.Id
         && call.Get<IChatAudioRoutingProvider>()?.IsTranscriptionModel(call.NativeModel) == true;
 
     private static async Task TranscriptionViaResponsesAsync(GatewayCall call, ResponseRequest request)

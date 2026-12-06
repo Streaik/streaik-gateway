@@ -83,7 +83,7 @@ public static partial class StreaikGateway
             buffer.Write(chunk, 0, length);
         }
         var metadata = (upstream as SpeechProviderResponse)?.ProviderMetadata;
-        var format = call.ProviderId is "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or LOVOProvider.Id
+        var format = call.ProviderId is "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or LOVOProvider.Id or EverypixelLabsProvider.Id
             ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
         if (call.ProviderId is "rime" or "neuphonic" or "gradium" or "casedev" && metadata?.TryGetValue(call.ProviderId, out var native) == true
             && native.ValueKind == JsonValueKind.Object && native.TryGetProperty("audioFormat", out var nativeFormat)
@@ -182,7 +182,7 @@ public static partial class StreaikGateway
     }
 
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
-        => call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" or TTSReaderProvider.Id || call.Get<IStreamingSpeechProvider>() is not null
+        => call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" or TTSReaderProvider.Id or EverypixelLabsProvider.Id || call.Get<IStreamingSpeechProvider>() is not null
             ? SelectedOptions(call, options, "model", "input", "response_format", "stream_format", "stream")
             : SelectedOptions(call, options, "model", "input", "voice", "response_format", "stream_format");
 
@@ -227,14 +227,14 @@ public static partial class StreaikGateway
         var format = form["response_format"].ToString();
         if (format is not ("" or "json" or "text" or "verbose_json")) throw new ContractException("Unsupported transcription response format.");
         var stream = form["stream"] == "true";
-        if (stream && call.ProviderId is not ("bineric" or "cambai" or "addisai" or "resembleai" or "soniox" or "aether" or "aicredits" or "smallestai" or "casedev" or "apiairforce")) throw new ContractException("Use the streaming transcription route.");
+        if (stream && call.ProviderId is not ("bineric" or "cambai" or "addisai" or "resembleai" or "soniox" or "aether" or "aicredits" or "smallestai" or "casedev" or "apiairforce" or EverypixelLabsProvider.Id)) throw new ContractException("Use the streaming transcription route.");
         if (stream && format is not ("" or "json")) throw new ContractException("Streaming transcription requires JSON response format.");
         var options = form.Where(k => k.Key is not ("model" or "file" or "language" or "response_format" or "stream"))
             .ToDictionary(k => k.Key, k => JsonSerializer.SerializeToElement(k.Value.ToString()));
         if (call.ProviderId == "apiairforce")
             foreach (var name in new[] { "timestamp_granularities", "timestamp_granularities[]" })
                 if (form.TryGetValue(name, out var fields)) options[name] = JsonSerializer.SerializeToElement(fields.ToArray());
-        if (call.ProviderId is "soniox" or "aether" or "depaza" or "smallestai" or "casedev" or "apiairforce")
+        if (call.ProviderId is "soniox" or "aether" or "depaza" or "smallestai" or "casedev" or "apiairforce" or EverypixelLabsProvider.Id)
         {
             // Multipart uses text fields. Decode the structured native options without changing other providers' handling.
             foreach (var key in options.Keys.ToArray())

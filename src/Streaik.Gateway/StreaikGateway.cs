@@ -239,7 +239,7 @@ public static partial class StreaikGateway
         if (UseTranscriptionFileAdapter(call)) { await TranscriptionViaMessagesAsync(call, request); return; }
         if (await ImageRouteAsync(call) is { } image) { await ImageAdapters.MessagesAsync(call, request, image); return; }
         if (VideoRoute(call) is not null) throw new ContractException("Use the video endpoint for video generation with Messages.", 422);
-        if (call.Get<IMessagesProvider>() is not { } native)
+        if (call.Get<IMessagesProvider>() is not { } native || IsAppNZAgent(call))
         {
             if (!call.PreferChatBridge && call.Get<IResponsesProvider>() is { } responses
                 && (responses is not EUrouterProvider eu || await eu.SupportsResponsesAsync(call.NativeModel, call.Ct)))
@@ -287,11 +287,14 @@ public static partial class StreaikGateway
     private static void ValidateHostedNativeRoute(GatewayCall call)
     {
         if (call.ProviderId == CopilotProvider.Id) throw CopilotHostedToolsUnsupported();
+        if (IsAppNZAgent(call)) throw new ContractException("AppNZ agent tasks do not accept hosted tools.", 422);
         if (OpenAIManagedAgents.Matches(call) || ManagedAgents.Matches(call))
             throw new ContractException("Streaik hosted tools are not supported on managed agent routes for this protocol.", 422);
     }
 
     private static ContractException CopilotHostedToolsUnsupported() => new("Microsoft 365 Copilot uses built-in grounding and does not support hosted tools.", 422);
+
+    private static bool IsAppNZAgent(GatewayCall call) => call.ProviderId == AppNZProvider.Id && AppNZProvider.IsAgentModel(call.NativeModel);
 
     internal static void ValidateAnthropicMessageInputs(GatewayCall call, int? maxTokens)
     {
@@ -316,6 +319,12 @@ public static partial class StreaikGateway
         if (ManagedAgents.Matches(call)) { await ManagedAgents.RunVercelAsync(call, request); return; }
         await call.ResolveCatalogModelAsync(vercel: true);
         var tools = GatewayHostedTools.Extract(request);
+        if (IsAppNZAgent(call) && call.Get<IChatCompletionsProvider>() is AppNZProvider appnz)
+        {
+            if (tools.Any) throw new ContractException("AppNZ agent tasks do not accept hosted tools.", 422);
+            await call.WriteVercelStreamAsync(appnz.StreamVercelAgentAsync(request, call.Headers, call.Ct));
+            return;
+        }
         if (call.Get<IChatCompletionsProvider>() is ByteITProvider byteIT)
         {
             if (tools.Any) throw new ContractException("ByteIT document jobs do not accept hosted tools.", 422);
