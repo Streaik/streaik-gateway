@@ -155,6 +155,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAIRouter().AddDocsRouter().AddModelScope()
     .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
     .AddAgentAIGateway().AddClankie().AddCallMissed()
+    .AddAgencyOSX()
     .AddAllternit().AddAmnt().AddApertis()
     .AddConway().AddCoze().AddEliza()
     .AddAgDev().AddBlockRun()
@@ -172,6 +173,8 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 // CondenseChat receives the selected upstream provider credential as well as its own.
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Providers:cloudflare:AccountId"])) builder.Services.AddCloudflare();
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Providers:watsonx:Endpoint"])) builder.Services.AddWatsonX();
 if (builder.Configuration.GetValue<bool>("Providers:condensechat:Enabled")) builder.Services.AddCondenseChat();
 if (builder.Configuration.GetValue<bool>("Providers:cheapgrok:Enabled")) builder.Services.AddCheapGrok();
 if (builder.Configuration.GetValue<bool>("Providers:ecoia:Enabled")) builder.Services.AddEcoia();

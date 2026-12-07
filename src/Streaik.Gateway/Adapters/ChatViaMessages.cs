@@ -63,7 +63,7 @@ internal static partial class ProtocolAdapters
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var nativeOptions = PortedAgent(metadataProvider) ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
             : metadataProvider is not null ? TakeScopedOptions(request.AdditionalProperties, metadataProvider) : null;
-        var native = ToResponses(ToMessages(request), connect0History: metadataProvider == Connect0Provider.Id);
+        var native = ToResponses(ToMessages(request), receiptPrefix: AgentReceiptPrefix(metadataProvider));
         native.AdditionalProperties = nativeOptions;
         native.MaxOutputTokens = request.MaxCompletionTokens ?? request.MaxTokens;
         if (request.Stream == true)

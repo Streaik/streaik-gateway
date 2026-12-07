@@ -153,7 +153,9 @@ internal static partial class VercelAdapter
                         if (item is not null && ProviderTool(item) is ({ } nativeId, var _, true) && nativeId == tool.ToolCallId && seen.Add(nativeId))
                             input.Add(item);
                         else if (item is ResponseMcpCallItem { Id: { } mcpId, ServerLabel: { } serverLabel } mcp && mcpId == tool.ToolCallId
-                            && providerMcp?.Any(server => server.ServerLabel == serverLabel) == true && seen.Add(mcpId))
+                            && (providerMcp?.Any(server => server.ServerLabel == serverLabel) == true
+                                || call.ProviderId == AgencyOSXProvider.Id && serverLabel == AgencyOSXProvider.Id && mcp.Name == AgencyOSXProvider.ReceiptName
+                                    && mcpId.StartsWith(AgencyOSXProvider.ReceiptPrefix, StringComparison.Ordinal)) && seen.Add(mcpId))
                             input.Add(mcp);
                         break;
                     case FileUIPart file when message.Role == Role.user:
@@ -245,7 +247,7 @@ internal static partial class VercelAdapter
         if (latestChatUser is not null) OpenAIProvider.SetLatestUserMessage(upstream, latestUser);
         if (nativeAttachments is not null) OpenAIProvider.KeepNativeAttachments(upstream, nativeAttachments);
         // These parameters belong to the agent rather than to the Responses wire schema.
-        if (call.ProviderId is AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id
+        if (call.ProviderId is AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if (nativeOptions)
