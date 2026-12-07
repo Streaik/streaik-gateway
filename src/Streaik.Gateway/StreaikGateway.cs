@@ -289,6 +289,7 @@ public static partial class StreaikGateway
     {
         if (call.ProviderId == CopilotProvider.Id) throw CopilotHostedToolsUnsupported();
         if (IsAppNZAgent(call)) throw new ContractException("AppNZ agent tasks do not accept hosted tools.", 422);
+        if (IsZaiAgent(call)) throw new ContractException("Z.AI agents do not accept hosted tools.", 422);
         if (OpenAIManagedAgents.Matches(call) || ManagedAgents.Matches(call))
             throw new ContractException("Streaik hosted tools are not supported on managed agent routes for this protocol.", 422);
     }
@@ -296,6 +297,8 @@ public static partial class StreaikGateway
     private static ContractException CopilotHostedToolsUnsupported() => new("Microsoft 365 Copilot uses built-in grounding and does not support hosted tools.", 422);
 
     private static bool IsAppNZAgent(GatewayCall call) => call.ProviderId == AppNZProvider.Id && AppNZProvider.IsAgentModel(call.NativeModel);
+
+    private static bool IsZaiAgent(GatewayCall call) => call.ProviderId == ZaiProvider.Id && ZaiProvider.IsAgentModel(call.NativeModel);
 
     internal static void ValidateAnthropicMessageInputs(GatewayCall call, int? maxTokens)
     {
@@ -320,6 +323,12 @@ public static partial class StreaikGateway
         if (ManagedAgents.Matches(call)) { await ManagedAgents.RunVercelAsync(call, request); return; }
         await call.ResolveCatalogModelAsync(vercel: true);
         var tools = GatewayHostedTools.Extract(request);
+        if (IsZaiAgent(call) && call.Get<IChatCompletionsProvider>() is ZaiProvider zai)
+        {
+            if (tools.Any) throw new ContractException("Z.AI agents do not accept hosted tools.", 422);
+            await call.WriteVercelStreamAsync(zai.StreamVercelAgentAsync(request, call.NativeModel, call.Headers, call.Ct));
+            return;
+        }
         if (IsAppNZAgent(call) && call.Get<IChatCompletionsProvider>() is AppNZProvider appnz)
         {
             if (tools.Any) throw new ContractException("AppNZ agent tasks do not accept hosted tools.", 422);

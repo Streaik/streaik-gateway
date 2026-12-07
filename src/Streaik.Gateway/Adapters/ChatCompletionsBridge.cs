@@ -359,7 +359,7 @@ internal static class ChatCompletionsBridge
         if (raw.Count == 0 && usage is null) return metadata;
         if (metadata?.GetValueOrDefault(provider) is { ValueKind: JsonValueKind.Object } existing)
             foreach (var property in existing.EnumerateObject()) scoped[property.Name] = property.Value;
-        if (raw.Count != 0) AddRaw(scoped, "raw", raw);
+        if (raw.Count != 0) AddRaw(scoped, provider == ZaiProvider.Id && scoped.ContainsKey("raw") ? "extensions" : "raw", raw);
         AddRaw(scoped, "usage", usage);
         var result = metadata is null ? new Dictionary<string, JsonElement>() : new(metadata);
         result[provider] = JsonSerializer.SerializeToElement(scoped, JsonSerializerOptions.Web);

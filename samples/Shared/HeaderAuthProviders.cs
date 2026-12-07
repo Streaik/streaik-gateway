@@ -113,7 +113,7 @@ internal static class HeaderAuthProviders
             .AddDocketRouter().AddQuiverAI().AddVerbatik()
             .AddAPIPASS().AddEntrim().AddAlphaNeural()
             .AddBaidu().AddNagaAI().AddSambaNova()
-            .AddAINative().AddCloudFerro().AddAppNZ()
+            .AddAINative().AddCloudFerro().AddAppNZ().AddZai()
             .AddEdgee().AddEAGM().AddBytez()
             .AddBazaarLink().AddKugelAudio().AddUVoiceAI()
             .AddBrainiall().AddIONOS().AddNarakeet()

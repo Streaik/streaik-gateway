@@ -9,6 +9,7 @@ internal static class ChatAttachments
 {
     public static bool PreserveDocuments(GatewayCall call) => call.ProviderId == DocsRouterProvider.Id && DocsRouterProvider.IsOcrModel(call.NativeModel)
         || call.ProviderId == CloudFerroProvider.Id && CloudFerroProvider.IsOcrModel(call.NativeModel)
+        || call.ProviderId == ZaiProvider.Id && ZaiProvider.IsMultimodalGlm(call.NativeModel)
         || IsCohereParse(call);
 
     public static bool IsCohereParse(GatewayCall call) => call.ProviderId == CohereProvider.Id && CohereProvider.IsParseModel(call.NativeModel);
