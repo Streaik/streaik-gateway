@@ -268,7 +268,7 @@ internal sealed class GatewayCall
 
     public async Task WriteMessagesStreamAsync(IAsyncEnumerable<MessageStreamPart> source)
     {
-        BeginStream();
+        if (!Context.Response.HasStarted) BeginStream();
         var performance = Measure();
         var usage = new MessagesUsage();
         string? upstreamModel = null;

@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.AspNetCore.DataProtection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -238,6 +239,7 @@ internal static partial class GatewayHostedTools
                 request.Instructions = string.IsNullOrWhiteSpace(request.Instructions) ? instructions : $"{request.Instructions}\n\n{instructions}";
             // Only the host dispatches its functions. Keep client and hosted batches separate.
             request.ParallelToolCalls = false;
+            List<ResponseInputItem> priorNativeOutput = [];
             for (var round = 0; round <= MaxRounds; round++)
             {
                 var functions = turn.Functions();
@@ -259,7 +261,7 @@ internal static partial class GatewayHostedTools
                 {
                     nativeApprovals?.Observe(result.Result);
                     NativeMcpApprovals.AttachHistory(result.Result, receipts);
-                    return WithMcpItems(result with { HostedNames = hostedNames }, completed);
+                    return WithPriorNativeOutput(WithMcpItems(result with { HostedNames = hostedNames }, completed), priorNativeOutput);
                 }
                 if (round == MaxRounds || result.Result.Status != "completed" || result.Result.Error is not null || calls.Length != 1
                     || calls[0].Namespace is not null || !turn.Owns(calls[0].Name) || string.IsNullOrEmpty(calls[0].CallId) || !Permits(request.ToolChoice, calls[0].Name)
@@ -280,6 +282,13 @@ internal static partial class GatewayHostedTools
                     throw new ContractException("The host did not authorize this hosted tool operation. If approval is required, use /v1/responses with an approval-enabled descriptor.", 403);
                 }
                 if (result.NativeAssistantTurn is { } assistant) history.Add(assistant);
+                else if (call.ProviderId == OpenAIProvider.Id)
+                {
+                    var activity = outputItems.Where(IsNativeActivity).ToArray();
+                    if (!nativeProtocol) priorNativeOutput.AddRange(activity);
+                    history.AddRange(outputItems.Where(item => IsNativeActivity(item) || item is ResponseInputMessage
+                        or ResponseReasoningItem { EncryptedContent.Length: > 0 } || ReferenceEquals(item, function)));
+                }
                 else if (nativeProtocol)
                     history.AddRange(outputItems.Where(item => item is ResponseReasoningItem or ResponseInputMessage or ResponseMcpListToolsItem
                         or ResponseMcpCallItem or ResponseToolSearchCallItem or ResponseToolSearchOutputItem || ReferenceEquals(item, function)));
@@ -306,7 +315,8 @@ internal static partial class GatewayHostedTools
                 {
                     var parts = chatApproval.Issue(approval);
                     result.Result.Output = outputItems.Where(item => !ReferenceEquals(item, function)).ToArray();
-                    return new(result.Result, [new ResponseCompleted { Response = result.Result, SequenceNumber = 0 }], parts, HostedNames: hostedNames);
+                    return WithPriorNativeOutput(new(result.Result, [new ResponseCompleted { Response = result.Result, SequenceNumber = 0 }],
+                        parts, HostedNames: hostedNames), priorNativeOutput);
                 }
                 if (nativeProtocol) throw ApprovalRequiresResponses();
                 if (nativeApprovals is null) throw new ContractException("MCP execution approval is unavailable.", 422);
@@ -318,12 +328,64 @@ internal static partial class GatewayHostedTools
                 var paused = WithMcpItems(result with { Events = safeEvents }, [.. completed, pending]);
                 nativeApprovals.Observe(paused.Result, approval, function.Name);
                 NativeMcpApprovals.AttachHistory(paused.Result, receipts);
-                return paused;
+                return WithPriorNativeOutput(paused, priorNativeOutput);
             }
             throw new ContractException("The hosted tool round limit was reached.", 502);
         }
         catch (UnauthorizedAccessException) { throw new ContractException("The host did not authorize this hosted tool operation.", 403); }
         catch (InvalidDataException) { throw new ContractException("Invalid hosted tool data.", 422); }
+    }
+
+    private static bool IsNativeActivity(ResponseInputItem item) => item is
+        ResponseToolSearchCallItem { Execution: "server", Status: "completed" } or
+        ResponseToolSearchOutputItem { Execution: "server", Status: "completed" } ||
+        item is ResponseMcpListToolsItem { ServerLabel: { Length: > 0 } server } && server != "streaik" ||
+        item is ResponseMcpCallItem { ApprovalRequestId: null, ServerLabel: { Length: > 0 } label } mcp && label != "streaik"
+            && mcp.Id?.StartsWith("mcp_streaik_", StringComparison.Ordinal) != true;
+
+    private static string? ActivityId(ResponseInputItem item) => item switch
+    {
+        ResponseToolSearchCallItem value => value.Id, ResponseToolSearchOutputItem value => value.Id,
+        ResponseMcpListToolsItem value => value.Id, ResponseMcpCallItem value => value.Id, _ => null
+    };
+
+    private static Round WithPriorNativeOutput(Round round, List<ResponseInputItem> previous)
+    {
+        if (previous.Count == 0) return round;
+        var seen = round.Result.OutputItems.Select(ActivityId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var added = previous.Where(item => ActivityId(item) is not { } id || seen.Add(id)).ToArray();
+        if (added.Length == 0) return round;
+        round.Result.Output = [.. added, .. round.Result.Output];
+        if (round.Events.Count == 0) return round;
+
+        // The published answer has one Responses envelope. Keep native item order and
+        // shift final-round indices; never publish the gateway's internal function calls.
+        var events = new List<ResponseStreamPart>();
+        var inserted = false;
+        foreach (var part in round.Events)
+        {
+            if (!inserted && part is ResponseCreated or ResponseQueuedEvent or ResponseInProgress)
+            {
+                events.Add(part);
+                continue;
+            }
+            var raw = JsonSerializer.SerializeToNode(part, ResponseJson.Default)!.AsObject();
+            var sequence = (int?)raw["sequence_number"] ?? 0;
+            if (!inserted)
+            {
+                for (var index = 0; index < added.Length; index++)
+                {
+                    var item = JsonSerializer.SerializeToElement(added[index], ResponseJson.Default).Deserialize<ResponseStreamItem>(ResponseJson.Default)!;
+                    events.Add(new ResponseOutputItemAdded { Item = item, OutputIndex = index, SequenceNumber = sequence++ });
+                    events.Add(new ResponseOutputItemDone { Item = item, OutputIndex = index, SequenceNumber = sequence++ });
+                }
+                inserted = true;
+            }
+            if (raw["output_index"] is JsonValue outputIndex && outputIndex.TryGetValue<int>(out var value)) raw["output_index"] = value + added.Length;
+            if (raw["sequence_number"] is JsonValue number && number.TryGetValue<int>(out var original)) raw["sequence_number"] = original + 2 * added.Length;
+            events.Add(raw.Deserialize<ResponseStreamPart>(ResponseJson.Default)!);
+        }
+        return round with { Events = events };
     }
 
     private static Round WithMcpItems(Round round, IReadOnlyList<ResponseInputItem> added)

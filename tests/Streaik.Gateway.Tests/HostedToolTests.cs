@@ -979,8 +979,15 @@ public sealed class HostedToolTests
                 CreateMcpHandler: _ => new McpFixture(() => invokes++)));
         });
         using var response = await host.PostAsync("/api/chat", body.ToJsonString(), Key);
-        await GatewayTests.Success(response);
+        var wire = await GatewayTests.Success(response);
         Assert.Equal(native && !empty ? 1 : 0, invokes);
+        if (native && !empty)
+        {
+            Assert.Contains("tsc_inventory", wire);
+            Assert.Contains("tso_inventory", wire);
+            Assert.Contains("responsesReplay", wire);
+            Assert.DoesNotContain("lookup_resolved", wire.Split('\n').FirstOrDefault(line => line.Contains("responsesReplay", StringComparison.Ordinal)));
+        }
     }
 
     [Fact]

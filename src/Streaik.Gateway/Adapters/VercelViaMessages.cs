@@ -99,8 +99,12 @@ internal static partial class VercelAdapter
                         var native = Replay<MessageContentBlock>(tool.CallProviderMetadata, call.ProviderId, NativeBlock, MessagesJson.Default);
                         if (native is { Type: "server_tool_use" or "mcp_tool_use" } && native.Id == tool.ToolCallId)
                         {
-                            history.Add("assistant", native);
                             var result = Replay<MessageContentBlock>(tool.ResultProviderMetadata, call.ProviderId, NativeBlock, MessagesJson.Default);
+                            if (anthropic && AnthropicHostedSearch(native)
+                                && (result is not { Type: "tool_search_tool_result" } || result.ToolUseId != tool.ToolCallId
+                                    || tool.CallProviderMetadata?.GetValueOrDefault(call.ProviderId)?.GetValueOrDefault("model") is JsonElement scope
+                                        && (scope.ValueKind != JsonValueKind.String || !scope.ValueEquals(call.Model)))) break;
+                            history.Add("assistant", native);
                             if (result?.ToolUseId == tool.ToolCallId && IsServerResult(result.Type)) history.Add("assistant", result);
                         }
                         break;
@@ -252,7 +256,13 @@ internal static partial class VercelAdapter
         var preserveNativeFields = call.Get<Streaik.Providers.INativeChatOptionsProvider>() is not null;
         string PartId(int index) => $"{id}/{index}";
         JsonElement WireBlock(MessageContentBlock block) => JsonSerializer.SerializeToElement(block, MessagesJson.Default);
-        Dictionary<string, Dictionary<string, object>?> Meta(MessageContentBlock block) => ToolMetadata(call.ProviderId, NativeBlock, WireBlock(block));
+        Dictionary<string, Dictionary<string, object>?> Meta(MessageContentBlock block)
+        {
+            var metadata = ToolMetadata(call.ProviderId, NativeBlock, WireBlock(block));
+            if (call.ProviderId == "anthropic" && (AnthropicHostedSearch(block) || block.Type == "tool_search_tool_result"))
+                metadata[call.ProviderId]!["model"] = call.Model;
+            return metadata;
+        }
         await foreach (var part in source.WithCancellation(call.Ct))
         {
             if (braveActivity is not null && part.Type == "ping"
@@ -360,5 +370,7 @@ internal static partial class VercelAdapter
     }
 
     private static bool IsTool(string type) => type is "tool_use" or "server_tool_use" or "mcp_tool_use";
+    private static bool AnthropicHostedSearch(MessageContentBlock block) => block.Type == "server_tool_use"
+        && block.Name is "tool_search_tool_regex" or "tool_search_tool_bm25";
     private static bool IsServerResult(string type) => type != "tool_result" && type.EndsWith("_tool_result", StringComparison.Ordinal);
 }

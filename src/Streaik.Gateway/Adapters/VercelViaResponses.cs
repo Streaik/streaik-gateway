@@ -41,10 +41,11 @@ internal static partial class VercelAdapter
         ResponseInputMessage? latestUser = null;
         var multiAgent = OpenAIMultiAgent(call, request);
         foreach (var message in messages)
-        foreach (var step in multiAgent && message.Role == Role.assistant ? ResponseSteps(message.Parts) : new[] { message.Parts })
+        foreach (var step in call.ProviderId == "openai" && message.Role == Role.assistant ? ResponseSteps(message.Parts) : new[] { message.Parts })
         {
-            var snapshot = multiAgent && message.Role == Role.assistant ? ReadOpenAIHistory(step, call.Model) : [];
-            var replayedFunctions = AppendOpenAIHistory(snapshot, step, input, seen);
+            var snapshot = call.ProviderId == "openai" && message.Role == Role.assistant ? ReadOpenAIHistory(step, call.Model) : [];
+            if (!multiAgent && snapshot.Any(NeedsOpenAIMultiAgent)) snapshot = [];
+            var replayedFunctions = AppendOpenAIHistory(snapshot, step, input, seen, tools, includeEncryptedReasoning);
             var replayedText = snapshot.Any(item => StringField(item, "type") == "message" && StringField(item, "role") == "assistant"
                 && !IsSubagent(item) && ReplayOpenAIMessage(item));
             var results = new List<ResponseFunctionCallOutputItem>();
@@ -306,15 +307,13 @@ internal static partial class VercelAdapter
         var text = new HashSet<(string Item, int Index)>();
         var reasoning = new HashSet<string>(StringComparer.Ordinal);
         var subagents = new HashSet<string>(StringComparer.Ordinal);
-        var agentOutput = multiAgent ? new OpenAIAgentOutput(call.Model) : null;
+        var agentOutput = call.ProviderId == "openai" ? new OpenAIAgentOutput(call.Model, multiAgent) : null;
         var shellOutput = call.ProviderId == "openai" ? new OpenAIShellOutput() : null;
         var calls = new Dictionary<string, string>(StringComparer.Ordinal);
         var sentCalls = new HashSet<string>(StringComparer.Ordinal);
         var completedAgentTools = new HashSet<string>(StringComparer.Ordinal);
         var hostedAgent = ProtocolAdapters.HostedAgentResponse(call.ProviderId);
         var searchItems = new HashSet<string>(StringComparer.Ordinal);
-        var hostedSearches = new Queue<string>();
-        var hostedCallIds = new HashSet<string>(StringComparer.Ordinal);
         var refusal = false;
         var step = stepStarted;
         string TextId((string Item, int Index) key) => $"{key.Item}/{key.Index}";
@@ -341,27 +340,10 @@ internal static partial class VercelAdapter
         IEnumerable<UIMessagePart> SearchParts(ResponseInputItem item)
         {
             if (call.ProviderId != "openai") yield break;
-            if (item is ResponseToolSearchCallItem { Id: { Length: > 0 } callId, Status: "completed" } search && searchItems.Add(callId))
-            {
-                var hosted = search.Execution == "server";
-                var handle = search.CallId ?? callId;
-                if (hosted && search.CallId is null) hostedSearches.Enqueue(handle);
-                else if (hosted) hostedCallIds.Add(handle);
-                else if (search.Execution != "client" || string.IsNullOrEmpty(search.CallId) || !sentCalls.Add(handle)) yield break;
-                yield return new ToolCallPart { ToolCallId = handle, ToolName = "tool_search", Dynamic = true, ProviderExecuted = hosted,
+            if (item is ResponseToolSearchCallItem { Id: { Length: > 0 } callId, Status: "completed", Execution: "client", CallId: { Length: > 0 } handle } search
+                && searchItems.Add(callId) && sentCalls.Add(handle))
+                yield return new ToolCallPart { ToolCallId = handle, ToolName = "tool_search", Dynamic = true, ProviderExecuted = false,
                     Input = new { arguments = search.Arguments, call_id = search.CallId }, ProviderMetadata = SearchMetadata(callId, search) };
-            }
-            else if (item is ResponseToolSearchOutputItem { Id: { Length: > 0 } outputId, Execution: "server", Status: "completed" } output
-                && !searchItems.Contains(outputId))
-            {
-                string? handle;
-                if (output.CallId is { } explicitId) handle = hostedCallIds.Remove(explicitId) ? explicitId : null;
-                else handle = hostedSearches.TryDequeue(out var queued) ? queued : null;
-                if (handle is null) yield break;
-                searchItems.Add(outputId);
-                yield return new ToolOutputAvailablePart { ToolCallId = handle, Output = new { tools = output.Tools },
-                    ProviderExecuted = true, Dynamic = true, ProviderMetadata = SearchMetadata(outputId, output) };
-            }
         }
 
         Dictionary<string, Dictionary<string, object>?> SearchMetadata(string id, ResponseInputItem item) => new()
@@ -501,6 +483,7 @@ internal static partial class VercelAdapter
                         foreach (var part in AgentToolParts(tool)) yield return part;
                         break;
                     default:
+                        if (agentOutput is not null && item is (ResponseMcpListToolsItem or ResponseMcpCallItem) && NativeOpenAIActivity(Serialize(item))) break;
                         if (ProviderTool(item) is ({ } handle, { } toolName, var _))
                         {
                             var raw = Serialize(item);
@@ -548,9 +531,9 @@ internal static partial class VercelAdapter
     private static ResponseInputItem? SearchItem(ResponseStreamItem item) => item.Type switch
     {
         "tool_search_call" => new ResponseToolSearchCallItem { Id = item.Id, CallId = item.CallId, Status = item.Status,
-            Execution = item.Execution ?? "server", Arguments = item.Arguments ?? ToolInput(null) },
+            Execution = item.Execution ?? "server", Arguments = item.Arguments ?? ToolInput(null), AdditionalProperties = item.AdditionalProperties },
         "tool_search_output" => new ResponseToolSearchOutputItem { Id = item.Id, CallId = item.CallId, Status = item.Status,
-            Execution = item.Execution ?? "server", Tools = item.Tools?.ToList() ?? [] },
+            Execution = item.Execution ?? "server", Tools = item.Tools?.ToList() ?? [], AdditionalProperties = item.AdditionalProperties },
         _ => null
     };
 

@@ -39,9 +39,10 @@ internal static partial class VercelAdapter
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
         var replayChatReasoning = call.ProviderId is "deepseek" or "together";
         var nativeResponses = !useChatCompletions && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
-        var multiAgent = nativeResponses && OpenAIMultiAgent(call, request);
+        var openAIHistory = nativeResponses && call.ProviderId == "openai";
+        var multiAgent = openAIHistory && OpenAIMultiAgent(call, request);
         foreach (var message in request.Messages)
-            message.Parts.RemoveAll(part => part is DataUIPart || !multiAgent && part is ToolInvocationPart tool && IsOpenAIHostedTool(tool));
+            message.Parts.RemoveAll(part => part is DataUIPart || !openAIHistory && part is ToolInvocationPart tool && IsOpenAIHostedTool(tool));
         var messagesMcp = !nativeResponses && providerMcp is { Length: > 0 } && call.ProviderId == "anthropic" && call.Get<IMessagesProvider>() is not null;
         var google = GoogleMcp.Provider(call);
         JsonElement? googleOptions = null;

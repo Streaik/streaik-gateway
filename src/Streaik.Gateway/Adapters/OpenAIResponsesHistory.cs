@@ -60,26 +60,66 @@ internal static partial class VercelAdapter
     private static bool IsOpenAIHostedTool(ToolInvocationPart tool) => tool.ProviderExecuted == true && tool.Approval is null
         && tool.CallProviderMetadata?.GetValueOrDefault("openai")?.GetValueOrDefault(OpenAIHostedKey) is JsonElement { ValueKind: JsonValueKind.True };
 
-    private static HashSet<string> AppendOpenAIHistory(JsonElement[] snapshot, List<UIMessagePart> step, List<ResponseInputItem> input, HashSet<string> seen)
+    private static bool NativeOpenAIActivity(JsonElement item) => StringField(item, "type") switch
+    {
+        "tool_search_call" or "tool_search_output" => StringField(item, "execution") == "server",
+        "mcp_list_tools" => StringField(item, "server_label") is { Length: > 0 } server && server != "streaik",
+        "mcp_call" => StringField(item, "approval_request_id") is null && StringField(item, "server_label") is { Length: > 0 } label
+            && label != "streaik" && StringField(item, "id")?.StartsWith("mcp_streaik_", StringComparison.Ordinal) != true,
+        _ => false
+    };
+
+    private static bool NeedsOpenAIMultiAgent(JsonElement item) => IsSubagent(item)
+        || StringField(item, "type") is "multi_agent_call" or "multi_agent_call_output" or "agent_message";
+
+    private static HashSet<string> AppendOpenAIHistory(JsonElement[] snapshot, List<UIMessagePart> step, List<ResponseInputItem> input,
+        HashSet<string> seen, List<ResponseToolDefinition> tools, bool includeEncryptedReasoning)
     {
         HashSet<string> functions = new(StringComparer.Ordinal);
         var shells = OrderedShellHistory(snapshot, step, seen);
+        var searchPairs = new HashSet<int>();
+        var searches = new Dictionary<string, Queue<int>>(StringComparer.Ordinal);
+        var searchIds = new HashSet<string>(StringComparer.Ordinal);
+        var searchEnabled = tools.Any(tool => tool.Type == "tool_search" && ToolField(tool, "execution") != "client");
+        for (var index = 0; searchEnabled && index < snapshot.Length; index++)
+        {
+            var entry = snapshot[index];
+            var type = StringField(entry, "type");
+            if (type is not ("tool_search_call" or "tool_search_output") || !NativeOpenAIActivity(entry)
+                || StringField(entry, "status") != "completed" || StringField(entry, "id") is { Length: > 0 } id
+                    && (seen.Contains(id) || !searchIds.Add(id))) continue;
+            var key = StringField(entry, "call_id") ?? "";
+            if (type == "tool_search_call")
+            {
+                if (!searches.TryGetValue(key, out var queue)) searches[key] = queue = new();
+                queue.Enqueue(index);
+            }
+            else if (searches.TryGetValue(key, out var pending) && pending.TryDequeue(out var preceding))
+            {
+                searchPairs.Add(preceding);
+                searchPairs.Add(index);
+            }
+        }
         for (var index = 0; index < snapshot.Length; index++)
         {
             var raw = snapshot[index];
-            if (StringField(raw, "id") is not { Length: > 0 } id || seen.Contains(id)) continue;
+            var id = StringField(raw, "id");
+            if (id is { Length: > 0 } ? seen.Contains(id) : !searchPairs.Contains(index)) continue;
             // The snapshot provides ordering only; validated shell cards own both native items.
             if (shells.TryGetValue(index, out var shell))
             {
-                seen.Add(id);
+                if (id is not null) seen.Add(id);
                 input.Add(shell);
                 continue;
             }
             var type = StringField(raw, "type");
             // MCP approvals/results, gateway-hosted functions, container state and file references must use their existing trust checks.
             if (type is not ("message" or "reasoning" or "web_search_call" or "file_search_call" or "multi_agent_call"
-                or "multi_agent_call_output" or "agent_message" or "compaction" or "function_call")) continue;
+                or "multi_agent_call_output" or "agent_message" or "compaction" or "function_call")
+                && !searchPairs.Contains(index) && !(type is ("mcp_list_tools" or "mcp_call") && NativeOpenAIActivity(raw)
+                    && tools.Any(tool => tool.Type == "mcp" && ToolField(tool, "server_label") == StringField(raw, "server_label")))) continue;
             if (type == "message" && !ReplayOpenAIMessage(raw)) continue;
+            if (type == "reasoning" && (!includeEncryptedReasoning || StringField(raw, "encrypted_content") is not { Length: > 0 })) continue;
             ResponseInputItem? native;
             try { native = raw.Deserialize<ResponseInputItem>(ResponseJson.Default); }
             catch (JsonException) { continue; }
@@ -102,7 +142,7 @@ internal static partial class VercelAdapter
                 catch (JsonException) { continue; }
                 functions.Add(function.CallId);
             }
-            seen.Add(id);
+            if (id is not null) seen.Add(id);
             input.Add(native);
         }
         return functions;
@@ -120,7 +160,7 @@ internal static partial class VercelAdapter
         };
     }
 
-    private sealed class OpenAIAgentOutput(string model)
+    private sealed class OpenAIAgentOutput(string model, bool multiAgent)
     {
         private sealed class Invocation
         {
@@ -129,6 +169,9 @@ internal static partial class VercelAdapter
             public Dictionary<string, object>? Output { get; set; }
         }
         private readonly Dictionary<string, Invocation> _tools = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Queue<string>> _searches = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _nativeIds = new(StringComparer.Ordinal);
+        private ToolOutputAvailablePart? _nativeResult;
         private static readonly JsonSerializerOptions Json = ResponseJson.Default;
         private object? _fallbackReplay;
 
@@ -136,9 +179,54 @@ internal static partial class VercelAdapter
 
         public IEnumerable<UIMessagePart> Observe(ResponseStreamPart frame)
         {
-            if (frame is not ResponseStreamItemEvent { Item: { } item } || !Projected(item.Type)
-                || frame is ResponseOutputItemAdded && item.Type == "multi_agent_call_output") return [];
+            if (frame is not ResponseStreamItemEvent { Item: { } item }) return [];
+            if (frame is ResponseOutputItemDone && item.Type is ("tool_search_call" or "tool_search_output"))
+                return ProjectNative(JsonSerializer.SerializeToElement(SearchItem(item), Json));
+            if (!multiAgent || !Projected(item.Type) || frame is ResponseOutputItemAdded && item.Type == "multi_agent_call_output") return [];
             return Project(JsonSerializer.SerializeToElement(item, Json), frame is ResponseOutputItemDone, fallbackAgent: frame.Agent?.AgentName);
+        }
+
+        private IEnumerable<UIMessagePart> ProjectNative(JsonElement item, string? fallbackId = null)
+        {
+            if (!NativeOpenAIActivity(item) || (StringField(item, "id") ?? fallbackId) is not { Length: > 0 } id || _nativeIds.Contains(id)) yield break;
+            var type = StringField(item, "type");
+            var key = StringField(item, "call_id") ?? "";
+            if (type is ("tool_search_call" or "tool_search_output") && StringField(item, "status") != "completed") yield break;
+            Dictionary<string, Dictionary<string, object>?> metadata = new()
+            {
+                ["openai"] = new() { [OpenAIHostedKey] = true, [NativeItem] = item, ["model"] = model, ["itemId"] = id }
+            };
+            string handle = id;
+            if (type == "tool_search_output")
+            {
+                if (!_searches.TryGetValue(key, out var pending) || !pending.TryDequeue(out var matched)) yield break;
+                handle = matched;
+            }
+            else
+            {
+                var name = type == "tool_search_call" ? "tool_search" : type == "mcp_list_tools" ? "mcp_list_tools" : StringField(item, "name");
+                if (name is not { Length: > 0 }) yield break;
+                object input = type switch
+                {
+                    "tool_search_call" => new { arguments = item.GetProperty("arguments"), call_id = StringField(item, "call_id") },
+                    "mcp_list_tools" => new { server_label = StringField(item, "server_label") },
+                    _ => MessagesHistory.ParseArguments(StringField(item, "arguments") ?? "{}")
+                };
+                if (type == "tool_search_call")
+                {
+                    handle = key.Length == 0 ? id : key;
+                    if (!_searches.TryGetValue(key, out var queue)) _searches[key] = queue = new();
+                    queue.Enqueue(handle);
+                }
+                _nativeIds.Add(id);
+                yield return new ToolCallPart { ToolCallId = handle, ToolName = name, Input = input, Dynamic = true, ProviderExecuted = true, ProviderMetadata = metadata };
+                if (type == "tool_search_call") yield break;
+            }
+            _nativeIds.Add(id);
+            // Keep provider errors and empty results in the native item, not in a fabricated client tool_result.
+            _nativeResult = new ToolOutputAvailablePart { ToolCallId = handle, Dynamic = true, ProviderExecuted = true,
+                Output = type == "tool_search_output" ? new { tools = item.GetProperty("tools") } : item, ProviderMetadata = metadata };
+            yield return _nativeResult;
         }
 
         private static void ReadFields(Dictionary<string, object> target, string? json)
@@ -222,12 +310,23 @@ internal static partial class VercelAdapter
                 : JsonSerializer.SerializeToElement(item, item.GetType(), Json)).ToArray();
             var results = items.Where(item => StringField(item, "type") == "multi_agent_call_output")
                 .Select(item => StringField(item, "call_id")).ToHashSet(StringComparer.Ordinal);
-            foreach (var item in items.Where(item => Projected(StringField(item, "type"))))
-                foreach (var part in Project(item, true, !results.Contains(StringField(item, "call_id")))) yield return part;
-            if (!complete || items.Length == 0) yield break;
+            for (var index = 0; index < items.Length; index++)
+            {
+                var item = items[index];
+                foreach (var part in ProjectNative(item, $"openai-hosted:{result.Id}:{index}")) yield return part;
+                if (multiAgent && Projected(StringField(item, "type")))
+                    foreach (var part in Project(item, true, !results.Contains(StringField(item, "call_id")))) yield return part;
+            }
+            if (!complete || items.Length == 0 || !multiAgent && !items.Any(NativeOpenAIActivity)) yield break;
             var replay = new { model, items };
             var anchor = _tools.LastOrDefault(pair => pair.Value.Output is not null);
-            if (anchor.Value?.Output is { } output) yield return Result(anchor.Key, output, replay);
+            if (_nativeResult is { } native)
+            {
+                var metadata = new Dictionary<string, object>(native.ProviderMetadata!["openai"]!) { [OpenAIReplayKey] = replay };
+                yield return new ToolOutputAvailablePart { ToolCallId = native.ToolCallId, Dynamic = true, ProviderExecuted = true,
+                    Output = native.Output, ProviderMetadata = new() { ["openai"] = metadata } };
+            }
+            else if (anchor.Value?.Output is { } output) yield return Result(anchor.Key, output, replay);
             else _fallbackReplay = replay;
         }
 

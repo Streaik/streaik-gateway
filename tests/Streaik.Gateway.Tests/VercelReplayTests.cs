@@ -9,6 +9,66 @@ public sealed class VercelReplayTests
 {
     private const string Route = "/api/chat";
 
+    [Fact]
+    public async Task Deferred_mcp_history_replays_on_a_fresh_gateway_from_saved_ui_parts()
+    {
+        const string model = "openai/test";
+        var key = ("X-OpenAI-Key", "fixture-key");
+        var prior = JsonNode.Parse("""
+            [
+              {"type":"reasoning","id":"rs_countries","summary":[],"encrypted_content":"opaque-reasoning"},
+              {"type":"tool_search_call","id":"tsc_countries","execution":"server","call_id":null,"status":"completed","arguments":{"paths":["countries"]},"created_by":"fixture"},
+              {"type":"tool_search_output","id":"tso_countries","execution":"server","call_id":null,"status":"completed","tools":[]},
+              {"type":"mcp_list_tools","id":"mcpl_countries","server_label":"countries","tools":[{"name":"lookup","input_schema":{"type":"object"}}]},
+              {"type":"mcp_call","id":"mcp_countries","server_label":"countries","name":"lookup","arguments":"{}","output":"NL","status":"completed"},
+              {"type":"message","id":"msg_countries","role":"assistant","phase":"final_answer","status":"completed","content":[{"type":"output_text","text":"I found the country tools.","annotations":[]}]}
+            ]
+            """)!.AsArray();
+        var request = GatewayTests.Request(Route, model, true);
+        request["providerMetadata"] = JsonNode.Parse("""
+            {"openai":{"tools":[{"type":"tool_search"},{"type":"mcp","server_label":"countries","server_url":"https://countries.example.test/mcp",
+                "defer_loading":true,"allowed_tools":{"read_only":true},"require_approval":"never"}]}}
+            """);
+        JsonNode saved;
+        await using (var first = await FixtureHost.StartAsync(_ => EndResponse(string.Join(',', prior.Select(item => item!.ToJsonString())))))
+        {
+            using var response = await first.PostAsync(Route, request.ToJsonString(), key);
+            var wire = await GatewayTests.Success(response);
+            var frames = wire.Split('\n').Where(line => line.StartsWith("data: {", StringComparison.Ordinal)).Select(line => JsonNode.Parse(line[6..])!).ToArray();
+            var inputs = frames.Where(frame => (string?)frame["type"] == "tool-input-available").ToArray();
+            Assert.Equal(new[] { "tool_search", "mcp_list_tools", "lookup" }, inputs.Select(input => (string?)input["toolName"]));
+            Assert.DoesNotContain("tool-approval-request", wire);
+            var parts = new JsonArray();
+            foreach (var input in inputs)
+            {
+                var result = frames.Last(frame => (string?)frame["type"] == "tool-output-available" && JsonNode.DeepEquals(frame["toolCallId"], input["toolCallId"]));
+                parts.Add(new JsonObject { ["type"] = "dynamic-tool", ["state"] = "output-available",
+                    ["providerExecuted"] = input["providerExecuted"]!.DeepClone(), ["toolCallId"] = input["toolCallId"]!.DeepClone(),
+                    ["toolName"] = input["toolName"]!.DeepClone(), ["input"] = input["input"]!.DeepClone(), ["output"] = result["output"]!.DeepClone(),
+                    ["callProviderMetadata"] = input["providerMetadata"]!.DeepClone(), ["resultProviderMetadata"] = result["providerMetadata"]!.DeepClone() });
+            }
+            parts.Add(JsonNode.Parse("""{"type":"text","text":"I found the country tools."}"""));
+            saved = JsonNode.Parse(new JsonObject { ["id"] = "saved", ["role"] = "assistant", ["parts"] = parts }.ToJsonString())!;
+        }
+        request["messages"]!.AsArray().Add(saved);
+        request["messages"]!.AsArray().Add(JsonNode.Parse("""{"id":"next","role":"user","parts":[{"type":"text","text":"poland"}]}"""));
+        await using var fresh = await FixtureHost.StartAsync();
+        using var continuation = await fresh.PostAsync(Route, request.ToJsonString(), key);
+        await GatewayTests.Success(continuation);
+        var upstream = Assert.Single(fresh.Requests).Body!;
+        Assert.False((bool?)upstream["store"]);
+        Assert.Null(upstream["previous_response_id"]);
+        var history = upstream["input"]!.AsArray();
+        Assert.Equal(prior.Count + 2, history.Count);
+        for (var i = 0; i < prior.Count; i++)
+        {
+            Assert.Equal((string?)prior[i]?["id"], (string?)history[i + 1]?["id"]);
+            foreach (var field in prior[i]!.AsObject())
+                Assert.True(JsonNode.DeepEquals(field.Value, history[i + 1]?[field.Key]), $"Field '{field.Key}' of '{prior[i]?["id"]}' changed.");
+        }
+        Assert.Equal("poland", (string?)history[^1]?["content"]?[0]?["text"]);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -71,7 +71,9 @@ internal static partial class ProtocolAdapters
         RejectHostedNames(MessagesMcp.WireTools(request).Select(tool => WireName(tool)));
         if (call.Get<IMessagesProvider>() is { } messages && (tools.Provider.Length == 0 || call.ProviderId == "anthropic"))
         {
-            var (result, events) = await HostedMessageRoundsAsync(call, messages, request, tools);
+            var reportActivity = request.Stream == true && call.Context.Request.Headers[HostedToolActivity.ResponsesHeader] == "1";
+            var (result, events) = await HostedMessageRoundsAsync(call, messages, request, tools,
+                reportActivity ? call.WriteHostedActivityAsync : null);
             var artifacts = call.ProviderId == "anthropic" ? new GatewayMessagesArtifacts.Turn(call) : null;
             if (request.Stream == true)
             {
@@ -115,7 +117,8 @@ internal static partial class ProtocolAdapters
     }
 
     private static async Task<(MessagesResponse? Result, IReadOnlyList<MessageStreamPart> Events)> HostedMessageRoundsAsync(
-        GatewayCall call, IMessagesProvider provider, MessagesRequest native, GatewayHostedTools.Tools tools)
+        GatewayCall call, IMessagesProvider provider, MessagesRequest native, GatewayHostedTools.Tools tools,
+        Func<HostedToolActivity, Task>? observe = null)
     {
         StreaikGateway.ValidateAnthropicMessageInputs(call, native.MaxTokens);
         var choice = native.ToolChoice;
@@ -176,7 +179,7 @@ internal static partial class ProtocolAdapters
             var projected = ResponseResultFrom(id, 0, calls, null, result.StopReason);
             if (calls.Count != 0 && result.StopReason != "tool_use") projected.Status = "incomplete";
             return new(projected, [], NativeAssistantTurn: new NativeAssistantTurn(result.Content));
-        }, clientNames, clientHistory);
+        }, clientNames, clientHistory, observe);
         return (result, events);
     }
 
@@ -192,12 +195,13 @@ internal static partial class ProtocolAdapters
     }
 
     private static async Task<GatewayHostedTools.Round> RunHostedNativeAsync(GatewayCall call, ResponseRequest request, HostedToolDefinition[] tools,
-        Func<ResponseRequest, Task<GatewayHostedTools.Round>> read, IEnumerable<string?>? clientFunctionNames = null, IEnumerable<string?>? clientHistoryNames = null)
+        Func<ResponseRequest, Task<GatewayHostedTools.Round>> read, IEnumerable<string?>? clientFunctionNames = null,
+        IEnumerable<string?>? clientHistoryNames = null, Func<HostedToolActivity, Task>? observe = null)
     {
         if (tools.Length != 0)
         {
             if (request.ToolChoice is null or "auto" or "required")
-                return await GatewayHostedTools.RunAsync(call, request, tools, readRound: read, nativeProtocol: true,
+                return await GatewayHostedTools.RunAsync(call, request, tools, observe: observe, readRound: read, nativeProtocol: true,
                     clientFunctionNames: clientFunctionNames, clientHistoryNames: clientHistoryNames);
             if (call.Context.RequestServices.GetService<HostedToolsEnabled>() is null)
                 throw new ContractException("Streaik hosted tools are not enabled on this gateway.", 422);
