@@ -33,7 +33,7 @@ internal static partial class VercelAdapter
         // API Chat keeps the same inference dialect for ordinary and gateway-hosted turns,
         // independently of which protocols the provider exposes on native ingress routes.
         var useChatCompletions = call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi" or "aihubmix" or CrazyrouterProvider.Id
-            or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub" or "boundless" or "empiriolabsai"
+            or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub" or "boundless" or "empiriolabsai" or FriendliProvider.Id
             || call.ProviderId == InfercomProvider.Id && !InfercomProvider.UsesResponsesForChat(call.NativeModel)
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);

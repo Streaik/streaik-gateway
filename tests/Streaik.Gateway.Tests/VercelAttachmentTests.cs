@@ -73,6 +73,22 @@ public class VercelAttachmentTests
     }
 
     [Fact]
+    public async Task Native_Responses_preserves_explicit_file_detail()
+    {
+        await using var host = await FixtureHost.StartAsync();
+        using var response = await host.PostAsync("/v1/responses", """
+            {"model":"openai/test","input":[{"role":"user","content":[{"type":"input_file","filename":"report.pdf",
+              "file_data":"data:application/pdf;base64,JVBERg==","detail":"high"},{"type":"input_text","text":"Summarize this document."}]}]}
+            """, ("X-OpenAI-Key", "fixture-key"));
+        await GatewayTests.Success(response);
+        var file = Assert.Single(host.Requests).Body!["input"]![0]!["content"]![0]!;
+        Assert.Equal("input_file", (string?)file["type"]);
+        Assert.Equal("report.pdf", (string?)file["filename"]);
+        Assert.Equal("data:application/pdf;base64,JVBERg==", (string?)file["file_data"]);
+        Assert.Equal("high", (string?)file["detail"]);
+    }
+
+    [Fact]
     public async Task Responses_accepts_a_raw_Word_attachment_without_a_text_prompt()
     {
         const string data = "data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,UEs=";

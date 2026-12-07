@@ -62,7 +62,7 @@ internal sealed class GatewayCall
             return;
         }
         var evoLinkMedia = vercel && ProviderId == EvoLinkAIProvider.Id;
-        if (!evoLinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml")) return;
+        if (!evoLinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml" or GetimgProvider.Id)) return;
         if (string.IsNullOrWhiteSpace(Context.RequestServices.GetService<IProviderCredentials>()?.GetApiKey(ProviderId)))
             throw new ProviderCredentialException(ProviderId);
         await foreach (var model in Require<IModelListingProvider>().ListModelsAsync(Ct).WithCancellation(Ct))
@@ -152,12 +152,13 @@ internal sealed class GatewayCall
         ObserveUsage(result.Usage, GatewayPricing.Cost(result.Metadata) ?? cost, MessagesJson.Default);
     }
 
-    public async Task WriteChatStreamAsync(IAsyncEnumerable<ChatCompletionUpdate> source)
+    public async Task WriteChatStreamAsync(IAsyncEnumerable<ChatCompletionUpdate> source, bool? includeUsage = null)
     {
         BeginStream();
         var performance = Measure();
         string? upstreamModel = null;
         ChatCompletionUsage? authoritativeUsage = null;
+        GatewayPrice? reportedCost = null;
         await foreach (var part in source.WithCancellation(Ct))
         {
             if (part.AdditionalProperties?.TryGetValue("error", out var error) == true)
@@ -166,14 +167,17 @@ internal sealed class GatewayCall
             if (part.Usage is not null)
                 part.AdditionalProperties = GatewayPricing.AttachChat(part.AdditionalProperties,
                     await GatewayPricing.EstimateAsync(this, upstreamModel, part.Usage));
+            var cost = GatewayPricing.Cost(GatewayPricing.ChatMetadata(part.AdditionalProperties));
+            reportedCost = cost ?? reportedCost;
             performance.Observe(part);
-            await WritePartAsync(part);
+            if (includeUsage != false || part.Usage is null || part.Choices?.Any() == true) await WritePartAsync(part);
             if (part.Usage is { } usage && (ProviderId != "auriko" || !GatewayPricing.IsAurikoRoutingSummary(part, authoritativeUsage)))
             {
                 authoritativeUsage = usage;
-                ObserveUsage(part.Usage, GatewayPricing.Cost(GatewayPricing.ChatMetadata(part.AdditionalProperties)));
+                ObserveUsage(usage, includeUsage.HasValue ? reportedCost : cost);
             }
         }
+        if (includeUsage.HasValue && authoritativeUsage is null && reportedCost is not null) ObserveUsage(null, reportedCost);
         await WriteFrameAsync(Context.Response, "[DONE]", null, Ct);
 
         Task WritePartAsync(ChatCompletionUpdate part)

@@ -127,7 +127,8 @@ public static partial class StreaikGateway
             else await GatewayCall.ErrorAsync(context, Protocol.Chat, 400, "Provider does not support this protocol.");
             return;
         }
-        if (request.Stream == true) await call.WriteChatStreamAsync(native.StreamChatAsync(request, call.Headers, call.Ct));
+        if (request.Stream == true) await call.WriteChatStreamAsync(native.StreamChatAsync(request, call.Headers, call.Ct),
+            includeUsage: ChatAttachments.IsCohereParse(call) ? request.StreamOptions?.IncludeUsage == true : null);
         else await call.WriteAsync(await native.CompleteChatAsync(request, call.Headers, call.Ct));
     }
 

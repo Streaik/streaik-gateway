@@ -64,7 +64,7 @@ public static partial class StreaikGateway
         var request = await ReadAsync<SpeechRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
         var options = SpeechOptions(call, request.ProviderOptions);
-        if (request.Language is { } language && call.ProviderId != ElizaProvider.Id && (call.ProviderId is "deapi" or "evolinkai" || call.Get<IStreamingSpeechEventsProvider>() is not null
+        if (request.Language is { } language && call.ProviderId is not (ElizaProvider.Id or FeatherlessProvider.Id) && (call.ProviderId is "deapi" or "evolinkai" || call.Get<IStreamingSpeechEventsProvider>() is not null
                 || call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true))
         {
             if (call.ProviderId == TTSReaderProvider.Id) NativeMediaOptions.Set(options ??= new(), "language", language);
@@ -116,7 +116,7 @@ public static partial class StreaikGateway
             format = AudioFormatName(type);
             if (!string.IsNullOrWhiteSpace(request.Instructions)) warnings.Add(new { type = "unsupported", feature = "instructions" });
         }
-        if (call.ProviderId == "electronhub" && !string.IsNullOrWhiteSpace(request.Language))
+        if (call.ProviderId is "electronhub" or FeatherlessProvider.Id && !string.IsNullOrWhiteSpace(request.Language))
             warnings.Add(new { type = "unsupported", feature = "language" });
         if (call.ProviderId == "azerion")
         {

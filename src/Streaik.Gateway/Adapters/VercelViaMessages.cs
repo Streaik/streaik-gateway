@@ -376,10 +376,12 @@ internal static partial class VercelAdapter
                             { ["google"] = new() { [GoogleGeminiProvider.InteractionReplayKey] = snapshot } } };
                     }
                     if (listings.Count != 0) yield return new MessageMetadataUIPart { MessageMetadata = new() { [McpListingsMetadata] = listings } };
+                    var parseCost = ChatAttachments.IsCohereParse(call) ? GatewayPricing.Cost(part.Metadata) : null;
+                    if (parseCost is not null) metadata.Remove("gateway");
                     yield return Finish(call, stop switch { "tool_use" => "tool-calls", "max_tokens" or "model_context_window_exceeded" => "length",
                         "refusal" => "content-filter", "pause_turn" => "other", _ => "stop" }, MessagesHistory.TotalInput(usage), usage.OutputTokens,
                         call.ProviderId, JsonSerializer.SerializeToElement(usage, MessagesJson.Default), metadata,
-                        cost: await GatewayPricing.EstimateAsync(call, upstreamModel, usage));
+                        cost: parseCost ?? await GatewayPricing.EstimateAsync(call, upstreamModel, usage));
                     yield break;
                 case { Type: "error" }: throw new UpstreamStreamException(part.Error?.Message);
             }

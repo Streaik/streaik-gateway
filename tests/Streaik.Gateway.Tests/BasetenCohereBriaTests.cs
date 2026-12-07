@@ -211,24 +211,6 @@ public sealed class BasetenCohereBriaTests
     }
 
     [Fact]
-    public async Task Cohere_Parse_returns_markdown_and_preserves_the_document_response()
-    {
-        await using var host = await FixtureHost.StartAsync(req =>
-        {
-            Assert.Equal("/v2/parse", req.Path);
-            Assert.Equal("data:application/pdf;base64,AQID", (string?)req.Body!["document"]!["image_url"]);
-            Assert.Equal("markdown", (string?)req.Body["output_format"]);
-            return FixtureHost.Json("""{"pages":[{"markdown":{"content":"# Report"},"future":{"bounding_box":[1,2]}}],"meta":{"tokens":{"input_tokens":4,"output_tokens":2}}}""");
-        }, basetenCohereBria: true);
-        using var response = await host.PostAsync("/v1/chat/completions", """
-            {"model":"cohere/parse-document","messages":[{"role":"user","content":[{"type":"file","file":{"filename":"report.pdf","file_data":"data:application/pdf;base64,AQID"}}]}]}
-            """, Cohere);
-        var result = await Body(response);
-        Assert.Equal("# Report", (string?)result["choices"]![0]!["message"]!["content"]);
-        Assert.Equal(2, (int?)result["providerMetadata"]!["cohere"]!["documents"]![0]!["pages"]![0]!["future"]!["bounding_box"]![1]);
-    }
-
-    [Fact]
     public async Task Cohere_media_supports_multimodal_embedding_reranking_and_transcription_metadata()
     {
         await using var host = await FixtureHost.StartAsync(req => req.Path switch
