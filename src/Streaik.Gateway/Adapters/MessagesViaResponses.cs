@@ -98,9 +98,9 @@ internal static partial class ProtocolAdapters
         if (request.ToolChoice?.Type != "none") native.Tools = request.Tools?.Select(tool =>
         {
             if (tool.Type is not (null or "custom") || tool.Name is null || tool.InputSchema is null || tool.CacheControl is not null
-                || tool.AllowedCallers is not null || tool.DeferLoading == true || tool.InputExamples is not null || tool.AdditionalProperties?.Count > 0)
+                || tool.AllowedCallers is not null || tool.InputExamples is not null || tool.AdditionalProperties?.Count > 0)
                 throw new ContractException("Only client function tools can be translated to Responses.");
-            return ResponseFunction(tool.Name, tool.Description, tool.InputSchema, tool.Strict);
+            return ResponseFunction(tool.Name, tool.Description, tool.InputSchema, tool.Strict, tool.DeferLoading);
         }).ToList();
         if (request.ToolChoice is { } choice)
         {
@@ -114,11 +114,12 @@ internal static partial class ProtocolAdapters
     internal static ResponseInputMessage ResponseTextMessage(ResponseRole role, string text) => new()
     { Role = role, Content = new ResponseMessageContent([role == ResponseRole.Assistant ? new OutputTextPart(text) : new InputTextPart(text)]) };
 
-    internal static ResponseToolDefinition ResponseFunction(string name, string? description, JsonElement? schema, bool? strict = null)
+    internal static ResponseToolDefinition ResponseFunction(string name, string? description, JsonElement? schema, bool? strict = null, bool? deferLoading = null)
     {
         var fields = new Dictionary<string, JsonElement> { ["name"] = JsonSerializer.SerializeToElement(name),
             ["parameters"] = schema ?? JsonSerializer.SerializeToElement(new { type = "object" }), ["strict"] = JsonSerializer.SerializeToElement(strict ?? false) };
         if (description is not null) fields["description"] = JsonSerializer.SerializeToElement(description);
+        if (deferLoading is { } deferred) fields["defer_loading"] = JsonSerializer.SerializeToElement(deferred);
         return new ResponseToolDefinition { Type = "function", Extra = fields };
     }
 

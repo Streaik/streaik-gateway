@@ -138,17 +138,18 @@ internal static class ChatCompletionsBridge
         ? string.Concat(blocks.Select(block => block is { Type: "text", CacheControl: null, Citations: null or { Count: 0 }, AdditionalProperties: null or { Count: 0 } }
             ? block.Text : throw Unsupported("content block"))) : throw Unsupported("message content"));
 
-    private static ChatCompletionToolDefinition Tool(MessageToolDefinition tool)
+    internal static ChatCompletionToolDefinition Tool(MessageToolDefinition tool)
     {
         if (tool.Type is not (null or "custom") || string.IsNullOrWhiteSpace(tool.Name) || tool.AdditionalProperties?.Count > 0
             || tool.AllowedCallers?.Any(caller => caller != "direct") == true || tool.CacheControl is not null
-            || tool.DeferLoading == true || tool.EagerInputStreaming == true || tool.InputExamples?.Count > 0
+            || tool.EagerInputStreaming == true || tool.InputExamples?.Count > 0
             || tool.AllowedDomains is not null || tool.BlockedDomains is not null || tool.MaxUses is not null
             || tool.MaxContentTokens is not null || tool.MaxCharacters is not null || tool.UseCache is not null
             || tool.Citations is not null || tool.UserLocation is not null)
             throw Unsupported("tool definition");
         return new ChatCompletionTool { Function = new() { Name = tool.Name, Description = tool.Description,
-            Parameters = tool.InputSchema, Strict = tool.Strict } };
+            Parameters = tool.InputSchema, Strict = tool.Strict, AdditionalProperties = tool.DeferLoading is { } deferred
+                ? new() { ["defer_loading"] = JsonSerializer.SerializeToElement(deferred) } : null } };
     }
 
     public static MessagesResponse Result(ChatCompletion result, string? metadataProvider = null)

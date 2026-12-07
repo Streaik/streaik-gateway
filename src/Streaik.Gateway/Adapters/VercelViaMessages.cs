@@ -12,7 +12,6 @@ namespace Streaik.Gateway;
 internal static partial class VercelAdapter
 {
     private const string ClientToolSearch = "client_tool_search";
-    private const string AnthropicToolSearchBeta = "advanced-tool-use-2025-11-20";
     private const string McpListingsMetadata = "streaikAnthropicMcpListings";
     private static readonly HashSet<string> OwnedMessagesFields = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -111,7 +110,7 @@ internal static partial class VercelAdapter
                         var (output, isError) = ClientToolResult(tool);
                         var name = ToolName(tool);
                         history.Tool(tool.ToolCallId, name, ToolInput(tool.Input));
-                        var references = name == ClientToolSearch && !isError && deferred.Count > 0 ? ToolSearchReferences(output, deferred) : null;
+                        var references = name == ClientToolSearch && !isError ? AnthropicToolSearch.References(output, deferred, wrapped: true) : null;
                         results.Add((tool.ToolCallId, references ?? new MessagesContent(output), isError));
                         break;
                     case StepStartUIPart or StartStepUIPart or SourceUIPart or SourceDocumentPart or MessageMetadataUIPart: break;
@@ -139,7 +138,7 @@ internal static partial class VercelAdapter
         var nativeRequest = history.Build(call.NativeModel, maxTokens, temperature: null, topP: null, stream: true);
         var tools = (request.Tools ?? []).DistinctBy(tool => tool.Name).Select(tool => new MessageToolDefinition
         { Name = tool.Name, Description = tool.Description, InputSchema = ToolInput(tool.InputSchema ?? new ToolSchema { Type = "object" }),
-            DeferLoading = googleInteractions || call.ProviderId == "anthropic" && tool.Name == ClientToolSearch ? null : tool.DeferLoading,
+            DeferLoading = tool.DeferLoading,
             AllowedCallers = tool.AllowedCallers?.ToList() }).ToList();
         if (!viaChat && !anthropic && Option(request, call.ProviderId, "tools") is { ValueKind: JsonValueKind.Array } nativeTools)
             tools.AddRange(nativeTools.Deserialize<List<MessageToolDefinition>>(MessagesJson.Default) ?? []);
@@ -198,40 +197,11 @@ internal static partial class VercelAdapter
         return nativeRequest;
     }
 
-    private static MessagesContent? ToolSearchReferences(string output, HashSet<string> deferred)
-    {
-        try
-        {
-            using var json = JsonDocument.Parse(output);
-            var root = json.RootElement;
-            if (root.ValueKind != JsonValueKind.Object
-                || root.TryGetProperty("isError", out var failed) && failed.ValueKind == JsonValueKind.True
-                || !root.TryGetProperty("structuredContent", out var content) || content.ValueKind != JsonValueKind.Object
-                || !content.TryGetProperty("selectedTools", out var tools) || tools.ValueKind != JsonValueKind.Array) return null;
-
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            var references = new List<MessageContentBlock>();
-            foreach (var tool in tools.EnumerateArray())
-            {
-                if (tool.ValueKind == JsonValueKind.Object && tool.TryGetProperty("name", out var name)
-                    && name.ValueKind == JsonValueKind.String && name.GetString() is { } value && deferred.Contains(value) && names.Add(value))
-                    references.Add(new MessageContentBlock { Type = "tool_reference", ToolName = value });
-                if (references.Count == 10) break;
-            }
-            return references.Count > 0 ? new MessagesContent(references) : null;
-        }
-        catch (JsonException) { return null; }
-    }
-
     private static IReadOnlyDictionary<string, string> MessagesHeaders(GatewayCall call, ChatRequest request)
     {
         if (call.ProviderId != "anthropic" || request.Tools?.Any(tool => tool.Name == ClientToolSearch) != true
             || !request.Tools.DistinctBy(tool => tool.Name).Any(tool => tool.Name != ClientToolSearch && tool.DeferLoading == true)) return call.Headers;
-        const string header = "anthropic-beta";
-        var existing = call.Headers.GetValueOrDefault(header);
-        if (existing?.Split(',', StringSplitOptions.TrimEntries).Contains(AnthropicToolSearchBeta) == true) return call.Headers;
-        return new Dictionary<string, string>(call.Headers, StringComparer.OrdinalIgnoreCase)
-        { [header] = string.IsNullOrWhiteSpace(existing) ? AnthropicToolSearchBeta : $"{existing},{AnthropicToolSearchBeta}" };
+        return AnthropicToolSearch.WithBeta(call.Headers);
     }
 
     private static MessageStreamPart[] McpActivityEvents(IReadOnlyList<MessageStreamPart> events)

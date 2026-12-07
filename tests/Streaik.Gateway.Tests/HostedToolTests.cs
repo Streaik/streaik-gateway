@@ -925,6 +925,104 @@ public sealed class HostedToolTests
         else Assert.DoesNotContain("tool-input-available", wire);
     }
 
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public async Task OpenAI_hosted_MCP_deferral_does_not_enable_or_disable_either_search(bool native, bool streaik, bool empty)
+    {
+        var invokes = 0;
+        var body = GatewayTests.Request("/api/chat", "openai/test", true);
+        body["tools"] = JsonNode.Parse("""
+            [{"name":"mcp","inputSchema":{"type":"object","mcp":{"server_label":"inventory",
+              "server_url":"https://inventory.example.test/mcp","defer_loading":true,"require_approval":"never"}}},
+             {"name":"browser","defer_loading":true,"inputSchema":{"type":"object"}}]
+            """);
+        if (empty) body["tools"]![1]!["defer_loading"] = false;
+        if (streaik) body["tools"]!.AsArray().Add(JsonNode.Parse("""{"name":"tool_search","inputSchema":{"type":"object","tool_search":{}}}"""));
+        if (native) body["providerMetadata"] = JsonNode.Parse("""{"openai":{"tools":[{"type":"tool_search","execution":"server"}]}}""");
+
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            var tools = request.Body!["tools"]!.AsArray();
+            Assert.Equal(native, tools.Any(tool => (string?)tool?["type"] == "tool_search" && (string?)tool?["execution"] == "server"));
+            Assert.Equal(streaik, tools.Any(tool => (string?)tool?["name"] == "client_tool_search"));
+            Assert.Equal(!empty, (bool?)Assert.Single(tools, tool => (string?)tool?["name"] == "browser")!["defer_loading"]);
+            Assert.DoesNotContain(Endpoint.AbsoluteUri, tools.ToJsonString());
+            var hosted = tools.Where(tool => ((string?)tool?["name"])?.StartsWith("mcp_lookup_", StringComparison.Ordinal) == true).ToArray();
+            if (empty) Assert.Empty(hosted);
+            else Assert.True((bool?)Assert.Single(hosted)!["defer_loading"]);
+            if (!native || empty) return FixtureHost.Reply(request);
+            var input = request.Body["input"]!.AsArray();
+            if (input.Any(item => (string?)item?["type"] == "function_call_output"))
+            {
+                Assert.Contains(input, item => (string?)item?["type"] == "tool_search_call");
+                Assert.Contains(input, item => (string?)item?["type"] == "tool_search_output");
+                return FixtureHost.Reply(request);
+            }
+
+            var items = new object[] {
+                new { type = "tool_search_call", id = "tsc_inventory", execution = "server", status = "completed", arguments = new { paths = new[] { "inventory" } } },
+                new { type = "tool_search_output", id = "tso_inventory", execution = "server", status = "completed", tools = hosted },
+                new { type = "function_call", call_id = "lookup_resolved", name = (string?)hosted[0]!["name"], arguments = "{}" }
+            };
+            var completed = JsonSerializer.Serialize(new { id = "resp_tools", @object = "response", model = "test", status = "completed", output = items });
+            return FixtureHost.Sse($$"""{"type":"response.completed","sequence_number":0,"response":{{completed}}}""");
+        }, services =>
+        {
+            services.AddStreaikHostedTools();
+            services.AddSingleton(new HostedToolAccess((label, url, _, _) => ValueTask.FromResult(
+                label == "inventory" && url == Endpoint ? new McpEndpointAccess
+                { ToolNames = empty ? new HashSet<string>() : new HashSet<string> { "lookup" }, AllowUnreviewedResults = true } : null),
+                CreateMcpHandler: _ => new McpFixture(() => invokes++)));
+        });
+        using var response = await host.PostAsync("/api/chat", body.ToJsonString(), Key);
+        await GatewayTests.Success(response);
+        Assert.Equal(native && !empty ? 1 : 0, invokes);
+    }
+
+    [Fact]
+    public async Task Anthropic_explicit_hosted_search_returns_references_to_deferred_MCP_tools()
+    {
+        var round = 0;
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            if (request.Body is null)
+                return FixtureHost.Json("""{"data":[],"has_more":false}""");
+            if (++round == 1)
+                return AnthropicMcpFixtureReply(true, "tool_use", ["""{"type":"tool_use","id":"search_1","name":"client_tool_search","input":{"goal":"lookup"}}"""]);
+            return AnthropicMcpFixtureReply(true, "end_turn", ["""{"type":"text","text":"Found a tool"}"""]);
+        }, services =>
+        {
+            services.AddStreaikHostedTools();
+            services.AddSingleton(new HostedToolAccess((_, _, _, _) => ValueTask.FromResult<McpEndpointAccess?>(new()
+                { ToolNames = new HashSet<string> { "lookup" } }), CreateMcpHandler: _ => new McpFixture(() => throw new InvalidOperationException("Search does not invoke the tool."))));
+        }, liveProviders: true);
+
+        var body = GatewayTests.Request("/api/chat", "anthropic/test", true);
+        body["maxOutputTokens"] = 256;
+        body["tools"] = JsonNode.Parse("""
+            [{"name":"mcp","inputSchema":{"type":"object","mcp":{"server_label":"inventory",
+              "server_url":"https://inventory.example.test/mcp","defer_loading":true}}},
+             {"name":"tool_search","inputSchema":{"type":"object","tool_search":{}}}]
+            """);
+        using var response = await host.PostAsync("/api/chat", body.ToJsonString(), ("x-anthropic-key", "fixture"), ("anthropic-version", "2023-06-01"));
+        Assert.Contains("Found a tool", await GatewayTests.Success(response));
+        Assert.True(round == 2, string.Join("\n", host.Requests.Select(request => $"{request.Path}: {request.Body}")));
+        var continuation = host.Requests.Last(request => request.Body is not null);
+        var upstream = continuation.Body!;
+        var hosted = Assert.Single(upstream["tools"]!.AsArray(), tool => ((string?)tool?["name"])?.StartsWith("mcp_lookup_", StringComparison.Ordinal) == true)!;
+        Assert.True((bool?)hosted["defer_loading"]);
+        Assert.Contains("advanced-tool-use-2025-11-20", continuation.Headers["anthropic-beta"]);
+        var result = upstream["messages"]!.AsArray().Last()!["content"]!.AsArray()[0]!;
+        Assert.True(result["content"] is JsonArray, result.ToJsonString());
+        var reference = Assert.Single(result["content"]!.AsArray())!;
+        Assert.Equal("tool_reference", (string?)reference["type"]);
+        Assert.Equal((string?)hosted["name"], (string?)reference["tool_name"]);
+    }
+
     private const string HostedMediaResult = """
         {"content":[{"type":"text","text":"Found"},{"type":"image","mimeType":"image/png","data":"c3RyZWFr"},
           {"type":"resource_link","uri":"https://example.test/video.mp4","name":"Video","mimeType":"video/mp4"}],"structuredContent":{"count":1}}

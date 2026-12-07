@@ -20,19 +20,20 @@ internal static partial class ProtocolAdapters
         else await call.WriteAsync(ChatCompletionsBridge.Result(await provider.CompleteChatAsync(native, call.Headers, call.Ct), metadataProvider));
     }
 
-    public static async Task ResponsesViaChatAsync(GatewayCall call, ResponseRequest request, IChatCompletionsProvider provider)
+    public static async Task ResponsesViaChatAsync(GatewayCall call, ResponseRequest request, IChatCompletionsProvider provider,
+        bool googleInteractions = false)
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
         var preserveDocuments = ChatAttachments.PreserveDocuments(call);
         var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments), request.MaxOutputTokens,
-            preserveDocuments: preserveDocuments);
+            preserveDocuments: preserveDocuments, googleInteractions: googleInteractions);
         if (call.ProviderId == "google" && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
             native.ToolChoice = "none";
         native.AdditionalProperties = options;
         if (request.Stream == true)
             await call.WriteResponsesStreamAsync(ResponseUpdates(ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct),
-                metadataProvider is not null, metadataProvider), metadataProvider));
+                metadataProvider is not null, metadataProvider, googleInteractions: googleInteractions), metadataProvider));
         else
         {
             var completion = await provider.CompleteChatAsync(native, call.Headers, call.Ct);

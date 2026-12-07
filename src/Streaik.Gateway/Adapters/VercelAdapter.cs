@@ -54,8 +54,7 @@ internal static partial class VercelAdapter
         var googleClientSearch = googleSearch is { Execution: "client" };
         if (googleClientSearch && GatewayHostedTools.IsReserved(googleSearch!.Name))
             throw new ContractException("Client function names cannot use the Streaik hosted function prefix.");
-        var googleDeferred = request.Tools?.Where(tool => tool.DeferLoading == true).Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal);
-        var googleBridge = google?.InteractionChat(googleOptions, GoogleMcp.Tools(providerMcp, googleSearch is not null && !googleClientSearch), googleDeferred);
+        var googleBridge = google?.InteractionChat(googleOptions, GoogleMcp.Tools(providerMcp));
         if (providerMcp is { Length: > 0 } && !nativeResponses && !messagesMcp && googleBridge is null)
             throw new ContractException("The selected provider route cannot forward provider-executed MCP.", 422);
         if (converted && ((!nativeResponses && hosted is not { Length: > 0 }) || !upstreamReviews))
@@ -201,7 +200,7 @@ internal static partial class VercelAdapter
                 {
                     if (McpActivityEvents(events) is { Length: > 0 } activity) earlierMcp.Add(activity);
                     ProtocolAdapters.PrepareHostedChatRound(native, history, system, tools, next);
-                    return await ProtocolAdapters.ReadHostedMessagesRoundAsync(call, anthropic, native, headers, messagesMcp,
+                    return await ProtocolAdapters.ReadHostedMessagesRoundAsync(call, anthropic, native, AnthropicToolSearch.Headers(headers, next.Tools), messagesMcp,
                         captureChat: parts =>
                         {
                             events = parts;

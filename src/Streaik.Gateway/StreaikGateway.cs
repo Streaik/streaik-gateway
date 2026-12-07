@@ -161,14 +161,13 @@ public static partial class StreaikGateway
             && filter.TryGetProperty("read_only", out var readOnly) && readOnly.ValueKind is JsonValueKind.True or JsonValueKind.False) == true)
             throw new ContractException("The selected provider route cannot forward a native MCP read-only filter.", 422);
         IMessagesProvider? messagesMcp = null;
-        IChatCompletionsProvider? googleMcp = null;
+        var googleMcp = GoogleMcp.ResponsesBridge(call, request, tools.Provider);
         if (tools.Provider.Length != 0)
         {
             if (call.Get<IResponsesProvider>() is not null)
                 GatewayHostedTools.AddProviderTools(request.Tools ??= [], tools.Provider);
             else if (call.ProviderId == "anthropic" && call.Get<IMessagesProvider>() is { } messages) messagesMcp = messages;
-            else if (GoogleMcp.Provider(call) is { } google) googleMcp = google.InteractionChat(null, GoogleMcp.Tools(tools.Provider));
-            else
+            else if (googleMcp is null)
                 throw new ContractException("The selected provider route cannot forward provider-executed MCP.", 422);
         }
         var nativeApprovals = new NativeMcpApprovals(call, request, hosted);
@@ -190,7 +189,7 @@ public static partial class StreaikGateway
         }
         if (request.Input?.Items is { } history) request.Input = nativeApprovals.RestoreHistory(request, history.ToList());
         if (messagesMcp is not null) { await ProtocolAdapters.ResponsesViaMessagesAsync(call, request, messagesMcp, tools.Provider); return; }
-        if (googleMcp is not null) { await ProtocolAdapters.ResponsesViaChatAsync(call, request, googleMcp); return; }
+        if (googleMcp is not null) { await ProtocolAdapters.ResponsesViaChatAsync(call, request, googleMcp, googleInteractions: true); return; }
         if (tools.Provider.Length == 0)
         {
             if (UseSpeechFileAdapter(call)) { await SpeechViaResponsesAsync(call, request); return; }

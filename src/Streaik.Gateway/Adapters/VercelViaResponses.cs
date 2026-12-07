@@ -238,10 +238,10 @@ internal static partial class VercelAdapter
     {
         var tools = (request.Tools ?? []).DistinctBy(tool => tool.Name).Select(tool =>
         {
-            var function = ProtocolAdapters.ResponseFunction(tool.Name, tool.Description, tool.InputSchema is null ? null : ToolInput(tool.InputSchema));
+            var function = ProtocolAdapters.ResponseFunction(tool.Name, tool.Description, tool.InputSchema is null ? null : ToolInput(tool.InputSchema),
+                deferLoading: tool.DeferLoading);
             var callers = tool.AllowedCallers?.Where(caller => caller is "direct" or "programmatic").Distinct().ToArray();
             if (callers is { Length: > 0 }) (function.Extra ??= [])["allowed_callers"] = JsonSerializer.SerializeToElement(callers);
-            if (tool.DeferLoading == true) (function.Extra ??= [])["defer_loading"] = JsonSerializer.SerializeToElement(true);
             return function;
         }).ToList();
         if (Option(request, provider, "tools") is { ValueKind: JsonValueKind.Array } nativeTools)

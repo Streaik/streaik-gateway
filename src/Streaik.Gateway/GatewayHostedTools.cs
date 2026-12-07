@@ -243,7 +243,8 @@ internal static partial class GatewayHostedTools
                 var functions = turn.Functions();
                 var hostedNames = functions.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
                 foreach (var name in hostedNames) CheckHostedName(name);
-                request.Tools = [.. providerTools, .. functions.Select(f => ProtocolAdapters.ResponseFunction(f.Name, f.Description, f.InputSchema))];
+                request.Tools = [.. providerTools, .. functions.Select(f => ProtocolAdapters.ResponseFunction(f.Name, f.Description, f.InputSchema,
+                    deferLoading: f.DeferLoading))];
                 request.Input = new ResponseInput(history);
                 var result = await (readRound is null ? ReadRoundAsync(call, request) : readRound(request));
                 // A native approval response is a single upstream decision, not part of later internal tool rounds.
@@ -281,7 +282,7 @@ internal static partial class GatewayHostedTools
                 if (result.NativeAssistantTurn is { } assistant) history.Add(assistant);
                 else if (nativeProtocol)
                     history.AddRange(outputItems.Where(item => item is ResponseReasoningItem or ResponseInputMessage or ResponseMcpListToolsItem
-                        or ResponseMcpCallItem || ReferenceEquals(item, function)));
+                        or ResponseMcpCallItem or ResponseToolSearchCallItem or ResponseToolSearchOutputItem || ReferenceEquals(item, function)));
                 else if (call.ProviderId is "deepseek" or "together")
                 {
                     // These native Responses APIs accept the preceding reasoning items as inline history.
@@ -289,8 +290,8 @@ internal static partial class GatewayHostedTools
                 }
                 else
                 {
-                    history.AddRange(outputItems.OfType<ResponseInputMessage>());
-                    history.Add(new ResponseFunctionCallItem { CallId = function.CallId, Name = function.Name, Arguments = function.Arguments });
+                    history.AddRange(outputItems.Where(item => item is ResponseInputMessage or ResponseToolSearchCallItem
+                        or ResponseToolSearchOutputItem || ReferenceEquals(item, function)));
                 }
                 if (outcome is McpCallOutcome.Completed done)
                 {
@@ -357,7 +358,8 @@ internal static partial class GatewayHostedTools
             events.Add(part);
             if (part is ResponseCompleted completed) return new(completed.Response, events);
             if (part is ResponseIncompleteEvent incomplete) return new(incomplete.Response, events);
-            if (part is ResponseFailed or ResponseError) throw new ContractException("The upstream hosted response failed.", 502);
+            if (part is ResponseFailed failed) throw new UpstreamStreamException(failed.Response.Error?.Message);
+            if (part is ResponseError error) throw new UpstreamStreamException(error.Message);
         }
         throw new ContractException("The upstream hosted response did not complete.", 502);
     }

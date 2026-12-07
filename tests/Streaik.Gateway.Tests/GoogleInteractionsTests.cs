@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
+using Streaik.Tools;
 using Streaik.Vercel.Security;
 
 namespace Streaik.Gateway.Tests;
@@ -608,6 +609,43 @@ public sealed class GoogleInteractionsTests
             Assert.Equal("object", (string?)selected["parameters"]!["type"]);
         }
         else Assert.Equal("text", (string?)selected["type"]);
+    }
+
+    [Theory]
+    [InlineData("/api/chat", false)]
+    [InlineData("/api/chat", true)]
+    [InlineData("/v1/responses", true)]
+    public async Task Google_preserves_hosted_MCP_deferral_independently_of_native_search(string route, bool search)
+    {
+        var body = GatewayTests.Request(route, PricedModel, true);
+        var server = JsonNode.Parse("""{"server_label":"inventory","server_url":"https://inventory.example.test/mcp","defer_loading":true,"require_approval":"never"}""")!;
+        var mcp = route == "/api/chat" ? new JsonObject { ["name"] = "mcp", ["inputSchema"] = new JsonObject { ["type"] = "object", ["mcp"] = server } } : server;
+        if (route != "/api/chat") { mcp["name"] = "mcp"; mcp["type"] = "mcp"; }
+        body["tools"] = new JsonArray(mcp);
+        if (search)
+        {
+            const string native = """{"type":"tool_search"}""";
+            if (route == "/api/chat") body["providerMetadata"] = new JsonObject { ["google"] = new JsonObject { ["tools"] = new JsonArray(JsonNode.Parse(native)) } };
+            else body["tools"]!.AsArray().Add(JsonNode.Parse(native));
+        }
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            AssertInteraction(request, true);
+            var tools = request.Body!["tools"]!.AsArray();
+            Assert.Equal(search, tools.Any(tool => (string?)tool?["type"] == "tool_search"));
+            Assert.DoesNotContain(tools, tool => (string?)tool?["name"] == "client_tool_search");
+            Assert.True((bool?)Assert.Single(tools, tool => ((string?)tool?["name"])?.StartsWith("mcp_lookup_", StringComparison.Ordinal) == true)!["defer_loading"]);
+            return FixtureHost.Sse(Completed(Answer));
+        }, services =>
+        {
+            services.AddStreaikHostedTools();
+            services.AddSingleton(new HostedToolAccess((_, _, _, _) => ValueTask.FromResult<McpEndpointAccess?>(new()
+                { AllowUnreviewedResults = true, ToolNames = new HashSet<string> { "lookup" } }),
+                CreateMcpHandler: _ => new HostedToolTests.McpFixture(() => throw new InvalidOperationException("Discovery must not execute the tool."))));
+        }, liveProviders: true);
+        using var response = await host.PostAsync(route, body.ToJsonString(), ("x-google-key", "gemini-test"));
+        await GatewayTests.Success(response);
+        Assert.Single(host.Requests);
     }
 
     private static JsonObject SearchRequest(string search)

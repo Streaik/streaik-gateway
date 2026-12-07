@@ -54,12 +54,7 @@ internal static partial class ProtocolAdapters
             var hostedNames = (round.Tools ?? []).Select(GatewayHostedTools.FunctionName).OfType<string>().ToHashSet(StringComparer.Ordinal);
             if (available && round.Tools is { Count: > 0 } generated)
             {
-                native.Tools = [.. clientTools, .. generated.Select(tool =>
-                {
-                    var definition = MessageFunction(tool);
-                    return new ChatCompletionTool { Function = new() { Name = definition.Name!, Description = definition.Description,
-                        Parameters = definition.InputSchema, Strict = definition.Strict } };
-                })];
+                native.Tools = [.. clientTools, .. generated.Select(tool => ChatCompletionsBridge.Tool(MessageFunction(tool)))];
                 native.ParallelToolCalls = false;
                 if (native.ToolChoice == "required" && round.ToolChoice is "auto") native.ToolChoice = "auto";
             }

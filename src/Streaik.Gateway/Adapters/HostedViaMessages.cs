@@ -16,23 +16,29 @@ internal static partial class ProtocolAdapters
         internal List<MessageContentBlock> Blocks { get; } = blocks;
     }
 
-    private static void AddHostedMessageHistory(MessagesHistory history, IEnumerable<ResponseInputItem> items)
+    private static void AddHostedMessageHistory(MessagesHistory history, IEnumerable<ResponseInputItem> items, HashSet<string>? deferred)
     {
+        var searches = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in items)
             switch (item)
             {
                 case NativeAssistantTurn turn:
-                    foreach (var block in turn.Blocks) history.Add("assistant", block);
+                    foreach (var block in turn.Blocks)
+                    {
+                        history.Add("assistant", block);
+                        if (deferred is not null && block is { Type: "tool_use", Name: HostedToolTurn.ToolSearch, Id: { } id }) searches.Add(id);
+                    }
                     break;
                 case ResponseFunctionCallOutputItem { CallId: { } id, StructuredOutput: null } result:
-                    history.Result(id, result.Output);
+                    var references = deferred is not null && searches.Contains(id) ? AnthropicToolSearch.References(result.Output, deferred) : null;
+                    history.Result(id, references ?? new MessagesContent(result.Output), false);
                     break;
                 default: throw new InvalidOperationException("Unexpected hosted Messages continuation item.");
             }
     }
 
     private static MessagesRequest HostedChatHistory(MessagesRequest native, IReadOnlyList<MessageParam> initial,
-        MessagesContent? system, ResponseRequest round)
+        MessagesContent? system, ResponseRequest round, bool anthropic = false)
     {
         var history = new MessagesHistory();
         foreach (var message in initial)
@@ -43,7 +49,7 @@ internal static partial class ProtocolAdapters
         history.Text("system", system?.Text);
         foreach (var block in system?.Blocks ?? []) history.Add("system", block);
         history.Text("system", round.Instructions);
-        AddHostedMessageHistory(history, round.Input?.Items ?? []);
+        AddHostedMessageHistory(history, round.Input?.Items ?? [], anthropic ? AnthropicToolSearch.DeferredFunctions(round.Tools) : null);
         return history.Build(native.Model, native.MaxTokens, native.Temperature, native.TopP, stream: true);
     }
 
@@ -65,7 +71,7 @@ internal static partial class ProtocolAdapters
     internal static void PrepareHostedChatRound(MessagesRequest native, IReadOnlyList<MessageParam> initial,
         MessagesContent? system, IEnumerable<JsonElement> tools, ResponseRequest round)
     {
-        var request = HostedChatHistory(native, initial, system, round);
+        var request = HostedChatHistory(native, initial, system, round, anthropic: true);
         // Share the already-coalesced messages on the first round so staged file IDs stay in the continuation history.
         native.Messages = round.Input?.Items is { Count: > 0 } ? request.Messages : [.. initial];
         native.System = request.System;
@@ -99,7 +105,7 @@ internal static partial class ProtocolAdapters
         return async round =>
         {
             var request = ToMessages(round, mcp, listings, anthropic: true);
-            var headers = mcp.Length == 0 ? call.Headers : MessagesMcp.Add(mcp, request, call.Headers);
+            var headers = AnthropicToolSearch.Headers(mcp.Length == 0 ? call.Headers : MessagesMcp.Add(mcp, request, call.Headers), round.Tools);
             if (mcp.Length != 0 && round.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
                 request.ToolChoice = new() { Type = "none" };
             var result = await ReadHostedMessagesRoundAsync(call, provider, request, headers, nativeMcp: mcp.Length != 0, earlierMcp: previousMcp);

@@ -158,15 +158,19 @@ internal static partial class ProtocolAdapters
             if (round.Input?.Items?.TakeLast(2).ToArray() is [NativeAssistantTurn assistant, ResponseFunctionCallOutputItem output])
             {
                 initial.Add(new() { Role = "assistant", Content = new MessagesContent(assistant.Blocks) });
+                var references = call.ProviderId == "anthropic" && assistant.Blocks.Any(block => block.Type == "tool_use"
+                    && block.Id == output.CallId && block.Name == HostedToolTurn.ToolSearch)
+                    ? AnthropicToolSearch.References(output.Output, AnthropicToolSearch.DeferredFunctions(round.Tools)) : null;
                 initial.Add(new() { Role = "user", Content = new MessagesContent([new() { Type = "tool_result", ToolUseId = output.CallId,
-                    Content = new MessagesContent(output.Output) }]) });
+                    Content = references ?? new MessagesContent(output.Output) }]) });
             }
             native.Messages = initial.ToList();
+            var roundHeaders = call.ProviderId == "anthropic" ? AnthropicToolSearch.Headers(headers, round.Tools) : headers;
             if (native.Stream == true)
-                return await ReadHostedMessageUpdatesAsync(call, provider.StreamMessageAsync(native, headers, call.Ct),
+                return await ReadHostedMessageUpdatesAsync(call, provider.StreamMessageAsync(native, roundHeaders, call.Ct),
                     captureChat: parts => events = parts, requireToolStop: true);
 
-            result = await provider.CreateMessageAsync(native, headers, call.Ct);
+            result = await provider.CreateMessageAsync(native, roundHeaders, call.Ct);
             var id = result.Id ?? throw new IOException("Missing upstream message ID.");
             var calls = result.Content.Where(block => block.Type == "tool_use").Select((block, index) => OutputItem(id, index, block)).ToList();
             var projected = ResponseResultFrom(id, 0, calls, null, result.StopReason);

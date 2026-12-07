@@ -20,6 +20,7 @@ internal static partial class ProtocolAdapters
         var native = ToMessages(request, mcp, MessagesMcp.CanReplayListings(call.Headers), anthropic);
         if (options is not null) native.AdditionalProperties = options;
         var headers = mcp is { Length: > 0 } ? MessagesMcp.Add(mcp, native, call.Headers) : call.Headers;
+        if (anthropic) headers = AnthropicToolSearch.Headers(headers, request.Tools);
         if (mcp is { Length: > 0 } && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
             native.ToolChoice = new() { Type = "none" };
         if (request.Stream == true)
@@ -46,6 +47,8 @@ internal static partial class ProtocolAdapters
             || request.User is not null || request.SafetyIdentifier is not null || request.PromptCacheKey is not null || request.PromptCacheRetention is not null)
             throw new ContractException("This Responses option has no Messages translation.");
         var history = new MessagesHistory();
+        var deferred = anthropic ? AnthropicToolSearch.DeferredFunctions(request.Tools) : null;
+        var searches = new HashSet<string>(StringComparer.Ordinal);
         history.Text("system", request.Instructions);
         history.Text("user", request.Input?.Text);
         var latestUser = preserveDocuments ? request.Input?.Items?.OfType<ResponseInputMessage>()
@@ -72,13 +75,22 @@ internal static partial class ProtocolAdapters
                     }
                     break;
                 case ResponseFunctionCallItem function when function.Namespace is null:
-                    history.Tool(function.CallId, function.Name, MessagesHistory.ParseArguments(function.Arguments)); break;
+                    history.Tool(function.CallId, function.Name, MessagesHistory.ParseArguments(function.Arguments));
+                    if (deferred is not null && function.Name == HostedToolTurn.ToolSearch) searches.Add(function.CallId);
+                    break;
                 case ResponseFunctionCallOutputItem { StructuredOutput: null } result:
-                    history.Result(result.CallId ?? throw new ContractException("Missing function call ID."), result.Output); break;
+                    var resultId = result.CallId ?? throw new ContractException("Missing function call ID.");
+                    var references = deferred is not null && searches.Contains(resultId) ? AnthropicToolSearch.References(result.Output, deferred) : null;
+                    history.Result(resultId, references ?? new MessagesContent(result.Output), false);
+                    break;
                 case ResponseReasoningItem:
                     break; // Responses reasoning is not replayable as native Messages history.
                 case NativeAssistantTurn turn:
-                    foreach (var block in turn.Blocks) history.Add("assistant", block);
+                    foreach (var block in turn.Blocks)
+                    {
+                        history.Add("assistant", block);
+                        if (deferred is not null && block is { Type: "tool_use", Name: HostedToolTurn.ToolSearch, Id: { } searchId }) searches.Add(searchId);
+                    }
                     break;
                 case ResponseMcpListToolsItem { ServerLabel: { } listingLabel, Tools: { ValueKind: JsonValueKind.Array } tools }
                     when listings && labels.Contains(listingLabel):
@@ -194,10 +206,11 @@ internal static partial class ProtocolAdapters
 
     private static MessageToolDefinition MessageFunction(ResponseToolDefinition tool)
     {
-        if (tool.Type != "function" || tool.Extra is null || tool.Extra.Keys.Any(k => k is not ("name" or "description" or "parameters" or "strict")))
+        if (tool.Type != "function" || tool.Extra is null || tool.Extra.Keys.Any(k => k is not ("name" or "description" or "parameters" or "strict" or "defer_loading")))
             throw new ContractException("Only function tools can be translated to Messages.");
         return new MessageToolDefinition { Name = String(tool.Extra, "name") ?? throw new ContractException("Missing function tool name."),
             Description = String(tool.Extra, "description"), InputSchema = Element(tool.Extra, "parameters"),
+            DeferLoading = Element(tool.Extra, "defer_loading") is { ValueKind: JsonValueKind.True or JsonValueKind.False } defer ? defer.GetBoolean() : null,
             Strict = Element(tool.Extra, "strict") is { ValueKind: JsonValueKind.True or JsonValueKind.False } strict ? strict.GetBoolean() : null };
     }
 
