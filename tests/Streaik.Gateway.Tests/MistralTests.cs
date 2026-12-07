@@ -216,14 +216,22 @@ public sealed class MistralTests
     [Fact]
     public async Task HostedVercelChatStillUsesChatCompletions()
     {
+        var calls = 0;
         await using var host = await FixtureHost.StartAsync(request =>
         {
             Assert.Equal("/v1/chat/completions", request.Path);
+            var functions = request.Body!["tools"]!.AsArray().Select(tool => tool!["function"]).ToArray();
+            var lookup = Assert.Single(functions, function => ((string?)function?["name"])?.StartsWith("mcp_lookup_", StringComparison.Ordinal) == true);
+            Assert.True((bool?)lookup?["defer_loading"]);
+            Assert.DoesNotContain(functions, function => (string?)function?["name"] == "client_tool_search");
             return FixtureHost.Reply(request);
         }, services =>
         {
             services.AddStreaikHostedTools();
-            services.AddSingleton(new HostedToolAccess((_, _, _, _) => throw new InvalidOperationException("The deferred tool and search-first resources must not be accessed.")));
+            // Listing tools supplies the deferred declaration; the fixture does not handle resource requests.
+            services.AddSingleton(new HostedToolAccess((_, _, _, _) => ValueTask.FromResult<McpEndpointAccess?>(
+                new() { ToolNames = new HashSet<string> { "lookup" } }),
+                CreateMcpHandler: _ => new HostedToolTests.McpFixture(() => Interlocked.Increment(ref calls))));
         }, mistral: true);
         using var response = await host.PostAsync("/api/chat", """
             {"model":"mistral/mistral-small-latest","id":"chat","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"hello"}]}],
@@ -232,6 +240,7 @@ public sealed class MistralTests
             """, Key);
         Assert.Contains("hello", await GatewayTests.Success(response));
         Assert.Single(host.Requests);
+        Assert.Equal(0, calls);
     }
 
     [Fact]

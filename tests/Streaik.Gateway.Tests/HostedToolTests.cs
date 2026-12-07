@@ -1109,7 +1109,12 @@ public sealed class HostedToolTests
                 return;
             }
             var input = GatewayTests.Part(wire, "tool-input-available");
-            var output = GatewayTests.Part(wire, "tool-output-available");
+            var output = GatewayTests.LastToolOutput(wire, input["toolCallId"]!.GetValue<string>());
+            if (rounds == 1)
+            {
+                Assert.Equal("tool_search", (string?)input["toolName"]);
+                Assert.NotNull(output["providerMetadata"]?["openai"]?["responsesReplay"]?["items"]);
+            }
             Assert.Equal((string?)input["toolCallId"], (string?)output["toolCallId"]);
             Assert.True((bool?)input["providerExecuted"]);
             Assert.True((bool?)output["providerExecuted"]);

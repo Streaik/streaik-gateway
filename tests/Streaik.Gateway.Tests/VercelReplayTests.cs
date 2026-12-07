@@ -90,13 +90,14 @@ public sealed class VercelReplayTests
             using var response = await first.PostAsync(Route, request.ToJsonString(), key);
             var wire = await GatewayTests.Success(response);
             var input = GatewayTests.Part(wire, "tool-input-available");
-            var output = GatewayTests.Part(wire, "tool-output-available");
+            var output = GatewayTests.LastToolOutput(wire, input["toolCallId"]!.GetValue<string>());
             Assert.Equal("tool_search", (string?)input["toolName"]);
             Assert.Equal("tsc_1", (string?)input["toolCallId"]);
             Assert.Equal("tsc_1", (string?)output["toolCallId"]);
             Assert.True((bool?)input["providerExecuted"]);
             Assert.True((bool?)output["providerExecuted"]);
             Assert.DoesNotContain("tool-approval-request", wire);
+            Assert.NotNull(output["providerMetadata"]?["openai"]?["responsesReplay"]?["items"]);
             saved = new JsonObject { ["type"] = "dynamic-tool", ["toolName"] = "tool_search", ["toolCallId"] = "tsc_1",
                 ["providerExecuted"] = true, ["state"] = "output-available", ["input"] = input["input"]!.DeepClone(),
                 ["output"] = output["output"]!.DeepClone(), ["callProviderMetadata"] = input["providerMetadata"]!.DeepClone(),

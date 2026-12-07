@@ -379,8 +379,15 @@ public sealed class GatewayTests
         return body;
     }
 
+    private static IEnumerable<JsonNode> StreamParts(string sse)
+        => sse.Split('\n').Where(line => line.StartsWith("data: {", StringComparison.Ordinal)).Select(line => JsonNode.Parse(line[6..])!);
+
     internal static JsonNode Part(string sse, string type)
-        => sse.Split('\n').Where(line => line.StartsWith("data: {", StringComparison.Ordinal)).Select(line => JsonNode.Parse(line[6..])!)
-            .FirstOrDefault(item => item["type"]?.GetValue<string>() == type)
+        => StreamParts(sse).FirstOrDefault(item => (string?)item["type"] == type)
             ?? throw new InvalidOperationException($"No {type} in stream: {sse}");
+
+    // The UI updates the tool part in place. The final frame can add replay metadata to an already visible result.
+    internal static JsonNode LastToolOutput(string sse, string toolCallId)
+        => StreamParts(sse).LastOrDefault(item => (string?)item["type"] == "tool-output-available" && (string?)item["toolCallId"] == toolCallId)
+            ?? throw new InvalidOperationException($"No output for {toolCallId} in stream: {sse}");
 }
