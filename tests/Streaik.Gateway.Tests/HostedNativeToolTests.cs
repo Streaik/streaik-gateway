@@ -16,6 +16,32 @@ public sealed class HostedNativeToolTests
         [("X-OpenAI-Key", "openai-fixture"), ("X-Anthropic-Key", "anthropic-fixture"), ("Anthropic-Version", "2023-06-01"), ("X-Groq-Key", "groq-fixture")];
 
     [Theory]
+    [InlineData(Chat, "openai/test")]
+    [InlineData(Messages, "anthropic/test")]
+    public async Task Date_time_is_a_standalone_gateway_tool(string path, string model)
+    {
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            var history = request.Body!["messages"]!.ToJsonString();
+            if (history.Contains("internal-call", StringComparison.Ordinal))
+            {
+                Assert.Contains("utcNow", history);
+                Assert.DoesNotContain("localNow", history);
+                return FixtureHost.Reply(request);
+            }
+            var tool = Assert.Single(request.Body["tools"]!.AsArray())!;
+            Assert.Equal(HostedToolTurn.CurrentDateTime, (string?)(path == Chat ? tool["function"]!["name"] : tool["name"]));
+            Assert.DoesNotContain("\"date_time\"", tool.ToJsonString());
+            return HostedCall(request, HostedToolTurn.CurrentDateTime);
+        }, services => services.AddStreaikHostedTools());
+        var turn = Turn(path, model, false, null,
+            Tool(path, "date_time", new JsonObject { ["type"] = "object", ["date_time"] = new JsonObject() }));
+        using var response = await host.PostAsync(path, turn.ToJsonString(), Headers);
+        Assert.Contains("hello", await GatewayTests.Success(response));
+        Assert.Equal(2, host.Requests.Count);
+    }
+
+    [Theory]
     [InlineData(Chat, "openai/test", Chat, false)]
     [InlineData(Chat, "openai/test", Chat, true)]
     [InlineData(Messages, "anthropic/test", Messages, false)]
