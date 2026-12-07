@@ -171,7 +171,8 @@ public static partial class StreaikGateway
         var provider = call.Require<IImageProvider>();
         var alphaNeural = call.ProviderId == "alphaneural";
         var electronHub = call.ProviderId == "electronhub";
-        var warnOnUnusedFiles = alphaNeural || call.ProviderId is "bytez" or "arklabs" or EuqaiProvider.Id || electronHub;
+        var ovhcloud = call.ProviderId == "ovhcloud";
+        var warnOnUnusedFiles = alphaNeural || call.ProviderId is "bytez" or "arklabs" or EuqaiProvider.Id || electronHub || ovhcloud;
         var warnOnUnusedMask = warnOnUnusedFiles || call.ProviderId == "apiairforce";
         var files = request.Files?.Select(ImageReference).ToArray();
         if (!warnOnUnusedMask && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("A mask requires an image.");
@@ -236,7 +237,7 @@ public static partial class StreaikGateway
             && format.GetString() == "url") await airforce.InlineImagesAsync(result, call.Ct);
         var providerWarnings = result.AdditionalProperties?.GetValueOrDefault("warnings") is { ValueKind: JsonValueKind.Array } warnings
             ? warnings.EnumerateArray().Select(static item => (object)item).ToList() : [];
-        if ((clarifai || aisa || electronHub || call.ProviderId == EuqaiProvider.Id) && request.Seed.HasValue)
+        if ((clarifai || aisa || electronHub || call.ProviderId == EuqaiProvider.Id || ovhcloud) && request.Seed.HasValue)
             providerWarnings.Add(new { type = "unsupported", feature = "seed" });
         if ((clarifai || electronHub || aisa && string.IsNullOrWhiteSpace(request.Size)) && !string.IsNullOrWhiteSpace(request.AspectRatio))
             providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });

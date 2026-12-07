@@ -29,6 +29,9 @@ using Streaik.Providers.LTX;
 using Streaik.Providers.Mammouth;
 using Streaik.Providers.Respeecher;
 using Streaik.Providers.Abliteration;
+using Streaik.Providers.OVHcloud;
+using Streaik.Providers.TEAI;
+using Streaik.Providers.WavenAI;
 using Streaik.Providers.AIMagicx;
 using Streaik.Providers.Speechmatics;
 using Streaik.Providers.Anthropic;
@@ -134,6 +137,7 @@ internal static class HeaderAuthProviders
             .AddBlackbox().AddElectronHub().AddHostYourAI()
             .AddBoundless().AddEUrouter().AddEmpirioLabsAI()
             .AddLongCat().AddSubQ().AddTTSReader()
+            .AddTEAI().AddWavenAI().AddOVHcloud()
             .AddGWDG().AddInfercom().AddSunbirdAI()
             .AddFriendli().AddFeatherless().AddGetimg()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();

@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Http;
 using Streaik.Core.Models;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
+using Streaik.Providers.OVHcloud;
+using Streaik.Providers.WavenAI;
 using Streaik.Vercel.Models;
 
 namespace Streaik.Gateway;
@@ -52,7 +54,9 @@ public static partial class StreaikGateway
             await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(new AudioSpeechStreamDone(), Web), null, call.Ct);
             return;
         }
-        using var upstream = await SpeakAsync(call, request);
+        using var upstream = call.Get<ISpeechProvider>() is WavenAIProvider waven
+            ? await waven.SpeakOpenAIAsync(request, call.Headers, call.Ct)
+            : await SpeakAsync(call, request);
         var type = upstream.Content.Headers.ContentType?.MediaType;
         context.Response.ContentType = type == "text/event-stream" ? type : AudioType(upstream, allowZip: call.ProviderId == "edgespeak");
         context.Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -91,6 +95,24 @@ public static partial class StreaikGateway
             && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         var warnings = new List<object>();
+        if (call.ProviderId == OVHcloudProvider.Id)
+        {
+            format = "wav";
+            if (!string.IsNullOrWhiteSpace(request.OutputFormat) && !request.OutputFormat.Equals("wav", StringComparison.OrdinalIgnoreCase)
+                && !request.OutputFormat.Equals("wave", StringComparison.OrdinalIgnoreCase))
+                warnings.Add(new { type = "unsupported", feature = "outputFormat", details = "OVHcloud returns WAV audio." });
+            if (request.Speed is not null) warnings.Add(new { type = "unsupported", feature = "speed" });
+        }
+        if (call.ProviderId is WavenAIProvider.Id or OVHcloudProvider.Id && !string.IsNullOrWhiteSpace(request.Instructions))
+            warnings.Add(new { type = "unsupported", feature = "instructions" });
+        if (call.ProviderId == WavenAIProvider.Id)
+        {
+            format = type is "audio/ogg" ? "ogg" : type is "audio/x-wav" or "audio/wave" ? "wav" : AudioFormatName(type);
+            if (metadata?.GetValueOrDefault(WavenAIProvider.Id) is { ValueKind: JsonValueKind.Object } nativeBody
+                && (MediaHttp.Property(nativeBody, "truncated").ValueKind == JsonValueKind.True
+                    || MediaHttp.Property(MediaHttp.Property(nativeBody, "result"), "truncated").ValueKind == JsonValueKind.True))
+                warnings.Add(new { type = "other", message = "WavenAI returned partial speech because a later chunk failed." });
+        }
         if (call.ProviderId is KugelAudioProvider.Id or UVoiceAIProvider.Id && !string.IsNullOrWhiteSpace(request.Instructions))
             warnings.Add(new { type = "unsupported", feature = "instructions" });
         if (call.ProviderId == UVoiceAIProvider.Id)
@@ -152,6 +174,7 @@ public static partial class StreaikGateway
     {
         var request = await ReadAsync<StreamingSpeechRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
+        if (call.ProviderId == WavenAIProvider.Id) throw new ContractException("WavenAI does not support HTTP speech SSE.", 422);
         if (call.Get<IStreamingSpeechEventsProvider>() is { } events)
         {
             request.Model = call.NativeModel;
@@ -193,7 +216,7 @@ public static partial class StreaikGateway
     }
 
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
-        => call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" or TTSReaderProvider.Id or EverypixelLabsProvider.Id or CrazyrouterProvider.Id || call.Get<IStreamingSpeechProvider>() is not null
+        => call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" or WavenAIProvider.Id or TTSReaderProvider.Id or EverypixelLabsProvider.Id or CrazyrouterProvider.Id || call.Get<IStreamingSpeechProvider>() is not null
             ? SelectedOptions(call, options, "model", "input", "response_format", "stream_format", "stream")
             : SelectedOptions(call, options, "model", "input", "voice", "response_format", "stream_format");
 
