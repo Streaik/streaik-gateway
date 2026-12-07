@@ -10,7 +10,7 @@ internal static partial class ProtocolAdapters
 {
     public static async Task MessagesViaResponsesAsync(GatewayCall call, MessagesRequest request, IResponsesProvider provider)
     {
-        var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or EuGPTProvider.Id or SubQProvider.Id
+        var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or EuGPTProvider.Id or SubQProvider.Id or ClankieProvider.Id
             or CondenseChatProvider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id ? call.ProviderId : null;
         var nativeOptions = PortedAgent(providerId) ? TakeAgentOptions(request.AdditionalProperties, providerId!)
             : providerId is not null ? TakeScopedOptions(request.AdditionalProperties, providerId) : null;

@@ -126,7 +126,7 @@ public static partial class StreaikGateway
             {
                 if (!completed && outbound.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                     call.ObserveUsage(usage, GatewayPricing.ImageEventCost(call, usage, type == "image_edit.completed"));
-                if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion" or "ecoia" or "cheaperinference" or EuqaiProvider.Id or "electronhub" or "modelscope" or AppNZProvider.Id)) return;
+                if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion" or "ecoia" or "cheaperinference" or "callmissed" or EuqaiProvider.Id or "electronhub" or "modelscope" or AppNZProvider.Id)) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }

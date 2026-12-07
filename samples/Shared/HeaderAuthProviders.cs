@@ -122,6 +122,7 @@ internal static class HeaderAuthProviders
             .AddBotVerse().AddByteIT().AddEvoLinkAI()
             .AddAIRouter().AddDocsRouter().AddModelScope()
             .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
+            .AddAgentAIGateway().AddClankie().AddCallMissed()
             .AddAllternit().AddAmnt().AddApertis()
             .AddConway().AddCoze().AddEliza()
             .AddAgDev().AddBlockRun()

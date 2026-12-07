@@ -151,6 +151,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddBotVerse().AddByteIT().AddEvoLinkAI()
     .AddAIRouter().AddDocsRouter().AddModelScope()
     .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
+    .AddAgentAIGateway().AddClankie().AddCallMissed()
     .AddAllternit().AddAmnt().AddApertis()
     .AddConway().AddCoze().AddEliza()
     .AddAgDev().AddBlockRun()
