@@ -193,13 +193,14 @@ public static partial class StreaikGateway
     }
 
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
-        => call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" or TTSReaderProvider.Id or EverypixelLabsProvider.Id || call.Get<IStreamingSpeechProvider>() is not null
+        => call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" or TTSReaderProvider.Id or EverypixelLabsProvider.Id or CrazyrouterProvider.Id || call.Get<IStreamingSpeechProvider>() is not null
             ? SelectedOptions(call, options, "model", "input", "response_format", "stream_format", "stream")
             : SelectedOptions(call, options, "model", "input", "voice", "response_format", "stream_format");
 
     private static Task<HttpResponseMessage> SpeakAsync(GatewayCall call, AudioSpeechRequest request, bool stream = false)
     {
-        if (call.ProviderId != "edgespeak") Need(request.Input, "input"); // EdgeSpeak can use native segments instead.
+        // EdgeSpeak and Crazyrouter Suno can use provider-native inputs instead.
+        if (call.ProviderId != "edgespeak" && !(call.ProviderId == CrazyrouterProvider.Id && CrazyrouterProvider.IsSuno(call.NativeModel))) Need(request.Input, "input");
         if (stream && call.Get<IStreamingSpeechProvider>() is { } streaming)
             return streaming.SpeakStreamingAsync(request, call.Headers, call.Ct);
         return call.Require<ISpeechProvider>().SpeakAsync(request, call.Headers, call.Ct);

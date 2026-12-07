@@ -11,9 +11,10 @@ internal static partial class ProtocolAdapters
     public static async Task MessagesViaResponsesAsync(GatewayCall call, MessagesRequest request, IResponsesProvider provider)
     {
         var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or EuGPTProvider.Id or SubQProvider.Id
-            or CondenseChatProvider.Id or AgDevProvider.Id ? call.ProviderId : null;
-        var nativeOptions = providerId is not null ? TakeScopedOptions(request.AdditionalProperties, providerId) : null;
-        var native = ToResponses(request, agent: HostedAgentResponse(providerId));
+            or CondenseChatProvider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id ? call.ProviderId : null;
+        var nativeOptions = PortedAgent(providerId) ? TakeAgentOptions(request.AdditionalProperties, providerId!)
+            : providerId is not null ? TakeScopedOptions(request.AdditionalProperties, providerId) : null;
+        var native = ToResponses(request, agent: HostedAgentResponse(providerId), connect0History: providerId == Connect0Provider.Id);
         native.AdditionalProperties = nativeOptions;
         if (request.Stream == true)
             await call.WriteMessagesStreamAsync(MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), providerId, showAgentTools: true));
@@ -29,9 +30,23 @@ internal static partial class ProtocolAdapters
     private static Dictionary<string, JsonElement>? TakeScopedOptions(Dictionary<string, JsonElement>? properties, string provider)
         => properties?.Remove(provider, out var options) == true ? new() { [provider] = options } : null;
 
-    internal static bool HostedAgentResponse(string? provider) => provider is "allternit" or "amnt" or AgDevProvider.Id;
+    private static bool PortedAgent(string? provider) => provider is AthenaProvider.Id or Connect0Provider.Id;
 
-    private static ResponseRequest ToResponses(MessagesRequest request, bool agent = false)
+    private static Dictionary<string, JsonElement>? TakeAgentOptions(Dictionary<string, JsonElement>? properties, string provider)
+    {
+        var selected = TakeScopedOptions(properties, provider);
+        if (properties?.Remove("providerOptions", out var envelope) == true)
+        {
+            if (envelope.ValueKind != JsonValueKind.Object) throw new ContractException("providerOptions must be an object.");
+            if (envelope.TryGetProperty(provider, out var native))
+                (selected ??= new())["providerOptions"] = JsonSerializer.SerializeToElement(new Dictionary<string, JsonElement> { [provider] = native });
+        }
+        return selected;
+    }
+
+    internal static bool HostedAgentResponse(string? provider) => provider is "allternit" or "amnt" or AgDevProvider.Id || PortedAgent(provider);
+
+    private static ResponseRequest ToResponses(MessagesRequest request, bool agent = false, bool connect0History = false)
     {
         if (request.StopSequences?.Count > 0 || request.TopK is not null
             || request.Container is not null || request.CacheControl is not null || request.InferenceGeo is not null || request.Speed is not null
@@ -50,6 +65,13 @@ internal static partial class ProtocolAdapters
                 foreach (var block in blocks)
                 {
                     if (role == ResponseRole.Assistant && (block.Type is "thinking" or "redacted_thinking")) continue;
+                    if (connect0History && role == ResponseRole.Assistant && block is
+                        { Type: "mcp_tool_result", ToolUseId: { } receipt, Content.Text: { } result, IsError: not true }
+                        && receipt.StartsWith("connect0-run-", StringComparison.Ordinal))
+                    {
+                        input.Add(new ResponseFunctionCallOutputItem { CallId = receipt, Output = result });
+                        continue;
+                    }
                     if (agent && role == ResponseRole.Assistant && block.Type is "mcp_tool_use" or "mcp_tool_result") continue;
                     if (block.CacheControl is not null || block.AdditionalProperties?.Count > 0)
                         throw new ContractException("This Messages block has no Responses translation.");

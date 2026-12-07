@@ -222,8 +222,9 @@ internal static partial class VercelAdapter
         // A latest user message with no translatable parts must not promote old attachments.
         if (latestChatUser is not null) OpenAIProvider.SetLatestUserMessage(upstream, latestUser);
         if (nativeAttachments is not null) OpenAIProvider.KeepNativeAttachments(upstream, nativeAttachments);
-        // AgDev parameters belong to the agent rather than to the Responses wire schema.
-        if (call.ProviderId == AgDevProvider.Id && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
+        // These parameters belong to the agent rather than to the Responses wire schema.
+        if (call.ProviderId is AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id
+            && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if (nativeOptions)
             upstream.AdditionalProperties = ApplyNativeOptions(call, request, upstream, ResponseJson.Default);
@@ -378,12 +379,12 @@ internal static partial class VercelAdapter
                 foreach (var part in shellOutput.Observe(ev)) yield return part;
             switch (ev)
             {
-                case ResponseInProgress progress when call.ProviderId == AgDevProvider.Id
+                case ResponseInProgress progress when call.ProviderId is AgDevProvider.Id or Connect0Provider.Id
                     && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
-                    && metadata.TryGetProperty(AgDevProvider.Id, out var agdev) && agdev.TryGetProperty("events", out var events)
+                    && metadata.TryGetProperty(call.ProviderId, out var agent) && agent.TryGetProperty("events", out var events)
                     && events.ValueKind == JsonValueKind.Array:
                     foreach (var item in events.EnumerateArray())
-                        yield return new DataUIPart { Type = "data-agdev-event", Data = item };
+                        yield return new DataUIPart { Type = call.ProviderId == Connect0Provider.Id ? "data-connect0-run-event" : "data-agdev-event", Data = item };
                     break;
                 case ResponseOutputTextDelta delta when !multiAgent || !IsSubagent(delta.Agent) && !subagents.Contains(delta.ItemId):
                     var key = (delta.ItemId, delta.ContentIndex);

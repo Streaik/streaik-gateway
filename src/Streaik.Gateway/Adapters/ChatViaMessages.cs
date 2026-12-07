@@ -61,9 +61,9 @@ internal static partial class ProtocolAdapters
     public static async Task ChatViaResponsesAsync(GatewayCall call, ChatCompletionOptions request, IResponsesProvider provider)
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
-        var nativeOptions = metadataProvider is not null && request.AdditionalProperties?.Remove(metadataProvider, out var options) == true
-            ? new Dictionary<string, JsonElement> { [metadataProvider] = options } : null;
-        var native = ToResponses(ToMessages(request));
+        var nativeOptions = PortedAgent(metadataProvider) ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
+            : metadataProvider is not null ? TakeScopedOptions(request.AdditionalProperties, metadataProvider) : null;
+        var native = ToResponses(ToMessages(request), connect0History: metadataProvider == Connect0Provider.Id);
         native.AdditionalProperties = nativeOptions;
         native.MaxOutputTokens = request.MaxCompletionTokens ?? request.MaxTokens;
         if (request.Stream == true)

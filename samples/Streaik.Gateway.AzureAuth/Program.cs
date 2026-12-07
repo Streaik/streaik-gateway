@@ -118,6 +118,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAntimatter().AddMurfAI().AddPicsart()
     .AddInceptionLabs().AddRaven().AddResembleAI()
     .AddAivara().AddApekey().AddDeAPI()
+    .AddAthena().AddConnect0().AddCrazyrouter()
     .AddAskARC().AddAgnesAI().AddSoniox()
     .AddAnyRouter().AddAether().AddRunway()
     .AddAmbient().AddAllToken().AddCirrascale()
