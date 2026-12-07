@@ -926,12 +926,13 @@ public sealed class HostedToolTests
     }
 
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(true, true, false)]
-    [InlineData(true, false, true)]
-    public async Task OpenAI_hosted_MCP_deferral_does_not_enable_or_disable_either_search(bool native, bool streaik, bool empty)
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, false, false, true)]
+    public async Task OpenAI_hosted_MCP_deferral_does_not_enable_or_disable_either_search(bool native, bool streaik, bool empty, bool clientScope)
     {
         var invokes = 0;
         var body = GatewayTests.Request("/api/chat", "openai/test", true);
@@ -943,6 +944,9 @@ public sealed class HostedToolTests
         if (empty) body["tools"]![1]!["defer_loading"] = false;
         if (streaik) body["tools"]!.AsArray().Add(JsonNode.Parse("""{"name":"tool_search","inputSchema":{"type":"object","tool_search":{}}}"""));
         if (native) body["providerMetadata"] = JsonNode.Parse("""{"openai":{"tools":[{"type":"tool_search","execution":"server"}]}}""");
+        if (clientScope) body["providerMetadata"]!["openai"]!["tools"]!.AsArray().Add(JsonNode.Parse($$$"""
+            {"type":"namespace","name":"client","description":"Client tools","tools":[{"type":"function","name":"{{{HostedToolTurn.McpFunctionName("", "inventory", "lookup")}}}","parameters":{"type":"object"}}]}
+            """));
 
         await using var host = await FixtureHost.StartAsync(request =>
         {
@@ -966,7 +970,7 @@ public sealed class HostedToolTests
             var items = new object[] {
                 new { type = "tool_search_call", id = "tsc_inventory", execution = "server", status = "completed", arguments = new { paths = new[] { "inventory" } } },
                 new { type = "tool_search_output", id = "tso_inventory", execution = "server", status = "completed", tools = hosted },
-                new { type = "function_call", call_id = "lookup_resolved", name = (string?)hosted[0]!["name"], arguments = "{}" }
+                new { type = "function_call", call_id = "lookup_resolved", name = (string?)hosted[0]!["name"], arguments = "{}", @namespace = clientScope ? "client" : null }
             };
             var completed = JsonSerializer.Serialize(new { id = "resp_tools", @object = "response", model = "test", status = "completed", output = items });
             return FixtureHost.Sse($$"""{"type":"response.completed","sequence_number":0,"response":{{completed}}}""");
@@ -980,13 +984,148 @@ public sealed class HostedToolTests
         });
         using var response = await host.PostAsync("/api/chat", body.ToJsonString(), Key);
         var wire = await GatewayTests.Success(response);
-        Assert.Equal(native && !empty ? 1 : 0, invokes);
+        Assert.Equal(native && !empty && !clientScope ? 1 : 0, invokes);
+        if (clientScope) Assert.Equal("lookup_resolved", (string?)GatewayTests.Part(wire, "tool-approval-request")["toolCallId"]);
         if (native && !empty)
         {
             Assert.Contains("tsc_inventory", wire);
             Assert.Contains("tso_inventory", wire);
             Assert.Contains("responsesReplay", wire);
-            Assert.DoesNotContain("lookup_resolved", wire.Split('\n').FirstOrDefault(line => line.Contains("responsesReplay", StringComparison.Ordinal)));
+            if (!clientScope) Assert.DoesNotContain("lookup_resolved", wire.Split('\n').FirstOrDefault(line => line.Contains("responsesReplay", StringComparison.Ordinal)));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(false, "provider_search_scope")]
+    [InlineData(true, "")]
+    [InlineData(true, "provider_search_scope")]
+    public async Task Deferred_OpenAI_MCP_lookup_executes_on_the_followup_and_replays_without_dispatch(bool apiChat, string scope)
+    {
+        var route = apiChat ? "/api/chat" : "/v1/responses";
+        var body = GatewayTests.Request(route, "openai/test", true);
+        if (apiChat)
+        {
+            body["providerMetadata"] = JsonNode.Parse("""{"openai":{"tools":[{"type":"tool_search"}]}}""");
+            body["tools"] = JsonNode.Parse("""[{"name":"mcp","inputSchema":{"type":"object","mcp":{"server_label":"inventory","server_url":"https://inventory.example.test/mcp","defer_loading":true,"require_approval":"never"}}}]""");
+        }
+        else
+        {
+            body["input"] = JsonNode.Parse("""[{"role":"user","content":"Find tools for country information."}]""");
+            body["tools"] = JsonNode.Parse("""[{"type":"tool_search"},{"type":"mcp","name":"mcp","server_label":"inventory","server_url":"https://inventory.example.test/mcp","defer_loading":true,"require_approval":"never"}]""");
+        }
+
+        var invokes = 0;
+        var rounds = 0;
+        var allowUnreviewed = true;
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            var upstream = request.Body!;
+            var input = upstream["input"]!.AsArray();
+            Assert.False((bool?)upstream["store"]);
+            Assert.Null(upstream["previous_response_id"]);
+            Assert.Null(upstream["streaik_mcp_history"]);
+            var lookup = Assert.Single(upstream["tools"]!.AsArray(), tool => ((string?)tool?["name"])?.StartsWith("mcp_lookup_", StringComparison.Ordinal) == true)!;
+            Assert.True((bool?)lookup["defer_loading"]);
+            if (++rounds == 1)
+            {
+                return Complete("resp_discovery", new { type = "tool_search_call", id = "tsc_countries", execution = "server", status = "completed", arguments = new { paths = new[] { (string?)lookup["name"] } } },
+                    new { type = "tool_search_output", id = "tso_countries", execution = "server", status = "completed", tools = new[] { lookup } });
+            }
+            Assert.Equal(new[] { "tsc_countries", "tso_countries" }, input.Where(item => ((string?)item?["type"])?.StartsWith("tool_search_", StringComparison.Ordinal) == true)
+                .Select(item => (string?)item?["id"]));
+            if (rounds is 2 or 5)
+                return Complete("resp_call", new { type = "function_call", id = "fc_poland", call_id = "call_poland", name = (string?)lookup["name"], @namespace = scope,
+                    status = "completed", arguments = """{"cca":"PL"}""" });
+
+            var call = Assert.Single(input, item => (string?)item?["type"] == "function_call");
+            var result = Assert.Single(input, item => (string?)item?["type"] == "function_call_output");
+            Assert.Equal("fc_poland", (string?)call!["id"]);
+            Assert.Equal(scope, (string?)call["namespace"]);
+            Assert.Equal("call_poland", (string?)result!["call_id"]);
+            Assert.Contains("Warsaw", result["output"]!.ToJsonString());
+            Assert.True(input.IndexOf(call) < input.IndexOf(result));
+            if (rounds == 4) Assert.True(input.IndexOf(result) < input.Count - 1);
+            return Complete($"resp_answer_{rounds}", new { type = "message", id = $"msg_answer_{rounds}", role = "assistant", status = "completed", phase = "final_answer",
+                content = new[] { new { type = "output_text", text = "Poland's capital is Warsaw.", annotations = Array.Empty<object>() } } });
+        }, services =>
+        {
+            services.AddStreaikHostedTools();
+            services.AddSingleton(new HostedToolAccess((_, _, _, _) => ValueTask.FromResult<McpEndpointAccess?>(new()
+            {
+                ToolNames = new HashSet<string> { "lookup" }, AllowUnreviewedResults = allowUnreviewed
+            }), CreateMcpHandler: _ => new McpFixture(() => invokes++, toolResult: """{"content":[{"type":"text","text":"Warsaw"}]}""",
+                observeCall: data => Assert.Equal("PL", data.GetProperty("arguments").GetProperty("cca").GetString()))));
+        });
+
+        using var first = await host.PostAsync(route, body.ToJsonString(), Key);
+        var discovery = await GatewayTests.Success(first);
+        Assert.Equal(0, invokes);
+        AddAssistant(discovery);
+        AddUser("poland");
+        using var second = await host.PostAsync(route, body.ToJsonString(), Key, (HostedToolActivity.ResponsesHeader, "1"));
+        var fetched = await GatewayTests.Success(second);
+        Assert.Contains("Warsaw", fetched);
+        Assert.DoesNotContain("tool-approval-request", fetched);
+        Assert.DoesNotContain("mcp_approval_request", fetched);
+        Assert.Equal(1, invokes);
+        Assert.Equal(3, rounds);
+        if (!apiChat) Assert.Contains(HostedToolActivity.ResponsesEvent, fetched);
+
+        var saved = body.DeepClone();
+        AddAssistant(fetched);
+        AddUser("What was the capital again?");
+        using var third = await host.PostAsync(route, body.ToJsonString(), Key);
+        Assert.Contains("Warsaw", await GatewayTests.Success(third));
+        Assert.Equal(4, rounds);
+        Assert.Equal(1, invokes);
+
+        var marker = apiChat ? body["messages"]!.AsArray()[^2]!["parts"]![0]!["resultProviderMetadata"]!["openai"]!["nativeItem"]!
+            : body["input"]!.AsArray().Single(item => (string?)item?["type"] == "mcp_call")!;
+        marker["output"] = "tampered result";
+        using var rejected = await host.PostAsync(route, body.ToJsonString(), Key);
+        Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+        Assert.Equal(4, rounds);
+
+        allowUnreviewed = false;
+        using var notAuthorized = await host.PostAsync(route, saved.ToJsonString(), Key);
+        Assert.DoesNotContain("tool-approval-request", await notAuthorized.Content.ReadAsStringAsync());
+        Assert.Equal(5, rounds);
+        Assert.Equal(1, invokes);
+
+        static HttpResponseMessage Complete(string id, params object[] output)
+        {
+            var result = JsonSerializer.Serialize(new { id, @object = "response", model = "test", status = "completed", output });
+            return FixtureHost.Sse($$"""{"type":"response.completed","sequence_number":0,"response":{{result}}}""");
+        }
+
+        void AddAssistant(string wire)
+        {
+            if (!apiChat)
+            {
+                var result = GatewayTests.Part(wire, "response.completed")["response"]!;
+                foreach (var item in result["output"]!.AsArray()) body["input"]!.AsArray().Add(item!.DeepClone());
+                if (result["metadata"]?["streaik_mcp_history"] is { } receipts) body["streaik_mcp_history"] = receipts.DeepClone();
+                return;
+            }
+            var input = GatewayTests.Part(wire, "tool-input-available");
+            var output = GatewayTests.Part(wire, "tool-output-available");
+            Assert.Equal((string?)input["toolCallId"], (string?)output["toolCallId"]);
+            Assert.True((bool?)input["providerExecuted"]);
+            Assert.True((bool?)output["providerExecuted"]);
+            var part = new JsonObject { ["type"] = "dynamic-tool", ["toolName"] = input["toolName"]!.DeepClone(),
+                ["toolCallId"] = input["toolCallId"]!.DeepClone(), ["providerExecuted"] = true, ["state"] = "output-available",
+                ["input"] = input["input"]!.DeepClone(), ["output"] = output["output"]!.DeepClone(),
+                ["toolMetadata"] = input["toolMetadata"]?.DeepClone(), ["callProviderMetadata"] = input["providerMetadata"]?.DeepClone(),
+                ["resultProviderMetadata"] = output["providerMetadata"]!.DeepClone() };
+            body["messages"]!.AsArray().Add(new JsonObject { ["id"] = $"assistant_{rounds}", ["role"] = "assistant", ["parts"] = new JsonArray(part) });
+        }
+
+        void AddUser(string text)
+        {
+            if (apiChat) body["messages"]!.AsArray().Add(new JsonObject { ["id"] = $"user_{rounds}", ["role"] = "user",
+                ["parts"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }) });
+            else body["input"]!.AsArray().Add(new JsonObject { ["role"] = "user", ["content"] = text });
         }
     }
 

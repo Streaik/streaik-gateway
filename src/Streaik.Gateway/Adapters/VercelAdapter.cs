@@ -81,10 +81,11 @@ internal static partial class VercelAdapter
             Parts = message.Parts.Where(part => part is not ToolInvocationPart tool || !HostedMcpChatApproval.IsContinuation(tool)).ToList() })); }
         catch (ToolApprovalSignatureException error) { throw new ContractException(error.Message); }
 
-        // Hosted activity describes an already-completed host round; never trust it as inference history.
+        // Activity is display only, except for completed Responses MCP cards with a signed receipt.
         foreach (var message in request.Messages.Where(message => message.Role == Role.assistant))
             message.Parts.RemoveAll(part => part is ToolInvocationPart { ProviderExecuted: true, Approval: null } tool
-                && tool.ToolMetadata?.GetValueOrDefault(HostedToolActivity.UiMetadataKey).ValueKind == JsonValueKind.True);
+                && tool.ToolMetadata?.GetValueOrDefault(HostedToolActivity.UiMetadataKey).ValueKind == JsonValueKind.True
+                && (!openAIHistory || !HasHostedMcpReceipt(tool, call.Model)));
 
         Dictionary<string, HostedMcpChatApproval.Result> hostedReplay;
         try { hostedReplay = await hostedApproval.ResolveAsync(); }
@@ -226,7 +227,8 @@ internal static partial class VercelAdapter
                     await write(HostedActivityPart(activity));
                 }
                 started = await WriteApprovedActivity(write);
-                var handled = await GatewayHostedTools.RunAsync(call, native, hosted, hostedApproval, Observe, clientHistoryNames: clientHistoryNames);
+                var handled = await GatewayHostedTools.RunAsync(call, native, hosted, hostedApproval, Observe,
+                    clientHistoryNames: clientHistoryNames, reportMcpResult: result => write(HostedMcpResultPart(call, result)));
                 return WithApprovals(ResponseParts(call, GatewayHostedTools.Events(handled.Events, call.Ct), new GatewayContainerArtifacts.Turn(call),
                     native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), handled.Approval, started, multiAgent));
             });
@@ -308,6 +310,18 @@ internal static partial class VercelAdapter
         _ => new ToolCallPart { ToolCallId = activity.CallId, ToolName = activity.Name, Input = activity.Input, ProviderExecuted = true, Dynamic = true,
             ToolMetadata = new() { [HostedToolActivity.UiMetadataKey] = JsonSerializer.SerializeToElement(true) } }
     };
+
+    private static UIMessagePart HostedMcpResultPart(GatewayCall call, GatewayHostedTools.HostedMcpResult result)
+    {
+        Dictionary<string, Dictionary<string, object>?> metadata = new()
+        {
+            [call.ProviderId] = new() { [NativeItem] = JsonSerializer.SerializeToElement<Streaik.Responses.ResponseInputItem>(result.Item,
+                Streaik.Responses.ResponseJson.Default), [NativeMcpApprovals.HistoryKey] = result.Receipt, ["model"] = call.Model }
+        };
+        return result.Error is { } error
+            ? new ToolOutputErrorPart { ToolCallId = result.Item.Id!, ErrorText = error, ProviderExecuted = true, Dynamic = true, ProviderMetadata = metadata }
+            : new ToolOutputAvailablePart { ToolCallId = result.Item.Id!, Output = result.Output, ProviderExecuted = true, Dynamic = true, ProviderMetadata = metadata };
+    }
 
     private static bool HasNativeClientTools(GatewayCall call, ChatRequest request)
     {

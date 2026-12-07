@@ -45,7 +45,7 @@ internal static partial class VercelAdapter
         {
             var snapshot = call.ProviderId == "openai" && message.Role == Role.assistant ? ReadOpenAIHistory(step, call.Model) : [];
             if (!multiAgent && snapshot.Any(NeedsOpenAIMultiAgent)) snapshot = [];
-            var replayedFunctions = AppendOpenAIHistory(snapshot, step, input, seen, tools, includeEncryptedReasoning);
+            var replayedFunctions = AppendOpenAIHistory(call, snapshot, step, input, seen, tools, includeEncryptedReasoning);
             var replayedText = snapshot.Any(item => StringField(item, "type") == "message" && StringField(item, "role") == "assistant"
                 && !IsSubagent(item) && ReplayOpenAIMessage(item));
             var results = new List<ResponseFunctionCallOutputItem>();
@@ -89,6 +89,11 @@ internal static partial class VercelAdapter
                         input.AddRange(UpstreamMcpReview.Resolve(call, request, tools, tool, hosted));
                         break;
                     case ToolInvocationPart { ProviderExecuted: true } tool when message.Role == Role.assistant:
+                        if (NativeMcpApprovals.IsHostedHistoryId(tool.ToolCallId))
+                        {
+                            AppendHostedMcp(call, tool, input, seen);
+                            break;
+                        }
                         if (IsOpenAIHostedTool(tool)) break; // The ordered native history already owns this projection.
                         if (call.ProviderId == "openai" && IsShellTool(tool))
                         {
@@ -387,9 +392,9 @@ internal static partial class VercelAdapter
                     yield return new ToolCallStreamingStartPart { ToolCallId = callId, ToolName = item.Name!, ProviderExecuted = false, Dynamic = true }; break;
                 case ResponseFunctionCallArgumentsDelta delta when calls.TryGetValue(delta.ItemId, out var handle):
                     yield return new ToolCallDeltaPart { ToolCallId = handle, InputTextDelta = delta.Delta }; break;
-                case ResponseOutputItemAdded { Item: { Type: "mcp_call", Id: { } id, Name: { } name } } when hostedAgent:
+                case ResponseOutputItemAdded { Item: { Type: "mcp_call", Id: { } id, Name: { } name } } when hostedAgent && !NativeMcpApprovals.IsHostedHistoryId(id):
                     yield return new ToolCallStreamingStartPart { ToolCallId = id, ToolName = name, ProviderExecuted = true, Dynamic = true }; break;
-                case ResponseOutputItemDone { Item: { Type: "mcp_call" } tool } when hostedAgent:
+                case ResponseOutputItemDone { Item: { Type: "mcp_call" } tool } when hostedAgent && !NativeMcpApprovals.IsHostedHistoryId(tool.Id):
                     if (JsonSerializer.SerializeToElement(tool, ResponseJson.Default).Deserialize<ResponseInputItem>(ResponseJson.Default) is ResponseMcpCallItem nativeTool)
                         foreach (var part in AgentToolParts(nativeTool)) yield return part;
                     break;
@@ -479,6 +484,8 @@ internal static partial class VercelAdapter
                         foreach (var part in shellOutput.CompleteItem(item)) yield return part;
                         break;
                     case ResponseWebSearchCallItem when multiAgent: break;
+                    case ResponseMcpCallItem { Id: { } id, ApprovalRequestId: null } when agentOutput is not null && NativeMcpApprovals.IsHostedHistoryId(id):
+                        break; // The signed card was projected from the terminal response by OpenAIAgentOutput.
                     case ResponseMcpCallItem tool when hostedAgent:
                         foreach (var part in AgentToolParts(tool)) yield return part;
                         break;

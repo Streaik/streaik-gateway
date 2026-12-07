@@ -60,6 +60,24 @@ internal static partial class VercelAdapter
     private static bool IsOpenAIHostedTool(ToolInvocationPart tool) => tool.ProviderExecuted == true && tool.Approval is null
         && tool.CallProviderMetadata?.GetValueOrDefault("openai")?.GetValueOrDefault(OpenAIHostedKey) is JsonElement { ValueKind: JsonValueKind.True };
 
+    private static bool HasHostedMcpReceipt(ToolInvocationPart tool, string model) => tool.ProviderExecuted == true && tool.Approval is null
+        && tool.State is ("output-available" or "output-error") && NativeMcpApprovals.IsHostedHistoryId(tool.ToolCallId)
+        && tool.ResultProviderMetadata?.GetValueOrDefault("openai") is { } metadata
+        && metadata.GetValueOrDefault("model") is JsonElement { ValueKind: JsonValueKind.String } scope && scope.ValueEquals(model)
+        && metadata.GetValueOrDefault(NativeMcpApprovals.HistoryKey) is JsonElement { ValueKind: JsonValueKind.String };
+
+    private static bool AppendHostedMcp(GatewayCall call, ToolInvocationPart tool, List<ResponseInputItem> input, HashSet<string> seen)
+    {
+        if (call.ProviderId != "openai" || !HasHostedMcpReceipt(tool, call.Model)) return false;
+        if (!seen.Add(tool.ToolCallId)) return true;
+        if (Replay<ResponseInputItem>(tool.ResultProviderMetadata, "openai", NativeItem, ResponseJson.Default) is not
+            ResponseMcpCallItem { ApprovalRequestId: null } item || item.Id != tool.ToolCallId)
+            throw new ContractException("Invalid hosted MCP replay item.", 403);
+        var token = (JsonElement)tool.ResultProviderMetadata!["openai"]![NativeMcpApprovals.HistoryKey];
+        input.AddRange(NativeMcpApprovals.RestoreCompleted(call, item, token.GetString()!));
+        return true;
+    }
+
     private static bool NativeOpenAIActivity(JsonElement item) => StringField(item, "type") switch
     {
         "tool_search_call" or "tool_search_output" => StringField(item, "execution") == "server",
@@ -72,7 +90,7 @@ internal static partial class VercelAdapter
     private static bool NeedsOpenAIMultiAgent(JsonElement item) => IsSubagent(item)
         || StringField(item, "type") is "multi_agent_call" or "multi_agent_call_output" or "agent_message";
 
-    private static HashSet<string> AppendOpenAIHistory(JsonElement[] snapshot, List<UIMessagePart> step, List<ResponseInputItem> input,
+    private static HashSet<string> AppendOpenAIHistory(GatewayCall call, JsonElement[] snapshot, List<UIMessagePart> step, List<ResponseInputItem> input,
         HashSet<string> seen, List<ResponseToolDefinition> tools, bool includeEncryptedReasoning)
     {
         HashSet<string> functions = new(StringComparer.Ordinal);
@@ -113,6 +131,13 @@ internal static partial class VercelAdapter
                 continue;
             }
             var type = StringField(raw, "type");
+            if (type == "mcp_call" && NativeMcpApprovals.IsHostedHistoryId(id))
+            {
+                // A snapshot orders the card, but cannot supply or change its authenticated receipt.
+                if (step.OfType<ToolInvocationPart>().FirstOrDefault(tool => tool.ToolCallId == id && HasHostedMcpReceipt(tool, call.Model)) is { } card)
+                    AppendHostedMcp(call, card, input, seen);
+                continue;
+            }
             // MCP approvals/results, gateway-hosted functions, container state and file references must use their existing trust checks.
             if (type is not ("message" or "reasoning" or "web_search_call" or "file_search_call" or "multi_agent_call"
                 or "multi_agent_call_output" or "agent_message" or "compaction" or "function_call")
@@ -317,7 +342,8 @@ internal static partial class VercelAdapter
                 if (multiAgent && Projected(StringField(item, "type")))
                     foreach (var part in Project(item, true, !results.Contains(StringField(item, "call_id")))) yield return part;
             }
-            if (!complete || items.Length == 0 || !multiAgent && !items.Any(NativeOpenAIActivity)) yield break;
+            if (!complete || items.Length == 0 || !multiAgent && !items.Any(item => NativeOpenAIActivity(item)
+                || StringField(item, "type") == "mcp_call" && NativeMcpApprovals.IsHostedHistoryId(StringField(item, "id")))) yield break;
             var replay = new { model, items };
             var anchor = _tools.LastOrDefault(pair => pair.Value.Output is not null);
             if (_nativeResult is { } native)

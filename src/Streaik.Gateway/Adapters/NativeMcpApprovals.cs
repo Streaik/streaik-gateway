@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Streaik.Providers;
 using Streaik.Responses;
 using Streaik.Responses.Streaming;
 using Streaik.Tools;
@@ -10,7 +11,7 @@ namespace Streaik.Gateway;
 internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest request, HostedToolDefinition[] hosted)
 {
     internal const string ReplayKey = "streaik_mcp_approvals";
-    private const string HistoryKey = "streaik_mcp_history";
+    internal const string HistoryKey = "streaik_mcp_history";
     private const string HostedCallPrefix = "mcp_streaik_";
     private readonly string binding = Hash(new { call.NativeModel, request.Tools,
         hosted = hosted.Select(tool => JsonSerializer.SerializeToElement(tool, HostedToolsJson.Options)).ToArray() });
@@ -18,7 +19,30 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
     internal sealed record Pending(string Id, string Server, string Name, string ArgumentsHash, string Binding,
         string? Function = null, string? CallId = null, string? EndpointBinding = null);
     internal sealed record Decision(Pending Proof, ResponseMcpApprovalRequestItem Item, bool Approve);
-    private sealed record Completed(string Model, string ItemHash, string Function, string CallId);
+    private sealed record Completed(string Model, string ItemHash, string Function, string CallId,
+        string? FunctionItemId = null, string? Namespace = null, string? Status = null);
+
+    internal static string NewHostedId() => $"{HostedCallPrefix}{Guid.NewGuid():N}";
+
+    internal static bool IsHostedHistoryId(string? id) => id?.StartsWith(HostedCallPrefix, StringComparison.Ordinal) == true;
+
+    internal static GatewayReferences? HistoryProtection(GatewayCall call)
+    {
+        try { return new GatewayReferences(call, "mcp-history"); }
+        catch (ContractException error) when (error.Status is 403 or 501) { return null; }
+        catch (ProviderCredentialException) { return null; }
+    }
+
+    internal static ResponseMcpCallItem RecordExecution(GatewayCall call, GatewayReferences replay, string id, string server, string tool,
+        ResponseFunctionCallItem function, string output, string? error, Dictionary<string, string> receipts)
+    {
+        var item = new ResponseMcpCallItem { Id = id, ServerLabel = server, Name = tool, Arguments = function.Arguments,
+            Output = JsonSerializer.SerializeToElement(output), Error = error is null ? null : JsonSerializer.SerializeToElement(error),
+            Status = error is null ? "completed" : "failed" };
+        receipts[id] = replay.Protect(new Completed(call.NativeModel, ItemHash(item), function.Name, function.CallId,
+            function.Id, function.Namespace, function.Status), historical: true);
+        return item;
+    }
 
     public List<Decision> Validate(ResponseRequest request)
     {
@@ -76,7 +100,7 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
 
     public ResponseMcpCallItem Complete(ResponseMcpCallItem item, Decision decision, Dictionary<string, string> receipts)
     {
-        item.Id = $"{HostedCallPrefix}{Guid.NewGuid():N}";
+        item.Id = NewHostedId();
         receipts[item.Id] = new GatewayReferences(call, "mcp-history").Protect(
             new Completed(call.NativeModel, ItemHash(item), decision.Proof.Function!, decision.Proof.CallId!), historical: true);
         return item;
@@ -95,7 +119,7 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in input)
         {
-            if (item is not ResponseMcpCallItem { Id: { } id } mcp || !id.StartsWith(HostedCallPrefix, StringComparison.Ordinal))
+            if (item is not ResponseMcpCallItem { Id: { } id } mcp || !IsHostedHistoryId(id))
             {
                 restored.Add(item);
                 continue;
@@ -103,15 +127,20 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
             if (!seen.Add(id)) continue;
             if (receipts.ValueKind != JsonValueKind.Object || !receipts.TryGetProperty(id, out var token) || token.ValueKind != JsonValueKind.String)
                 throw Invalid();
-            Completed receipt;
-            try { receipt = new GatewayReferences(call, "mcp-history").Read<Completed>(token.GetString()!, historical: true); }
-            catch (ContractException) { throw Invalid(); }
-            if (receipt.Model != call.NativeModel || receipt.ItemHash != ItemHash(mcp)) throw Invalid();
-            restored.Add(new ResponseFunctionCallItem { CallId = receipt.CallId, Name = receipt.Function, Arguments = mcp.Arguments! });
-            restored.Add(new ResponseFunctionCallOutputItem { CallId = receipt.CallId,
-                Output = HostedToolOutput.Serialized(Text(mcp.Output) ?? Text(mcp.Error) ?? "") });
+            restored.AddRange(RestoreCompleted(call, mcp, token.GetString()!));
         }
         return new ResponseInput(restored);
+    }
+
+    internal static ResponseInputItem[] RestoreCompleted(GatewayCall call, ResponseMcpCallItem mcp, string token)
+    {
+        Completed receipt;
+        try { receipt = new GatewayReferences(call, "mcp-history").Read<Completed>(token, historical: true); }
+        catch (ContractException) { throw Invalid(); }
+        if (!IsHostedHistoryId(mcp.Id) || receipt.Model != call.NativeModel || receipt.ItemHash != ItemHash(mcp)) throw Invalid();
+        return [new ResponseFunctionCallItem { CallId = receipt.CallId, Name = receipt.Function, Arguments = mcp.Arguments!,
+            Id = receipt.FunctionItemId, Namespace = receipt.Namespace, Status = receipt.Status },
+            new ResponseFunctionCallOutputItem { CallId = receipt.CallId, Output = HostedToolOutput.Serialized(Text(mcp.Output) ?? Text(mcp.Error) ?? "") }];
     }
 
     private static string? Text(JsonElement? value) => value is { ValueKind: JsonValueKind.String } text ? text.GetString() : value?.GetRawText();
