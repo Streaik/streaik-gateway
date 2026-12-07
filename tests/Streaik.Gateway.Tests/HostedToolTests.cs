@@ -13,6 +13,68 @@ namespace Streaik.Gateway.Tests;
 
 public sealed class HostedToolTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Native_Responses_program_resumes_a_gateway_tool_and_replays_the_signed_result(bool stream)
+    {
+        var rounds = 0;
+        var caller = new { type = "program", caller_id = "call_program" };
+        var program = new { type = "program", id = "cm_clock", call_id = "call_program", code = "text(await tools.get_current_date_time({}));", fingerprint = "opaque" };
+        var clock = new { type = "function_call", id = "fc_clock", call_id = "call_clock", name = HostedToolTurn.CurrentDateTime,
+            arguments = "{}", status = "completed", caller };
+        var programOutput = new { type = "program_output", id = "cmo_clock", call_id = "call_program", result = "done", status = "completed" };
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            var body = request.Body!;
+            Assert.False((bool?)body["store"]);
+            Assert.Null(body["previous_response_id"]);
+            Assert.Null(body["streaik_mcp_history"]);
+            var tool = Assert.Single(body["tools"]!.AsArray(), item => (string?)item?["name"] == clock.name)!;
+            Assert.Equal("programmatic", (string?)Assert.Single(tool["allowed_callers"]!.AsArray()));
+            switch (++rounds)
+            {
+                case 1: return Complete(program, clock);
+                case 2:
+                case 3:
+                    var input = body["input"]!.AsArray();
+                    var parent = Assert.Single(input, item => (string?)item?["type"] == "program")!;
+                    var call = Assert.Single(input, item => (string?)item?["type"] == "function_call")!;
+                    var output = Assert.Single(input, item => (string?)item?["type"] == "function_call_output")!;
+                    Assert.True(input.IndexOf(parent) < input.IndexOf(call) && input.IndexOf(call) < input.IndexOf(output));
+                    Assert.Equal("cm_clock", (string?)parent["id"]);
+                    Assert.Equal("fc_clock", (string?)call["id"]);
+                    Assert.Equal("call_clock", (string?)output["call_id"]);
+                    Assert.True(JsonNode.DeepEquals(JsonSerializer.SerializeToNode(caller), output["caller"]));
+                    Assert.Contains("utcNow", (string?)output["output"]);
+                    return Complete(programOutput);
+                default: throw new InvalidOperationException("Unexpected tool replay round.");
+            }
+        }, services => services.AddStreaikHostedTools());
+
+        var request = JsonNode.Parse("""
+            {"model":"openai/test","input":[{"role":"user","content":"What time is it?"}],
+             "tools":[{"type":"programmatic_tool_calling"},{"type":"date_time","name":"date_time","allowed_callers":["programmatic"]}]}
+            """)!;
+        request["stream"] = stream;
+        using var first = await host.PostAsync("/v1/responses", request.ToJsonString(), Key);
+        var wire = await GatewayTests.Success(first);
+        var completed = stream ? GatewayTests.Part(wire, "response.completed")["response"]! : JsonNode.Parse(wire)!;
+        var items = completed["output"]!.AsArray();
+        Assert.Equal(new[] { "program", "mcp_call", "program_output" }, items.Select(item => (string?)item?["type"]));
+        foreach (var item in items) request["input"]!.AsArray().Add(item!.DeepClone());
+        request["streaik_mcp_history"] = completed["metadata"]!["streaik_mcp_history"]!.DeepClone();
+        using var replay = await host.PostAsync("/v1/responses", request.ToJsonString(), Key);
+        await GatewayTests.Success(replay);
+        Assert.Equal(3, rounds);
+
+        HttpResponseMessage Complete(params object[] output)
+        {
+            var json = JsonSerializer.Serialize(new { id = $"resp_clock_{rounds}", @object = "response", model = "test", status = "completed", output });
+            return stream ? FixtureHost.Sse($$"""{"type":"response.completed","sequence_number":0,"response":{{json}}}""") : FixtureHost.Json(json);
+        }
+    }
+
     private static readonly (string Name, string Value) Key = ("x-openai-key", "fixture-key");
     private static readonly Uri Endpoint = new("https://inventory.example.test/mcp");
     [Theory]

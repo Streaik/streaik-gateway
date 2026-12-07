@@ -43,7 +43,8 @@ internal static partial class VercelAdapter
         {
             var data = part switch
             {
-                ToolInvocationPart tool when IsOpenAIHostedTool(tool) => tool.ResultProviderMetadata?.GetValueOrDefault("openai")?.GetValueOrDefault(OpenAIReplayKey),
+                ToolInvocationPart tool when IsOpenAIHostedTool(tool) => tool.ResultProviderMetadata?.GetValueOrDefault("openai")?.GetValueOrDefault(OpenAIReplayKey)
+                    ?? tool.CallProviderMetadata?.GetValueOrDefault("openai")?.GetValueOrDefault(OpenAIReplayKey),
                 TextUIPart text when text.ProviderMetadata?.GetValueOrDefault("openai") is JsonElement { ValueKind: JsonValueKind.Object } raw
                     && raw.TryGetProperty(OpenAIReplayKey, out var replay) => replay,
                 ReasoningUIPart thought when thought.ProviderMetadata?.GetValueOrDefault("openai") is JsonElement { ValueKind: JsonValueKind.Object } raw
@@ -90,10 +91,10 @@ internal static partial class VercelAdapter
     private static bool NeedsOpenAIMultiAgent(JsonElement item) => IsSubagent(item)
         || StringField(item, "type") is "multi_agent_call" or "multi_agent_call_output" or "agent_message";
 
-    private static HashSet<string> AppendOpenAIHistory(GatewayCall call, JsonElement[] snapshot, List<UIMessagePart> step, List<ResponseInputItem> input,
-        HashSet<string> seen, List<ResponseToolDefinition> tools, bool includeEncryptedReasoning)
+    private static Dictionary<string, ResponseCaller?> AppendOpenAIHistory(GatewayCall call, JsonElement[] snapshot, List<UIMessagePart> step, List<ResponseInputItem> input,
+        HashSet<string> seen, List<ResponseToolDefinition> tools, bool includeEncryptedReasoning, Action<ToolInvocationPart> replayInterpreter)
     {
-        HashSet<string> functions = new(StringComparer.Ordinal);
+        Dictionary<string, ResponseCaller?> functions = new(StringComparer.Ordinal);
         var shells = OrderedShellHistory(snapshot, step, seen);
         var searchPairs = new HashSet<int>();
         var searches = new Dictionary<string, Queue<int>>(StringComparer.Ordinal);
@@ -122,6 +123,9 @@ internal static partial class VercelAdapter
         {
             var raw = snapshot[index];
             var id = StringField(raw, "id");
+            var type = StringField(raw, "type");
+            if (type == "program" && (string.IsNullOrEmpty(id) || id == StringField(raw, "call_id") || id.StartsWith("call_", StringComparison.Ordinal)))
+                throw new ContractException("OpenAI program history is missing the original item ID.");
             if (id is { Length: > 0 } ? seen.Contains(id) : !searchPairs.Contains(index)) continue;
             // The snapshot provides ordering only; validated shell cards own both native items.
             if (shells.TryGetValue(index, out var shell))
@@ -130,7 +134,6 @@ internal static partial class VercelAdapter
                 input.Add(shell);
                 continue;
             }
-            var type = StringField(raw, "type");
             if (type == "mcp_call" && NativeMcpApprovals.IsHostedHistoryId(id))
             {
                 // A snapshot orders the card, but cannot supply or change its authenticated receipt.
@@ -138,9 +141,15 @@ internal static partial class VercelAdapter
                     AppendHostedMcp(call, card, input, seen);
                 continue;
             }
+            if (type == "code_interpreter_call" && raw.TryGetProperty("caller", out var caller) && StringField(caller, "type") == "program")
+            {
+                if (step.OfType<ToolInvocationPart>().FirstOrDefault(tool => tool.ProviderExecuted == true && tool.ToolCallId == id) is { } card)
+                    replayInterpreter(card);
+                continue;
+            }
             // MCP approvals/results, gateway-hosted functions, container state and file references must use their existing trust checks.
             if (type is not ("message" or "reasoning" or "web_search_call" or "file_search_call" or "multi_agent_call"
-                or "multi_agent_call_output" or "agent_message" or "compaction" or "function_call")
+                or "multi_agent_call_output" or "agent_message" or "compaction" or "function_call" or "program" or "program_output")
                 && !searchPairs.Contains(index) && !(type is ("mcp_list_tools" or "mcp_call") && NativeOpenAIActivity(raw)
                     && tools.Any(tool => tool.Type == "mcp" && ToolField(tool, "server_label") == StringField(raw, "server_label")))) continue;
             if (type == "message" && !ReplayOpenAIMessage(raw)) continue;
@@ -151,7 +160,7 @@ internal static partial class VercelAdapter
             if (native is null) continue;
             if (native is ResponseFunctionCallItem function)
             {
-                if (string.IsNullOrEmpty(function.CallId) || GatewayHostedTools.IsReserved(function.Name) || functions.Contains(function.CallId)) continue;
+                if (string.IsNullOrEmpty(function.CallId) || GatewayHostedTools.IsReserved(function.Name) || functions.ContainsKey(function.CallId)) continue;
                 var tool = step.OfType<ToolInvocationPart>().FirstOrDefault(tool => tool.ProviderExecuted != true && tool.ToolCallId == function.CallId
                     && ToolName(tool) == function.Name && !HostedMcpChatApproval.IsContinuation(tool) && !UpstreamMcpReview.IsReview(tool));
                 if (tool is null) continue;
@@ -165,7 +174,7 @@ internal static partial class VercelAdapter
                     if (!JsonElement.DeepEquals(parsed.RootElement, args)) continue;
                 }
                 catch (JsonException) { continue; }
-                functions.Add(function.CallId);
+                functions.Add(function.CallId, function.Caller);
             }
             if (id is not null) seen.Add(id);
             input.Add(native);
@@ -342,6 +351,37 @@ internal static partial class VercelAdapter
                 if (multiAgent && Projected(StringField(item, "type")))
                     foreach (var part in Project(item, true, !results.Contains(StringField(item, "call_id")))) yield return part;
             }
+            if (items.Any(IsProgramItem))
+            {
+                var programPending = complete && !items.Any(item => StringField(item, "type") == "message"
+                    && StringField(item, "role") == "assistant" && !IsSubagent(item));
+                var programReplay = new { model, items, programPending };
+                var parents = items.Where(item => StringField(item, "type") == "program")
+                    .Select(item => StringField(item, "call_id")).ToHashSet(StringComparer.Ordinal);
+                var outputs = items.Where(item => StringField(item, "type") == "program_output").ToLookup(item => StringField(item, "call_id"));
+                var anchorProgram = true;
+                foreach (var item in items.Where(IsProgramItem))
+                {
+                    var callId = StringField(item, "call_id");
+                    var isOutput = StringField(item, "type") == "program_output";
+                    if (isOutput && parents.Contains(callId)) continue;
+                    var handle = $"openai-program:{StringField(item, "id") ?? callId}";
+                    Dictionary<string, Dictionary<string, object>?> Metadata(JsonElement native, bool includeReplay = false)
+                    {
+                        Dictionary<string, object> metadata = new() { [OpenAIHostedKey] = true, [NativeItem] = native, ["model"] = model };
+                        if (includeReplay) metadata[OpenAIReplayKey] = programReplay;
+                        return new() { ["openai"] = metadata };
+                    }
+                    yield return new ToolCallPart { ToolCallId = handle, ToolName = "programmatic_tool_calling", Dynamic = true, ProviderExecuted = true,
+                        Input = isOutput ? new { } : (object)new { code = StringField(item, "code") }, ProviderMetadata = Metadata(item, anchorProgram) };
+                    anchorProgram = false;
+                    var output = isOutput ? item : outputs[callId].LastOrDefault();
+                    if (output.ValueKind == JsonValueKind.Object)
+                        yield return new ToolOutputAvailablePart { ToolCallId = handle, Dynamic = true, ProviderExecuted = true,
+                            Output = new { result = StringField(output, "result"), status = StringField(output, "status") }, ProviderMetadata = Metadata(output) };
+                }
+                yield break;
+            }
             if (!complete || items.Length == 0 || !multiAgent && !items.Any(item => NativeOpenAIActivity(item)
                 || StringField(item, "type") == "mcp_call" && NativeMcpApprovals.IsHostedHistoryId(StringField(item, "id")))) yield break;
             var replay = new { model, items };
@@ -355,6 +395,8 @@ internal static partial class VercelAdapter
             else if (anchor.Value?.Output is { } output) yield return Result(anchor.Key, output, replay);
             else _fallbackReplay = replay;
         }
+
+        private static bool IsProgramItem(JsonElement item) => StringField(item, "type") is "program" or "program_output";
 
         public Dictionary<string, object>? WithFallback(Dictionary<string, object>? metadata)
         {

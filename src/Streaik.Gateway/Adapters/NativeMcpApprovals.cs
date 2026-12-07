@@ -17,10 +17,11 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
         hosted = hosted.Select(tool => JsonSerializer.SerializeToElement(tool, HostedToolsJson.Options)).ToArray() });
 
     internal sealed record Pending(string Id, string Server, string Name, string ArgumentsHash, string Binding,
-        string? Function = null, string? CallId = null, string? EndpointBinding = null);
+        string? Function = null, string? CallId = null, string? EndpointBinding = null, ResponseCaller? Caller = null,
+        string? FunctionItemId = null, string? Namespace = null, string? Status = null);
     internal sealed record Decision(Pending Proof, ResponseMcpApprovalRequestItem Item, bool Approve);
     private sealed record Completed(string Model, string ItemHash, string Function, string CallId,
-        string? FunctionItemId = null, string? Namespace = null, string? Status = null);
+        string? FunctionItemId = null, string? Namespace = null, string? Status = null, ResponseCaller? Caller = null);
 
     internal static string NewHostedId() => $"{HostedCallPrefix}{Guid.NewGuid():N}";
 
@@ -40,7 +41,7 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
             Output = JsonSerializer.SerializeToElement(output), Error = error is null ? null : JsonSerializer.SerializeToElement(error),
             Status = error is null ? "completed" : "failed" };
         receipts[id] = replay.Protect(new Completed(call.NativeModel, ItemHash(item), function.Name, function.CallId,
-            function.Id, function.Namespace, function.Status), historical: true);
+            function.Id, function.Namespace, function.Status, function.Caller), historical: true);
         return item;
     }
 
@@ -81,7 +82,7 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
         return local;
     }
 
-    public ResponseResult Observe(ResponseResult result, McpExecutionApproval? local = null, string? function = null)
+    public ResponseResult Observe(ResponseResult result, McpExecutionApproval? local = null, string? function = null, ResponseFunctionCallItem? invocation = null)
     {
         if (result.Status is not "completed") return result;
         Dictionary<string, string> proofs = new(StringComparer.Ordinal);
@@ -92,7 +93,8 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
                 throw new ContractException("The provider returned invalid MCP approval data.", 502);
             var isLocal = local is not null && id == $"mcpr_{local.ApprovalId}";
             proofs[id] = new GatewayReferences(call, "mcp-execution").Protect(new Pending(id, server, name, Hash(item.Arguments), binding,
-                isLocal ? function : null, isLocal ? local!.CallId : null, isLocal ? local!.EndpointBinding : null));
+                isLocal ? function : null, isLocal ? local!.CallId : null, isLocal ? local!.EndpointBinding : null,
+                isLocal ? invocation?.Caller : null, isLocal ? invocation?.Id : null, isLocal ? invocation?.Namespace : null, isLocal ? invocation?.Status : null));
         }
         if (proofs.Count > 0) (result.Metadata ??= [])[ReplayKey] = proofs;
         return result;
@@ -102,7 +104,8 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
     {
         item.Id = NewHostedId();
         receipts[item.Id] = new GatewayReferences(call, "mcp-history").Protect(
-            new Completed(call.NativeModel, ItemHash(item), decision.Proof.Function!, decision.Proof.CallId!), historical: true);
+            new Completed(call.NativeModel, ItemHash(item), decision.Proof.Function!, decision.Proof.CallId!,
+                decision.Proof.FunctionItemId, decision.Proof.Namespace, decision.Proof.Status, decision.Proof.Caller), historical: true);
         return item;
     }
 
@@ -139,8 +142,9 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
         catch (ContractException) { throw Invalid(); }
         if (!IsHostedHistoryId(mcp.Id) || receipt.Model != call.NativeModel || receipt.ItemHash != ItemHash(mcp)) throw Invalid();
         return [new ResponseFunctionCallItem { CallId = receipt.CallId, Name = receipt.Function, Arguments = mcp.Arguments!,
-            Id = receipt.FunctionItemId, Namespace = receipt.Namespace, Status = receipt.Status },
-            new ResponseFunctionCallOutputItem { CallId = receipt.CallId, Output = HostedToolOutput.Serialized(Text(mcp.Output) ?? Text(mcp.Error) ?? "") }];
+            Id = receipt.FunctionItemId, Namespace = receipt.Namespace, Status = receipt.Status, Caller = receipt.Caller },
+            new ResponseFunctionCallOutputItem { CallId = receipt.CallId, Caller = receipt.Caller,
+                Output = HostedToolOutput.Serialized(Text(mcp.Output) ?? Text(mcp.Error) ?? "") }];
     }
 
     private static string? Text(JsonElement? value) => value is { ValueKind: JsonValueKind.String } text ? text.GetString() : value?.GetRawText();

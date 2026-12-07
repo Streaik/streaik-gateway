@@ -34,6 +34,21 @@ internal static partial class VercelAdapter
         HashSet<ResponseContentPart>? nativeAttachments = null;
         var protectedContainers = GatewayContainerArtifacts.Enabled(call);
         string? containerToken = null, containerId = null;
+        void ReplayInterpreter(ToolInvocationPart tool, ResponseCodeInterpreterCallItem item)
+        {
+            if (item.Id is not { Length: > 0 } id || id != tool.ToolCallId || seen.Contains(id)) return;
+            if (protectedContainers)
+            {
+                if (item.Status != "completed") return;
+                var token = tool.ResultProviderMetadata?.GetValueOrDefault(call.ProviderId)?.GetValueOrDefault(GatewayContainerArtifacts.ReplayKey)
+                    ?? tool.CallProviderMetadata?.GetValueOrDefault(call.ProviderId)?.GetValueOrDefault(GatewayContainerArtifacts.ReplayKey);
+                if (token is not JsonElement { ValueKind: JsonValueKind.String } signed) return;
+                containerToken = signed.GetString();
+                containerId = item.ContainerId;
+            }
+            seen.Add(id);
+            input.Add(item);
+        }
         // CAMBAI translates the last user turn rather than sending conversation history to the translation API.
         var translation = call.ProviderId == "cambai";
         var messages = translation ? request.Messages.Where(message => message.Role == Role.user).TakeLast(1) : request.Messages;
@@ -45,7 +60,12 @@ internal static partial class VercelAdapter
         {
             var snapshot = call.ProviderId == "openai" && message.Role == Role.assistant ? ReadOpenAIHistory(step, call.Model) : [];
             if (!multiAgent && snapshot.Any(NeedsOpenAIMultiAgent)) snapshot = [];
-            var replayedFunctions = AppendOpenAIHistory(call, snapshot, step, input, seen, tools, includeEncryptedReasoning);
+            var replayedFunctions = AppendOpenAIHistory(call, snapshot, step, input, seen, tools, includeEncryptedReasoning, tool =>
+            {
+                if ((Replay<ResponseInputItem>(tool.ResultProviderMetadata, call.ProviderId, NativeItem, ResponseJson.Default)
+                    ?? Replay<ResponseInputItem>(tool.CallProviderMetadata, call.ProviderId, NativeItem, ResponseJson.Default)) is ResponseCodeInterpreterCallItem interpreter)
+                    ReplayInterpreter(tool, interpreter);
+            });
             var replayedText = snapshot.Any(item => StringField(item, "type") == "message" && StringField(item, "role") == "assistant"
                 && !IsSubagent(item) && ReplayOpenAIMessage(item));
             var results = new List<ResponseFunctionCallOutputItem>();
@@ -125,14 +145,10 @@ internal static partial class VercelAdapter
                         }
                         var item = Replay<ResponseInputItem>(tool.ResultProviderMetadata, call.ProviderId, NativeItem, ResponseJson.Default)
                             ?? Replay<ResponseInputItem>(tool.CallProviderMetadata, call.ProviderId, NativeItem, ResponseJson.Default);
-                        if (protectedContainers && item is ResponseCodeInterpreterCallItem interpreter)
+                        if (item is ResponseCodeInterpreterCallItem interpreter)
                         {
-                            if (interpreter.Id != tool.ToolCallId || interpreter.Status != "completed") break;
-                            var token = tool.ResultProviderMetadata?.GetValueOrDefault(call.ProviderId)?.GetValueOrDefault(GatewayContainerArtifacts.ReplayKey)
-                                ?? tool.CallProviderMetadata?.GetValueOrDefault(call.ProviderId)?.GetValueOrDefault(GatewayContainerArtifacts.ReplayKey);
-                            if (token is not JsonElement { ValueKind: JsonValueKind.String } signed) break;
-                            containerToken = signed.GetString();
-                            containerId = interpreter.ContainerId;
+                            ReplayInterpreter(tool, interpreter);
+                            break;
                         }
                         if (item is not null && ProviderTool(item) is ({ } nativeId, var _, true) && nativeId == tool.ToolCallId && seen.Add(nativeId))
                             input.Add(item);
@@ -178,11 +194,11 @@ internal static partial class VercelAdapter
                             }
                             break;
                         }
-                        if (!replayedFunctions.Contains(tool.ToolCallId))
+                        if (!replayedFunctions.TryGetValue(tool.ToolCallId, out var caller))
                             input.Add(new ResponseFunctionCallItem { CallId = tool.ToolCallId, Name = ToolName(tool),
                                 Namespace = tool.ToolMetadata?.TryGetValue("namespace", out var space) == true && space.ValueKind == JsonValueKind.String
                                     ? space.GetString() : null, Arguments = ToolInput(tool.Input).GetRawText() });
-                        results.Add(new ResponseFunctionCallOutputItem { CallId = tool.ToolCallId, Output = output });
+                        results.Add(new ResponseFunctionCallOutputItem { CallId = tool.ToolCallId, Output = output, Caller = caller });
                         break;
                     case StepStartUIPart or StartStepUIPart or SourceUIPart or SourceDocumentPart or MessageMetadataUIPart: break;
                     default: throw new ContractException($"Vercel part '{part.Type}' has no Responses translation.");
@@ -248,6 +264,7 @@ internal static partial class VercelAdapter
                 deferLoading: tool.DeferLoading);
             var callers = tool.AllowedCallers?.Where(caller => caller is "direct" or "programmatic").Distinct().ToArray();
             if (callers is { Length: > 0 }) (function.Extra ??= [])["allowed_callers"] = JsonSerializer.SerializeToElement(callers);
+            if (provider == "openai" && tool.OutputSchema is not null) (function.Extra ??= [])["output_schema"] = ToolInput(tool.OutputSchema);
             return function;
         }).ToList();
         if (Option(request, provider, "tools") is { ValueKind: JsonValueKind.Array } nativeTools)
