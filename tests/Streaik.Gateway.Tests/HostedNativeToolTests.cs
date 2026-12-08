@@ -16,9 +16,11 @@ public sealed class HostedNativeToolTests
         [("X-OpenAI-Key", "openai-fixture"), ("X-Anthropic-Key", "anthropic-fixture"), ("Anthropic-Version", "2023-06-01"), ("X-Groq-Key", "groq-fixture")];
 
     [Theory]
-    [InlineData(Chat, "openai/test")]
-    [InlineData(Messages, "anthropic/test")]
-    public async Task Date_time_is_a_standalone_gateway_tool(string path, string model)
+    [InlineData(Chat, "openai/test", null)]
+    [InlineData(Chat, "openai/test", true)]
+    [InlineData(Messages, "anthropic/test", null)]
+    [InlineData(Messages, "anthropic/test", true)]
+    public async Task Date_time_is_a_standalone_gateway_tool(string path, string model, bool? defer)
     {
         await using var host = await FixtureHost.StartAsync(request =>
         {
@@ -30,12 +32,16 @@ public sealed class HostedNativeToolTests
                 return FixtureHost.Reply(request);
             }
             var tool = Assert.Single(request.Body["tools"]!.AsArray())!;
-            Assert.Equal(HostedToolTurn.CurrentDateTime, (string?)(path == Chat ? tool["function"]!["name"] : tool["name"]));
+            var declaration = path == Chat ? tool["function"]! : tool;
+            Assert.Equal(HostedToolTurn.CurrentDateTime, (string?)declaration["name"]);
+            Assert.Equal(defer, (bool?)declaration["defer_loading"]);
             Assert.DoesNotContain("\"date_time\"", tool.ToJsonString());
             return HostedCall(request, HostedToolTurn.CurrentDateTime);
         }, services => services.AddStreaikHostedTools());
+        var options = new JsonObject();
+        if (defer is { } value) options["defer_loading"] = value;
         var turn = Turn(path, model, false, null,
-            Tool(path, "date_time", new JsonObject { ["type"] = "object", ["date_time"] = new JsonObject() }));
+            Tool(path, "date_time", new JsonObject { ["type"] = "object", ["date_time"] = options }));
         using var response = await host.PostAsync(path, turn.ToJsonString(), Headers);
         Assert.Contains("hello", await GatewayTests.Success(response));
         Assert.Equal(2, host.Requests.Count);

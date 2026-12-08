@@ -47,6 +47,5 @@ internal static class AnthropicToolSearch
     }
 
     internal static IReadOnlyDictionary<string, string> Headers(IReadOnlyDictionary<string, string> headers, IEnumerable<ResponseToolDefinition>? tools)
-        => tools?.Any(tool => tool.Type == "function" && GatewayHostedTools.FunctionName(tool) == HostedToolTurn.ToolSearch) == true
-            && DeferredFunctions(tools).Count != 0 ? WithBeta(headers) : headers;
+        => DeferredFunctions(tools).Count != 0 ? WithBeta(headers) : headers;
 }
