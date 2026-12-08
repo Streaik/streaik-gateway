@@ -11,8 +11,8 @@ internal static partial class ProtocolAdapters
     public static async Task MessagesViaResponsesAsync(GatewayCall call, MessagesRequest request, IResponsesProvider provider)
     {
         var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or EuGPTProvider.Id or SubQProvider.Id or ClankieProvider.Id
-            or CondenseChatProvider.Id or AgDevProvider.Id || PortedAgent(call.ProviderId) ? call.ProviderId : null;
-        var nativeOptions = PortedAgent(providerId) ? TakeAgentOptions(request.AdditionalProperties, providerId!)
+            or CondenseChatProvider.Id or AgDevProvider.Id or Streaik.Providers.Blade.BladeProvider.Id || PortedAgent(call.ProviderId) ? call.ProviderId : null;
+        var nativeOptions = PortedAgent(providerId) || providerId == Streaik.Providers.Blade.BladeProvider.Id ? TakeAgentOptions(request.AdditionalProperties, providerId!)
             : providerId is not null ? TakeScopedOptions(request.AdditionalProperties, providerId) : null;
         var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId),
             agentFiles: providerId is Agent37Provider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
@@ -33,7 +33,8 @@ internal static partial class ProtocolAdapters
         => properties?.Remove(provider, out var options) == true ? new() { [provider] = options } : null;
 
     private static bool PortedAgent(string? provider) => provider is Agent37Provider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id
-        or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id;
+        or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
+        or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or WriterProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
@@ -42,6 +43,7 @@ internal static partial class ProtocolAdapters
         EphoProvider.Id => EphoProvider.ReceiptPrefix,
         AgenProvider.Id => AgenProvider.ReceiptPrefix,
         Agent37Provider.Id => Agent37Provider.ReceiptPrefix,
+        Streaik.Providers.AgentCommons.AgentCommonsProvider.Id => Streaik.Providers.AgentCommons.AgentCommonsProvider.ReceiptPrefix,
         Streaik.Providers.Ainvented.AinventedProvider.Id => Streaik.Providers.Ainvented.AinventedProvider.ReceiptPrefix,
         _ => null
     };

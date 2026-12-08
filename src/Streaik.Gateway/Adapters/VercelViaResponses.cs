@@ -267,7 +267,8 @@ internal static partial class VercelAdapter
         if (nativeAttachments is not null) OpenAIProvider.KeepNativeAttachments(upstream, nativeAttachments);
         // These parameters belong to the agent rather than to the Responses wire schema.
         if (call.ProviderId is Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
-            or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id
+            or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
+            or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or WriterProvider.Id
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if (nativeOptions)
@@ -655,6 +656,8 @@ internal static partial class VercelAdapter
             EphoProvider.Id => mcp.Name == EphoProvider.SessionTool && id.StartsWith(EphoProvider.ReceiptPrefix, StringComparison.Ordinal),
             AgenProvider.Id => mcp.Name == AgenProvider.SessionTool && id.StartsWith(AgenProvider.ReceiptPrefix, StringComparison.Ordinal),
             Agent37Provider.Id => mcp.Name == Agent37Provider.SessionTool && id.StartsWith(Agent37Provider.ReceiptPrefix, StringComparison.Ordinal),
+            Streaik.Providers.AgentCommons.AgentCommonsProvider.Id => mcp.Name == Streaik.Providers.AgentCommons.AgentCommonsProvider.SessionTool
+                && id.StartsWith(Streaik.Providers.AgentCommons.AgentCommonsProvider.ReceiptPrefix, StringComparison.Ordinal),
             _ => false
         };
 

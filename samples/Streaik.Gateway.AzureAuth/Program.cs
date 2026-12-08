@@ -17,6 +17,9 @@ using Streaik.Providers.Blackbox;
 using Streaik.Providers.ElectronHub;
 using Streaik.Providers.HostYourAI;
 using Streaik.Providers.Boundless;
+using Streaik.Providers.AgentCommons;
+using Streaik.Providers.Blade;
+using Streaik.Providers.ClawHub;
 using Streaik.Providers.EmpirioLabsAI;
 using Streaik.Providers.EUrouter;
 using Streaik.Providers.Auriko;
@@ -166,6 +169,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAgentAIGateway().AddClankie().AddCallMissed()
     .AddAgencyOSX()
     .AddClawLite().AddAinvented().AddBaguetteBot()
+    .AddBlade().AddAgentCommons().AddClawHub()
     .AddAllternit().AddAmnt().AddApertis()
     .AddConway().AddCoze().AddEliza()
     .AddAgDev().AddBlockRun()

@@ -12,6 +12,9 @@ using Streaik.Providers.ByteIT;
 using Streaik.Providers.EvoLinkAI;
 using Streaik.Providers.Blackbox;
 using Streaik.Providers.Boundless;
+using Streaik.Providers.AgentCommons;
+using Streaik.Providers.Blade;
+using Streaik.Providers.ClawHub;
 using Streaik.Providers.ElectronHub;
 using Streaik.Providers.EmpirioLabsAI;
 using Streaik.Providers.EUrouter;
@@ -154,6 +157,7 @@ internal static class HeaderAuthProviders
             .AddAgent37().AddSEALION().AddSUPA()
             .AddAgencyOSX()
             .AddClawLite().AddAinvented().AddBaguetteBot()
+            .AddBlade().AddAgentCommons().AddClawHub()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();
