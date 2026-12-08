@@ -1,6 +1,9 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.DependencyInjection;
+using Streaik.Tools;
 
 namespace Streaik.Gateway.Tests;
 
@@ -13,6 +16,9 @@ public sealed class AnthropicProgrammaticTests
     private const string Parent = """{"type":"server_tool_use","id":"srvtoolu_run","name":"code_execution","input":{"code":"# sample"}}""";
     private const string Lookup = """{"name":"lookup","input_schema":{"type":"object"},"allowed_callers":["direct","programmatic"],"defer_loading":true,"extra_fixture":"opaque"}""";
     private const string Container = "container_fixture";
+    private const string Mcp = """{"name":"mcp","input_schema":{"type":"object","mcp":{"server_label":"countries","server_url":"https://mcp.example/countries","allowed_callers":["programmatic"],"require_approval":"never","allowed_tools":{"read_only":true,"tool_names":["lookup"]}}}}""";
+    private const string Completion = """{"type":"code_execution_tool_result","tool_use_id":"srvtoolu_run","content":{"type":"code_execution_result","stdout":"done","stderr":"","return_code":0,"content":[]}}""";
+    private static readonly string HostedLookup = HostedToolTurn.McpFunctionName("", "countries", "lookup");
     private static readonly (string, string)[] Headers = [("x-anthropic-key", "fixture-key"), ("anthropic-version", "2026-10-21")];
 
     [Theory]
@@ -154,12 +160,221 @@ public sealed class AnthropicProgrammaticTests
         Assert.Equal(2, rounds);
     }
 
+    [Theory]
+    [InlineData(Messages, false)]
+    [InlineData(Messages, true)]
+    [InlineData(Chat, true)]
+    public async Task Hosted_MCP_accepts_a_call_for_the_program_from_the_preceding_HTTP_request(string route, bool stream)
+    {
+        var invoked = 0;
+        var payload = ProgramRequest(route, stream);
+        if (route == Messages)
+        {
+            payload["container"] = Container;
+            payload["messages"]!.AsArray().Add(JsonNode.Parse($$"""{"role":"assistant","content":[{{Parent}},{{Call("client")}}]}"""));
+            payload["messages"]!.AsArray().Add(JsonNode.Parse("""{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_client","content":"PL"}]}"""));
+        }
+        else
+        {
+            await using var first = await FixtureHost.StartAsync(_ => Reply(true, "tool_use", "msg_client_pause", Parent, Call("client")),
+                s => ConfigureMcp(s, () => invoked++));
+            using var reply = await first.PostAsync(Chat, payload.ToJsonString(), Headers);
+            SaveClientResult(payload, GatewayTests.StreamParts(await GatewayTests.Success(reply)).ToArray());
+        }
+
+        var rounds = 0;
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            var body = request.Body!;
+            Assert.Equal(Container, (string?)body["container"]);
+            Assert.Equal("code_execution_20260521", (string?)body["tools"]!.AsArray().Single(tool => (string?)tool?["name"] == HostedLookup)!["allowed_callers"]![0]);
+            if (++rounds == 1) return Reply(stream, "tool_use", "msg_host_pause", Call("host", HostedLookup));
+            var result = Assert.Single(body["messages"]!.AsArray()[^1]!["content"]!.AsArray());
+            Assert.Equal("toolu_host", (string?)result!["tool_use_id"]);
+            Assert.Contains("Warsaw", (string?)result["content"]);
+            return Reply(stream, "end_turn", "msg_done", Completion, """{"type":"text","text":"finished with MCP"}""");
+        }, s => ConfigureMcp(s, () => invoked++));
+        using var response = await host.PostAsync(route, payload.ToJsonString(), Headers);
+        Assert.Contains("finished with MCP", await GatewayTests.Success(response));
+        Assert.Equal(2, rounds);
+        Assert.Equal(1, invoked);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Mixed_chat_handoff_replays_on_a_fresh_gateway_without_reinvoking_hosted_MCP(bool earlierHostedRound)
+    {
+        var keys = new EphemeralDataProtectionProvider();
+        var invoked = 0;
+        void Configure(IServiceCollection services) => ConfigureMcp(services, () => invoked++).AddSingleton<IDataProtectionProvider>(keys);
+        var payload = ProgramRequest(Chat, true);
+        var firstRounds = 0;
+        await using (var first = await FixtureHost.StartAsync(_ =>
+        {
+            if (!earlierHostedRound) return Reply(true, "tool_use", "msg_mixed", Parent, Call("host", HostedLookup), Call("client"));
+            return ++firstRounds == 1 ? Reply(true, "tool_use", "msg_hosted", Parent, Call("host", HostedLookup))
+                : Reply(true, "tool_use", "msg_mixed", Call("client"));
+        }, Configure))
+        {
+            using var response = await first.PostAsync(Chat, payload.ToJsonString(), Headers);
+            var events = GatewayTests.StreamParts(await GatewayTests.Success(response)).ToArray();
+            Assert.Contains(events, part => (string?)part["type"] == "tool-output-available" && (string?)part["toolCallId"] == "toolu_host"
+                && (bool?)part["providerExecuted"] == true);
+            Assert.DoesNotContain(events, part => (string?)part["type"] == "tool-approval-request" && (string?)part["toolCallId"] == "toolu_host");
+            SaveClientResult(payload, events);
+        }
+        Assert.Equal(1, invoked);
+
+        var rounds = 0;
+        await using var fresh = await FixtureHost.StartAsync(request =>
+        {
+            var body = request.Body!;
+            Assert.Equal(Container, (string?)body["container"]);
+            var messages = body["messages"]!.AsArray();
+            if (++rounds == 1)
+            {
+                Assert.Equal(earlierHostedRound ? 5 : 3, messages.Count);
+                var hostResults = messages[2]!["content"]!.AsArray();
+                Assert.Equal("toolu_host", (string?)hostResults[0]!["tool_use_id"]);
+                Assert.Contains("Warsaw", (string?)hostResults[0]!["content"]);
+                var clientResults = messages[^1]!["content"]!.AsArray();
+                Assert.Equal(earlierHostedRound ? 1 : 2, clientResults.Count);
+                Assert.Equal("toolu_client", (string?)clientResults[^1]!["tool_use_id"]);
+                Assert.Equal("PL", (string?)clientResults[^1]!["content"]);
+                // Anthropic can continue the same program without repeating its parent block.
+                return Reply(true, "tool_use", "msg_hosted_2", Call("host2", HostedLookup));
+            }
+            Assert.Equal("toolu_host2", (string?)messages[^1]!["content"]![0]!["tool_use_id"]);
+            return Reply(true, "end_turn", "msg_done", Completion, """{"type":"text","text":"finished mixed"}""");
+        }, Configure);
+
+        var tampered = payload.DeepClone();
+        var parts = tampered["messages"]!.AsArray()[^1]!["parts"]!.AsArray();
+        var hosted = parts[^1]!["providerMetadata"]!["anthropic"]!["nativeMessagesStep"]!["hosted"]!;
+        if (earlierHostedRound) hosted["prefix"]![1]!["content"]![0]!["content"] = "fabricated";
+        else hosted["results"]![0]!["content"] = "fabricated";
+        using var rejected = await fresh.PostAsync(Chat, tampered.ToJsonString(), Headers);
+        Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+
+        var incomplete = payload.DeepClone();
+        incomplete["messages"]!.AsArray()[^1]!["parts"]!.AsArray().RemoveAt(1);
+        using var missing = await fresh.PostAsync(Chat, incomplete.ToJsonString(), Headers);
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        Assert.Empty(fresh.Requests);
+        Assert.Equal(1, invoked);
+
+        using var continued = await fresh.PostAsync(Chat, payload.ToJsonString(), Headers);
+        Assert.Contains("finished mixed", await GatewayTests.Success(continued));
+        Assert.Equal(2, rounds);
+        Assert.Equal(2, invoked);
+    }
+
+    [Theory]
+    [InlineData("parent")]
+    [InlineData("duplicate")]
+    [InlineData("client")]
+    [InlineData("approval")]
+    [InlineData("read-only")]
+    public async Task Invalid_or_disallowed_mixed_pause_does_not_dispatch_hosted_MCP(string problem)
+    {
+        var invoked = 0;
+        var invalid = problem switch
+        {
+            "parent" => Call("client").Replace("srvtoolu_run", "srvtoolu_missing"),
+            "duplicate" => Call("host"),
+            "client" => Call("client", "undeclared"),
+            _ => Call("client")
+        };
+        await using var host = await FixtureHost.StartAsync(_ => Reply(true, "tool_use", "msg_invalid", Parent, Call("host", HostedLookup), invalid),
+            s => ConfigureMcp(s, () => invoked++, allow: problem != "approval", readOnly: problem != "read-only"));
+        using var response = await host.PostAsync(Chat, ProgramRequest(Chat, true).ToJsonString(), Headers);
+        Assert.Equal(problem == "approval" ? HttpStatusCode.Forbidden : HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Equal(0, invoked);
+    }
+
+    [Fact]
+    public async Task Expired_mixed_pause_cannot_resume_even_with_authentic_history()
+    {
+        var keys = new EphemeralDataProtectionProvider();
+        var invoked = 0;
+        void Configure(IServiceCollection services) => ConfigureMcp(services, () => invoked++).AddSingleton<IDataProtectionProvider>(keys);
+        var payload = ProgramRequest(Chat, true);
+        await using var first = await FixtureHost.StartAsync(_ => ReplyWithExpiry(true, "tool_use", "msg_expired", "2001-01-01T00:00:00Z",
+            Parent, Call("host", HostedLookup), Call("client")), Configure);
+        using var response = await first.PostAsync(Chat, payload.ToJsonString(), Headers);
+        SaveClientResult(payload, GatewayTests.StreamParts(await GatewayTests.Success(response)).ToArray());
+        await using var fresh = await FixtureHost.StartAsync(_ => throw new InvalidOperationException("Expired history must not reach Anthropic."), Configure);
+        using var replay = await fresh.PostAsync(Chat, payload.ToJsonString(), Headers);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, replay.StatusCode);
+        Assert.Contains("container has expired", await replay.Content.ReadAsStringAsync());
+        Assert.Empty(fresh.Requests);
+        Assert.Equal(1, invoked);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_resumed_native_program_does_not_accept_a_reused_call_id_or_a_parent_from_another_container(bool wrongContainer)
+    {
+        var invoked = 0;
+        var payload = ProgramRequest(Messages, false);
+        payload["container"] = wrongContainer ? "previous_container" : Container;
+        payload["messages"]!.AsArray().Add(JsonNode.Parse($$"""{"role":"assistant","content":[{{Parent}},{{Call("prior")}}]}"""));
+        payload["messages"]!.AsArray().Add(JsonNode.Parse("""{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_prior","content":"PL"}]}"""));
+        await using var host = await FixtureHost.StartAsync(_ => Reply(false, "tool_use", "msg_invalid_continuation",
+            Call(wrongContainer ? "new" : "prior", HostedLookup)), s => ConfigureMcp(s, () => invoked++));
+        using var response = await host.PostAsync(Messages, payload.ToJsonString(), Headers);
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Equal(0, invoked);
+        Assert.Single(host.Requests);
+    }
+
+    private static JsonObject ProgramRequest(string route, bool stream)
+    {
+        var request = GatewayTests.Request(route, Model, stream);
+        if (route == Messages) request["tools"] = JsonNode.Parse($$"""[{{Code}},{{Mcp}},{{Lookup}}]""");
+        else
+        {
+            request["tools"] = JsonNode.Parse($$"""[{{Mcp.Replace("input_schema", "inputSchema")}},{{Lookup.Replace("input_schema", "inputSchema")}}]""");
+            request["providerMetadata"] = JsonNode.Parse($$$"""{"anthropic":{"max_tokens":128,"tools":[{{{Code}}}]}}""");
+        }
+        return request;
+    }
+
+    private static IServiceCollection ConfigureMcp(IServiceCollection services, Action invoke, bool allow = true, bool readOnly = true)
+    {
+        services.AddStreaikHostedTools();
+        return services.AddSingleton(new HostedToolAccess((_, _, caller, _) => ValueTask.FromResult<McpEndpointAccess?>(
+            caller == ToolCaller.Programmatic ? new() { ToolNames = new HashSet<string>(StringComparer.Ordinal) { "lookup" }, AllowUnreviewedResults = allow } : null),
+            CreateMcpHandler: _ => new HostedToolTests.McpFixture(invoke,
+                toolResult: """{"structuredContent":{"capital":"Warsaw"},"content":[{"type":"text","text":"Warsaw"}]}""",
+                toolList: $$$"""{"tools":[{"name":"lookup","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":{{{(readOnly ? "true" : "false")}}}}}]}""")));
+    }
+
+    private static void SaveClientResult(JsonObject payload, JsonNode[] events)
+    {
+        var tool = Assert.Single(events, part => (string?)part["type"] == "tool-input-available" && (bool?)part["providerExecuted"] != true);
+        var approval = Assert.Single(events, part => (string?)part["type"] == "tool-approval-request");
+        var snapshot = Assert.Single(events, part => part["providerMetadata"]?["anthropic"]?["nativeMessagesStep"] is not null);
+        payload["messages"]!.AsArray().Add(new JsonObject { ["id"] = "a", ["role"] = "assistant", ["parts"] = new JsonArray(
+            new JsonObject { ["type"] = "step-start" },
+            new JsonObject { ["type"] = "dynamic-tool", ["toolName"] = "lookup", ["toolCallId"] = tool["toolCallId"]!.DeepClone(),
+                ["state"] = "output-available", ["input"] = tool["input"]!.DeepClone(), ["output"] = "PL",
+                ["callProviderMetadata"] = tool["providerMetadata"]!.DeepClone(),
+                ["approval"] = new JsonObject { ["id"] = approval["approvalId"]!.DeepClone(), ["approved"] = true } },
+            new JsonObject { ["type"] = "reasoning", ["text"] = "", ["providerMetadata"] = snapshot["providerMetadata"]!.DeepClone() }) });
+    }
+
     private static string Call(string id, string name = "lookup") => JsonSerializer.Serialize(new { type = "tool_use", id = $"toolu_{id}", name,
         input = new { }, caller = new { type = "code_execution_20260120", tool_id = "srvtoolu_run" } });
 
-    private static HttpResponseMessage Reply(bool stream, string stop, string id, params string[] blocks)
+    private static HttpResponseMessage Reply(bool stream, string stop, string id, params string[] blocks) =>
+        ReplyWithExpiry(stream, stop, id, "2099-12-08T09:00:00Z", blocks);
+
+    private static HttpResponseMessage ReplyWithExpiry(bool stream, string stop, string id, string expiry, params string[] blocks)
     {
-        var container = new { id = Container, expires_at = "2026-12-08T09:00:00Z" };
+        var container = new { id = Container, expires_at = expiry };
         var usage = new { input_tokens = 12, output_tokens = 10 };
         var content = blocks.Select(block => JsonNode.Parse(block)).ToArray();
         if (!stream) return FixtureHost.Json(JsonSerializer.Serialize(new { id, type = "message", role = "assistant", model = "test", usage,

@@ -19,6 +19,45 @@ internal static partial class ProtocolAdapters
         internal MessagesContainer? Container { get; } = container;
     }
 
+    internal static List<MessageParam> HostedMessagesPrefix(IEnumerable<ResponseInputItem> items, List<ResponseToolDefinition>? tools)
+    {
+        if (!items.Any()) return [];
+        var history = new MessagesHistory();
+        AddHostedMessageHistory(history, items, AnthropicToolSearch.DeferredFunctions(tools));
+        return history.Build("", null, null, null, true).Messages;
+    }
+
+    internal static void TrackCodeParent(HashSet<string> parents, MessageContentBlock block)
+    {
+        if (block is { Type: "server_tool_use", Name: AnthropicProvider.CodeExecutionName, Id: { Length: > 0 } id }) parents.Add(id);
+        if (block.Type == "code_execution_tool_result" && block.ToolUseId is { } completed) parents.Remove(completed);
+    }
+
+    internal static bool PermitsAnthropicFunction(JsonElement tool, MessageContentBlock block)
+    {
+        if (WireName(tool) != block.Name || !tool.TryGetProperty("input_schema", out var schema) || schema.ValueKind != JsonValueKind.Object
+            || tool.TryGetProperty("type", out var type) && (type.ValueKind != JsonValueKind.String || !type.ValueEquals("custom"))) return false;
+        if (AnthropicProvider.IsProgrammaticCaller(block.Caller?.Type)) return AnthropicProvider.HasProgrammaticCallers(tool);
+        return block.Caller is (null or { Type: "direct" }) && (!tool.TryGetProperty("allowed_callers", out var callers)
+            || callers.ValueKind == JsonValueKind.Array && callers.EnumerateArray().Any(caller => caller.ValueKind == JsonValueKind.String && caller.ValueEquals("direct")));
+    }
+
+    internal static HashSet<string> ResumingCodeParents(IReadOnlyList<MessageParam>? messages, JsonElement? container)
+    {
+        HashSet<string> parents = new(StringComparer.Ordinal);
+        if (container is not { ValueKind: JsonValueKind.String } || messages is not { Count: >= 2 }
+            || messages[^2] is not { Role: "assistant", Content.Blocks: { } pause }
+            || messages[^1] is not { Role: "user", Content.Blocks: { Count: > 0 } results }
+            || results.Any(block => block.Type != "tool_result")) return parents;
+        var pending = pause.Where(block => block.Type == "tool_use").ToArray();
+        if (pending.Any(block => string.IsNullOrEmpty(block.Id)) || pending.Length != results.Count || pending.Select(block => block.Id).ToHashSet().Count != results.Count
+            || !pending.Select(block => block.Id).ToHashSet().SetEquals(results.Select(block => block.ToolUseId))) return parents;
+        foreach (var block in messages.Where(message => message.Role == "assistant").SelectMany(message => message.Content.Blocks ?? []))
+            TrackCodeParent(parents, block);
+        parents.IntersectWith(pending.Where(block => AnthropicProvider.IsProgrammaticCaller(block.Caller?.Type)).Select(block => block.Caller!.ToolId!));
+        return parents;
+    }
+
     private static void AddHostedMessageHistory(MessagesHistory history, IEnumerable<ResponseInputItem> items, HashSet<string>? deferred)
     {
         var searches = new HashSet<string>(StringComparer.Ordinal);
@@ -27,7 +66,7 @@ internal static partial class ProtocolAdapters
         {
             foreach (var result in outputs)
             {
-                var references = deferred is not null && searches.Contains(result.CallId) ? AnthropicToolSearch.References(result.Output, deferred) : null;
+                var references = deferred is not null && result.CallId is { } id && searches.Contains(id) ? AnthropicToolSearch.References(result.Output, deferred) : null;
                 history.Result(result.CallId!, references ?? new MessagesContent(result.Output), result.Status == "failed");
             }
             outputs.Clear();

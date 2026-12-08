@@ -173,7 +173,8 @@ internal static partial class VercelAdapter
         else if (hosted is { Length: > 0 } && call.ProviderId == "anthropic" && !call.PreferChatBridge
             && !nativeResponses && call.Get<IMessagesProvider>() is { } anthropic)
         {
-            var native = MessagesRequestFrom(call, request, hosted: hosted, hostedReplay: hostedReplay);
+            AnthropicStep? replayStep = null;
+            var native = MessagesRequestFrom(call, request, hosted: hosted, hostedReplay: hostedReplay, captureProgramStep: step => replayStep = step);
             var headers = MessagesHeaders(call, request);
             if (MessagesMcp.WireTools(native).Any(tool => tool.ValueKind == JsonValueKind.Object
                 && tool.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String && GatewayHostedTools.IsReserved(name.GetString())))
@@ -204,6 +205,7 @@ internal static partial class VercelAdapter
                 {
                     if (McpActivityEvents(events) is { Length: > 0 } activity) earlierMcp.Add(activity);
                     ProtocolAdapters.PrepareHostedChatRound(native, history, system, tools, next, originalContainer);
+                    if (next.Input?.Items is not { Count: > 0 }) ResumeAnthropicStep(native, replayStep);
                     return await ProtocolAdapters.ReadHostedMessagesRoundAsync(call, anthropic, native, AnthropicToolSearch.Headers(headers, next.Tools), messagesMcp,
                         captureChat: parts =>
                         {
@@ -211,9 +213,9 @@ internal static partial class VercelAdapter
                             foreach (var part in parts) artifacts.Observe(part);
                         });
                 }, clientFunctionNames: tools.Select(ProtocolAdapters.WireName), clientHistoryNames: clientHistoryNames,
-                    anthropicProgrammatic: programmatic);
+                    anthropicProgrammatic: programmatic, anthropicHistory: history, anthropicContainer: originalContainer, anthropicClientTools: tools);
                 return WithApprovals(HostedMessageParts(call, events, earlierMcp, handled.Approval, started, artifacts, handled.HostedNames,
-                    suppressProgramReplay: handled.HostedProgramRan));
+                    suppressProgramReplay: handled.HostedProgramRan, handoff: handled.Handoff));
             });
             return;
         }

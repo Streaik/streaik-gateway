@@ -20,7 +20,7 @@ internal static partial class VercelAdapter
     };
 
     private static MessagesRequest MessagesRequestFrom(GatewayCall call, ChatRequest request, bool viaChat = false, HostedToolDefinition[]? hosted = null,
-        IReadOnlyDictionary<string, HostedMcpChatApproval.Result>? hostedReplay = null)
+        IReadOnlyDictionary<string, HostedMcpChatApproval.Result>? hostedReplay = null, Action<AnthropicStep?>? captureProgramStep = null)
     {
         if (request.ResponseFormat is not null || request.Verbosity is not null || request.MaxToolCalls is not null)
             throw new ContractException("This Vercel option has no Messages translation.");
@@ -220,7 +220,11 @@ internal static partial class VercelAdapter
                     (nativeRequest.OutputConfig ??= new MessagesOutputConfig()).Effort = effort;
             }
         }
-        if (anthropic) ResumeAnthropicStep(nativeRequest, lastAnthropicStep);
+        if (anthropic)
+        {
+            ResumeAnthropicStep(nativeRequest, lastAnthropicStep, toolsPrepared: captureProgramStep is null);
+            captureProgramStep?.Invoke(lastAnthropicStep);
+        }
         return nativeRequest;
     }
 
@@ -241,8 +245,10 @@ internal static partial class VercelAdapter
 
     private static async IAsyncEnumerable<UIMessagePart> HostedMessageParts(GatewayCall call, IReadOnlyList<MessageStreamPart> events,
         IReadOnlyList<IReadOnlyList<MessageStreamPart>> earlierMcp, IReadOnlyList<UIMessagePart>? approval, bool stepStarted,
-        GatewayMessagesArtifacts.Turn? artifacts = null, IReadOnlySet<string>? hostedNames = null, bool suppressProgramReplay = false)
+        GatewayMessagesArtifacts.Turn? artifacts = null, IReadOnlySet<string>? hostedNames = null, bool suppressProgramReplay = false,
+        GatewayHostedTools.AnthropicHandoff? handoff = null)
     {
+        var resolved = handoff?.Results.Select(block => block.ToolUseId).ToHashSet(StringComparer.Ordinal);
         HashSet<int> hidden = approval is null ? [] : events.Where(part => part.Index.HasValue && part.ContentBlock is { Type: "tool_use" } block
             && (GatewayHostedTools.IsReserved(block.Name) || block.Name is { } name && hostedNames?.Contains(name) == true)).Select(part => part.Index!.Value).ToHashSet();
         static async IAsyncEnumerable<MessageStreamPart> Replay(IEnumerable<MessageStreamPart> parts)
@@ -255,7 +261,8 @@ internal static partial class VercelAdapter
             await foreach (var part in MessageParts(call, Replay(earlier), stepStarted: true, listings: listings, mcpActivityOnly: true))
                 yield return part;
         var visible = events.Where(part => part.Index is not { } index || !hidden.Contains(index));
-        await foreach (var part in MessageParts(call, Replay(visible), stepStarted, listings, artifacts: artifacts, suppressProgramReplay: suppressProgramReplay))
+        await foreach (var part in MessageParts(call, Replay(visible), stepStarted, listings, artifacts: artifacts, suppressProgramReplay: suppressProgramReplay,
+            handoff: handoff, resolvedHostedCalls: resolved))
         {
             if (part is FinishUIPart && approval is not null)
                 foreach (var approvalPart in approval) yield return approvalPart;
@@ -265,7 +272,8 @@ internal static partial class VercelAdapter
 
     private static async IAsyncEnumerable<UIMessagePart> MessageParts(GatewayCall call, IAsyncEnumerable<MessageStreamPart> source,
         bool stepStarted = false, List<JsonElement>? listings = null, bool mcpActivityOnly = false,
-        GatewayMessagesArtifacts.Turn? artifacts = null, bool observeArtifacts = false, bool suppressProgramReplay = false)
+        GatewayMessagesArtifacts.Turn? artifacts = null, bool observeArtifacts = false, bool suppressProgramReplay = false,
+        GatewayHostedTools.AnthropicHandoff? handoff = null, IReadOnlySet<string?>? resolvedHostedCalls = null)
     {
         var blocks = new Dictionary<int, (MessageContentBlock Block, StringBuilder Arguments)>();
         var usage = new MessagesUsage();
@@ -326,8 +334,11 @@ internal static partial class VercelAdapter
                         yield return new ReasoningStartUIPart { Id = partId };
                         if (!string.IsNullOrEmpty(block.Thinking)) yield return new ReasoningDeltaUIPart { Id = partId, Delta = block.Thinking };
                     }
-                    else if (IsTool(block.Type)) yield return new ToolCallStreamingStartPart
+                    else if (IsTool(block.Type))
+                    {
+                        if (resolvedHostedCalls?.Contains(block.Id) != true) yield return new ToolCallStreamingStartPart
                     { ToolCallId = block.Id!, ToolName = block.Name!, ProviderExecuted = block.Type != "tool_use", Dynamic = true };
+                    }
                     else if (block.Type != "mcp_tool_listing" && !IsServerResult(block.Type))
                         throw new IOException("Unsupported Messages content block for Vercel chat.");
                     break;
@@ -341,7 +352,11 @@ internal static partial class VercelAdapter
                     { current.Block.Thinking += thought; yield return new ReasoningDeltaUIPart { Id = partId, Delta = thought }; }
                     if (delta.Signature is { } signature) current.Block.Signature += signature;
                     if (delta.PartialJson is { } args && IsTool(current.Block.Type))
-                    { current.Arguments.Append(args); yield return new ToolCallDeltaPart { ToolCallId = current.Block.Id!, InputTextDelta = args }; }
+                    {
+                        current.Arguments.Append(args);
+                        if (resolvedHostedCalls?.Contains(current.Block.Id) != true)
+                            yield return new ToolCallDeltaPart { ToolCallId = current.Block.Id!, InputTextDelta = args };
+                    }
                     if (delta.Citation is { } citation)
                     {
                         (current.Block.Citations ??= []).Add(citation);
@@ -360,7 +375,7 @@ internal static partial class VercelAdapter
                     else if (IsTool(output.Type))
                     {
                         if (completed.Arguments.Length > 0) output.Input = MessagesHistory.ParseArguments(completed.Arguments.ToString());
-                        yield return new ToolCallPart { ToolCallId = output.Id!, ToolName = output.Name!, Input = ToolInput(output.Input),
+                        if (resolvedHostedCalls?.Contains(output.Id) != true) yield return new ToolCallPart { ToolCallId = output.Id!, ToolName = output.Name!, Input = ToolInput(output.Input),
                             ProviderExecuted = output.Type != "tool_use", Dynamic = true,
                             ProviderMetadata = output.Type == "tool_use" && !(anthropic && ProgrammaticCall(output)) ? null : Meta(output) };
                     }
@@ -385,10 +400,10 @@ internal static partial class VercelAdapter
                     MessagesHistory.MergeUsage(usage, part.Usage); break;
                 case { Type: "message_stop" }:
                     if (mcpActivityOnly) yield break;
-                    if (anthropic && !suppressProgramReplay && blocks.Values.Any(entry => CodeExecutionBlock(entry.Block)))
+                    if (anthropic && (handoff is not null || !suppressProgramReplay && blocks.Values.Any(entry => CodeExecutionBlock(entry.Block))))
                     {
-                        var replay = new AnthropicStep(call.Model, id, stop, container,
-                            blocks.OrderBy(entry => entry.Key).Select(entry => entry.Value.Block).ToList());
+                        var replay = SealAnthropicStep(call, new AnthropicStep(call.Model, id, stop, container,
+                            blocks.OrderBy(entry => entry.Key).Select(entry => entry.Value.Block).ToList(), handoff));
                         var replayId = $"{id}/anthropic-messages";
                         yield return new ReasoningStartUIPart { Id = replayId };
                         yield return new ReasoningEndUIPart { Id = replayId, ProviderMetadata = new()

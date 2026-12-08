@@ -181,7 +181,8 @@ internal static partial class ProtocolAdapters
             var projected = ResponseResultFrom(id, 0, calls, null, result.StopReason);
             if (calls.Count != 0 && result.StopReason != "tool_use") projected.Status = "incomplete";
             return new(projected, [], NativeAssistantTurn: new NativeAssistantTurn(result.Content, result.StopReason, result.Container));
-        }, clientNames, clientHistory, observe, anthropicProgrammatic: programmatic);
+        }, clientNames, clientHistory, observe, anthropicProgrammatic: programmatic,
+            anthropicHistory: anthropic ? initial : null, anthropicContainer: originalContainer);
         return (result, events);
     }
 
@@ -198,13 +199,15 @@ internal static partial class ProtocolAdapters
 
     private static async Task<GatewayHostedTools.Round> RunHostedNativeAsync(GatewayCall call, ResponseRequest request, HostedToolDefinition[] tools,
         Func<ResponseRequest, Task<GatewayHostedTools.Round>> read, IEnumerable<string?>? clientFunctionNames = null,
-        IEnumerable<string?>? clientHistoryNames = null, Func<HostedToolActivity, Task>? observe = null, bool anthropicProgrammatic = false)
+        IEnumerable<string?>? clientHistoryNames = null, Func<HostedToolActivity, Task>? observe = null, bool anthropicProgrammatic = false,
+        IReadOnlyList<MessageParam>? anthropicHistory = null, JsonElement? anthropicContainer = null)
     {
         if (tools.Length != 0)
         {
             if (request.ToolChoice is null or "auto" or "required")
                 return await GatewayHostedTools.RunAsync(call, request, tools, observe: observe, readRound: read, nativeProtocol: true,
-                    clientFunctionNames: clientFunctionNames, clientHistoryNames: clientHistoryNames, anthropicProgrammatic: anthropicProgrammatic);
+                    clientFunctionNames: clientFunctionNames, clientHistoryNames: clientHistoryNames, anthropicProgrammatic: anthropicProgrammatic,
+                    anthropicHistory: anthropicHistory, anthropicContainer: anthropicContainer);
             if (call.Context.RequestServices.GetService<HostedToolsEnabled>() is null)
                 throw new ContractException("Streaik hosted tools are not enabled on this gateway.", 422);
         }

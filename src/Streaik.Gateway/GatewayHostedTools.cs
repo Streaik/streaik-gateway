@@ -7,6 +7,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Streaik.Messages;
+using Streaik.Providers.Anthropic;
 using Streaik.Providers.OpenAI;
 using Streaik.Responses;
 using Streaik.Responses.Streaming;
@@ -52,6 +55,7 @@ internal sealed class HostedToolsEnabled;
 internal static partial class GatewayHostedTools
 {
     private const string ReservedPrefix = "streaik_";
+    internal const string AnthropicHostedHistoryPurpose = "anthropic-hosted-messages-history";
     private const int MaxRounds = 12;
 
     internal sealed record Tools(HostedToolDefinition[] Local, McpToolDefinition[] Provider)
@@ -173,14 +177,18 @@ internal static partial class GatewayHostedTools
     }
 
     internal sealed record Round(ResponseResult Result, IReadOnlyList<ResponseStreamPart> Events, IReadOnlyList<UIMessagePart>? Approval = null,
-        ResponseInputItem? NativeAssistantTurn = null, IReadOnlySet<string>? HostedNames = null, bool HostedProgramRan = false);
+        ResponseInputItem? NativeAssistantTurn = null, IReadOnlySet<string>? HostedNames = null, bool HostedProgramRan = false,
+        AnthropicHandoff? Handoff = null);
+    internal sealed record AnthropicHandoff(List<MessageParam> Prefix, List<MessageContentBlock> Results);
     internal sealed record HostedMcpResult(ResponseMcpCallItem Item, string Receipt, JsonElement Output, string? Error);
 
     internal static async Task<Round> RunAsync(GatewayCall call, ResponseRequest request, HostedToolDefinition[] definitions,
         HostedMcpChatApproval? chatApproval = null, Func<HostedToolActivity, Task>? observe = null, NativeMcpApprovals? nativeApprovals = null,
         IReadOnlyList<NativeMcpApprovals.Decision>? decisions = null, Func<ResponseRequest, Task<Round>>? readRound = null,
         bool nativeProtocol = false, IEnumerable<string?>? clientFunctionNames = null, IEnumerable<string?>? clientHistoryNames = null,
-        Func<HostedMcpResult, Task>? reportMcpResult = null, bool anthropicProgrammatic = false)
+        Func<HostedMcpResult, Task>? reportMcpResult = null, bool anthropicProgrammatic = false,
+        IReadOnlyList<MessageParam>? anthropicHistory = null, JsonElement? anthropicContainer = null,
+        IReadOnlyList<JsonElement>? anthropicClientTools = null)
     {
         var services = call.Context.RequestServices;
         if (services.GetService<HostedToolsEnabled>() is null) throw new ContractException("Streaik hosted tools are not enabled on this gateway.", 422);
@@ -261,7 +269,11 @@ internal static partial class GatewayHostedTools
             request.ParallelToolCalls = false;
             List<ResponseInputItem> priorNativeOutput = [];
             var hostedProgramRan = false;
-            var dispatchedAnthropicIds = new HashSet<string>(StringComparer.Ordinal);
+            var seenAnthropicIds = (anthropicHistory ?? []).Where(message => message.Role == "assistant")
+                .SelectMany(message => message.Content.Blocks ?? []).Where(block => block.Type == "tool_use")
+                .Select(block => block.Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var codeParents = ProtocolAdapters.ResumingCodeParents(anthropicHistory, anthropicContainer);
+            var codeContainer = codeParents.Count > 0 ? anthropicContainer!.Value.GetString() : null;
             var replay = !nativeProtocol && (nativeSearch || programmatic && programTurn is not null) ? NativeMcpApprovals.HistoryProtection(call) : null;
             for (var round = 0; round <= MaxRounds; round++)
             {
@@ -296,43 +308,64 @@ internal static partial class GatewayHostedTools
                     && functions.Any(tool => tool.Name == function.Name && tool.DeferLoading == true);
                 if (call.ProviderId == "anthropic" && result.NativeAssistantTurn is ProtocolAdapters.NativeAssistantTurn native)
                 {
-                    static bool FromCode(Streaik.Messages.MessageContentBlock block) => block.Type == "tool_use"
-                        && Streaik.Providers.Anthropic.AnthropicProvider.IsProgrammaticCaller(block.Caller?.Type);
+                    static bool FromCode(MessageContentBlock block) => block.Type == "tool_use" && AnthropicProvider.IsProgrammaticCaller(block.Caller?.Type);
                     var nativeCalls = native.Blocks.Where(block => block.Type == "tool_use").ToArray();
                     var hasProgramCall = nativeCalls.Any(FromCode);
                     var hasHostedCall = calls.Any(HostedTarget);
                     if (hasHostedCall && nativeCalls.Any(block => block.Caller is not (null or { Type: "direct" }) && !FromCode(block)))
                         throw new ContractException("The Anthropic provider returned an unsupported caller for a hosted batch.", 502);
-                    if (hostedProgramRan && calls.Any(function => !HostedTarget(function)))
-                        throw new ContractException("An Anthropic program started by the gateway cannot be handed off to client tools.", 422);
                     if (hostedProgramRan && native.StopReason == "pause_turn")
                         throw new ContractException("An Anthropic program started by the gateway cannot pause for external continuation.", 422);
-                    if (hasHostedCall && (hasProgramCall || hostedProgramRan || anthropicProgrammatic && calls.Length > 1))
+                    if (native.Container?.Id is { Length: > 0 } container && container != codeContainer)
                     {
-                        if (calls.Any(function => !HostedTarget(function)))
-                            throw new ContractException("An Anthropic tool batch cannot mix client and gateway-hosted calls.", 422);
+                        codeParents.Clear();
+                        codeContainer = container;
+                    }
+                    if (hasHostedCall && (hasProgramCall || hostedProgramRan || anthropicProgrammatic && calls.Length > 1)
+                        || nativeCalls.Length > 0 && (hostedProgramRan || anthropicClientTools is not null && hasProgramCall && history.Count > 0))
+                    {
+                        var handoff = calls.Any(function => !HostedTarget(function));
+                        if (handoff && anthropicClientTools is null)
+                            throw new ContractException("An Anthropic tool batch cannot mix client and gateway-hosted calls or hand off a hosted program on this route.", 422);
                         if (!anthropicProgrammatic || round == MaxRounds || calls.Length is 0 or > 16 || nativeCalls.Length != calls.Length
                             || native.StopReason != "tool_use" || result.Result.Status != "completed" || result.Result.Error is not null
                             || hasProgramCall && native.Container?.Id is not { Length: > 0 })
                             throw new ContractException("Invalid Anthropic hosted tool batch.", 502);
 
-                        var parents = history.OfType<ProtocolAdapters.NativeAssistantTurn>().SelectMany(step => step.Blocks)
-                            .Where(block => block is { Type: "server_tool_use", Name: "code_execution", Id: { Length: > 0 } })
-                            .Select(block => block.Id!).ToHashSet(StringComparer.Ordinal);
-                        var batch = new List<(Streaik.Messages.MessageContentBlock Block, HostedToolTurn Owner)>();
+                        var batch = new List<(MessageContentBlock Block, HostedToolTurn Owner)>();
+                        ContractException UnauthorizedCall(string reason)
+                        {
+                            services.GetService<ILogger<HostedToolsEnabled>>()?.LogWarning(
+                                "Rejected Anthropic hosted batch before dispatch ({Reason}); request {TraceId}.", reason, call.Context.TraceIdentifier);
+                            return new ContractException("The Anthropic provider returned an unauthorized hosted tool call.", 502);
+                        }
                         foreach (var block in native.Blocks)
                         {
-                            if (block is { Type: "server_tool_use", Name: "code_execution", Id: { Length: > 0 } parent }) parents.Add(parent);
+                            ProtocolAdapters.TrackCodeParent(codeParents, block);
                             if (block.Type != "tool_use") continue;
                             var fromCode = FromCode(block);
-                            var owner = fromCode ? programTurn : turn;
                             if (block.Id is not { Length: > 0 } id || block.Name is not { Length: > 0 } name
-                                || !dispatchedAnthropicIds.Add(id) || block.Input?.ValueKind != JsonValueKind.Object
-                                || !Permits(request.ToolChoice, name) || owner?.Owns(name) != true
-                                || (fromCode ? block.Caller?.ToolId is not { } callerId || !parents.Contains(callerId)
-                                    : block.Caller is not (null or { Type: "direct" })))
-                                throw new ContractException("The Anthropic provider returned an unauthorized hosted tool call.", 502);
+                                || !seenAnthropicIds.Add(id)) throw UnauthorizedCall("invalid-or-duplicate-call-id");
+                            if (block.Input?.ValueKind != JsonValueKind.Object) throw UnauthorizedCall("invalid-input-kind");
+                            if (!Permits(request.ToolChoice, name)) throw UnauthorizedCall("tool-choice");
+                            if (fromCode ? block.Caller?.ToolId is not { } callerId || !codeParents.Contains(callerId)
+                                : block.Caller is not (null or { Type: "direct" })) throw UnauthorizedCall("caller-link");
+                            if (!hostedNames.Contains(name) && !IsReserved(name))
+                            {
+                                if (anthropicClientTools?.Any(tool => ProtocolAdapters.PermitsAnthropicFunction(tool, block)) != true)
+                                    throw UnauthorizedCall("client-tool-not-declared-for-caller");
+                                continue;
+                            }
+                            var owner = fromCode ? programTurn : turn;
+                            if (owner?.Owns(name) != true) throw UnauthorizedCall("hosted-tool-not-declared-for-caller");
                             batch.Add((block, owner));
+                        }
+                        AnthropicHandoff? handoffHistory = null;
+                        if (handoff)
+                        {
+                            // Check that the caller can carry authenticated history before invoking a hosted tool.
+                            _ = new GatewayReferences(call, AnthropicHostedHistoryPurpose);
+                            handoffHistory = new(ProtocolAdapters.HostedMessagesPrefix(history, request.Tools), []);
                         }
                         // Check the whole batch and its caller links before dispatch. Per-tool authorization still runs on every invocation.
                         history.Add(native);
@@ -347,10 +380,31 @@ internal static partial class GatewayHostedTools
                             if (execution.Output.ValueKind == JsonValueKind.Object && execution.Output.TryGetProperty("isError", out var failed)
                                 && failed.ValueKind == JsonValueKind.True) output.Status = "failed";
                             history.Add(output);
+                            handoffHistory?.Results.Add(new() { Type = "tool_result", ToolUseId = block.Id,
+                                Content = new MessagesContent(output.Output), IsError = output.Status == "failed" ? true : null });
                         }
+                        if (handoffHistory is not null) return result with { HostedNames = hostedNames, Handoff = handoffHistory };
                         hostedProgramRan |= hasProgramCall;
-                        if (request.ToolChoice is "required") request.ToolChoice = "auto";
+                        if (request.ToolChoice is "required" || request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } required && required.ValueEquals("required"))
+                            request.ToolChoice = "auto";
                         continue;
+                    }
+                    if (!hasHostedCall && hasProgramCall && anthropicClientTools is not null
+                        && nativeCalls.Any(block => !anthropicClientTools.Any(tool => ProtocolAdapters.PermitsAnthropicFunction(tool, block))))
+                        throw new ContractException("The Anthropic provider returned an unauthorized tool call.", 502);
+                    foreach (var block in native.Blocks) ProtocolAdapters.TrackCodeParent(codeParents, block);
+                    if (hostedProgramRan && calls.Any(function => !HostedTarget(function)))
+                        throw new ContractException("An Anthropic program started by the gateway cannot be handed off on this route.", 422);
+                    if (hostedProgramRan && calls.Length == 0 && anthropicClientTools is not null && native.StopReason == "end_turn")
+                    {
+                        // Replay completed hosted rounds when the caller has a stable protection scope.
+                        // Hosts without one can still run hosted-only batches, but cannot export protected history.
+                        try
+                        {
+                            _ = new GatewayReferences(call, AnthropicHostedHistoryPurpose);
+                            result = result with { Handoff = new(ProtocolAdapters.HostedMessagesPrefix(history, request.Tools), []) };
+                        }
+                        catch (ContractException error) when (error.Status is 403 or 501) { }
                     }
                 }
                 if (!calls.Any(HostedTarget))
@@ -364,6 +418,7 @@ internal static partial class GatewayHostedTools
                 var ownerTurn = programCall ? programTurn : turn;
                 if (round == MaxRounds || result.Result.Status != "completed" || result.Result.Error is not null || calls.Length != 1
                     || !HostedScope(function) || ownerTurn?.Owns(function.Name) != true || string.IsNullOrEmpty(function.CallId) || !Permits(request.ToolChoice, function.Name)
+                    || call.ProviderId == AnthropicProvider.Id && !seenAnthropicIds.Add(function.CallId)
                     || outputItems.OfType<ResponseMcpApprovalRequestItem>().Any())
                     throw new ContractException("The provider returned an unexpected hosted tool call.", 502);
                 if (programCall && (replay is null || string.IsNullOrEmpty(function.Caller!.CallerId) ||
