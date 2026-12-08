@@ -154,8 +154,7 @@ internal static partial class VercelAdapter
                             input.Add(item);
                         else if (item is ResponseMcpCallItem { Id: { } mcpId, ServerLabel: { } serverLabel } mcp && mcpId == tool.ToolCallId
                             && (providerMcp?.Any(server => server.ServerLabel == serverLabel) == true
-                                || call.ProviderId == AgencyOSXProvider.Id && serverLabel == AgencyOSXProvider.Id && mcp.Name == AgencyOSXProvider.ReceiptName
-                                    && mcpId.StartsWith(AgencyOSXProvider.ReceiptPrefix, StringComparison.Ordinal)) && seen.Add(mcpId))
+                                || IsAgentReceipt(call.ProviderId, mcp, serverLabel, mcpId)) && seen.Add(mcpId))
                             input.Add(mcp);
                         break;
                     case FileUIPart file when message.Role == Role.user:
@@ -169,7 +168,8 @@ internal static partial class VercelAdapter
                             (nativeAttachments ??= new(ReferenceEqualityComparer.Instance)).Add(attachment);
                         }
                         else if (ChatAttachments.IsLink(file.Url))
-                            attachment = ChatAttachments.IsImage(file.MediaType) ? new InputImagePart { ImageUrl = file.Url }
+                            attachment = call.ProviderId == EphoProvider.Id ? new InputFilePart { FileUrl = file.Url, Filename = file.Filename }
+                                : ChatAttachments.IsImage(file.MediaType) ? new InputImagePart { ImageUrl = file.Url }
                                 : file.MediaType == "application/pdf" ? new InputFilePart { FileUrl = file.Url }
                                 : new InputTextPart(ChatAttachments.LinkText(file.Url));
                         else if (ChatAttachments.InlineData(file.Url, file.MediaType) is not null)
@@ -261,7 +261,7 @@ internal static partial class VercelAdapter
         if (latestChatUser is not null) OpenAIProvider.SetLatestUserMessage(upstream, latestUser);
         if (nativeAttachments is not null) OpenAIProvider.KeepNativeAttachments(upstream, nativeAttachments);
         // These parameters belong to the agent rather than to the Responses wire schema.
-        if (call.ProviderId is AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id
+        if (call.ProviderId is AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if (nativeOptions)
@@ -399,7 +399,7 @@ internal static partial class VercelAdapter
                 foreach (var part in shellOutput.Observe(ev)) yield return part;
             switch (ev)
             {
-                case ResponseInProgress progress when call.ProviderId is AgDevProvider.Id or Connect0Provider.Id
+                case ResponseInProgress progress when call.ProviderId is AgDevProvider.Id or Connect0Provider.Id or EphoProvider.Id
                     && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
                     && metadata.TryGetProperty(call.ProviderId, out var agent) && agent.TryGetProperty("events", out var events)
                     && events.ValueKind == JsonValueKind.Array:
@@ -559,6 +559,19 @@ internal static partial class VercelAdapter
             if (call.ProviderId == CortecsProvider.Id && CortecsProvider.IsOcrModel(call.NativeModel))
                 foreach (var image in CortecsProvider.OcrImages(result))
                     yield return new FileUIPart { MediaType = image.MediaType, Url = image.Url, Filename = image.Filename };
+            if (call.ProviderId is (EphoProvider.Id or AgenProvider.Id)
+                && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } agentMetadata
+                && agentMetadata.TryGetProperty(call.ProviderId, out var agentData))
+            {
+                if (agentData.TryGetProperty("files", out var files) && files.ValueKind == JsonValueKind.Array)
+                    foreach (var file in files.EnumerateArray())
+                        if (StringField(file, "url") is { } url && StringField(file, "media_type") is { } mediaType)
+                            yield return new FileUIPart { Url = url, MediaType = mediaType, Filename = StringField(file, "name") };
+                if (agentData.TryGetProperty("sources", out var sources) && sources.ValueKind == JsonValueKind.Array)
+                    foreach (var link in sources.EnumerateArray())
+                        if (link.ValueKind == JsonValueKind.String && link.GetString() is { } url)
+                            yield return new SourceUIPart { SourceId = url, Url = url, Title = url };
+            }
             if (call.ProviderId == "amnt" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } amntMetadata
                 && amntMetadata.TryGetProperty("amnt", out var amnt) && amnt.TryGetProperty("images", out var imageUrls) && imageUrls.ValueKind == JsonValueKind.Array)
                 foreach (var image in imageUrls.EnumerateArray())
@@ -613,6 +626,15 @@ internal static partial class VercelAdapter
             Execution = item.Execution ?? "server", Tools = item.Tools?.ToList() ?? [], AdditionalProperties = item.AdditionalProperties },
         _ => null
     };
+
+    private static bool IsAgentReceipt(string provider, ResponseMcpCallItem mcp, string label, string id)
+        => provider == label && provider switch
+        {
+            AgencyOSXProvider.Id => mcp.Name == AgencyOSXProvider.ReceiptName && id.StartsWith(AgencyOSXProvider.ReceiptPrefix, StringComparison.Ordinal),
+            EphoProvider.Id => mcp.Name == EphoProvider.SessionTool && id.StartsWith(EphoProvider.ReceiptPrefix, StringComparison.Ordinal),
+            AgenProvider.Id => mcp.Name == AgenProvider.SessionTool && id.StartsWith(AgenProvider.ReceiptPrefix, StringComparison.Ordinal),
+            _ => false
+        };
 
     // MCP calls are shown as provider-executed but are not submitted again on the next turn.
     private static (string? Id, string? Name, bool Replayable) ProviderTool(ResponseInputItem item) => item switch

@@ -93,6 +93,7 @@ internal static class HeaderAuthProviders
             .AddInceptionLabs().AddRaven().AddResembleAI()
             .AddAivara().AddApekey().AddDeAPI()
             .AddAthena().AddConnect0().AddCrazyrouter()
+            .AddCline().AddEpho().AddAgen()
             .AddAskARC().AddAgnesAI().AddSoniox()
             .AddAnyRouter().AddAether().AddRunway()
             .AddAmbient().AddAllToken().AddCirrascale()

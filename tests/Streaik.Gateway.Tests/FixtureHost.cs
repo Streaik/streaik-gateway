@@ -86,6 +86,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool commonstackLeonardoNeuphonic = false, bool baseApiByteSpaceCambai = false, bool aiBramhaReveAddisAI = false,
         bool antimatterMurfAIPicsart = false, bool inceptionRavenResemble = false, bool aivaraApekeyDeapi = false,
         bool athenaConnect0Crazyrouter = false,
+        bool clineEphoAgen = false,
         bool askArcAgnesSoniox = false, bool anyRouterAetherRunway = false, bool ambientAllTokenCirrascale = false, bool mistral = false,
         bool waferSpeechactorsVanceAI = false, bool askCodiReplicateYourVoic = false, bool cailosNvidiaJSON2Video = false,
         bool braveHumeAicc = false, bool chatQTGuardGradium = false, bool darkbloomAICreditsDataForSEO = false,
@@ -147,6 +148,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (inceptionRavenResemble) builder.Services.AddInceptionLabs().AddRaven().AddResembleAI();
         if (aivaraApekeyDeapi) builder.Services.AddAivara().AddApekey().AddDeAPI();
         if (athenaConnect0Crazyrouter) builder.Services.AddAthena().AddConnect0().AddCrazyrouter();
+        if (clineEphoAgen) builder.Services.AddCline().AddEpho().AddAgen();
         if (askArcAgnesSoniox) builder.Services.AddAskARC().AddAgnesAI().AddSoniox();
         if (anyRouterAetherRunway) builder.Services.AddAnyRouter().AddAether().AddRunway();
         if (ambientAllTokenCirrascale) builder.Services.AddAmbient().AddAllToken().AddCirrascale();
@@ -244,6 +246,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (inceptionRavenResemble) ids.AddRange(["inceptionlabs", "raven", "resembleai"]);
         if (aivaraApekeyDeapi) ids.AddRange(["aivara", "apekey", "deapi", "deapi-assets"]);
         if (athenaConnect0Crazyrouter) ids.AddRange(["athena", "connect0", "crazyrouter", "crazyrouter-assets"]);
+        if (clineEphoAgen) ids.AddRange(["cline", "epho", "agen"]);
         if (askArcAgnesSoniox) ids.AddRange(["askarc", "agnesai", "agnesai-delivery", "soniox", "soniox-speech"]);
         if (anyRouterAetherRunway) ids.AddRange(["anyrouter", "aether", "aether-delivery", "runway", "runway-delivery"]);
         if (ambientAllTokenCirrascale) ids.AddRange(["ambient", "alltoken", "alltoken-assets", "cirrascale"]);

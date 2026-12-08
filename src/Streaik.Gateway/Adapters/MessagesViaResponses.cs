@@ -30,12 +30,14 @@ internal static partial class ProtocolAdapters
     private static Dictionary<string, JsonElement>? TakeScopedOptions(Dictionary<string, JsonElement>? properties, string provider)
         => properties?.Remove(provider, out var options) == true ? new() { [provider] = options } : null;
 
-    private static bool PortedAgent(string? provider) => provider is AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id;
+    private static bool PortedAgent(string? provider) => provider is AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
         Connect0Provider.Id => "connect0-run-",
         AgencyOSXProvider.Id => AgencyOSXProvider.ReceiptPrefix,
+        EphoProvider.Id => EphoProvider.ReceiptPrefix,
+        AgenProvider.Id => AgenProvider.ReceiptPrefix,
         _ => null
     };
 
@@ -69,7 +71,7 @@ internal static partial class ProtocolAdapters
             if (message.Content.Text is { } text) input.Add(ResponseTextMessage(role, text));
             else if (message.Content.Blocks is { } blocks)
             {
-                if (receiptPrefix == AgencyOSXProvider.ReceiptPrefix && role == ResponseRole.User
+                if (receiptPrefix is (AgencyOSXProvider.ReceiptPrefix or EphoProvider.ReceiptPrefix or AgenProvider.ReceiptPrefix) && role == ResponseRole.User
                     && blocks.Count > 0 && blocks.All(b => b is { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } }))
                 {
                     input.Add(ResponseTextMessage(role, string.Join('\n', blocks.Select(b => b.Text))));
