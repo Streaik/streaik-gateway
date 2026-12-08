@@ -40,29 +40,58 @@ Add hosted tools to `tools`:
 
 **Responses: look up a country with MCP.**
 
-```bash
-curl "https://ai.streaik.net/v1/responses" \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $OPENAI_API_KEY" \
-  -d '{
-    "model": "openai/gpt-5.4-mini",
-    "input": "Use the MCP tool to look up Germany by its country code (DE).",
-    "tools": [{
+```json
+{
+  "model": "openai/gpt-5.4-mini",
+  "input": "Use the MCP tool to look up Germany by its country code (DE).",
+  "tools": [
+    {
       "type": "mcp",
       "name": "mcp",
       "server_label": "countries",
       "server_url": "https://mcp.streaik.net/github-restcountries",
       "allowed_tools": ["github_rest_countries_get_detail"]
-    }]
-  }'
+    }
+  ]
+}
 ```
 
 **API Chat: add resource search alongside an MCP server with resources.**
 
 ```json
 {
-  "name": "resource_search",
-  "inputSchema": { "type": "object", "resource_search": {} }
+  "model": "openai/gpt-5.4-mini",
+  "messages": [
+    {
+      "id": "1",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Find resources about authentication."
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "name": "mcp",
+      "inputSchema": {
+        "type": "object",
+        "mcp": {
+          "server_label": "docs",
+          "server_url": "https://your-mcp-server.example/mcp"
+        }
+      }
+    },
+    {
+      "name": "resource_search",
+      "inputSchema": {
+        "type": "object",
+        "resource_search": {}
+      }
+    }
+  ]
 }
 ```
 
@@ -70,9 +99,20 @@ curl "https://ai.streaik.net/v1/responses" \
 
 ```json
 {
-  "type": "skills",
-  "name": "skills",
-  "skills": [{ "type": "skill_reference", "skill_id": "openai/skill_your_id" }]
+  "model": "openai/gpt-5.4-mini",
+  "input": "Use the attached skill to complete the task.",
+  "tools": [
+    {
+      "type": "skills",
+      "name": "skills",
+      "skills": [
+        {
+          "type": "skill_reference",
+          "skill_id": "openai/skill_your_id"
+        }
+      ]
+    }
+  ]
 }
 ```
 
@@ -80,14 +120,30 @@ curl "https://ai.streaik.net/v1/responses" \
 
 ```json
 {
-  "name": "skill_discovery",
-  "inputSchema": { "type": "object", "skill_discovery": {} }
+  "model": "openai/gpt-5.4-mini",
+  "messages": [
+    {
+      "id": "1",
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Find and activate a skill for creating presentations."
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "name": "skill_discovery",
+      "inputSchema": {
+        "type": "object",
+        "skill_discovery": {}
+      }
+    }
+  ]
 }
 ```
-
-Pass an optional provider-qualified `model` inside `skill_discovery` to choose a ranker. The gateway prefers Decisions when available for the model. An empty query browses without inference. `discover_skills` returns metadata only; `activate_discovered_skill` checks the catalog ID and loads the archive on demand, and `read_discovered_skill_resource` reads files from that activation. Activation is request-local; after a client continuation, activate again if needed. No skill is installed or enabled by discovery or activation. The usual approvals still apply to API Chat client tools.
-
-For a coordinated rollout, update Tools and the gateway first, then the agent backend, then Web and Windows. In both clients, choose **Tools → Skill Discovery**, which defaults to device execution when enabled.
 
 **Responses: let a Decisions model pick the answering model.**
 
