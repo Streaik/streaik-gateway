@@ -215,7 +215,8 @@ public sealed class VercelReplayTests
     [InlineData("""["file_search_call.results","reasoning.encrypted_content"]""", """["file_search_call.results","reasoning.encrypted_content"]""", true)]
     [InlineData("[]", "[]", false)]
     [InlineData("""["file_search_call.results"]""", """["file_search_call.results"]""", false)]
-    public async Task OpenAI_encrypted_reasoning_include_controls_stream_metadata_and_history(string? requested, string expected, bool enabled)
+    [InlineData("null", null, false)]
+    public async Task OpenAI_encrypted_reasoning_include_controls_stream_metadata_and_history(string? requested, string? expected, bool enabled)
     {
         var request = GatewayTests.Request(Route, "openai/test", true);
         if (requested is not null)
@@ -240,8 +241,52 @@ public sealed class VercelReplayTests
         if (!enabled) Assert.DoesNotContain("new_opaque", wire);
 
         var upstream = Assert.Single(host.Requests).Body!;
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), upstream["include"]));
+        Assert.True(JsonNode.DeepEquals(expected is null ? null : JsonNode.Parse(expected), upstream["include"]));
         Assert.Equal(enabled, upstream["input"]!.AsArray().Any(item => (string?)item?["encrypted_content"] == "old_opaque"));
+    }
+
+    [Fact]
+    public async Task Ordinary_OpenAI_output_replays_in_order_from_UI_metadata_without_stored_responses()
+    {
+        const string output = """
+            {"type":"message","id":"msg_note","role":"assistant","status":"completed","phase":"commentary","content":[{"type":"output_text","text":"Checking","annotations":[]}]},
+            {"type":"reasoning","id":"rs_ordered","summary":[],"encrypted_content":"opaque_ordered"},
+            {"type":"message","id":"msg_final","role":"assistant","status":"completed","phase":"final_answer","content":[{"type":"output_text","text":"Done","annotations":[]}]}
+            """;
+        var request = GatewayTests.Request(Route, "openai/test", true);
+        request["reasoning"] = "high";
+        request["providerMetadata"] = JsonNode.Parse("""{"openai":{"include":["reasoning.encrypted_content","message.output_text.logprobs"],"reasoning":{"context":"all_turns"}}}""");
+        var key = ("X-OpenAI-Key", "fixture-key");
+        JsonNode metadata;
+        await using (var first = await FixtureHost.StartAsync(_ => EndResponse(output.ReplaceLineEndings(string.Empty))))
+        {
+            using var response = await first.PostAsync(Route, request.ToJsonString(), key);
+            var wire = await GatewayTests.Success(response);
+            metadata = GatewayTests.Part(wire, "text-end")["providerMetadata"]!.DeepClone();
+            Assert.Equal("commentary", (string?)metadata["openai"]?["nativeItem"]?["phase"]);
+            var items = metadata["openai"]?["responsesReplay"]?["items"]!.AsArray();
+            Assert.Equal(new[] { "msg_note", "rs_ordered", "msg_final" }, items!.Select(item => (string?)item?["id"]));
+        }
+
+        // The browser stores this metadata as JSON and can submit it to a fresh gateway.
+        request["messages"]!.AsArray().Add(new JsonObject { ["id"] = "reply", ["role"] = "assistant", ["parts"] = new JsonArray(
+            new JsonObject { ["type"] = "text", ["text"] = "Checking", ["providerMetadata"] = metadata }) });
+        request["messages"]!.AsArray().Add(JsonNode.Parse("""{"id":"next","role":"user","parts":[{"type":"text","text":"Follow up"}]}"""));
+        await using var fresh = await FixtureHost.StartAsync();
+        using var continuation = await fresh.PostAsync(Route, request.ToJsonString(), key);
+        await GatewayTests.Success(continuation);
+        var upstream = Assert.Single(fresh.Requests).Body!;
+        Assert.False((bool?)upstream["store"]);
+        Assert.Null(upstream["previous_response_id"]);
+        Assert.Null(upstream["conversation"]);
+        Assert.Equal("high", (string?)upstream["reasoning"]?["effort"]);
+        Assert.Equal("all_turns", (string?)upstream["reasoning"]?["context"]);
+        Assert.Equal("message.output_text.logprobs", (string?)upstream["include"]?[1]);
+        var native = upstream["input"]!.AsArray().Where(item => item?["id"] is not null).ToArray();
+        Assert.Equal(new[] { "msg_note", "rs_ordered", "msg_final" }, native.Select(item => (string?)item?["id"]));
+        Assert.Equal("commentary", (string?)native[0]?["phase"]);
+        Assert.Equal("opaque_ordered", (string?)native[1]?["encrypted_content"]);
+        Assert.Equal("final_answer", (string?)native[2]?["phase"]);
     }
 
     [Theory]

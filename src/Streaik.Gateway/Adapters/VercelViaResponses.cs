@@ -17,13 +17,15 @@ internal static partial class VercelAdapter
         HostedToolDefinition[]? hosted = null, McpToolDefinition[]? providerMcp = null,
         IReadOnlyDictionary<string, HostedMcpChatApproval.Result>? hostedReplay = null)
     {
-        // An explicit OpenAI include array is authoritative, including an empty opt-out.
-        var include = Option(request, call.ProviderId, "include") is { ValueKind: JsonValueKind.Array } value
-            ? value.Deserialize<List<string>>() ?? [] : [EncryptedReasoningInclude];
-        var includeEncryptedReasoning = include.Contains(EncryptedReasoningInclude, StringComparer.Ordinal);
+        // The outgoing options and replay checks must use the same include setting.
+        var rawInclude = Option(request, call.ProviderId, "include", ignoreCase: call.ProviderId == "openai");
+        List<string>? include = rawInclude is { ValueKind: JsonValueKind.Array } value
+            ? ReadNativeOption<List<string>>(value, ResponseJson.Default, "include") ?? []
+            : call.ProviderId == "openai" && rawInclude is not null ? null : [EncryptedReasoningInclude];
+        var includeEncryptedReasoning = include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true;
         if (call.ProviderId != "openai" && !includeEncryptedReasoning)
         {
-            include.Add(EncryptedReasoningInclude);
+            (include ??= []).Add(EncryptedReasoningInclude);
             includeEncryptedReasoning = true;
         }
         var tools = ResponseTools(request, call.ProviderId);
@@ -346,7 +348,7 @@ internal static partial class VercelAdapter
         var text = new HashSet<(string Item, int Index)>();
         var reasoning = new HashSet<string>(StringComparer.Ordinal);
         var subagents = new HashSet<string>(StringComparer.Ordinal);
-        var agentOutput = call.ProviderId == "openai" ? new OpenAIAgentOutput(call.Model, multiAgent) : null;
+        var agentOutput = call.ProviderId == "openai" ? new OpenAIAgentOutput(call.Model, multiAgent, includeEncryptedReasoning) : null;
         var shellOutput = call.ProviderId == "openai" ? new OpenAIShellOutput() : null;
         var calls = new Dictionary<string, string>(StringComparer.Ordinal);
         var sentCalls = new HashSet<string>(StringComparer.Ordinal);
@@ -555,6 +557,12 @@ internal static partial class VercelAdapter
                 foreach (var part in shellOutput.FinishPending()) yield return part;
             foreach (var key in text) yield return new TextEndUIMessageStreamPart { Id = TextId(key) };
             foreach (var id in reasoning) yield return new ReasoningEndUIPart { Id = id };
+            if (agentOutput?.WithFallback(null) is { } replay)
+            {
+                var id = $"openai-replay:{Guid.NewGuid()}";
+                yield return new ReasoningStartUIPart { Id = id };
+                yield return new ReasoningEndUIPart { Id = id, ProviderMetadata = new() { [call.ProviderId] = replay } };
+            }
             await foreach (var artifact in artifacts.DownloadAsync(result))
                 foreach (var part in artifact.ToVercel()) yield return part;
             if (call.ProviderId == CortecsProvider.Id && CortecsProvider.IsOcrModel(call.NativeModel))

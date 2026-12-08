@@ -194,7 +194,7 @@ internal static partial class VercelAdapter
         };
     }
 
-    private sealed class OpenAIAgentOutput(string model, bool multiAgent)
+    private sealed class OpenAIAgentOutput(string model, bool multiAgent, bool includeEncryptedReasoning)
     {
         private sealed class Invocation
         {
@@ -341,7 +341,9 @@ internal static partial class VercelAdapter
         public IEnumerable<UIMessagePart> Complete(ResponseResult result, bool complete)
         {
             var items = result.Output.Select(item => item is JsonElement element ? element
-                : JsonSerializer.SerializeToElement(item, item.GetType(), Json)).ToArray();
+                : JsonSerializer.SerializeToElement(item, item.GetType(), Json))
+                .Where(item => StringField(item, "type") != "reasoning" ||
+                    includeEncryptedReasoning && StringField(item, "encrypted_content") is { Length: > 0 }).ToArray();
             var results = items.Where(item => StringField(item, "type") == "multi_agent_call_output")
                 .Select(item => StringField(item, "call_id")).ToHashSet(StringComparer.Ordinal);
             for (var index = 0; index < items.Length; index++)
@@ -382,9 +384,13 @@ internal static partial class VercelAdapter
                 }
                 yield break;
             }
-            if (!complete || items.Length == 0 || !multiAgent && !items.Any(item => NativeOpenAIActivity(item)
-                || StringField(item, "type") == "mcp_call" && NativeMcpApprovals.IsHostedHistoryId(StringField(item, "id")))) yield break;
-            var replay = new { model, items };
+            // Ordinary Responses also need ordered replay when a later turn uses the native endpoint.
+            var replay = new { model, items = items.Where(item => StringField(item, "type") is
+                "message" or "reasoning" or "function_call" or "web_search_call" or "file_search_call" or "compaction"
+                or "multi_agent_call" or "multi_agent_call_output" or "agent_message" or "shell_call" or "shell_call_output"
+                || NativeOpenAIActivity(item)
+                || StringField(item, "type") == "mcp_call" && NativeMcpApprovals.IsHostedHistoryId(StringField(item, "id"))).ToArray() };
+            if (replay.items.Length == 0) yield break;
             var anchor = _tools.LastOrDefault(pair => pair.Value.Output is not null);
             if (_nativeResult is { } native)
             {
