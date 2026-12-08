@@ -4,6 +4,6 @@
   <ItemGroup>
     <Compile Include="../Shared/HeaderAuthProviders.cs" Link="HeaderAuthProviders.cs" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
-    <PackageReference Include="Scalar.AspNetCore" Version="3.4.3" />
+    <PackageReference Include="Scalar.AspNetCore" Version="3.4.4" />
   </ItemGroup>
 </Project>

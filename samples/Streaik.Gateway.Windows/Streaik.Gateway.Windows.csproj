@@ -11,7 +11,7 @@
     <Compile Include="../Streaik.Gateway.Sample/GatewayOpenApi.cs" Link="GatewayOpenApi.cs" />
     <Compile Include="../Streaik.Gateway.Sample/GatewayCapabilityOpenApi.cs" Link="GatewayCapabilityOpenApi.cs" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
-    <PackageReference Include="Scalar.AspNetCore" Version="3.4.3" />
+    <PackageReference Include="Scalar.AspNetCore" Version="3.4.4" />
     <ProjectReference Include="../../src/Streaik.Gateway/Streaik.Gateway.csproj" />
   </ItemGroup>
 </Project>
