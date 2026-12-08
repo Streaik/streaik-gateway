@@ -25,7 +25,6 @@ public sealed class AzureGatewayTests
 {
     private const string Skills = "/v1/skills";
     private const string Scheme = "azure-caller-fixture";
-    private const string UploadTargets = "/api/skills/upload-targets";
     private static readonly (string Name, string Value) Alice = ("Authorization", "Bearer alice");
     private static readonly (string Name, string Value) Bob = ("Authorization", "Bearer bob");
     private static readonly (string Name, string Value) Destination = ("X-Streaik-Provider", "azure");
@@ -149,15 +148,13 @@ public sealed class AzureGatewayTests
         var storage = new MemorySkillStore();
         // Even an accidental host registration must not turn a BYOK header into shared library access.
         await using var misconfigured = await FixtureHost.StartAsync(configure: services => services.AddAzure(null, null, storage));
-        using var targets = await misconfigured.GetAsync(UploadTargets, ("X-Azure-Key", "decoy"));
-        Assert.Equal(HttpStatusCode.Unauthorized, targets.StatusCode);
         using var keyOnly = await misconfigured.PostFormAsync(Skills, ZipUpload("not allowed"), ("X-Azure-Key", "decoy"));
         Assert.Equal(HttpStatusCode.Unauthorized, keyOnly.StatusCode);
         Assert.Empty(storage.Keys);
     }
 
     [Fact]
-    public async Task Connection_string_storage_is_discoverable_for_signed_in_uploads_but_not_as_a_model()
+    public async Task Connection_string_storage_is_not_exposed_in_the_model_catalog()
     {
         await using var host = await FixtureHost.StartAsync(configureHost: builder =>
         {
@@ -167,11 +164,6 @@ public sealed class AzureGatewayTests
             AzureServices.Add(builder.Services, builder.Configuration.GetSection("AIServices:Azure"));
         }, authorization: Scheme);
 
-        using var anonymous = await host.GetAsync(UploadTargets, ("X-Azure-Key", "not-a-caller"));
-        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
-        using var targets = await host.GetAsync(UploadTargets, Alice);
-        Assert.Equal("azure", (string?)Assert.Single((await Read(targets))["providers"]!.AsArray()));
-        Assert.True(targets.Headers.CacheControl?.NoStore == true);
         using var models = await host.GetAsync("/v1/models", Alice, ("X-OpenAI-Key", "not-a-server-key"));
         Assert.Empty((await Read(models))["data"]!.AsArray());
         Assert.Empty(host.Requests);

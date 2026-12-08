@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Streaik.Gateway.Sample;
+using Streaik.Mcp.Hosting;
 
 namespace Streaik.Gateway.Tests;
 
@@ -32,10 +33,10 @@ public sealed class OpenApiTests
         Assert.Equal(9, paths.EnumerateObject().Count(p => p.Value.TryGetProperty("get", out _)));
         AssertPathParameters(paths.GetProperty("/v1/skills/{skill_id}/versions/{version}/content").GetProperty("get"), "skill_id", "version");
         Assert.DoesNotContain(paths.EnumerateObject(), path => path.Name.StartsWith("/v1beta/", StringComparison.Ordinal));
-        Assert.Equal(new[] { "Anthropic", "OpenAI", "Vercel" },
+        Assert.Equal(new[] { "Anthropic", "Model Context", "OpenAI", "Vercel" },
             root.GetProperty("tags").EnumerateArray().Select(t => t.GetProperty("name").GetString()).Order(StringComparer.Ordinal));
         AssertTag(paths.GetProperty("/v1/models").GetProperty("get"), "OpenAI");
-        AssertTag(paths.GetProperty("/api/skills/upload-targets").GetProperty("get"), "Vercel");
+        AssertTag(paths.GetProperty("/v0.1/servers").GetProperty("get"), "Model Context");
         var video = paths.GetProperty("/api/videos/{providerId}/{operation}").GetProperty("get");
         AssertTag(video, "Vercel");
         AssertPathParameters(video, "operation", "providerId");
@@ -97,9 +98,12 @@ public sealed class OpenApiTests
     public async Task Skills_use_only_OpenAI_paths_and_describe_both_upload_formats()
     {
         await using var host = await StartAsync();
+        using var removed = await host.GetAsync("/api/skills/upload-targets");
+        Assert.Equal(HttpStatusCode.NotFound, removed.StatusCode);
         using var document = JsonDocument.Parse(await host.Client.GetStringAsync("/openapi/v1.json"));
         var root = document.RootElement;
-        var paths = root.GetProperty("paths").EnumerateObject().Where(path => path.Name.StartsWith("/v1/skills", StringComparison.Ordinal))
+        var paths = root.GetProperty("paths").EnumerateObject().Where(path => path.Name.StartsWith("/v1/skills", StringComparison.Ordinal)
+            || path.Name.StartsWith("/api/skills", StringComparison.Ordinal))
             .ToDictionary(path => path.Name, path => path.Value);
         var expected = new Dictionary<string, string[]>
         {
@@ -156,40 +160,38 @@ public sealed class OpenApiTests
         var displayNames = capability["tags"]!.AsArray().ToDictionary(
             tag => tag!["name"]!.GetValue<string>(), tag => tag!["x-displayName"]!.GetValue<string>());
 
-        (string Name, string[] V1, string[] Api)[] expected =
+        (string Name, string[] Paths)[] expected =
         [
-            ("Chat", ["/v1/chat/completions", "/v1/responses", "/v1/messages"], ["/api/chat"]),
-            ("Decisions", ["/v1/decisions"], ["/api/decisions"]),
-            ("Images", ["/v1/images/generations", "/v1/images/edits"], ["/api/images"]),
-            ("Videos", [], ["/api/videos", "/api/videos/{providerId}/{operation}"]),
-            ("Speech", ["/v1/audio/speech"], ["/api/speech", "/api/speech/stream"]),
-            ("Transcriptions", ["/v1/audio/transcriptions"], ["/api/transcriptions", "/api/transcriptions/stream"]),
-            ("Realtime", ["/v1/realtime/client_secrets", "/v1/live/sessions"], ["/api/realtime/token/{model}", "/api/realtime/session/{model}"]),
-            ("Embeddings", ["/v1/embeddings"], ["/api/embeddings"]),
-            ("Rerank", [], ["/api/rerank"]),
-            ("LLM", ["/v1/models"], []),
+            ("Chat", ["/v1/chat/completions", "/v1/responses", "/v1/messages", "/api/chat"]),
+            ("Decisions", ["/v1/decisions", "/api/decisions"]),
+            ("Images", ["/v1/images/generations", "/v1/images/edits", "/api/images"]),
+            ("Videos", ["/api/videos", "/api/videos/{providerId}/{operation}"]),
+            ("Speech", ["/v1/audio/speech", "/api/speech", "/api/speech/stream"]),
+            ("Transcriptions", ["/v1/audio/transcriptions", "/api/transcriptions", "/api/transcriptions/stream"]),
+            ("Realtime", ["/v1/realtime/client_secrets", "/v1/live/sessions", "/api/realtime/token/{model}", "/api/realtime/session/{model}"]),
+            ("Embeddings", ["/v1/embeddings", "/api/embeddings"]),
+            ("Rerank", ["/api/rerank"]),
+            ("LLM", ["/v1/models"]),
             ("Skills", ["/v1/skills", "/v1/skills/{skill_id}", "/v1/skills/{skill_id}/content", "/v1/skills/{skill_id}/versions",
-                "/v1/skills/{skill_id}/versions/{version}", "/v1/skills/{skill_id}/versions/{version}/content"], ["/api/skills/upload-targets"])
+                "/v1/skills/{skill_id}/versions/{version}", "/v1/skills/{skill_id}/versions/{version}/content"]),
+            ("Model Context", ["/v0.1/servers"])
         ];
         Assert.Equal(expected.Select(item => item.Name), groups.Select(group => group!["name"]!.GetValue<string>()));
-        Assert.Equal(expected.SelectMany(item => item.V1.Concat(item.Api)).Order(StringComparer.Ordinal),
+        Assert.Equal(expected.SelectMany(item => item.Paths).Order(StringComparer.Ordinal),
             capabilityPaths.Select(path => path.Key).Order(StringComparer.Ordinal));
 
-        foreach (var ((name, v1, api), group) in expected.Zip(groups))
+        foreach (var ((name, paths), group) in expected.Zip(groups))
         {
             var sectionTags = new List<string>();
-            CheckSection("/v1", v1);
-            CheckSection("/api", api);
-            Assert.Equal(sectionTags, group!["tags"]!.AsArray().Select(tag => tag!.GetValue<string>()));
-
-            void CheckSection(string prefix, string[] paths)
+            foreach (var prefix in new[] { "/v1", "/api", "/v0.1" })
             {
-                if (paths.Length == 0) return;
+                var sectionPaths = paths.Where(path => path.StartsWith(prefix + "/", StringComparison.Ordinal)).ToArray();
+                if (sectionPaths.Length == 0) continue;
                 var tag = $"{name} {prefix}";
                 sectionTags.Add(tag);
                 Assert.True(displayNames.Remove(tag, out var displayName), $"Missing tag: {tag}");
                 Assert.Equal(prefix, displayName);
-                foreach (var path in paths)
+                foreach (var path in sectionPaths)
                     foreach (var (_, value) in capabilityPaths[path]!.AsObject())
                     {
                         var operation = value!.AsObject();
@@ -197,6 +199,7 @@ public sealed class OpenApiTests
                         operation.Remove("tags");
                     }
             }
+            Assert.Equal(sectionTags, group!["tags"]!.AsArray().Select(tag => tag!.GetValue<string>()));
         }
         Assert.Empty(displayNames);
 
@@ -227,7 +230,11 @@ public sealed class OpenApiTests
     private static Task<FixtureHost> StartAsync() => FixtureHost.StartAsync(
         configure: services => services.AddOpenApi(GatewayOpenApi.Configure)
             .AddOpenApi(GatewayCapabilityOpenApi.DocumentName, GatewayCapabilityOpenApi.Configure),
-        configureApp: app => app.MapOpenApi());
+        configureApp: app =>
+        {
+            app.MapStreaikMcpDiscovery();
+            app.MapOpenApi();
+        });
 
     private static JsonElement ResolveSchema(JsonElement root, JsonElement schema) => schema.TryGetProperty("$ref", out var reference)
         ? root.GetProperty("components").GetProperty("schemas").GetProperty(reference.GetString()!.Split('/')[^1])

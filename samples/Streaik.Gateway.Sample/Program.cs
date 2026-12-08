@@ -34,6 +34,6 @@ app.MapStreaikGateway();
 app.MapStreaikGatewayMcp();
 app.MapOpenApi();
 app.MapScalarApiReference(options => options
-    .AddDocument("v1", "By API family", isDefault: true)
+    .AddDocument("v1", "By family", isDefault: true)
     .AddDocument(GatewayCapabilityOpenApi.DocumentName, "By capability"));
 app.Run();

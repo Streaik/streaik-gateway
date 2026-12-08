@@ -128,6 +128,8 @@ public sealed class SkillGatewayTests
         Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
         using var unsupported = await host.PostFormAsync("/v1/skills", Form(), ("x-anthropic-key", "unused"));
         Assert.Equal(HttpStatusCode.NotFound, unsupported.StatusCode);
+        Assert.Equal("The selected provider does not accept skill uploads.",
+            (await unsupported.Content.ReadFromJsonAsync<JsonNode>())!["error"]!["message"]!.GetValue<string>());
         using var unsafePath = await host.PostFormAsync("/v1/skills", Form(Zip("daily-notes/../outside.txt")), ("x-openai-key", "skill-key"));
         Assert.Equal(HttpStatusCode.BadRequest, unsafePath.StatusCode);
         using var broken = await host.PostFormAsync("/v1/skills", Form([1, 2, 3]), ("x-openai-key", "skill-key"));
