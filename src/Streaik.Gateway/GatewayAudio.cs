@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using Streaik.Core.Models;
 using Streaik.OpenAI.Models;
@@ -13,8 +14,9 @@ public static partial class StreaikGateway
 {
     private static async Task NativeSpeechAsync(HttpContext context)
     {
-        var request = await ReadAsync<AudioSpeechRequest>(context, Web);
+        var (request, structured) = await ReadSpeechAsync<AudioSpeechRequest>(context, "input");
         var call = new GatewayCall(context, request.Model);
+        CheckStructuredSpeech(call, structured);
         request.Model = call.NativeModel;
         if (request.StreamFormat == "sse" && call.Get<IStreamingSpeechEventsProvider>() is { } events)
         {
@@ -65,8 +67,9 @@ public static partial class StreaikGateway
 
     private static async Task SpeechAsync(HttpContext context)
     {
-        var request = await ReadAsync<SpeechRequest>(context, Web);
+        var (request, structured) = await ReadSpeechAsync<SpeechRequest>(context, "text");
         var call = new GatewayCall(context, request.Model);
+        CheckStructuredSpeech(call, structured);
         var options = SpeechOptions(call, request.ProviderOptions);
         if (request.Language is { } language && call.ProviderId is not (ElizaProvider.Id or FeatherlessProvider.Id) && (call.ProviderId is "deapi" or "evolinkai" || call.Get<IStreamingSpeechEventsProvider>() is not null
                 || call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true))
@@ -87,7 +90,7 @@ public static partial class StreaikGateway
             buffer.Write(chunk, 0, length);
         }
         var metadata = (upstream as SpeechProviderResponse)?.ProviderMetadata;
-        var format = call.ProviderId is "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or LOVOProvider.Id or EverypixelLabsProvider.Id
+        var format = call.ProviderId is "google" or "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or LOVOProvider.Id or EverypixelLabsProvider.Id
             ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
         if (call.ProviderId is "rime" or "neuphonic" or "gradium" or "casedev" or KugelAudioProvider.Id or UVoiceAIProvider.Id
             && metadata?.TryGetValue(call.ProviderId, out var native) == true
@@ -220,6 +223,36 @@ public static partial class StreaikGateway
             ? SelectedOptions(call, options, "model", "input", "response_format", "stream_format", "stream")
             : SelectedOptions(call, options, "model", "input", "voice", "response_format", "stream_format");
 
+    private static async Task<(T Request, bool Structured)> ReadSpeechAsync<T>(HttpContext context, string field) where T : class
+    {
+        using var document = await ReadAsync<JsonDocument>(context, Web);
+        var body = document.RootElement;
+        if (body.ValueKind != JsonValueKind.Object) throw new ContractException("Invalid request for this protocol.");
+        var input = body.EnumerateObject().LastOrDefault(property => property.Name.Equals(field, StringComparison.OrdinalIgnoreCase));
+        try
+        {
+            if (input.Value.ValueKind != JsonValueKind.Array)
+                return (body.Deserialize<T>(Web) ?? throw new JsonException(), false);
+            if (!GoogleGeminiProvider.IsStructuredSpeechInput(input.Value))
+                throw new ContractException($"'{field}' must be a valid Google Interactions text input array.");
+
+            // Only the gateway accepts this extension; the protocol DTOs retain their string contracts.
+            var normalized = new JsonObject();
+            foreach (var property in body.EnumerateObject())
+                if (!property.Name.Equals(field, StringComparison.OrdinalIgnoreCase))
+                    normalized[property.Name] = JsonNode.Parse(property.Value.GetRawText());
+            normalized[field] = input.Value.GetRawText();
+            return (normalized.Deserialize<T>(Web) ?? throw new JsonException(), true);
+        }
+        catch (JsonException) { throw new ContractException("Invalid request for this protocol."); }
+    }
+
+    private static void CheckStructuredSpeech(GatewayCall call, bool structured)
+    {
+        if (structured && call.Get<ISpeechProvider>() is not GoogleGeminiProvider)
+            throw new ContractException("Structured speech input is only available for Google Gemini.");
+    }
+
     private static Task<HttpResponseMessage> SpeakAsync(GatewayCall call, AudioSpeechRequest request, bool stream = false)
     {
         // EdgeSpeak and Crazyrouter Suno can use provider-native inputs instead.
@@ -237,7 +270,7 @@ public static partial class StreaikGateway
     }
 
     private static string AudioFormatName(string type) => type switch
-    { "audio/mpeg" => "mp3", "audio/x-wav" => "wav", "audio/ogg" => "opus", "audio/basic" => "mulaw", "application/octet-stream" => "pcm", _ => type.Split('/')[1] };
+    { "audio/mpeg" => "mp3", "audio/x-wav" => "wav", "audio/ogg" => "opus", "audio/basic" => "mulaw", "application/octet-stream" => "pcm", _ when type.Equals("audio/l16", StringComparison.OrdinalIgnoreCase) => "pcm", _ => type.Split('/')[1] };
 
     private static string BytezSpeechFormat(string type)
         => type switch { "audio/ogg" => "ogg", "audio/mp4" => "m4a", "audio/wave" => "wav", _ => AudioFormatName(type) };
