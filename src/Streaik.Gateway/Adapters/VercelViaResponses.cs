@@ -176,7 +176,7 @@ internal static partial class VercelAdapter
                                 : file.MediaType == "application/pdf" ? new InputFilePart { FileUrl = file.Url }
                                 : new InputTextPart(ChatAttachments.LinkText(file.Url));
                         else if (ChatAttachments.InlineData(file.Url, file.MediaType) is not null)
-                            attachment = ChatAttachments.IsImage(file.MediaType) && call.ProviderId is not (Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id) ? new InputImagePart { ImageUrl = file.Url }
+                            attachment = ChatAttachments.IsImage(file.MediaType) && call.ProviderId is not (Agent37Provider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id) ? new InputImagePart { ImageUrl = file.Url }
                                 : new InputFilePart { FileData = file.Url, Filename = file.Filename ?? "attachment" };
                         else throw ChatAttachments.Unsupported();
                         userParts.Add(attachment);
@@ -265,7 +265,7 @@ internal static partial class VercelAdapter
         if (latestChatUser is not null) OpenAIProvider.SetLatestUserMessage(upstream, latestUser);
         if (nativeAttachments is not null) OpenAIProvider.KeepNativeAttachments(upstream, nativeAttachments);
         // These parameters belong to the agent rather than to the Responses wire schema.
-        if (call.ProviderId is AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
+        if (call.ProviderId is Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
@@ -650,6 +650,7 @@ internal static partial class VercelAdapter
             AgencyOSXProvider.Id => mcp.Name == AgencyOSXProvider.ReceiptName && id.StartsWith(AgencyOSXProvider.ReceiptPrefix, StringComparison.Ordinal),
             EphoProvider.Id => mcp.Name == EphoProvider.SessionTool && id.StartsWith(EphoProvider.ReceiptPrefix, StringComparison.Ordinal),
             AgenProvider.Id => mcp.Name == AgenProvider.SessionTool && id.StartsWith(AgenProvider.ReceiptPrefix, StringComparison.Ordinal),
+            Agent37Provider.Id => mcp.Name == Agent37Provider.SessionTool && id.StartsWith(Agent37Provider.ReceiptPrefix, StringComparison.Ordinal),
             _ => false
         };
 

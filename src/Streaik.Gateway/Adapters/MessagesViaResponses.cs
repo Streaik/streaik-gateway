@@ -15,7 +15,8 @@ internal static partial class ProtocolAdapters
         var nativeOptions = PortedAgent(providerId) ? TakeAgentOptions(request.AdditionalProperties, providerId!)
             : providerId is not null ? TakeScopedOptions(request.AdditionalProperties, providerId) : null;
         var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId),
-            agentFiles: providerId == Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel));
+            agentFiles: providerId is Agent37Provider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
+                || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel));
         native.AdditionalProperties = nativeOptions;
         if (request.Stream == true)
             await call.WriteMessagesStreamAsync(MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), providerId, showAgentTools: true));
@@ -31,7 +32,7 @@ internal static partial class ProtocolAdapters
     private static Dictionary<string, JsonElement>? TakeScopedOptions(Dictionary<string, JsonElement>? properties, string provider)
         => properties?.Remove(provider, out var options) == true ? new() { [provider] = options } : null;
 
-    private static bool PortedAgent(string? provider) => provider is AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id
+    private static bool PortedAgent(string? provider) => provider is Agent37Provider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id
         or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
@@ -40,6 +41,7 @@ internal static partial class ProtocolAdapters
         AgencyOSXProvider.Id => AgencyOSXProvider.ReceiptPrefix,
         EphoProvider.Id => EphoProvider.ReceiptPrefix,
         AgenProvider.Id => AgenProvider.ReceiptPrefix,
+        Agent37Provider.Id => Agent37Provider.ReceiptPrefix,
         Streaik.Providers.Ainvented.AinventedProvider.Id => Streaik.Providers.Ainvented.AinventedProvider.ReceiptPrefix,
         _ => null
     };
@@ -79,9 +81,14 @@ internal static partial class ProtocolAdapters
                     var parts = blocks.Select<MessageContentBlock, ResponseContentPart>(block => block switch
                     {
                         { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } } => new InputTextPart(block.Text ?? ""),
+                        { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "base64", Data: { Length: > 0 } data } source }
+                            when receiptPrefix == Agent37Provider.ReceiptPrefix => new InputFilePart { Filename = block.Title,
+                                FileData = !data.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && source.MediaType is { Length: > 0 } mime
+                                    ? $"data:{mime};base64,{data}" : data },
                         { Type: "document" or "image", Title: { Length: > 0 } title, CacheControl: null, AdditionalProperties: null,
                             Source: { Type: "base64", Data: { Length: > 0 } data } } => new InputFilePart { FileData = data, Filename = title },
-                        _ => throw new ContractException("BaguetteBot accepts text and named inline files.", 422)
+                        _ => throw new ContractException(receiptPrefix == Agent37Provider.ReceiptPrefix
+                            ? "Agent37 accepts text and inline base64 attachments." : "This agent accepts text and named inline files.", 422)
                     }).ToList();
                     input.Add(new ResponseInputMessage { Role = role, Content = new ResponseMessageContent(parts) });
                     continue;

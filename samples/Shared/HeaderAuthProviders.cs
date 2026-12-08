@@ -151,6 +151,7 @@ internal static class HeaderAuthProviders
             .AddFriendli().AddFeatherless().AddGetimg()
             .AddCommandCode().AddCortex().AddDecisionModels()
             .AddWriter().AddSarvam().AddNLPCloud()
+            .AddAgent37().AddSEALION().AddSUPA()
             .AddAgencyOSX()
             .AddClawLite().AddAinvented().AddBaguetteBot()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
