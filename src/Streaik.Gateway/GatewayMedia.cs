@@ -428,7 +428,15 @@ public static partial class StreaikGateway
         }
         else
         {
-            var result = await call.Require<IRealtimeTokenProvider>().CreateRealtimeTokenAsync(call.NativeModel, new(), call.Headers, call.Ct);
+            var options = request["providerOptions"] ?? session?["providerOptions"];
+            var tokenRequest = new RealtimeTokenRequest
+            {
+                SessionConfig = options is null ? null : new()
+                {
+                    ProviderOptions = options.Deserialize<Dictionary<string, JsonElement>>(Web)
+                }
+            };
+            var result = await call.Require<IRealtimeTokenProvider>().CreateRealtimeTokenAsync(call.NativeModel, tokenRequest, call.Headers, call.Ct);
             await context.Response.WriteAsJsonAsync(new { value = result.Token, expires_at = result.ExpiresAt, url = result.Url }, Web, call.Ct);
         }
 
