@@ -146,6 +146,7 @@ internal static class HeaderAuthProviders
             .AddTEAI().AddWavenAI().AddOVHcloud()
             .AddGWDG().AddInfercom().AddSunbirdAI()
             .AddFriendli().AddFeatherless().AddGetimg()
+            .AddCommandCode().AddCortex().AddDecisionModels()
             .AddAgencyOSX()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
