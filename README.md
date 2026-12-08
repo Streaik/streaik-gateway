@@ -32,11 +32,11 @@ See the [API documentation](https://ai.streaik.net/scalar) for endpoints, authen
 
 Add hosted tools to `tools`:
 
-- `mcp` — connect a remote MCP server.
-- `skills` — attach reusable instructions and files.
-- `tool_search` / `resource_search` — find tools or MCP resources on demand.
-- `skill_discovery` — find and activate skills in the caller's Skills v1 catalog without changing configured skills or plugins.
-- `select_model` — use a Decisions model to pick from two or more distinct `provider/model` IDs.
+- `mcp` - connect a remote MCP server.
+- `skills` - attach reusable instructions and files.
+- `tool_search` / `resource_search` - find tools or MCP resources on demand.
+- `skill_discovery` - find and activate skills in the caller's Skills v1 catalog without changing configured skills or plugins.
+- `select_model` - use a Decisions model to pick from two or more distinct `provider/model` IDs.
 
 **Responses: look up a country with MCP.**
 
@@ -51,7 +51,7 @@ curl "https://ai.streaik.net/v1/responses" \
       "type": "mcp",
       "name": "mcp",
       "server_label": "countries",
-      "server_url": "https://mcp.aihappey.net/github-restcountries",
+      "server_url": "https://mcp.streaik.net/github-restcountries",
       "allowed_tools": ["github_rest_countries_get_detail"]
     }]
   }'
