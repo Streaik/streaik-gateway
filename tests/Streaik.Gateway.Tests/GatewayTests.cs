@@ -379,7 +379,7 @@ public sealed class GatewayTests
         return body;
     }
 
-    private static IEnumerable<JsonNode> StreamParts(string sse)
+    internal static IEnumerable<JsonNode> StreamParts(string sse)
         => sse.Split('\n').Where(line => line.StartsWith("data: {", StringComparison.Ordinal)).Select(line => JsonNode.Parse(line[6..])!);
 
     internal static JsonNode Part(string sse, string type)

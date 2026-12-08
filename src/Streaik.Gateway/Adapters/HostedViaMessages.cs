@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Streaik.Messages;
 using Streaik.Providers;
+using Streaik.Providers.Anthropic;
 using Streaik.Responses;
 using Streaik.Responses.Streaming;
 using Streaik.Tools;
@@ -11,30 +12,52 @@ namespace Streaik.Gateway;
 internal static partial class ProtocolAdapters
 {
     // Internal only: a lossy Responses projection cannot be used to replay a Messages turn.
-    private sealed class NativeAssistantTurn(List<MessageContentBlock> blocks) : ResponseInputItem
+    internal sealed class NativeAssistantTurn(List<MessageContentBlock> blocks, string? stopReason = null, MessagesContainer? container = null) : ResponseInputItem
     {
         internal List<MessageContentBlock> Blocks { get; } = blocks;
+        internal string? StopReason { get; } = stopReason;
+        internal MessagesContainer? Container { get; } = container;
     }
 
     private static void AddHostedMessageHistory(MessagesHistory history, IEnumerable<ResponseInputItem> items, HashSet<string>? deferred)
     {
         var searches = new HashSet<string>(StringComparer.Ordinal);
+        var outputs = new List<ResponseFunctionCallOutputItem>();
+        void Flush()
+        {
+            foreach (var result in outputs)
+            {
+                var references = deferred is not null && searches.Contains(result.CallId) ? AnthropicToolSearch.References(result.Output, deferred) : null;
+                history.Result(result.CallId!, references ?? new MessagesContent(result.Output), result.Status == "failed");
+            }
+            outputs.Clear();
+        }
         foreach (var item in items)
             switch (item)
             {
                 case NativeAssistantTurn turn:
+                    Flush();
                     foreach (var block in turn.Blocks)
                     {
                         history.Add("assistant", block);
                         if (deferred is not null && block is { Type: "tool_use", Name: HostedToolTurn.ToolSearch, Id: { } id }) searches.Add(id);
                     }
                     break;
-                case ResponseFunctionCallOutputItem { CallId: { } id, StructuredOutput: null } result:
-                    var references = deferred is not null && searches.Contains(id) ? AnthropicToolSearch.References(result.Output, deferred) : null;
-                    history.Result(id, references ?? new MessagesContent(result.Output), false);
+                case ResponseFunctionCallOutputItem { StructuredOutput: null } result:
+                    outputs.Add(result);
                     break;
                 default: throw new InvalidOperationException("Unexpected hosted Messages continuation item.");
             }
+        Flush();
+    }
+
+    private static void ApplyHostedMessagesContainer(MessagesRequest native, ResponseRequest round, JsonElement? original)
+    {
+        // Reuse the provider's container only during this active request and only for programmatic results.
+        var previous = round.Input?.Items?.OfType<NativeAssistantTurn>().LastOrDefault();
+        native.Container = previous?.Container?.Id is { Length: > 0 } id
+            && previous.Blocks.Any(block => block.Type == "tool_use" && AnthropicProvider.IsProgrammaticCaller(block.Caller?.Type))
+            ? JsonSerializer.SerializeToElement(id) : original;
     }
 
     private static MessagesRequest HostedChatHistory(MessagesRequest native, IReadOnlyList<MessageParam> initial,
@@ -59,7 +82,7 @@ internal static partial class ProtocolAdapters
         var request = HostedChatHistory(initial, initial.Messages, initial.System, round);
         if (choice?.Type != "none")
         {
-            request.Tools = [.. initial.Tools ?? [], .. (round.Tools ?? []).Select(MessageFunction)];
+            request.Tools = [.. initial.Tools ?? [], .. (round.Tools ?? []).Select(tool => MessageFunction(tool))];
             if (request.Tools.Count > 0) request.ToolChoice = new()
             {
                 Type = choice?.Type ?? "auto", Name = choice?.Name, DisableParallelToolUse = true
@@ -69,15 +92,16 @@ internal static partial class ProtocolAdapters
     }
 
     internal static void PrepareHostedChatRound(MessagesRequest native, IReadOnlyList<MessageParam> initial,
-        MessagesContent? system, IEnumerable<JsonElement> tools, ResponseRequest round)
+        MessagesContent? system, IEnumerable<JsonElement> tools, ResponseRequest round, JsonElement? originalContainer = null)
     {
         var request = HostedChatHistory(native, initial, system, round, anthropic: true);
         // Share the already-coalesced messages on the first round so staged file IDs stay in the continuation history.
         native.Messages = round.Input?.Items is { Count: > 0 } ? request.Messages : [.. initial];
         native.System = request.System;
+        ApplyHostedMessagesContainer(native, round, originalContainer);
         if (native.ToolChoice?.Type != "none")
         {
-            var functions = (round.Tools ?? []).Select(MessageFunction)
+            var functions = (round.Tools ?? []).Select(tool => MessageFunction(tool, anthropic: true))
                 .Select(tool => JsonSerializer.SerializeToElement(tool, MessagesJson.Default));
             var all = tools.Concat(functions).ToArray();
             if (all.Length == 0)
@@ -89,7 +113,10 @@ internal static partial class ProtocolAdapters
             }
             (native.AdditionalProperties ??= new(StringComparer.Ordinal))["tools"] = JsonSerializer.SerializeToElement(all);
             native.Tools = null;
-            (native.ToolChoice ??= new MessageToolChoice { Type = "auto" }).DisableParallelToolUse = true;
+            var programmatic = all.Any(AnthropicProvider.HasProgrammaticCallers);
+            (native.ToolChoice ??= new MessageToolChoice { Type = "auto" }).DisableParallelToolUse = programmatic ? null : true;
+            if (programmatic && native.ToolChoice.Type == "any" && round.Input?.Items is { Count: > 0 }
+                && round.ToolChoice is "auto") native.ToolChoice.Type = "auto";
         }
     }
 
@@ -124,7 +151,7 @@ internal static partial class ProtocolAdapters
         {
             var message = await provider.CreateMessageAsync(request, headers, call.Ct);
             return new(MessagesRoundResult(call, message, nativeMcp, hosted: true, earlierMcp: earlierMcp), [],
-                NativeAssistantTurn: new NativeAssistantTurn(message.Content.ToList()));
+                NativeAssistantTurn: new NativeAssistantTurn(message.Content.ToList(), message.StopReason, message.Container));
         }
 
         return await ReadHostedMessageUpdatesAsync(call, provider.StreamMessageAsync(request, headers, call.Ct), nativeMcp, captureChat, earlierMcp);
@@ -138,6 +165,7 @@ internal static partial class ProtocolAdapters
         var blocks = new SortedDictionary<int, (MessageContentBlock Block, StringBuilder Arguments)>();
         var id = "";
         string? stop = null;
+        MessagesContainer? container = null;
         async IAsyncEnumerable<MessageStreamPart> Read()
         {
             var count = 0;
@@ -148,7 +176,8 @@ internal static partial class ProtocolAdapters
                 var index = part.Index ?? -1;
                 switch (part)
                 {
-                    case { Type: "message_start", Message: { Id: { Length: > 0 } messageId } }: id = messageId; break;
+                    case { Type: "message_start", Message: { Id: { Length: > 0 } messageId } message }:
+                        id = messageId; container = message.Container; break;
                     case { Type: "content_block_start", ContentBlock: { } block }:
                         // Response translation also assembles deltas; keep that projection separate from replay history.
                         blocks.Add(index, (JsonSerializer.SerializeToElement(block, MessagesJson.Default)
@@ -164,7 +193,8 @@ internal static partial class ProtocolAdapters
                     case { Type: "content_block_stop" } when blocks.TryGetValue(index, out var current):
                         if (current.Arguments.Length != 0) current.Block.Input = MessagesHistory.ParseArguments(current.Arguments.ToString());
                         break;
-                    case { Type: "message_delta" }: stop = part.Delta?.StopReason ?? stop; break;
+                    case { Type: "message_delta" }:
+                        stop = part.Delta?.StopReason ?? stop; container = part.Delta?.Container ?? container; break;
                     case { Type: "message_stop" }:
                         if (id.Length == 0) throw new IOException("Missing upstream message ID.");
                         if (part.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionReplayKey) is { ValueKind: JsonValueKind.Object } snapshot)
@@ -200,6 +230,6 @@ internal static partial class ProtocolAdapters
             }
         }
         return new(result ?? throw new IOException("Missing hosted Messages result."), responseEvents,
-            NativeAssistantTurn: new NativeAssistantTurn(blocks.Values.Select(value => value.Block).ToList()));
+            NativeAssistantTurn: new NativeAssistantTurn(blocks.Values.Select(value => value.Block).ToList(), stop, container));
     }
 }

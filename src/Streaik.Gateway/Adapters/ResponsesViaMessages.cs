@@ -204,12 +204,17 @@ internal static partial class ProtocolAdapters
     private static bool IsAnthropicToolVersion(string name, string type) => type.StartsWith(name + "_", StringComparison.Ordinal)
         && type.Length == name.Length + 9 && type.AsSpan(name.Length + 1).IndexOfAnyExceptInRange('0', '9') < 0;
 
-    private static MessageToolDefinition MessageFunction(ResponseToolDefinition tool)
+    private static MessageToolDefinition MessageFunction(ResponseToolDefinition tool) => MessageFunction(tool, anthropic: false);
+
+    private static MessageToolDefinition MessageFunction(ResponseToolDefinition tool, bool anthropic)
     {
-        if (tool.Type != "function" || tool.Extra is null || tool.Extra.Keys.Any(k => k is not ("name" or "description" or "parameters" or "strict" or "defer_loading")))
+        if (tool.Type != "function" || tool.Extra is null || tool.Extra.Keys.Any(k => k is not ("name" or "description" or "parameters" or "strict" or "defer_loading")
+            && !(anthropic && k == "allowed_callers")))
             throw new ContractException("Only function tools can be translated to Messages.");
         return new MessageToolDefinition { Name = String(tool.Extra, "name") ?? throw new ContractException("Missing function tool name."),
             Description = String(tool.Extra, "description"), InputSchema = Element(tool.Extra, "parameters"),
+            AllowedCallers = anthropic && Element(tool.Extra, "allowed_callers") is { ValueKind: JsonValueKind.Array } callers
+                ? callers.Deserialize<List<string>>() : null,
             DeferLoading = Element(tool.Extra, "defer_loading") is { ValueKind: JsonValueKind.True or JsonValueKind.False } defer ? defer.GetBoolean() : null,
             Strict = Element(tool.Extra, "strict") is { ValueKind: JsonValueKind.True or JsonValueKind.False } strict ? strict.GetBoolean() : null };
     }

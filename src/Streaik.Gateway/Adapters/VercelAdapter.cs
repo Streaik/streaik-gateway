@@ -185,6 +185,8 @@ internal static partial class VercelAdapter
             var tools = MessagesMcp.WireTools(native).ToArray();
             var history = native.Messages;
             var system = native.System;
+            var originalContainer = native.Container;
+            var programmatic = tools.Any(Streaik.Providers.Anthropic.AnthropicProvider.IsProgrammaticCodeTool);
             var round = HostedChatRound();
             await call.WriteVercelStreamAsync(async write =>
             {
@@ -201,15 +203,17 @@ internal static partial class VercelAdapter
                 var handled = await GatewayHostedTools.RunAsync(call, round, hosted, hostedApproval, Observe, readRound: async next =>
                 {
                     if (McpActivityEvents(events) is { Length: > 0 } activity) earlierMcp.Add(activity);
-                    ProtocolAdapters.PrepareHostedChatRound(native, history, system, tools, next);
+                    ProtocolAdapters.PrepareHostedChatRound(native, history, system, tools, next, originalContainer);
                     return await ProtocolAdapters.ReadHostedMessagesRoundAsync(call, anthropic, native, AnthropicToolSearch.Headers(headers, next.Tools), messagesMcp,
                         captureChat: parts =>
                         {
                             events = parts;
                             foreach (var part in parts) artifacts.Observe(part);
                         });
-                }, clientFunctionNames: tools.Select(ProtocolAdapters.WireName), clientHistoryNames: clientHistoryNames);
-                return WithApprovals(HostedMessageParts(call, events, earlierMcp, handled.Approval, started, artifacts, handled.HostedNames));
+                }, clientFunctionNames: tools.Select(ProtocolAdapters.WireName), clientHistoryNames: clientHistoryNames,
+                    anthropicProgrammatic: programmatic);
+                return WithApprovals(HostedMessageParts(call, events, earlierMcp, handled.Approval, started, artifacts, handled.HostedNames,
+                    suppressProgramReplay: handled.HostedProgramRan));
             });
             return;
         }

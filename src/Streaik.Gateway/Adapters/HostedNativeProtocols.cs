@@ -129,11 +129,14 @@ internal static partial class ProtocolAdapters
         var headers = tools.Provider.Length == 0 ? call.Headers : MessagesMcp.Add(tools.Provider, native, call.Headers);
         var initial = native.Messages.ToList();
         var clientNames = MessagesMcp.WireTools(native).Select(WireName).ToArray();
+        var anthropic = call.ProviderId == "anthropic";
+        var programmatic = anthropic && MessagesMcp.WireTools(native).Any(Streaik.Providers.Anthropic.AnthropicProvider.IsProgrammaticCodeTool);
         var clientHistory = initial.SelectMany(message => message.Content.Blocks ?? [])
             .Where(block => block.Type == "tool_use").Select(block => block.Name).ToArray();
         var system = native.System;
         var typedTools = native.Tools;
         var extensions = native.AdditionalProperties;
+        var originalContainer = native.Container;
         MessagesResponse? result = null;
         IReadOnlyList<MessageStreamPart> events = [];
         await RunHostedNativeAsync(call, roundRequest, tools.Local, async round =>
@@ -149,25 +152,24 @@ internal static partial class ProtocolAdapters
             native.ToolChoice = choice;
             if (mode != "none" && round.Tools is { Count: > 0 } generated)
             {
-                if (native.AdditionalProperties?.ContainsKey("tools") == true || call.ProviderId == "anthropic")
-                    MessagesMcp.AppendTools(native, generated.Select(tool => JsonSerializer.SerializeToElement(MessageFunction(tool), MessagesJson.Default)));
+                if (native.AdditionalProperties?.ContainsKey("tools") == true || anthropic)
+                    MessagesMcp.AppendTools(native, generated.Select(tool => JsonSerializer.SerializeToElement(MessageFunction(tool, anthropic), MessagesJson.Default)));
                 else native.Tools = [.. typedTools ?? [], .. generated.Select(MessageFunction)];
                 native.ToolChoice = new() { Type = round.ToolChoice is "required" ? "any" : "auto",
-                    DisableParallelToolUse = true, AdditionalProperties = choice?.AdditionalProperties };
+                    DisableParallelToolUse = anthropic && MessagesMcp.WireTools(native).Any(Streaik.Providers.Anthropic.AnthropicProvider.HasProgrammaticCallers)
+                        ? choice?.DisableParallelToolUse : true, AdditionalProperties = choice?.AdditionalProperties };
             }
             // Stripping the only declaration can leave no tools to apply an Anthropic choice to.
             else if (call.ProviderId == "anthropic" && choice?.Type is "none" or "auto" && !MessagesMcp.WireTools(native).Any())
                 native.ToolChoice = null;
-            if (round.Input?.Items?.TakeLast(2).ToArray() is [NativeAssistantTurn assistant, ResponseFunctionCallOutputItem output])
+            if (round.Input?.Items is { Count: > 0 } items)
             {
-                initial.Add(new() { Role = "assistant", Content = new MessagesContent(assistant.Blocks) });
-                var references = call.ProviderId == "anthropic" && assistant.Blocks.Any(block => block.Type == "tool_use"
-                    && block.Id == output.CallId && block.Name == HostedToolTurn.ToolSearch)
-                    ? AnthropicToolSearch.References(output.Output, AnthropicToolSearch.DeferredFunctions(round.Tools)) : null;
-                initial.Add(new() { Role = "user", Content = new MessagesContent([new() { Type = "tool_result", ToolUseId = output.CallId,
-                    Content = references ?? new MessagesContent(output.Output) }]) });
+                var continuation = new MessagesHistory();
+                AddHostedMessageHistory(continuation, items, anthropic ? AnthropicToolSearch.DeferredFunctions(round.Tools) : null);
+                native.Messages = [.. initial, .. continuation.Build(native.Model, native.MaxTokens, null, null, native.Stream).Messages];
             }
-            native.Messages = initial.ToList();
+            else native.Messages = [.. initial];
+            if (anthropic) ApplyHostedMessagesContainer(native, round, originalContainer);
             var roundHeaders = call.ProviderId == "anthropic" ? AnthropicToolSearch.Headers(headers, round.Tools) : headers;
             if (native.Stream == true)
                 return await ReadHostedMessageUpdatesAsync(call, provider.StreamMessageAsync(native, roundHeaders, call.Ct),
@@ -178,8 +180,8 @@ internal static partial class ProtocolAdapters
             var calls = result.Content.Where(block => block.Type == "tool_use").Select((block, index) => OutputItem(id, index, block)).ToList();
             var projected = ResponseResultFrom(id, 0, calls, null, result.StopReason);
             if (calls.Count != 0 && result.StopReason != "tool_use") projected.Status = "incomplete";
-            return new(projected, [], NativeAssistantTurn: new NativeAssistantTurn(result.Content));
-        }, clientNames, clientHistory, observe);
+            return new(projected, [], NativeAssistantTurn: new NativeAssistantTurn(result.Content, result.StopReason, result.Container));
+        }, clientNames, clientHistory, observe, anthropicProgrammatic: programmatic);
         return (result, events);
     }
 
@@ -196,13 +198,13 @@ internal static partial class ProtocolAdapters
 
     private static async Task<GatewayHostedTools.Round> RunHostedNativeAsync(GatewayCall call, ResponseRequest request, HostedToolDefinition[] tools,
         Func<ResponseRequest, Task<GatewayHostedTools.Round>> read, IEnumerable<string?>? clientFunctionNames = null,
-        IEnumerable<string?>? clientHistoryNames = null, Func<HostedToolActivity, Task>? observe = null)
+        IEnumerable<string?>? clientHistoryNames = null, Func<HostedToolActivity, Task>? observe = null, bool anthropicProgrammatic = false)
     {
         if (tools.Length != 0)
         {
             if (request.ToolChoice is null or "auto" or "required")
                 return await GatewayHostedTools.RunAsync(call, request, tools, observe: observe, readRound: read, nativeProtocol: true,
-                    clientFunctionNames: clientFunctionNames, clientHistoryNames: clientHistoryNames);
+                    clientFunctionNames: clientFunctionNames, clientHistoryNames: clientHistoryNames, anthropicProgrammatic: anthropicProgrammatic);
             if (call.Context.RequestServices.GetService<HostedToolsEnabled>() is null)
                 throw new ContractException("Streaik hosted tools are not enabled on this gateway.", 422);
         }

@@ -173,14 +173,14 @@ internal static partial class GatewayHostedTools
     }
 
     internal sealed record Round(ResponseResult Result, IReadOnlyList<ResponseStreamPart> Events, IReadOnlyList<UIMessagePart>? Approval = null,
-        ResponseInputItem? NativeAssistantTurn = null, IReadOnlySet<string>? HostedNames = null);
+        ResponseInputItem? NativeAssistantTurn = null, IReadOnlySet<string>? HostedNames = null, bool HostedProgramRan = false);
     internal sealed record HostedMcpResult(ResponseMcpCallItem Item, string Receipt, JsonElement Output, string? Error);
 
     internal static async Task<Round> RunAsync(GatewayCall call, ResponseRequest request, HostedToolDefinition[] definitions,
         HostedMcpChatApproval? chatApproval = null, Func<HostedToolActivity, Task>? observe = null, NativeMcpApprovals? nativeApprovals = null,
         IReadOnlyList<NativeMcpApprovals.Decision>? decisions = null, Func<ResponseRequest, Task<Round>>? readRound = null,
         bool nativeProtocol = false, IEnumerable<string?>? clientFunctionNames = null, IEnumerable<string?>? clientHistoryNames = null,
-        Func<HostedMcpResult, Task>? reportMcpResult = null)
+        Func<HostedMcpResult, Task>? reportMcpResult = null, bool anthropicProgrammatic = false)
     {
         var services = call.Context.RequestServices;
         if (services.GetService<HostedToolsEnabled>() is null) throw new ContractException("Streaik hosted tools are not enabled on this gateway.", 422);
@@ -211,7 +211,9 @@ internal static partial class GatewayHostedTools
         {
             await using var turn = await HostedToolFailure.RunAsync(() => HostedToolTurn.CreateAsync(definitions, ToolCaller.Direct, access, call.Ct,
                 defaultSearchModel: call.Model, resolveSearchModel: (model, ct) => GatewayHostedSearch.ResolveAsync(call, model, ct)), call.Ct);
-            var programDefinitions = programmatic ? definitions.Where(tool => tool.AllowedCallers?.Contains(ToolCaller.Programmatic) == true).ToArray() : [];
+            var programDefinitions = programmatic || anthropicProgrammatic
+                ? definitions.Where(tool => tool.AllowedCallers?.Contains(ToolCaller.Programmatic) == true
+                    && !(anthropicProgrammatic && tool is ToolSearchDefinition)).ToArray() : [];
             await using var programTurn = programDefinitions.Length == 0 ? null : await HostedToolFailure.RunAsync(() =>
                 HostedToolTurn.CreateAsync(programDefinitions, ToolCaller.Programmatic, access, call.Ct,
                     defaultSearchModel: call.Model, resolveSearchModel: (model, ct) => GatewayHostedSearch.ResolveAsync(call, model, ct)), call.Ct);
@@ -258,7 +260,9 @@ internal static partial class GatewayHostedTools
             // Only the host dispatches its functions. Keep client and hosted batches separate.
             request.ParallelToolCalls = false;
             List<ResponseInputItem> priorNativeOutput = [];
-            var replay = !nativeProtocol && (nativeSearch || programTurn is not null) ? NativeMcpApprovals.HistoryProtection(call) : null;
+            var hostedProgramRan = false;
+            var dispatchedAnthropicIds = new HashSet<string>(StringComparer.Ordinal);
+            var replay = !nativeProtocol && (nativeSearch || programmatic && programTurn is not null) ? NativeMcpApprovals.HistoryProtection(call) : null;
             for (var round = 0; round <= MaxRounds; round++)
             {
                 var programFunctions = (programTurn?.Functions() ?? []).ToDictionary(f => f.Name, StringComparer.Ordinal);
@@ -290,11 +294,70 @@ internal static partial class GatewayHostedTools
                 // declaration is authoritative, never a namespace or function name from history.
                 bool HostedScope(ResponseFunctionCallItem function) => Flat(function) || nativeSearch && UnclaimedScope(function)
                     && functions.Any(tool => tool.Name == function.Name && tool.DeferLoading == true);
+                if (call.ProviderId == "anthropic" && result.NativeAssistantTurn is ProtocolAdapters.NativeAssistantTurn native)
+                {
+                    static bool FromCode(Streaik.Messages.MessageContentBlock block) => block.Type == "tool_use"
+                        && Streaik.Providers.Anthropic.AnthropicProvider.IsProgrammaticCaller(block.Caller?.Type);
+                    var nativeCalls = native.Blocks.Where(block => block.Type == "tool_use").ToArray();
+                    var hasProgramCall = nativeCalls.Any(FromCode);
+                    var hasHostedCall = calls.Any(HostedTarget);
+                    if (hasHostedCall && nativeCalls.Any(block => block.Caller is not (null or { Type: "direct" }) && !FromCode(block)))
+                        throw new ContractException("The Anthropic provider returned an unsupported caller for a hosted batch.", 502);
+                    if (hostedProgramRan && calls.Any(function => !HostedTarget(function)))
+                        throw new ContractException("An Anthropic program started by the gateway cannot be handed off to client tools.", 422);
+                    if (hostedProgramRan && native.StopReason == "pause_turn")
+                        throw new ContractException("An Anthropic program started by the gateway cannot pause for external continuation.", 422);
+                    if (hasHostedCall && (hasProgramCall || hostedProgramRan || anthropicProgrammatic && calls.Length > 1))
+                    {
+                        if (calls.Any(function => !HostedTarget(function)))
+                            throw new ContractException("An Anthropic tool batch cannot mix client and gateway-hosted calls.", 422);
+                        if (!anthropicProgrammatic || round == MaxRounds || calls.Length is 0 or > 16 || nativeCalls.Length != calls.Length
+                            || native.StopReason != "tool_use" || result.Result.Status != "completed" || result.Result.Error is not null
+                            || hasProgramCall && native.Container?.Id is not { Length: > 0 })
+                            throw new ContractException("Invalid Anthropic hosted tool batch.", 502);
+
+                        var parents = history.OfType<ProtocolAdapters.NativeAssistantTurn>().SelectMany(step => step.Blocks)
+                            .Where(block => block is { Type: "server_tool_use", Name: "code_execution", Id: { Length: > 0 } })
+                            .Select(block => block.Id!).ToHashSet(StringComparer.Ordinal);
+                        var batch = new List<(Streaik.Messages.MessageContentBlock Block, HostedToolTurn Owner)>();
+                        foreach (var block in native.Blocks)
+                        {
+                            if (block is { Type: "server_tool_use", Name: "code_execution", Id: { Length: > 0 } parent }) parents.Add(parent);
+                            if (block.Type != "tool_use") continue;
+                            var fromCode = FromCode(block);
+                            var owner = fromCode ? programTurn : turn;
+                            if (block.Id is not { Length: > 0 } id || block.Name is not { Length: > 0 } name
+                                || !dispatchedAnthropicIds.Add(id) || block.Input?.ValueKind != JsonValueKind.Object
+                                || !Permits(request.ToolChoice, name) || owner?.Owns(name) != true
+                                || (fromCode ? block.Caller?.ToolId is not { } callerId || !parents.Contains(callerId)
+                                    : block.Caller is not (null or { Type: "direct" })))
+                                throw new ContractException("The Anthropic provider returned an unauthorized hosted tool call.", 502);
+                            batch.Add((block, owner));
+                        }
+                        // Check the whole batch and its caller links before dispatch. Per-tool authorization still runs on every invocation.
+                        history.Add(native);
+                        foreach (var (block, owner) in batch)
+                        {
+                            var batchOutcome = await (observe is null
+                                ? owner.InvokeAsync(block.Name!, block.Id!, block.Input!.Value, call.Ct)
+                                : owner.InvokeAsync(block.Name!, block.Id!, block.Input!.Value, observe, call.Ct));
+                            if (batchOutcome is not McpCallOutcome.Completed execution)
+                                throw new ContractException("This Anthropic hosted batch requires approval and cannot continue within this request.", 422);
+                            var output = Output(block.Id!, HostedToolOutput.Text(execution.Output), null);
+                            if (execution.Output.ValueKind == JsonValueKind.Object && execution.Output.TryGetProperty("isError", out var failed)
+                                && failed.ValueKind == JsonValueKind.True) output.Status = "failed";
+                            history.Add(output);
+                        }
+                        hostedProgramRan |= hasProgramCall;
+                        if (request.ToolChoice is "required") request.ToolChoice = "auto";
+                        continue;
+                    }
+                }
                 if (!calls.Any(HostedTarget))
                 {
                     nativeApprovals?.Observe(result.Result);
                     NativeMcpApprovals.AttachHistory(result.Result, receipts);
-                    return WithPriorNativeOutput(WithMcpItems(result with { HostedNames = hostedNames }, completed), priorNativeOutput);
+                    return WithPriorNativeOutput(WithMcpItems(result with { HostedNames = hostedNames, HostedProgramRan = hostedProgramRan }, completed), priorNativeOutput);
                 }
                 var function = calls[0];
                 var programCall = function.Caller?.Type == "program";

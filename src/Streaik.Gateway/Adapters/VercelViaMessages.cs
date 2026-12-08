@@ -16,7 +16,7 @@ internal static partial class VercelAdapter
     private static readonly HashSet<string> OwnedMessagesFields = new(StringComparer.OrdinalIgnoreCase)
     {
         "model", "messages", "system", "stream", "max_tokens", "tools", "tool_choice", "additionalProperties",
-        "authorization", "api_key", "apiKey", "x-api-key", "headers", "anthropic-version", "anthropic-beta", "anthropic"
+        "authorization", "api_key", "apiKey", "x-api-key", "headers", "anthropic-version", "anthropic-beta", "anthropic", "container"
     };
 
     private static MessagesRequest MessagesRequestFrom(GatewayCall call, ChatRequest request, bool viaChat = false, HostedToolDefinition[]? hosted = null,
@@ -37,20 +37,34 @@ internal static partial class VercelAdapter
             ? request.Tools.Where(tool => tool.DeferLoading == true && tool.Name != ClientToolSearch).Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal)
             : [];
         var seenReviews = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string> replayedSteps = new(StringComparer.Ordinal);
+        HashSet<string> parentIds = new(StringComparer.Ordinal);
+        AnthropicStep? lastAnthropicStep = null;
         foreach (var message in request.Messages)
+        foreach (var step in anthropic && message.Role == Role.assistant ? MessageSteps(message.Parts) : [message.Parts])
         {
+            if (anthropic && message.Role == Role.assistant)
+            {
+                if (ReplayAnthropicStep(call, history, step, deferred, replayedSteps, parentIds) is { } restored)
+                {
+                    lastAnthropicStep = restored;
+                    continue;
+                }
+                if (step.Any(part => part is TextUIPart or ToolInvocationPart { ProviderExecuted: not true })) lastAnthropicStep = null;
+            }
             var results = new List<(string Id, MessagesContent Output, bool IsError)>();
             void FlushResults()
             {
                 foreach (var (id, output, isError) in results) history.Result(id, output, isError);
                 results.Clear();
             }
-            if (message.Role == Role.assistant && !viaChat && call.ProviderId == "anthropic" && MessagesMcp.CanReplayListings(call.Headers)
+            if (message.Role == Role.assistant && anthropic && ReferenceEquals(step.FirstOrDefault(), message.Parts.FirstOrDefault())
+                && MessagesMcp.CanReplayListings(call.Headers)
                 && message.Metadata?.GetValueOrDefault(McpListingsMetadata) is JsonElement { ValueKind: JsonValueKind.Array } listings)
                 foreach (var listing in listings.EnumerateArray())
                     if (listing.Deserialize<MessageContentBlock>(MessagesJson.Default) is { Type: "mcp_tool_listing" } nativeListing)
                         history.Add("assistant", nativeListing);
-            foreach (var part in message.Parts)
+            foreach (var part in step)
                 switch (part)
                 {
                     case StepStartUIPart or StartStepUIPart when googleInteractions:
@@ -99,6 +113,8 @@ internal static partial class VercelAdapter
                         var native = Replay<MessageContentBlock>(tool.CallProviderMetadata, call.ProviderId, NativeBlock, MessagesJson.Default);
                         if (native is { Type: "server_tool_use" or "mcp_tool_use" } && native.Id == tool.ToolCallId)
                         {
+                            // Code execution can complete on a later step. Only the ordered snapshot replays it.
+                            if (anthropic && CodeExecutionBlock(native)) break;
                             var result = Replay<MessageContentBlock>(tool.ResultProviderMetadata, call.ProviderId, NativeBlock, MessagesJson.Default);
                             if (anthropic && AnthropicHostedSearch(native)
                                 && (result is not { Type: "tool_search_tool_result" } || result.ToolUseId != tool.ToolCallId
@@ -109,6 +125,11 @@ internal static partial class VercelAdapter
                         }
                         break;
                     case ToolInvocationPart tool when message.Role == Role.assistant:
+                        if (anthropic && Replay<MessageContentBlock>(tool.CallProviderMetadata, call.ProviderId, NativeBlock, MessagesJson.Default)
+                            is { } nativeCall && ProgrammaticCall(nativeCall)
+                            && tool.CallProviderMetadata?.GetValueOrDefault(call.ProviderId)?.GetValueOrDefault("model") is JsonElement scopeModel
+                            && scopeModel.ValueKind == JsonValueKind.String && scopeModel.ValueEquals(call.Model))
+                            throw new ContractException("The Anthropic programmatic call is missing its native step history.");
                         if (hosted is { Length: > 0 } && GatewayHostedTools.IsReserved(ToolName(tool)))
                             throw new ContractException("Hosted function history must be generated by the gateway.");
                         var (output, isError) = ClientToolResult(tool);
@@ -150,6 +171,7 @@ internal static partial class VercelAdapter
         var hasTools = toolsAllowed && tools.Count != 0;
         if (options is { } supplied)
         {
+            if (supplied.TryGetProperty("container", out var container)) nativeRequest.Container = container;
             // Copy the selected provider's JSON without deserializing individual
             // options. Routing, translated history and tool policy still belong here.
             var extensions = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
@@ -198,6 +220,7 @@ internal static partial class VercelAdapter
                     (nativeRequest.OutputConfig ??= new MessagesOutputConfig()).Effort = effort;
             }
         }
+        if (anthropic) ResumeAnthropicStep(nativeRequest, lastAnthropicStep);
         return nativeRequest;
     }
 
@@ -218,7 +241,7 @@ internal static partial class VercelAdapter
 
     private static async IAsyncEnumerable<UIMessagePart> HostedMessageParts(GatewayCall call, IReadOnlyList<MessageStreamPart> events,
         IReadOnlyList<IReadOnlyList<MessageStreamPart>> earlierMcp, IReadOnlyList<UIMessagePart>? approval, bool stepStarted,
-        GatewayMessagesArtifacts.Turn? artifacts = null, IReadOnlySet<string>? hostedNames = null)
+        GatewayMessagesArtifacts.Turn? artifacts = null, IReadOnlySet<string>? hostedNames = null, bool suppressProgramReplay = false)
     {
         HashSet<int> hidden = approval is null ? [] : events.Where(part => part.Index.HasValue && part.ContentBlock is { Type: "tool_use" } block
             && (GatewayHostedTools.IsReserved(block.Name) || block.Name is { } name && hostedNames?.Contains(name) == true)).Select(part => part.Index!.Value).ToHashSet();
@@ -232,7 +255,7 @@ internal static partial class VercelAdapter
             await foreach (var part in MessageParts(call, Replay(earlier), stepStarted: true, listings: listings, mcpActivityOnly: true))
                 yield return part;
         var visible = events.Where(part => part.Index is not { } index || !hidden.Contains(index));
-        await foreach (var part in MessageParts(call, Replay(visible), stepStarted, listings, artifacts: artifacts))
+        await foreach (var part in MessageParts(call, Replay(visible), stepStarted, listings, artifacts: artifacts, suppressProgramReplay: suppressProgramReplay))
         {
             if (part is FinishUIPart && approval is not null)
                 foreach (var approvalPart in approval) yield return approvalPart;
@@ -242,13 +265,15 @@ internal static partial class VercelAdapter
 
     private static async IAsyncEnumerable<UIMessagePart> MessageParts(GatewayCall call, IAsyncEnumerable<MessageStreamPart> source,
         bool stepStarted = false, List<JsonElement>? listings = null, bool mcpActivityOnly = false,
-        GatewayMessagesArtifacts.Turn? artifacts = null, bool observeArtifacts = false)
+        GatewayMessagesArtifacts.Turn? artifacts = null, bool observeArtifacts = false, bool suppressProgramReplay = false)
     {
         var blocks = new Dictionary<int, (MessageContentBlock Block, StringBuilder Arguments)>();
         var usage = new MessagesUsage();
         var id = "";
         string? upstreamModel = null;
         string? stop = null;
+        MessagesContainer? container = null;
+        var anthropic = call.ProviderId == AnthropicProvider.Id && !mcpActivityOnly;
         var metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         listings ??= [];
         HashSet<string>? sourceUrls = call.ProviderId is "cohere" or "brave" ? new(StringComparer.Ordinal) : null;
@@ -259,7 +284,7 @@ internal static partial class VercelAdapter
         Dictionary<string, Dictionary<string, object>?> Meta(MessageContentBlock block)
         {
             var metadata = ToolMetadata(call.ProviderId, NativeBlock, WireBlock(block));
-            if (call.ProviderId == "anthropic" && (AnthropicHostedSearch(block) || block.Type == "tool_search_tool_result"))
+            if (call.ProviderId == "anthropic" && (CodeExecutionBlock(block) || AnthropicHostedSearch(block) || block.Type == "tool_search_tool_result"))
                 metadata[call.ProviderId]!["model"] = call.Model;
             return metadata;
         }
@@ -283,6 +308,7 @@ internal static partial class VercelAdapter
                 case { Type: "message_start", Message: { } message }:
                     id = message.Id ?? throw new IOException("Missing upstream message ID.");
                     upstreamModel = message.Model;
+                    container = message.Container;
                     MessagesHistory.MergeUsage(usage, message.Usage);
                     if (message.AdditionalProperties is not null)
                         foreach (var (key, value) in message.AdditionalProperties) metadata[key] = value;
@@ -306,7 +332,11 @@ internal static partial class VercelAdapter
                         throw new IOException("Unsupported Messages content block for Vercel chat.");
                     break;
                 case { Type: "content_block_delta", Delta: { } delta } when blocks.TryGetValue(index, out var current):
-                    if (delta.Text is { } text) yield return new TextDeltaUIMessageStreamPart { Id = partId, Delta = text };
+                    if (delta.Text is { } text)
+                    {
+                        if (anthropic) current.Block.Text += text;
+                        yield return new TextDeltaUIMessageStreamPart { Id = partId, Delta = text };
+                    }
                     if (delta.Thinking is { } thought)
                     { current.Block.Thinking += thought; yield return new ReasoningDeltaUIPart { Id = partId, Delta = thought }; }
                     if (delta.Signature is { } signature) current.Block.Signature += signature;
@@ -331,18 +361,39 @@ internal static partial class VercelAdapter
                     {
                         if (completed.Arguments.Length > 0) output.Input = MessagesHistory.ParseArguments(completed.Arguments.ToString());
                         yield return new ToolCallPart { ToolCallId = output.Id!, ToolName = output.Name!, Input = ToolInput(output.Input),
-                            ProviderExecuted = output.Type != "tool_use", Dynamic = true, ProviderMetadata = output.Type == "tool_use" ? null : Meta(output) };
+                            ProviderExecuted = output.Type != "tool_use", Dynamic = true,
+                            ProviderMetadata = output.Type == "tool_use" && !(anthropic && ProgrammaticCall(output)) ? null : Meta(output) };
                     }
                     else if (IsServerResult(output.Type) && output.ToolUseId is { } toolId)
+                    {
+                        // The original tool part may be in a previous response or even a previous UI message.
+                        if (anthropic && output.Type == "code_execution_tool_result"
+                            && !blocks.Values.Any(entry => entry.Block is { Type: "server_tool_use", Id: { } parent } && parent == toolId))
+                        {
+                            toolId = partId;
+                            yield return new ToolCallPart { ToolCallId = toolId, ToolName = AnthropicProvider.CodeExecutionName,
+                                Input = new { }, ProviderExecuted = true, Dynamic = true };
+                        }
                         yield return new ToolOutputAvailablePart { ToolCallId = toolId, Output = WireBlock(output),
                             ProviderExecuted = true, Dynamic = true, ProviderMetadata = Meta(output) };
+                    }
                     else if (output.Type == "mcp_tool_listing") listings.Add(WireBlock(output));
                     break;
                 case { Type: "message_delta" }:
                     stop = part.Delta?.StopReason ?? stop;
+                    container = part.Delta?.Container ?? container;
                     MessagesHistory.MergeUsage(usage, part.Usage); break;
                 case { Type: "message_stop" }:
                     if (mcpActivityOnly) yield break;
+                    if (anthropic && !suppressProgramReplay && blocks.Values.Any(entry => CodeExecutionBlock(entry.Block)))
+                    {
+                        var replay = new AnthropicStep(call.Model, id, stop, container,
+                            blocks.OrderBy(entry => entry.Key).Select(entry => entry.Value.Block).ToList());
+                        var replayId = $"{id}/anthropic-messages";
+                        yield return new ReasoningStartUIPart { Id = replayId };
+                        yield return new ReasoningEndUIPart { Id = replayId, ProviderMetadata = new()
+                            { [AnthropicProvider.Id] = new() { [NativeMessagesStep] = JsonSerializer.SerializeToElement(replay, Web) } } };
+                    }
                     if (artifacts is not null)
                         await foreach (var artifact in artifacts.DownloadAsync())
                             foreach (var downloadPart in artifact.ToVercel()) yield return downloadPart;
