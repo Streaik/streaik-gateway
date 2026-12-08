@@ -64,7 +64,9 @@ internal static partial class ProtocolAdapters
         var nativeOptions = PortedAgent(metadataProvider) ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
             : metadataProvider is not null ? TakeScopedOptions(request.AdditionalProperties, metadataProvider) : null;
         var maestro = metadataProvider == Streaik.Providers.AI21.AI21Provider.Id;
-        var native = ToResponses(ToMessages(request, maestro), agent: HostedAgentResponse(metadataProvider), receiptPrefix: AgentReceiptPrefix(metadataProvider));
+        var agentFiles = metadataProvider == Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id;
+        var native = ToResponses(ToMessages(request, maestro, agentFiles), agent: HostedAgentResponse(metadataProvider),
+            receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles);
         native.AdditionalProperties = nativeOptions;
         native.MaxOutputTokens = request.MaxCompletionTokens ?? request.MaxTokens;
         if (maestro && request.ResponseFormat is ChatCompletionResponseFormatJsonSchema { JsonSchema: { } schema })
@@ -81,7 +83,7 @@ internal static partial class ProtocolAdapters
         }
     }
 
-    private static MessagesRequest ToMessages(ChatCompletionOptions request, bool maestro = false)
+    private static MessagesRequest ToMessages(ChatCompletionOptions request, bool maestro = false, bool agentFiles = false)
     {
         if (request.NumberOfChoices is not (null or 1) || request.Functions is not null
             || request.ResponseFormat is not null && !(maestro && request.ResponseFormat is ChatCompletionResponseFormatText or ChatCompletionResponseFormatJsonSchema)
@@ -98,6 +100,22 @@ internal static partial class ProtocolAdapters
             if (message.Audio is not null || message.Refusal is not null || message.FunctionCall is not null
                 || message.AdditionalProperties?.Count > 0 || message.Name is not null)
                 throw new ContractException("This Chat Completions message has no Messages translation.");
+            if (agentFiles && message.Role == "user" && message.Content.Parts is { } parts)
+            {
+                foreach (var part in parts)
+                    switch (part)
+                    {
+                        case ChatMessageTextPart { PromptCacheBreakpoint: null, AdditionalProperties: null } textPart:
+                            history.Text("user", textPart.Text);
+                            break;
+                        case ChatMessageFilePart { PromptCacheBreakpoint: null, AdditionalProperties: null,
+                            File: { FileId: null, FileData: { Length: > 0 } data, Filename: { Length: > 0 } filename, AdditionalProperties: null } }:
+                            history.Add("user", new() { Type = "document", Title = filename, Source = new() { Type = "base64", Data = data } });
+                            break;
+                        default: throw new ContractException("BaguetteBot accepts text and named inline files.", 422);
+                    }
+                continue;
+            }
             var text = message.Content.Text ?? string.Concat((message.Content.Parts ?? []).Select(p =>
                 p is ChatMessageTextPart { PromptCacheBreakpoint: null, AdditionalProperties: null } part ? part.Text
                     : throw new ContractException("This Chat Completions adapter supports only text messages.")));

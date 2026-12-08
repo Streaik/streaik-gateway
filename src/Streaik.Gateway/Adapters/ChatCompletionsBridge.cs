@@ -194,7 +194,7 @@ internal static class ChatCompletionsBridge
 
     public static async IAsyncEnumerable<MessageStreamPart> Updates(IAsyncEnumerable<ChatCompletionUpdate> source,
         bool preserveNativeFields = false, string? metadataProvider = null, bool translatePresentation = false, bool googleInteractions = false,
-        bool replayReasoning = false, bool includeBraveActivity = false)
+        bool replayReasoning = false, bool includeBraveActivity = false, bool includeAinventedActivity = false)
     {
         var tools = new Dictionary<int, ToolState>();
         var next = 0;
@@ -213,6 +213,9 @@ internal static class ChatCompletionsBridge
         {
             if (part.AdditionalProperties?.TryGetValue("error", out var error) == true)
                 throw new UpstreamStreamException(ProviderErrorText.Message(error));
+            if (includeAinventedActivity && part.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } native
+                && native.TryGetProperty("ainvented", out var ainvented) && ainvented.TryGetProperty("raw", out var ainventedFrame))
+                yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new() { ["ainvented"] = ainventedFrame } };
             if (nativeFields is not null && part.AdditionalProperties is { } extra)
                 foreach (var (name, value) in extra)
                 {
@@ -360,7 +363,8 @@ internal static class ChatCompletionsBridge
         if (raw.Count == 0 && usage is null) return metadata;
         if (metadata?.GetValueOrDefault(provider) is { ValueKind: JsonValueKind.Object } existing)
             foreach (var property in existing.EnumerateObject()) scoped[property.Name] = property.Value;
-        if (raw.Count != 0) AddRaw(scoped, provider == ZaiProvider.Id && scoped.ContainsKey("raw") ? "extensions" : "raw", raw);
+        if (raw.Count != 0) AddRaw(scoped, (provider is ZaiProvider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id)
+            && scoped.ContainsKey("raw") ? "extensions" : "raw", raw);
         AddRaw(scoped, "usage", usage);
         var result = metadata is null ? new Dictionary<string, JsonElement>() : new(metadata);
         result[provider] = JsonSerializer.SerializeToElement(scoped, JsonSerializerOptions.Web);

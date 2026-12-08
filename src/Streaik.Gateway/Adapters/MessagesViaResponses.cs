@@ -14,7 +14,8 @@ internal static partial class ProtocolAdapters
             or CondenseChatProvider.Id or AgDevProvider.Id || PortedAgent(call.ProviderId) ? call.ProviderId : null;
         var nativeOptions = PortedAgent(providerId) ? TakeAgentOptions(request.AdditionalProperties, providerId!)
             : providerId is not null ? TakeScopedOptions(request.AdditionalProperties, providerId) : null;
-        var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId));
+        var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId),
+            agentFiles: providerId == Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id);
         native.AdditionalProperties = nativeOptions;
         if (request.Stream == true)
             await call.WriteMessagesStreamAsync(MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), providerId, showAgentTools: true));
@@ -30,7 +31,8 @@ internal static partial class ProtocolAdapters
     private static Dictionary<string, JsonElement>? TakeScopedOptions(Dictionary<string, JsonElement>? properties, string provider)
         => properties?.Remove(provider, out var options) == true ? new() { [provider] = options } : null;
 
-    private static bool PortedAgent(string? provider) => provider is AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id;
+    private static bool PortedAgent(string? provider) => provider is AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id
+        or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
@@ -38,6 +40,7 @@ internal static partial class ProtocolAdapters
         AgencyOSXProvider.Id => AgencyOSXProvider.ReceiptPrefix,
         EphoProvider.Id => EphoProvider.ReceiptPrefix,
         AgenProvider.Id => AgenProvider.ReceiptPrefix,
+        Streaik.Providers.Ainvented.AinventedProvider.Id => Streaik.Providers.Ainvented.AinventedProvider.ReceiptPrefix,
         _ => null
     };
 
@@ -55,7 +58,7 @@ internal static partial class ProtocolAdapters
 
     internal static bool HostedAgentResponse(string? provider) => provider is "allternit" or "amnt" or AgDevProvider.Id || PortedAgent(provider);
 
-    private static ResponseRequest ToResponses(MessagesRequest request, bool agent = false, string? receiptPrefix = null)
+    private static ResponseRequest ToResponses(MessagesRequest request, bool agent = false, string? receiptPrefix = null, bool agentFiles = false)
     {
         if (request.StopSequences?.Count > 0 || request.TopK is not null
             || request.Container is not null || request.CacheControl is not null || request.InferenceGeo is not null || request.Speed is not null
@@ -71,6 +74,18 @@ internal static partial class ProtocolAdapters
             if (message.Content.Text is { } text) input.Add(ResponseTextMessage(role, text));
             else if (message.Content.Blocks is { } blocks)
             {
+                if (agentFiles && role == ResponseRole.User)
+                {
+                    var parts = blocks.Select<MessageContentBlock, ResponseContentPart>(block => block switch
+                    {
+                        { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } } => new InputTextPart(block.Text ?? ""),
+                        { Type: "document" or "image", Title: { Length: > 0 } title, CacheControl: null, AdditionalProperties: null,
+                            Source: { Type: "base64", Data: { Length: > 0 } data } } => new InputFilePart { FileData = data, Filename = title },
+                        _ => throw new ContractException("BaguetteBot accepts text and named inline files.", 422)
+                    }).ToList();
+                    input.Add(new ResponseInputMessage { Role = role, Content = new ResponseMessageContent(parts) });
+                    continue;
+                }
                 if (receiptPrefix is (AgencyOSXProvider.ReceiptPrefix or EphoProvider.ReceiptPrefix or AgenProvider.ReceiptPrefix) && role == ResponseRole.User
                     && blocks.Count > 0 && blocks.All(b => b is { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } }))
                 {

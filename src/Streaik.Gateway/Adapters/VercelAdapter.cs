@@ -293,9 +293,9 @@ internal static partial class VercelAdapter
             if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);
             var updates = (googleBridge ?? chat).StreamChatAsync(native, call.Headers, call.Ct);
             stream = MessageParts(call, ChatCompletionsBridge.Updates(updates, nativeOptions,
-                metadataProvider: call.ProviderId is "auriko" or "beastlabai" ? call.ProviderId : null,
+                metadataProvider: call.ProviderId is "auriko" or "beastlabai" or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.ClawLite.ClawLiteProvider.Id ? call.ProviderId : null,
                 translatePresentation: translatePresentation, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
-                includeBraveActivity: call.ProviderId == "brave"));
+                includeBraveActivity: call.ProviderId == "brave", includeAinventedActivity: call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id));
         }
         else if (call.Get<IImageProvider>() is { } images)
         {
@@ -395,6 +395,8 @@ internal static partial class VercelAdapter
     {
         if (request.ProviderMetadata?.TryGetValue(call.ProviderId, out var options) != true) return null;
         if (options.ValueKind != JsonValueKind.Object) throw new ContractException("Provider-specific chat options must be an object.");
+        if (typeof(T) == typeof(ChatCompletionOptions) && call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id && !hostedChat)
+            return new() { [call.ProviderId] = options };
         // This lookup can run before the protocol options have been used to serialize a request.
         json.MakeReadOnly(populateMissingResolver: true);
         var contract = json.GetTypeInfo(typeof(T)).Properties.ToDictionary(property => property.Name, StringComparer.OrdinalIgnoreCase);

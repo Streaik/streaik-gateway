@@ -151,6 +151,8 @@ internal static partial class ProtocolAdapters
     {
         if (provider is null || extensions?.Remove(provider, out var native) != true) return null;
         if (native.ValueKind != JsonValueKind.Object) throw new ContractException("Provider-specific chat options must be an object.");
+        // Ainvented accepts native workflow selectors in tools, not just function definitions.
+        if (provider == Streaik.Providers.Ainvented.AinventedProvider.Id) return new() { [provider] = native };
         var reserved = JsonSerializerOptions.Web.GetTypeInfo(typeof(ChatCompletionOptions)).Properties
             .Select(property => property.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (provider == ZaiProvider.Id) reserved.Remove("reasoning_effort");

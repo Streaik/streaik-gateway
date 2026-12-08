@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Providers;
+using Streaik.Providers.Ainvented;
 using Streaik.Providers.DeepInfra;
 using Streaik.Providers.EvoLinkAI;
 using Streaik.Providers.OVHcloud;
@@ -85,6 +86,8 @@ internal sealed class GatewayCall
             or "chainhub" or "aki" or "ai302" or "cheaperinference" or "antbase" or "hostyourai" or "callmissed" or LongCatProvider.Id or EvoLinkAIProvider.Id;
     public T? Get<T>() where T : class
     {
+        if (ProviderId == AinventedProvider.Id && (AinventedProvider.IsOperation(NativeModel)
+            ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == Streaik.Providers.AI21.AI21Provider.Id && (Streaik.Providers.AI21.AI21Provider.IsMaestro(NativeModel)
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == CondenseChatProvider.Id && (CondenseChatProvider.IsAnthropicModel(NativeModel)

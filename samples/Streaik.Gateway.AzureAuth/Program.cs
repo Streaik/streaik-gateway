@@ -3,6 +3,9 @@ using System.Text.Json;
 using Streaik.Gateway;
 using Streaik.Gateway.AzureAuth;
 using Streaik.Providers;
+using Streaik.Providers.Ainvented;
+using Streaik.Providers.BaguetteBot;
+using Streaik.Providers.ClawLite;
 using Streaik.Providers.AIRouter;
 using Streaik.Providers.DocsRouter;
 using Streaik.Providers.ModelScope;
@@ -162,6 +165,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
     .AddAgentAIGateway().AddClankie().AddCallMissed()
     .AddAgencyOSX()
+    .AddClawLite().AddAinvented().AddBaguetteBot()
     .AddAllternit().AddAmnt().AddApertis()
     .AddConway().AddCoze().AddEliza()
     .AddAgDev().AddBlockRun()

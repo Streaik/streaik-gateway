@@ -302,6 +302,27 @@ internal static partial class VercelAdapter
         }
         await foreach (var part in source.WithCancellation(call.Ct))
         {
+            if (call.ProviderId == "ainvented" && part.Type == "ping"
+                && part.AdditionalProperties?.GetValueOrDefault("ainvented") is { ValueKind: JsonValueKind.Object } ainvented)
+            {
+                if (ainvented.TryGetProperty("context_truncation", out var truncation))
+                    yield return new DataUIPart { Type = "data-ainvented-context-truncation", Data = truncation };
+                if (ainvented.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array
+                    && choices.GetArrayLength() > 0 && choices[0].ValueKind == JsonValueKind.Object
+                    && choices[0].TryGetProperty("delta", out var nativeDelta) && nativeDelta.ValueKind == JsonValueKind.Object)
+                {
+                    if (nativeDelta.TryGetProperty("images", out var images) && images.ValueKind == JsonValueKind.Array)
+                        foreach (var image in images.EnumerateArray())
+                            if (image.ValueKind == JsonValueKind.String && image.GetString() is { } url
+                                && (ChatAttachments.IsLink(url) || ChatAttachments.InlineData(url, "image/png") is not null))
+                                yield return new FileUIPart { MediaType = "image/png", Url = url };
+                    if (nativeDelta.TryGetProperty("image_meta", out var imageMeta))
+                        yield return new DataUIPart { Type = "data-ainvented-image-meta", Data = imageMeta };
+                    if (nativeDelta.TryGetProperty("task_results", out var results))
+                        yield return new DataUIPart { Type = "data-ainvented-task-results", Data = results };
+                }
+                continue;
+            }
             if (braveActivity is not null && part.Type == "ping"
                 && part.AdditionalProperties?.GetValueOrDefault(BraveProvider.EventsKey) is { ValueKind: JsonValueKind.Array } braveEvents)
             {

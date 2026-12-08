@@ -11,6 +11,7 @@ internal static class ChatAttachments
         || call.ProviderId == CloudFerroProvider.Id && CloudFerroProvider.IsOcrModel(call.NativeModel)
         || call.ProviderId == ZaiProvider.Id && ZaiProvider.IsMultimodalGlm(call.NativeModel)
         || call.ProviderId == Streaik.Providers.RekaAI.RekaAIProvider.Id
+        || call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id
         || IsCohereParse(call);
 
     public static bool IsCohereParse(GatewayCall call) => call.ProviderId == CohereProvider.Id && CohereProvider.IsParseModel(call.NativeModel);

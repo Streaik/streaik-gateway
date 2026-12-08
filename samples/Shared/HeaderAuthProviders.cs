@@ -1,5 +1,8 @@
 using Streaik.Gateway;
 using Streaik.Providers;
+using Streaik.Providers.Ainvented;
+using Streaik.Providers.BaguetteBot;
+using Streaik.Providers.ClawLite;
 using Streaik.Providers.AIRouter;
 using Streaik.Providers.DocsRouter;
 using Streaik.Providers.ModelScope;
@@ -148,6 +151,7 @@ internal static class HeaderAuthProviders
             .AddFriendli().AddFeatherless().AddGetimg()
             .AddCommandCode().AddCortex().AddDecisionModels()
             .AddAgencyOSX()
+            .AddClawLite().AddAinvented().AddBaguetteBot()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();

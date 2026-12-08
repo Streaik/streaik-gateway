@@ -175,7 +175,7 @@ internal static partial class VercelAdapter
                                 : file.MediaType == "application/pdf" ? new InputFilePart { FileUrl = file.Url }
                                 : new InputTextPart(ChatAttachments.LinkText(file.Url));
                         else if (ChatAttachments.InlineData(file.Url, file.MediaType) is not null)
-                            attachment = ChatAttachments.IsImage(file.MediaType) ? new InputImagePart { ImageUrl = file.Url }
+                            attachment = ChatAttachments.IsImage(file.MediaType) && call.ProviderId != Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id ? new InputImagePart { ImageUrl = file.Url }
                                 : new InputFilePart { FileData = file.Url, Filename = file.Filename ?? "attachment" };
                         else throw ChatAttachments.Unsupported();
                         userParts.Add(attachment);
@@ -265,6 +265,7 @@ internal static partial class VercelAdapter
         if (nativeAttachments is not null) OpenAIProvider.KeepNativeAttachments(upstream, nativeAttachments);
         // These parameters belong to the agent rather than to the Responses wire schema.
         if (call.ProviderId is AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
+            or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if (nativeOptions)
@@ -402,12 +403,17 @@ internal static partial class VercelAdapter
                 foreach (var part in shellOutput.Observe(ev)) yield return part;
             switch (ev)
             {
-                case ResponseInProgress progress when call.ProviderId is AgDevProvider.Id or Connect0Provider.Id or EphoProvider.Id
+                case ResponseInProgress progress when call.ProviderId is AgDevProvider.Id or Connect0Provider.Id or EphoProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
                     && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
                     && metadata.TryGetProperty(call.ProviderId, out var agent) && agent.TryGetProperty("events", out var events)
                     && events.ValueKind == JsonValueKind.Array:
                     foreach (var item in events.EnumerateArray())
-                        yield return new DataUIPart { Type = call.ProviderId == Connect0Provider.Id ? "data-connect0-run-event" : "data-agdev-event", Data = item };
+                        yield return new DataUIPart { Type = call.ProviderId switch
+                            {
+                                Connect0Provider.Id => "data-connect0-run-event",
+                                Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id => "data-baguettebot-event",
+                                _ => "data-agdev-event"
+                            }, Data = item };
                     break;
                 case ResponseOutputTextDelta delta when !multiAgent || !IsSubagent(delta.Agent) && !subagents.Contains(delta.ItemId):
                     var key = (delta.ItemId, delta.ContentIndex);
@@ -568,7 +574,7 @@ internal static partial class VercelAdapter
             if (call.ProviderId == CortecsProvider.Id && CortecsProvider.IsOcrModel(call.NativeModel))
                 foreach (var image in CortecsProvider.OcrImages(result))
                     yield return new FileUIPart { MediaType = image.MediaType, Url = image.Url, Filename = image.Filename };
-            if (call.ProviderId is (EphoProvider.Id or AgenProvider.Id)
+            if (call.ProviderId is (EphoProvider.Id or AgenProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id)
                 && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } agentMetadata
                 && agentMetadata.TryGetProperty(call.ProviderId, out var agentData))
             {
