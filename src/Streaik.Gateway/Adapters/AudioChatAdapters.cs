@@ -36,7 +36,7 @@ public static partial class StreaikGateway
                 throw new ContractException("Speech turns require text input only.", 422);
             var format = request.Audio?.Format;
             var nativeSpeechOptions = call.ProviderId is "casedev" or "cometapi" or "azerion" or "nagaai" or LOVOProvider.Id or TTSReaderProvider.Id
-                or EverypixelLabsProvider.Id or KugelAudioProvider.Id or UVoiceAIProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id;
+                or EverypixelLabsProvider.Id or KugelAudioProvider.Id or UVoiceAIProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id;
             var speechRequest = new AudioSpeechRequest { Model = call.NativeModel,
                 Input = user.Content.Text ?? string.Concat((parts ?? []).OfType<ChatMessageTextPart>().Select(part => part.Text)),
                 Voice = nativeSpeechOptions || call.ProviderId is "deepdub" or "speechmatics" or "bineric" or "rime" or "fishaudio" or "neuphonic" or "murfai" or "deapi" or "soniox" or "runway" or "speechactors" or "yourvoic" or "gradium" or "aicredits" or "vidu" or "voiceai" or "smallestai" ? request.Audio?.Voice switch
@@ -51,7 +51,7 @@ public static partial class StreaikGateway
                     : request.Audio?.AdditionalProperties };
             if (request.Stream == true && call.Get<IStreamingSpeechEventsProvider>() is { } events
                 && (call.ProviderId == "murfai" ? call.NativeModel.Split('/')[0] is "falcon-2.1" or "falcon-2"
-                    : call.ProviderId is "deepdub" or "astica" or "speechmatics" or "rime" or "fishaudio" or "humeai" or "gradium" || format is (null or "pcm16" or "pcm" or "raw")))
+                    : call.ProviderId is "deepdub" or "astica" or "speechmatics" or "rime" or "fishaudio" or "humeai" or "gradium" or SarvamProvider.Id || format is (null or "pcm16" or "pcm" or "raw")))
                 await call.WriteChatStreamAsync(SpeechStream(events, speechRequest));
             else
             {
@@ -74,7 +74,7 @@ public static partial class StreaikGateway
             var inputType = audio.Format switch { "wav" => "audio/wav", "mp3" => "audio/mpeg", _ => throw new ContractException("Use wav or mp3 input audio.", 422) };
             var (bytes, mediaType) = ReadAudio(audio.Data, inputType);
             using var input = new MemoryStream(bytes, writable: false);
-            var options = call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "deapi" or "soniox" or "yourvoic" or "gradium" or "aicredits" or "aibadgr" or "smallestai" or "casedev" or "nagaai" or "sambanova" or EverypixelLabsProvider.Id or EvrocProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id
+            var options = call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "deapi" or "soniox" or "yourvoic" or "gradium" or "aicredits" or "aibadgr" or "smallestai" or "casedev" or "nagaai" or "sambanova" or EverypixelLabsProvider.Id or EvrocProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id
                 ? MergeAudioOptions(call, request, audio.AdditionalProperties) : audio.AdditionalProperties;
             var result = await call.Require<ITranscriptionProvider>().TranscribeAsync(call.NativeModel, input, mediaType, $"audio.{audio.Format}",
                 null, options, call.Headers, call.Ct);
@@ -187,11 +187,7 @@ public static partial class StreaikGateway
                 await call.WriteVercelStreamAsync(EdgeSpeakTranscriptParts(file));
                 return true;
             }
-            var options = SelectedOptions(call, request.ProviderMetadata, "model", "file");
-            var (bytes, mediaType) = ReadAudio(file.Url, file.MediaType);
-            using var input = new MemoryStream(bytes, writable: false);
-            var result = await call.Require<ITranscriptionProvider>().TranscribeAsync(call.NativeModel, input, mediaType, "audio",
-                null, options, call.Headers, call.Ct);
+            var result = await TranscribeInlineAsync(call, file.Url, file.MediaType, file.Filename, request.ProviderMetadata);
             await call.WriteVercelStreamAsync(TranscriptParts(result));
         }
         return true;
@@ -271,11 +267,11 @@ public static partial class StreaikGateway
     }
 
     private static bool UseSpeechFileAdapter(GatewayCall call) => call.CatalogModelType == "speech" || call.ProviderId is "typecast" or "async" or "audixa" or "deepdub" or "astica" or "unrealspeech" or "speechmatics" or "bineric" or "rime" or "stabilityai" or "fishaudio" or "wellsaid" or "neuphonic" or "murfai" or "resembleai" or "soniox" or "runway" or "mistral" or "yourvoic" or "humeai" or "gradium" or "aicredits" or "vidu" or "voiceai" or "aibadgr" or "apipie" or "smallestai" or "verbatik" or "narakeet" or "nagaai" or "arklabs" or LOVOProvider.Id or TTSReaderProvider.Id
-        or ElizaProvider.Id or EverypixelLabsProvider.Id or KugelAudioProvider.Id or UVoiceAIProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id
+        or ElizaProvider.Id or EverypixelLabsProvider.Id or KugelAudioProvider.Id or UVoiceAIProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id
         && call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true;
 
     private static bool UseTranscriptionFileAdapter(GatewayCall call) => call.CatalogModelType == "transcription" || call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "addisai" or "resembleai" or "soniox" or "mistral" or "yourvoic" or "gradium" or "aicredits" or "regoloai" or "aibadgr" or "apipie" or "smallestai" or "cortecs" or "nagaai" or "sambanova" or "arklabs" or "electronhub"
-        or ElizaProvider.Id or EverypixelLabsProvider.Id or ZaiProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id
+        or ElizaProvider.Id or EverypixelLabsProvider.Id or ZaiProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id
         && call.Get<IChatAudioRoutingProvider>()?.IsTranscriptionModel(call.NativeModel) == true;
 
     private static async Task TranscriptionViaResponsesAsync(GatewayCall call, ResponseRequest request)
@@ -283,9 +279,11 @@ public static partial class StreaikGateway
         if (request.Tools?.Count > 0 || request.Reasoning is not null || request.Text is not null)
             throw new ContractException("Transcription Responses do not support tools, reasoning, or structured output.", 422);
         var parts = request.Input?.Items?.OfType<ResponseInputMessage>().LastOrDefault(x => x.Role == ResponseRole.User)?.Content?.Parts;
-        if (parts?.OfType<InputFilePart>().ToArray() is not [{ FileData: { } data } file]
+        if (parts?.OfType<InputFilePart>().ToArray() is not [var file]
             || parts.Any(part => part is not (InputTextPart or InputFilePart)))
             throw new ContractException("Transcription Responses require one inline audio file.", 422);
+        var data = file.FileData ?? (call.ProviderId == NLPCloudProvider.Id ? file.FileUrl : null)
+            ?? throw new ContractException("Transcription Responses require an audio file.", 422);
         var transcript = await TranscribeInlineAsync(call, data, null, file.Filename, request.AdditionalProperties);
         await ProtocolAdapters.WriteTranscriptAsync(call, transcript, request.Stream == true, responses: true);
     }
@@ -295,9 +293,11 @@ public static partial class StreaikGateway
         if (request.Tools?.Count > 0 || request.Thinking is not null || request.OutputConfig is not null)
             throw new ContractException("Transcription Messages do not support tools, thinking, or structured output.", 422);
         var parts = request.Messages?.LastOrDefault(x => x.Role == "user")?.Content.Blocks;
-        if (parts?.Where(part => part.Type == "document").ToArray() is not [{ Source: { Data: { } data } source } file]
+        if (parts?.Where(part => part.Type == "document").ToArray() is not [{ Source: { } source } file]
             || parts.Any(part => part.Type is not ("text" or "document")))
             throw new ContractException("Transcription Messages require one inline audio document.", 422);
+        var data = source.Data ?? (call.ProviderId == NLPCloudProvider.Id ? source.Url : null)
+            ?? throw new ContractException("Transcription Messages require an audio document.", 422);
         var transcript = await TranscribeInlineAsync(call, data, source.MediaType, file.Title, request.AdditionalProperties);
         await ProtocolAdapters.WriteTranscriptAsync(call, transcript, request.Stream == true, responses: false);
     }
@@ -306,7 +306,9 @@ public static partial class StreaikGateway
         string? filename, Dictionary<string, JsonElement>? extensions)
     {
         var options = SelectedOptions(call, extensions, "model", "file", "stream");
-        var (bytes, mime) = ReadAudio(data, mediaType);
+        if (call.ProviderId == NLPCloudProvider.Id && call.Get<ITranscriptionProvider>() is NLPCloudProvider nlp && ChatAttachments.IsLink(data))
+            return await nlp.TranscribeUrlAsync(call.NativeModel, data, null, options, call.Headers, call.Ct);
+        var (bytes, mime) = ReadAudio(data, mediaType, allowVideo: call.ProviderId == NLPCloudProvider.Id);
         using var audio = new MemoryStream(bytes, writable: false);
         return await call.Require<ITranscriptionProvider>().TranscribeAsync(call.NativeModel, audio, mime, filename ?? "audio",
             null, options, call.Headers, call.Ct);

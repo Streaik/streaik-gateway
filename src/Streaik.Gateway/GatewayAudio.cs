@@ -106,8 +106,16 @@ public static partial class StreaikGateway
                 warnings.Add(new { type = "unsupported", feature = "outputFormat", details = "OVHcloud returns WAV audio." });
             if (request.Speed is not null) warnings.Add(new { type = "unsupported", feature = "speed" });
         }
-        if (call.ProviderId is WavenAIProvider.Id or OVHcloudProvider.Id && !string.IsNullOrWhiteSpace(request.Instructions))
+        if (call.ProviderId is WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id && !string.IsNullOrWhiteSpace(request.Instructions))
             warnings.Add(new { type = "unsupported", feature = "instructions" });
+        if (call.ProviderId == NLPCloudProvider.Id)
+        {
+            format = AudioFormatName(type);
+            if (!string.IsNullOrWhiteSpace(request.Language)) warnings.Add(new { type = "unsupported", feature = "language" });
+            if (request.Speed is not null) warnings.Add(new { type = "unsupported", feature = "speed" });
+            if (request.OutputFormat is { Length: > 0 } requestedFormat && !string.Equals(requestedFormat, format, StringComparison.OrdinalIgnoreCase))
+                warnings.Add(new { type = "unsupported", feature = "outputFormat" });
+        }
         if (call.ProviderId == WavenAIProvider.Id)
         {
             format = type is "audio/ogg" ? "ogg" : type is "audio/x-wav" or "audio/wave" ? "wav" : AudioFormatName(type);
@@ -339,12 +347,19 @@ public static partial class StreaikGateway
         var useSourceUrl = call.ProviderId == "deapi" && (options?.ContainsKey("source_url") == true
             || Uri.TryCreate(value, UriKind.Absolute, out var url) && url.Scheme is "https" or "http");
         if (useSourceUrl) (options ??= new()).TryAdd("source_url", input);
-        var (bytes, mediaType) = useSourceUrl ? (System.Array.Empty<byte>(), "audio/wav")
-            : ReadAudio(value, request.MediaType, allowVideo: call.ProviderId == "deapi");
-        using var audio = new MemoryStream(bytes, writable: false);
         var language = options?.TryGetValue("language", out var lang) == true && lang.ValueKind == JsonValueKind.String ? lang.GetString() : null;
-        var result = await call.Require<ITranscriptionProvider>().TranscribeAsync(call.NativeModel, audio, mediaType,
-            $"audio.{(mediaType == "audio/mpeg" ? "mp3" : mediaType.Split('/').Last())}", language, options, call.Headers, call.Ct);
+        var provider = call.Require<ITranscriptionProvider>();
+        TranscriptionResponse result;
+        if (provider is NLPCloudProvider nlp && value is not null && ChatAttachments.IsLink(value))
+            result = await nlp.TranscribeUrlAsync(call.NativeModel, value, language, options, call.Headers, call.Ct);
+        else
+        {
+            var (bytes, mediaType) = useSourceUrl ? (System.Array.Empty<byte>(), "audio/wav")
+                : ReadAudio(value, request.MediaType, allowVideo: call.ProviderId is "deapi" or NLPCloudProvider.Id);
+            using var audio = new MemoryStream(bytes, writable: false);
+            result = await provider.TranscribeAsync(call.NativeModel, audio, mediaType,
+                $"audio.{(mediaType == "audio/mpeg" ? "mp3" : mediaType.Split('/').Last())}", language, options, call.Headers, call.Ct);
+        }
         result.Response ??= new();
         result.Response.ModelId = call.Model;
         result.Response.Timestamp = DateTime.UtcNow;

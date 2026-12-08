@@ -150,6 +150,7 @@ internal static class HeaderAuthProviders
             .AddGWDG().AddInfercom().AddSunbirdAI()
             .AddFriendli().AddFeatherless().AddGetimg()
             .AddCommandCode().AddCortex().AddDecisionModels()
+            .AddWriter().AddSarvam().AddNLPCloud()
             .AddAgencyOSX()
             .AddClawLite().AddAinvented().AddBaguetteBot()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();

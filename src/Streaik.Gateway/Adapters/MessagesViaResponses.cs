@@ -15,7 +15,7 @@ internal static partial class ProtocolAdapters
         var nativeOptions = PortedAgent(providerId) ? TakeAgentOptions(request.AdditionalProperties, providerId!)
             : providerId is not null ? TakeScopedOptions(request.AdditionalProperties, providerId) : null;
         var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId),
-            agentFiles: providerId == Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id);
+            agentFiles: providerId == Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel));
         native.AdditionalProperties = nativeOptions;
         if (request.Stream == true)
             await call.WriteMessagesStreamAsync(MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), providerId, showAgentTools: true));
@@ -32,7 +32,7 @@ internal static partial class ProtocolAdapters
         => properties?.Remove(provider, out var options) == true ? new() { [provider] = options } : null;
 
     private static bool PortedAgent(string? provider) => provider is AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id
-        or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id;
+        or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {

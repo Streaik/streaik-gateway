@@ -170,12 +170,13 @@ internal static partial class VercelAdapter
                             (nativeAttachments ??= new(ReferenceEqualityComparer.Instance)).Add(attachment);
                         }
                         else if (ChatAttachments.IsLink(file.Url))
-                            attachment = call.ProviderId == EphoProvider.Id ? new InputFilePart { FileUrl = file.Url, Filename = file.Filename }
+                            attachment = call.ProviderId == EphoProvider.Id || call.ProviderId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
+                                ? new InputFilePart { FileUrl = file.Url, Filename = file.Filename }
                                 : ChatAttachments.IsImage(file.MediaType) ? new InputImagePart { ImageUrl = file.Url }
                                 : file.MediaType == "application/pdf" ? new InputFilePart { FileUrl = file.Url }
                                 : new InputTextPart(ChatAttachments.LinkText(file.Url));
                         else if (ChatAttachments.InlineData(file.Url, file.MediaType) is not null)
-                            attachment = ChatAttachments.IsImage(file.MediaType) && call.ProviderId != Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id ? new InputImagePart { ImageUrl = file.Url }
+                            attachment = ChatAttachments.IsImage(file.MediaType) && call.ProviderId is not (Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id) ? new InputImagePart { ImageUrl = file.Url }
                                 : new InputFilePart { FileData = file.Url, Filename = file.Filename ?? "attachment" };
                         else throw ChatAttachments.Unsupported();
                         userParts.Add(attachment);
@@ -265,7 +266,7 @@ internal static partial class VercelAdapter
         if (nativeAttachments is not null) OpenAIProvider.KeepNativeAttachments(upstream, nativeAttachments);
         // These parameters belong to the agent rather than to the Responses wire schema.
         if (call.ProviderId is AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
-            or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
+            or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if (nativeOptions)
@@ -403,7 +404,7 @@ internal static partial class VercelAdapter
                 foreach (var part in shellOutput.Observe(ev)) yield return part;
             switch (ev)
             {
-                case ResponseInProgress progress when call.ProviderId is AgDevProvider.Id or Connect0Provider.Id or EphoProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
+                case ResponseInProgress progress when call.ProviderId is AgDevProvider.Id or Connect0Provider.Id or EphoProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id
                     && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
                     && metadata.TryGetProperty(call.ProviderId, out var agent) && agent.TryGetProperty("events", out var events)
                     && events.ValueKind == JsonValueKind.Array:
@@ -412,6 +413,7 @@ internal static partial class VercelAdapter
                             {
                                 Connect0Provider.Id => "data-connect0-run-event",
                                 Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id => "data-baguettebot-event",
+                                WriterProvider.Id => "data-writer-job",
                                 _ => "data-agdev-event"
                             }, Data = item };
                     break;

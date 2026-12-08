@@ -64,7 +64,8 @@ internal static partial class ProtocolAdapters
         var nativeOptions = PortedAgent(metadataProvider) ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
             : metadataProvider is not null ? TakeScopedOptions(request.AdditionalProperties, metadataProvider) : null;
         var maestro = metadataProvider == Streaik.Providers.AI21.AI21Provider.Id;
-        var agentFiles = metadataProvider == Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id;
+        var agentFiles = metadataProvider == Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
+            || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var native = ToResponses(ToMessages(request, maestro, agentFiles), agent: HostedAgentResponse(metadataProvider),
             receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles);
         native.AdditionalProperties = nativeOptions;
@@ -109,10 +110,14 @@ internal static partial class ProtocolAdapters
                             history.Text("user", textPart.Text);
                             break;
                         case ChatMessageFilePart { PromptCacheBreakpoint: null, AdditionalProperties: null,
+                            File: { FileData: null, FileId: { Length: > 0 } id, AdditionalProperties: null } } when request.Model.StartsWith("agent/", StringComparison.OrdinalIgnoreCase):
+                            history.Add("user", new() { Type = "document", Source = new() { Type = "file", FileId = id } });
+                            break;
+                        case ChatMessageFilePart { PromptCacheBreakpoint: null, AdditionalProperties: null,
                             File: { FileId: null, FileData: { Length: > 0 } data, Filename: { Length: > 0 } filename, AdditionalProperties: null } }:
                             history.Add("user", new() { Type = "document", Title = filename, Source = new() { Type = "base64", Data = data } });
                             break;
-                        default: throw new ContractException("BaguetteBot accepts text and named inline files.", 422);
+                        default: throw new ContractException("This application accepts text and supported file attachments.", 422);
                     }
                 continue;
             }
