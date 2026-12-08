@@ -466,6 +466,42 @@ public sealed class VercelReplayTests
             """{"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","tool_use_id":"srv_1","content":[]}}""",
             """{"type":"content_block_stop","index":1}""", FixtureHost.MessageDelta, FixtureHost.MessageStop);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Apply_patch_returns_a_native_output_for_the_approved_or_declined_call(bool approved)
+    {
+        const string item = """{"type":"apply_patch_call","id":"apc_notes","call_id":"call_notes","status":"completed","operation":{"type":"create_file","path":"notes.md","diff":"+Hello"}}""";
+        var key = ("X-OpenAI-Key", "fixture-key");
+        var request = GatewayTests.Request(Route, "openai/gpt-5.1", true);
+        request["providerMetadata"] = JsonNode.Parse("""{"openai":{"tools":[{"type":"apply_patch"}]}}""");
+        await using var host = await FixtureHost.StartAsync(upstream => upstream.Body!["input"]!.AsArray().Count == 1
+            ? EndResponse(item) : FixtureHost.Reply(upstream));
+        using var response = await host.PostAsync(Route, request.ToJsonString(), key);
+        var wire = await GatewayTests.Success(response);
+        var frames = wire.Split('\n').Where(line => line.StartsWith("data: {", StringComparison.Ordinal)).Select(line => JsonNode.Parse(line[6..])!).ToArray();
+        var call = Assert.Single(frames, frame => (string?)frame["type"] == "tool-input-available");
+        Assert.Equal("apply_patch", (string?)call["toolName"]);
+        Assert.Equal("call_notes", (string?)call["toolCallId"]);
+        Assert.Equal("apc_notes", (string?)call["providerMetadata"]?["openai"]?["itemId"]);
+        var approval = Assert.Single(frames, frame => (string?)frame["type"] == "tool-approval-request");
+        request["messages"]!.AsArray().Add(new JsonObject { ["id"] = "reply", ["role"] = "assistant", ["parts"] = new JsonArray(new JsonObject {
+            ["type"] = "dynamic-tool", ["toolName"] = "apply_patch", ["toolCallId"] = "call_notes", ["providerExecuted"] = false,
+            ["state"] = approved ? "output-available" : "approval-responded", ["input"] = call["input"]!.DeepClone(),
+            ["callProviderMetadata"] = call["providerMetadata"]!.DeepClone(),
+            ["approval"] = new JsonObject { ["id"] = approval["approvalId"]!.DeepClone(), ["approved"] = approved,
+                ["signature"] = approval["signature"]?.DeepClone() },
+            ["output"] = JsonNode.Parse("""{"status":"completed","output":"Created notes.md."}""") }) });
+        using var continuation = await host.PostAsync(Route, request.ToJsonString(), key);
+        await GatewayTests.Success(continuation);
+        var input = host.Requests.Last().Body!["input"]!.AsArray();
+        Assert.Equal(new[] { "message", "apply_patch_call", "apply_patch_call_output" }, input.Select(node => (string?)node?["type"]));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(item), input[1]));
+        Assert.Equal("call_notes", (string?)input[2]?["call_id"]);
+        Assert.Equal(approved ? "completed" : "failed", (string?)input[2]?["status"]);
+        Assert.Equal(approved ? "Created notes.md." : "The user declined to run this tool.", (string?)input[2]?["output"]);
+    }
+
     private static HttpResponseMessage EndResponse(string item) => FixtureHost.Sse(
         $$$"""{"type":"response.completed","response":{"id":"resp_tools","model":"native","status":"completed","created_at":1700000000,"output":[{{{item}}}]}}""");
 }
