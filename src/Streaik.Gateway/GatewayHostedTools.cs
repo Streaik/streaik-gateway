@@ -195,6 +195,8 @@ internal static partial class GatewayHostedTools
         var access = services.GetService<HostedToolAccess>() ?? new HostedToolAccess();
         if (access.ResolveSkill is null)
             access = access with { ResolveSkill = (reference, ct) => StreaikGateway.DownloadHostedSkillAsync(call.Context, reference, ct) };
+        if (access.ListSkills is null)
+            access = access with { ListSkills = ct => StreaikGateway.DiscoverHostedSkillsAsync(call.Context, ct) };
         if (call.ProviderId == OpenAIProvider.Id) await GatewayContainerArtifacts.PrepareAsync(call, request);
         var initial = InputItems(request.Input);
         bool Flat(ResponseFunctionCallItem function) => function.Namespace is null

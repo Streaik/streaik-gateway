@@ -35,6 +35,7 @@ Add hosted tools to `tools`:
 - `mcp` — connect a remote MCP server.
 - `skills` — attach reusable instructions and files.
 - `tool_search` / `resource_search` — find tools or MCP resources on demand.
+- `skill_discovery` — find and activate skills in the caller's Skills v1 catalog without changing configured skills or plugins.
 - `select_model` — use a Decisions model to pick from two or more distinct `provider/model` IDs.
 
 **Responses: look up a country with MCP.**
@@ -74,6 +75,19 @@ curl "https://ai.streaik.net/v1/responses" \
   "skills": [{ "type": "skill_reference", "skill_id": "openai/skill_your_id" }]
 }
 ```
+
+**API Chat: enable Skill Discovery independently of configured skills.**
+
+```json
+{
+  "name": "skill_discovery",
+  "inputSchema": { "type": "object", "skill_discovery": {} }
+}
+```
+
+Pass an optional provider-qualified `model` inside `skill_discovery` to choose a ranker. The gateway prefers Decisions when available for the model. An empty query browses without inference. `discover_skills` returns metadata only; `activate_discovered_skill` checks the catalog ID and loads the archive on demand, and `read_discovered_skill_resource` reads files from that activation. Activation is request-local; after a client continuation, activate again if needed. No skill is installed or enabled by discovery or activation. The usual approvals still apply to API Chat client tools.
+
+For a coordinated rollout, update Tools and the gateway first, then the agent backend, then Web and Windows. In both clients, choose **Tools → Skill Discovery**, which defaults to device execution when enabled.
 
 **Responses: let a Decisions model pick the answering model.**
 

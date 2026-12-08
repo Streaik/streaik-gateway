@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Configuration;
@@ -16,6 +17,66 @@ public sealed class SkillGatewayTests
     internal const string Skill = """{"id":"skill_1","name":"daily-notes","description":"Summarize meeting notes.","created_at":1,"default_version":"1","latest_version":"2","object":"skill"}""";
     private const string Second = """{"id":"skill_2","name":"daily-brief","description":"Write a daily brief.","created_at":2,"default_version":"1","latest_version":"1","object":"skill"}""";
     private const string Version = """{"id":"sv_2","skill_id":"skill_1","version":"2","created_at":2,"name":"daily-notes","description":"Summarize notes.","object":"skill.version"}""";
+
+    [Fact]
+    public async Task Hosted_skill_discovery_lists_metadata_then_activates_only_an_authorized_catalog_ID()
+    {
+        const string chat = "/v1/chat/completions";
+        int rounds = 0, listings = 0, downloads = 0;
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            if (request.Path == "/v1/skills")
+            {
+                listings++;
+                Assert.Equal("Bearer skill-key", request.Headers["Authorization"]);
+                return FixtureHost.Json($$"""{"data":[{{Skill}}],"has_more":false}""");
+            }
+            if (request.Path == "/v1/skills/skill_1/versions/1/content")
+            {
+                downloads++;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Zip("daily-notes/notes.txt")) };
+            }
+            Assert.Equal(chat, request.Path);
+            var tools = request.Body!["tools"]!.AsArray().Select(tool => (string?)tool!["function"]!["name"]).ToArray();
+            Assert.Contains("discover_skills", tools);
+            Assert.Contains("activate_discovered_skill", tools);
+            Assert.Contains("read_discovered_skill_resource", tools);
+            Assert.Contains("device_tool", tools);
+            var history = request.Body["messages"]!.ToJsonString();
+            return ++rounds switch
+            {
+                1 => Emit("discover_skills", new { }),
+                2 => CheckAndEmit("openai/skill_1", 0, "activate_discovered_skill", new { skill_id = "openai/not-in-catalog" }),
+                3 => CheckAndEmit("accessible catalog skill", 0, "activate_discovered_skill", new { skill_id = "openai/skill_1" }),
+                4 => CheckAndEmit("# Notes", 1, "read_discovered_skill_resource", new { skill_id = "openai/skill_1", path = "notes.txt" }),
+                5 => CheckAndEmit("skillResource", 1, null, null),
+                _ => throw new InvalidOperationException("Unexpected chat turn.")
+            };
+
+            HttpResponseMessage CheckAndEmit(string result, int expectedDownloads, string? tool, object? arguments)
+            {
+                Assert.Contains(result, history);
+                Assert.Equal(expectedDownloads, downloads);
+                return tool is null ? FixtureHost.Reply(request) : Emit(tool, arguments!);
+            }
+
+            HttpResponseMessage Emit(string name, object arguments) => FixtureHost.Json(JsonSerializer.Serialize(new
+            {
+                id = $"chat-{rounds}", model = "test", choices = new[] { new { index = 0, finish_reason = "tool_calls", message = new
+                { role = "assistant", tool_calls = new[] { new { id = $"call-{rounds}", type = "function", function = new { name, arguments = JsonSerializer.Serialize(arguments) } } } } } }
+            }));
+        }, services => services.AddStreaikHostedTools());
+        using var response = await host.PostAsync(chat, """
+            {"model":"openai/test","messages":[{"role":"user","content":"Find a note-taking skill."}],"tools":[
+             {"type":"function","function":{"name":"skill_discovery","parameters":{"type":"object","skill_discovery":{}}}},
+             {"type":"function","function":{"name":"device_tool","parameters":{"type":"object"}}}]}
+            """, ("X-OpenAI-Key", "skill-key"));
+        var responseText = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode} after {rounds} chat rounds, {listings} listings and {downloads} downloads. {responseText}\n" +
+            string.Join('\n', host.Requests.Select(request => $"{request.Path}: {request.Body}")));
+        Assert.Contains("hello", responseText);
+        Assert.Equal((5, 1, 1), (rounds, listings, downloads));
+    }
 
     [Fact]
     public async Task Lists_qualified_skills_and_versions_and_downloads_current_or_pinned_content()

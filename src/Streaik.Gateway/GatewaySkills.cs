@@ -159,23 +159,47 @@ public static partial class StreaikGateway
             return;
         }
         var query = SkillQuery(context, native: false);
+        var (data, _) = await ReadQualifiedSkillsAsync(context, null, ct);
+        var sorted = SortSkills(data.DistinctBy(x => x.Id), x => x.CreatedAt, x => x.Id, query.Order == "asc");
+        await WriteSkillsAsync(context, SkillPage(sorted, x => x.Id, query.After, query.Limit));
+    }
+
+    internal static async Task<SkillDiscoveryCatalog> DiscoverHostedSkillsAsync(HttpContext context, CancellationToken ct)
+    {
+        var (data, incomplete) = await ReadQualifiedSkillsAsync(context, SkillDiscoveryCatalog.Limit, ct);
+        return new(SortSkills(data, skill => skill.CreatedAt, skill => skill.Id, false)
+            .Select(skill => new DiscoverableSkill(skill.Id, skill.Name, skill.Description,
+                ValidSkillSegment(skill.DefaultVersion) ? skill.DefaultVersion : null)).ToArray(), incomplete);
+    }
+
+    private static async Task<(List<ProviderSkill> Skills, bool Incomplete)> ReadQualifiedSkillsAsync(HttpContext context, int? limit, CancellationToken ct)
+    {
         var data = new List<ProviderSkill>();
+        var seen = limit is null ? null : new HashSet<string>(StringComparer.Ordinal);
+        var incomplete = false;
         foreach (var id in SkillProviderIds(context))
         {
             if (!HasSkillAccess(context, id) || context.RequestServices.GetKeyedService<ISkillReadProvider>(id) is not { } reader) continue;
             try
             {
                 await foreach (var skill in reader.ListSkillsAsync(ct).WithCancellation(ct))
-                    if (ValidSkillSegment(skill.Id)) data.Add(skill with { Id = $"{id}/{skill.Id}" });
+                {
+                    if (!ValidSkillSegment(skill.Id)) continue;
+                    var qualified = $"{id}/{skill.Id}";
+                    if (seen is not null && !seen.Add(qualified)) continue;
+                    if (data.Count == limit) return (data, true);
+                    data.Add(skill with { Id = qualified });
+                }
             }
             catch (Exception error) when (!ct.IsCancellationRequested && error is ProviderRequestException or HttpRequestException or JsonException or IOException or OperationCanceledException)
             {
+                incomplete = true;
                 context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Streaik.Skills")
                     .LogWarning("Skill listing failed for {ProviderId}.", id);
             }
         }
-        var sorted = SortSkills(data.DistinctBy(x => x.Id), x => x.CreatedAt, x => x.Id, query.Order == "asc");
-        await WriteSkillsAsync(context, SkillPage(sorted, x => x.Id, query.After, query.Limit));
+        ct.ThrowIfCancellationRequested();
+        return (data, incomplete);
     }
 
     private static async Task ListSkillVersionsAsync(HttpContext context)
