@@ -25,6 +25,9 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
 
     internal static string NewHostedId() => $"{HostedCallPrefix}{Guid.NewGuid():N}";
 
+    internal static string PendingId(McpExecutionApproval approval) =>
+        HostedToolTurn.IsBuiltInApproval(approval.EndpointBinding) ? $"mcpr_streaik_{approval.ApprovalId}" : $"mcpr_{approval.ApprovalId}";
+
     internal static bool IsHostedHistoryId(string? id) => id?.StartsWith(HostedCallPrefix, StringComparison.Ordinal) == true;
 
     internal static GatewayReferences? HistoryProtection(GatewayCall call)
@@ -91,7 +94,7 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
             if (item.Id is not { Length: > 0 and <= 256 } id || item.ServerLabel is not { Length: > 0 and <= 256 } server
                 || item.Name is not { Length: > 0 and <= 256 } name || item.Arguments is { Length: > 65536 } || proofs.ContainsKey(id))
                 throw new ContractException("The provider returned invalid MCP approval data.", 502);
-            var isLocal = local is not null && id == $"mcpr_{local.ApprovalId}";
+            var isLocal = local is not null && id == PendingId(local);
             proofs[id] = new GatewayReferences(call, "mcp-execution").Protect(new Pending(id, server, name, Hash(item.Arguments), binding,
                 isLocal ? function : null, isLocal ? local!.CallId : null, isLocal ? local!.EndpointBinding : null,
                 isLocal ? invocation?.Caller : null, isLocal ? invocation?.Id : null, isLocal ? invocation?.Namespace : null, isLocal ? invocation?.Status : null));

@@ -182,6 +182,21 @@ internal static partial class GatewayHostedTools
     internal sealed record AnthropicHandoff(List<MessageParam> Prefix, List<MessageContentBlock> Results);
     internal sealed record HostedMcpResult(ResponseMcpCallItem Item, string Receipt, JsonElement Output, string? Error);
 
+    private static HostedToolAccess GetAccess(GatewayCall call)
+    {
+        var access = call.Context.RequestServices.GetService<HostedToolAccess>() ?? new HostedToolAccess();
+        if (access.ResolveSkill is null)
+            access = access with { ResolveSkill = (reference, ct) => StreaikGateway.DownloadHostedSkillAsync(call.Context, reference, ct) };
+        if (access.ListSkills is null)
+            access = access with { ListSkills = ct => StreaikGateway.DiscoverHostedSkillsAsync(call.Context, ct) };
+        return access;
+    }
+
+    internal static Task<HostedToolTurn> OpenTurnAsync(GatewayCall call, HostedToolDefinition[] definitions, ToolCaller caller, bool enforceBuiltInApprovals) =>
+        HostedToolFailure.RunAsync(() => HostedToolTurn.CreateAsync(definitions, caller, GetAccess(call), call.Ct,
+            defaultSearchModel: call.Model, resolveSearchModel: (model, ct) => GatewayHostedSearch.ResolveAsync(call, model, ct),
+            enforceBuiltInApprovals: enforceBuiltInApprovals), call.Ct);
+
     internal static async Task<Round> RunAsync(GatewayCall call, ResponseRequest request, HostedToolDefinition[] definitions,
         HostedMcpChatApproval? chatApproval = null, Func<HostedToolActivity, Task>? observe = null, NativeMcpApprovals? nativeApprovals = null,
         IReadOnlyList<NativeMcpApprovals.Decision>? decisions = null, Func<ResponseRequest, Task<Round>>? readRound = null,
@@ -192,11 +207,6 @@ internal static partial class GatewayHostedTools
     {
         var services = call.Context.RequestServices;
         if (services.GetService<HostedToolsEnabled>() is null) throw new ContractException("Streaik hosted tools are not enabled on this gateway.", 422);
-        var access = services.GetService<HostedToolAccess>() ?? new HostedToolAccess();
-        if (access.ResolveSkill is null)
-            access = access with { ResolveSkill = (reference, ct) => StreaikGateway.DownloadHostedSkillAsync(call.Context, reference, ct) };
-        if (access.ListSkills is null)
-            access = access with { ListSkills = ct => StreaikGateway.DiscoverHostedSkillsAsync(call.Context, ct) };
         if (call.ProviderId == OpenAIProvider.Id) await GatewayContainerArtifacts.PrepareAsync(call, request);
         var initial = InputItems(request.Input);
         bool Flat(ResponseFunctionCallItem function) => function.Namespace is null
@@ -219,14 +229,13 @@ internal static partial class GatewayHostedTools
             .OfType<string>().ToHashSet(StringComparer.Ordinal);
         try
         {
-            await using var turn = await HostedToolFailure.RunAsync(() => HostedToolTurn.CreateAsync(definitions, ToolCaller.Direct, access, call.Ct,
-                defaultSearchModel: call.Model, resolveSearchModel: (model, ct) => GatewayHostedSearch.ResolveAsync(call, model, ct)), call.Ct);
+            await using var ownedTurn = chatApproval?.Turn is null ? await OpenTurnAsync(call, definitions, ToolCaller.Direct, !nativeProtocol) : null;
+            var turn = ownedTurn ?? chatApproval!.Turn!;
             var programDefinitions = programmatic || anthropicProgrammatic
                 ? definitions.Where(tool => tool.AllowedCallers?.Contains(ToolCaller.Programmatic) == true
                     && !(anthropicProgrammatic && tool is ToolSearchDefinition)).ToArray() : [];
-            await using var programTurn = programDefinitions.Length == 0 ? null : await HostedToolFailure.RunAsync(() =>
-                HostedToolTurn.CreateAsync(programDefinitions, ToolCaller.Programmatic, access, call.Ct,
-                    defaultSearchModel: call.Model, resolveSearchModel: (model, ct) => GatewayHostedSearch.ResolveAsync(call, model, ct)), call.Ct);
+            await using var programTurn = programDefinitions.Length == 0 ? null :
+                await OpenTurnAsync(call, programDefinitions, ToolCaller.Programmatic, !nativeProtocol);
             void CheckHostedName(string name)
             {
                 if (clientNames.Contains(name)) throw new ContractException($"Client function '{name}' conflicts with a hosted function.");
@@ -241,12 +250,15 @@ internal static partial class GatewayHostedTools
                 var proof = decision.Proof;
                 var item = decision.Item;
                 var arguments = item.Arguments!;
-                var name = HostedToolTurn.McpFunctionName("", proof.Server, proof.Name);
+                var builtIn = HostedToolTurn.IsBuiltInApproval(proof.EndpointBinding);
+                var name = builtIn ? proof.Name : HostedToolTurn.McpFunctionName("", proof.Server, proof.Name);
+                if (builtIn && (name != proof.Function || proof.Server != HostedToolTurn.BuiltInServerLabel))
+                    throw new ContractException("Invalid hosted built-in approval.", 403);
                 CheckHostedName(name);
                 var caller = proof.Caller?.Type == "program" ? ToolCaller.Programmatic : ToolCaller.Direct;
                 var owner = (caller == ToolCaller.Programmatic ? programTurn : turn)
                     ?? throw new ContractException("This programmatic hosted tool is no longer enabled.", 403);
-                var denied = "The user declined to run the MCP tool.";
+                var denied = builtIn ? "The user declined to run the hosted tool." : "The user declined to run the MCP tool.";
                 JsonElement? output = null;
                 if (decision.Approve)
                 {
@@ -519,7 +531,7 @@ internal static partial class GatewayHostedTools
                 }
                 if (nativeProtocol) throw ApprovalRequiresResponses();
                 if (nativeApprovals is null) throw new ContractException("MCP execution approval is unavailable.", 422);
-                var pending = new ResponseMcpApprovalRequestItem { Id = $"mcpr_{approval.ApprovalId}", ServerLabel = approval.ServerLabel,
+                var pending = new ResponseMcpApprovalRequestItem { Id = NativeMcpApprovals.PendingId(approval), ServerLabel = approval.ServerLabel,
                     Name = approval.ToolName, Arguments = function.Arguments };
                 var index = Array.IndexOf(outputItems, function);
                 result.Result.Output = outputItems.Where(item => !ReferenceEquals(item, function)).ToArray();

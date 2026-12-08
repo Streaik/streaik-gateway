@@ -54,7 +54,7 @@ public sealed class HostedToolTests
 
         var request = JsonNode.Parse("""
             {"model":"openai/test","input":[{"role":"user","content":"What time is it?"}],
-             "tools":[{"type":"programmatic_tool_calling"},{"type":"date_time","name":"date_time","allowed_callers":["programmatic"]}]}
+             "tools":[{"type":"programmatic_tool_calling"},{"type":"date_time","name":"date_time","allowed_callers":["programmatic"],"require_approval":"never"}]}
             """)!;
         request["stream"] = stream;
         using var first = await host.PostAsync("/v1/responses", request.ToJsonString(), Key);
@@ -252,6 +252,54 @@ public sealed class HostedToolTests
         var completed = Assert.Single(result["output"]!.AsArray(), item => (string?)item?["type"] == "mcp_call")!;
         Assert.Equal("completed", (string?)completed["status"]);
         Assert.Equal(1, calls);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("always", false)]
+    [InlineData("never", true)]
+    public async Task Date_time_approval_on_responses_binds_the_call_and_honors_the_decision(string? policy, bool approve)
+    {
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            var input = request.Body!["input"]!.ToJsonString();
+            if (input.Contains("clock-call", StringComparison.Ordinal))
+            {
+                Assert.Contains(approve ? "utcNow" : "declined", input);
+                Assert.DoesNotContain("mcp_approval_response", input);
+                return FixtureHost.Reply(request);
+            }
+            Assert.Equal(HostedToolTurn.CurrentDateTime, (string?)Assert.Single(request.Body["tools"]!.AsArray())!["name"]);
+            return FixtureHost.Json(Result(new { type = "function_call", id = "fc_clock", call_id = "clock-call", name = HostedToolTurn.CurrentDateTime, arguments = "{}" }));
+        }, services => services.AddStreaikHostedTools());
+        var body = JsonNode.Parse("""{"model":"openai/test","input":[{"role":"user","content":"What time is it?"}],"tools":[{"name":"date_time","type":"date_time"}]}""")!.AsObject();
+        if (policy is not null) body["tools"]![0]!["require_approval"] = policy;
+        using var first = await host.PostAsync("/v1/responses", body.ToJsonString(), Key);
+        var result = JsonNode.Parse(await GatewayTests.Success(first))!;
+        if (policy == "never")
+        {
+            Assert.Equal(2, host.Requests.Count);
+            Assert.DoesNotContain("mcp_approval_request", result.ToJsonString());
+            return;
+        }
+        Assert.Single(host.Requests);
+        var pending = Assert.Single(result["output"]!.AsArray())!;
+        Assert.Equal("mcp_approval_request", (string?)pending["type"]);
+        var input = body["input"]!.AsArray();
+        var edited = pending.DeepClone();
+        edited["arguments"] = "{\"edited\":true}";
+        input.Add(edited);
+        input.Add(new JsonObject { ["type"] = "mcp_approval_response", ["approval_request_id"] = (string?)pending["id"], ["approve"] = approve });
+        body["streaik_mcp_approvals"] = result["metadata"]!["streaik_mcp_approvals"]!.DeepClone();
+        using var tampered = await host.PostAsync("/v1/responses", body.ToJsonString(), Key);
+        Assert.Equal(HttpStatusCode.Forbidden, tampered.StatusCode);
+        Assert.Single(host.Requests);
+        input[1] = pending.DeepClone();
+        using var resumed = await host.PostAsync("/v1/responses", body.ToJsonString(), Key);
+        var final = JsonNode.Parse(await GatewayTests.Success(resumed))!;
+        var done = Assert.Single(final["output"]!.AsArray(), item => (string?)item?["type"] == "mcp_call")!;
+        Assert.Equal(approve ? "completed" : "failed", (string?)done["status"]);
+        Assert.Equal(2, host.Requests.Count);
     }
 
     [Theory]
@@ -1590,6 +1638,39 @@ public sealed class HostedToolTests
         Assert.DoesNotContain(pairedBytes, host.Requests.Last().Body!.ToJsonString());
         Assert.DoesNotContain(onlyBytes, host.Requests.Last().Body!.ToJsonString());
         Assert.Equal(approve ? 1 : 0, invoked);
+    }
+
+    [Fact]
+    public async Task API_Chat_resumes_an_approved_built_in_tool()
+    {
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            var input = request.Body!["input"]!.ToJsonString();
+            if (input.Contains("clock-api-call", StringComparison.Ordinal))
+            {
+                Assert.Contains("utcNow", input);
+                return FixtureHost.Reply(request);
+            }
+            var result = Result(new { type = "function_call", call_id = "clock-api-call", name = HostedToolTurn.CurrentDateTime, arguments = "{}" });
+            return FixtureHost.Sse($$"""{"type":"response.completed","sequence_number":0,"response":{{result}}}""");
+        }, services =>
+        {
+            services.AddStreaikHostedTools();
+            services.AddSingleton(new Streaik.Vercel.Security.ToolApprovalSigner("local-test-signing-key"));
+        });
+        var request = JsonNode.Parse("""
+            {"model":"openai/test","id":"clock-chat","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"What time is it?"}]}],
+             "tools":[{"name":"date_time","inputSchema":{"type":"object","date_time":{}}}]}
+            """)!;
+        using var first = await host.PostAsync("/api/chat", request.ToJsonString(), Key);
+        var wire = await GatewayTests.Success(first);
+        var decision = HostedDecision(GatewayTests.Part(wire, "tool-input-available"), GatewayTests.Part(wire, "tool-approval-request"), true);
+        Assert.DoesNotContain("utcNow", wire);
+        Assert.Single(host.Requests);
+        request["messages"]!.AsArray().Add(new JsonObject { ["id"] = "a", ["role"] = "assistant", ["parts"] = new JsonArray(decision) });
+        using var resumed = await host.PostAsync("/api/chat", request.ToJsonString(), Key);
+        Assert.Contains("utcNow", await GatewayTests.Success(resumed));
+        Assert.Equal(2, host.Requests.Count);
     }
 
     private static JsonObject HostedDecision(JsonNode call, JsonNode approval, bool approved) => new()

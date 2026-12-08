@@ -38,7 +38,7 @@ public sealed class HostedNativeToolTests
             Assert.DoesNotContain("\"date_time\"", tool.ToJsonString());
             return HostedCall(request, HostedToolTurn.CurrentDateTime);
         }, services => services.AddStreaikHostedTools());
-        var options = new JsonObject();
+        var options = new JsonObject { ["require_approval"] = "always" };
         if (defer is { } value) options["defer_loading"] = value;
         var turn = Turn(path, model, false, null,
             Tool(path, "date_time", new JsonObject { ["type"] = "object", ["date_time"] = options }));

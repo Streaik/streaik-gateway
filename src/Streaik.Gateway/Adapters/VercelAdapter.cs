@@ -28,7 +28,7 @@ internal static partial class VercelAdapter
         var signer = services.GetService<ToolApprovalSigner>();
         var converted = request.Messages.SelectMany(m => m.Parts).OfType<ToolInvocationPart>().Any(UpstreamMcpReview.IsReview);
         var upstreamReviews = services.GetService<HostedToolsEnabled>() is not null;
-        var hostedApproval = new HostedMcpChatApproval(call, request, hosted, providerMcp, Option(request, call.ProviderId, "tools"), signer, upstreamReviews);
+        await using var hostedApproval = new HostedMcpChatApproval(call, request, hosted, providerMcp, Option(request, call.ProviderId, "tools"), signer, upstreamReviews);
         var mistralChat = call.ProviderId == "mistral";
         // API Chat keeps the same inference dialect for ordinary and gateway-hosted turns,
         // independently of which protocols the provider exposes on native ingress routes.
@@ -75,7 +75,8 @@ internal static partial class VercelAdapter
         var signingUnavailable = signer is null
             && services.GetService<IServiceProviderIsService>()?.IsService(typeof(ToolApprovalSigner)) == true;
         if (signingUnavailable && (request.Tools?.Count > 0 || reviews.Count != 0 || googleClientSearch || !useChatCompletions && HasNativeClientTools(call, request)
-            || hosted?.OfType<McpToolDefinition>().Any(tool => tool.RequireApproval is not McpApprovalPolicy.Never) == true))
+            || hosted?.Any(tool => tool is McpToolDefinition { RequireApproval: not McpApprovalPolicy.Never }
+                or ApprovableHostedToolDefinition { RequireApproval: not McpApprovalPolicy.Never }) == true))
             throw new ContractException("Tool approval signing is unavailable for this request.");
         try { signer?.ValidateIncoming(request.Messages.Select(message => new UIMessage { Id = message.Id, Role = message.Role,
             Parts = message.Parts.Where(part => part is not ToolInvocationPart tool || !HostedMcpChatApproval.IsContinuation(tool)).ToList() })); }

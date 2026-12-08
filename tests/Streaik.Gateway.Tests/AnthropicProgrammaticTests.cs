@@ -124,7 +124,7 @@ public sealed class AnthropicProgrammaticTests
     [InlineData(Messages, false, true)]
     public async Task Hosted_program_keeps_its_whole_batch_in_one_request(string route, bool stream, bool mixed)
     {
-        const string clock = """{"name":"date_time","input_schema":{"type":"object","date_time":{"allowed_callers":["programmatic"]}}}""";
+        const string clock = """{"name":"date_time","input_schema":{"type":"object","date_time":{"allowed_callers":["programmatic"],"require_approval":"never"}}}""";
         var rounds = 0;
         await using var host = await FixtureHost.StartAsync(request =>
         {

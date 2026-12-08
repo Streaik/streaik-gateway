@@ -8,12 +8,14 @@ using Streaik.Vercel.Security;
 namespace Streaik.Gateway;
 
 internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, HostedToolDefinition[]? hosted,
-    McpToolDefinition[]? providerMcp, JsonElement? nativeTools, ToolApprovalSigner? signer, bool enabled)
+    McpToolDefinition[]? providerMcp, JsonElement? nativeTools, ToolApprovalSigner? signer, bool enabled) : IAsyncDisposable
 {
-    internal sealed record Call(string Kind, string Server, string Name, string CallId, string? Arguments = null);
+    internal sealed record Call(string Kind, string Server, string Name, string CallId, string? Arguments = null, string? Binding = null);
     internal sealed record Receipt(Call Call, bool Approved);
     internal sealed record Result(ResponseInputItem[] Items, bool Denied);
     internal List<UIMessagePart> CompletedParts { get; } = [];
+    internal HostedToolTurn? Turn { get; private set; }
+    public ValueTask DisposeAsync() => Turn?.DisposeAsync() ?? ValueTask.CompletedTask;
     private readonly HostedToolContinuation wire = new(signer);
     private string? scope;
     private static readonly JsonElement Denied = JsonSerializer.SerializeToElement("The user declined to run the MCP tool.");
@@ -30,7 +32,9 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
     }
 
     internal IReadOnlyList<UIMessagePart> Issue(McpExecutionApproval approval) =>
-        Issue(new("local", approval.ServerLabel, approval.ToolName, approval.CallId), approval.Input);
+        Issue(HostedToolTurn.IsBuiltInApproval(approval.EndpointBinding)
+            ? new("builtin", approval.ServerLabel, approval.ToolName, approval.CallId, Binding: approval.EndpointBinding)
+            : new("local", approval.ServerLabel, approval.ToolName, approval.CallId), approval.Input);
 
     internal IReadOnlyList<UIMessagePart> Issue(ResponseMcpApprovalRequestItem item)
     {
@@ -55,7 +59,7 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
     internal async Task<Dictionary<string, Result>> ResolveAsync()
     {
         Dictionary<string, Result> results = new(StringComparer.Ordinal);
-        List<(string Id, Call Call, JsonElement Input, bool Approved, McpToolDefinition Descriptor)> pending = [];
+        List<(string Id, Call Call, JsonElement Input, bool Approved, McpToolDefinition? Descriptor)> pending = [];
         HashSet<string> historical = new(StringComparer.Ordinal);
         HashSet<string> seen = new(StringComparer.Ordinal);
         try
@@ -86,8 +90,15 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
         return results;
     }
 
-    private async Task<McpToolDefinition> ContinuationDescriptorAsync(Call proposal)
+    private async Task<McpToolDefinition?> ContinuationDescriptorAsync(Call proposal)
     {
+        if (proposal.Kind == "builtin")
+        {
+            Validate(proposal);
+            if (!enabled || proposal.Server != HostedToolTurn.BuiltInServerLabel || !HostedToolTurn.IsBuiltInApproval(proposal.Binding)
+                || proposal.Binding != HostedToolTurn.BuiltInApprovalBinding(hosted ?? [], proposal.Name, ToolCaller.Direct)) throw Invalid();
+            return null;
+        }
         if (proposal.Kind != "local") return Descriptor(proposal);
         Validate(proposal);
         var descriptor = enabled ? await HostedToolTurn.FindMcpAsync(hosted ?? [], proposal.Server, ToolCaller.Direct, call.Ct) : null;
@@ -117,7 +128,7 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
         descriptor is not null && descriptor.Allows(ToolCaller.Direct) && descriptor.RequireApproval is not McpApprovalPolicy.Never
             ? descriptor : throw Invalid();
 
-    private async Task<Result> ExecuteAsync(string id, Call proposal, JsonElement input, bool approved, McpToolDefinition descriptor)
+    private async Task<Result> ExecuteAsync(string id, Call proposal, JsonElement input, bool approved, McpToolDefinition? descriptor)
     {
         if (proposal.Kind == "provider")
         {
@@ -130,13 +141,22 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
         var output = Denied;
         if (approved)
         {
-            var access = call.Context.RequestServices.GetService<HostedToolAccess>() ?? throw new UnauthorizedAccessException();
-            if (access.AuthorizeMcp is not { } authorize) throw new UnauthorizedAccessException();
-            await using var session = new McpToolSession([descriptor], ToolCaller.Direct, authorize, access.CreateMcpHandler);
-            var binding = McpToolSession.EndpointBinding(descriptor.ServerUrl);
-            if (await HostedToolFailure.RunAsync(() => session.ResumeApprovedAsync(
-                new(id, proposal.CallId, proposal.Server, binding, proposal.Name, ToolCaller.Direct, input), call.Ct), call.Ct)
-                is not McpCallOutcome.Completed done) throw new ContractException("The approved MCP call did not complete.", 502);
+            McpCallOutcome outcome;
+            if (proposal.Kind == "builtin")
+            {
+                Turn ??= await GatewayHostedTools.OpenTurnAsync(call, hosted!, ToolCaller.Direct, enforceBuiltInApprovals: true);
+                outcome = await Turn.ResumeApprovedAsync(new(id, proposal.CallId, proposal.Server, proposal.Binding!, proposal.Name, ToolCaller.Direct, input), call.Ct);
+            }
+            else
+            {
+                var access = call.Context.RequestServices.GetService<HostedToolAccess>() ?? throw new UnauthorizedAccessException();
+                if (access.AuthorizeMcp is not { } authorize || descriptor is null) throw new UnauthorizedAccessException();
+                await using var session = new McpToolSession([descriptor], ToolCaller.Direct, authorize, access.CreateMcpHandler);
+                var binding = McpToolSession.EndpointBinding(descriptor.ServerUrl);
+                outcome = await HostedToolFailure.RunAsync(() => session.ResumeApprovedAsync(
+                    new(id, proposal.CallId, proposal.Server, binding, proposal.Name, ToolCaller.Direct, input), call.Ct), call.Ct);
+            }
+            if (outcome is not McpCallOutcome.Completed done) throw new ContractException("The approved hosted call did not complete.", 502);
             output = done.Output;
             if (output.GetRawText().Length > 512 * 1024) throw new ContractException("The MCP result is too large.", 422);
         }
@@ -148,8 +168,8 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
     {
         var arguments = input.GetRawText();
         var text = HostedToolOutput.Text(output);
-        if (proposal.Kind == "local")
-            return new([new ResponseFunctionCallItem { Name = HostedToolTurn.McpFunctionName("", proposal.Server, proposal.Name),
+        if (proposal.Kind is "local" or "builtin")
+            return new([new ResponseFunctionCallItem { Name = proposal.Kind == "builtin" ? proposal.Name : HostedToolTurn.McpFunctionName("", proposal.Server, proposal.Name),
                             CallId = proposal.CallId, Arguments = arguments },
                         new ResponseFunctionCallOutputItem { CallId = proposal.CallId, Output = text }], !approved);
         return new([new ResponseMcpCallItem { Id = $"mcp_{proposal.CallId}", ServerLabel = proposal.Server, Name = proposal.Name,
