@@ -63,9 +63,12 @@ internal static partial class ProtocolAdapters
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var nativeOptions = PortedAgent(metadataProvider) ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
             : metadataProvider is not null ? TakeScopedOptions(request.AdditionalProperties, metadataProvider) : null;
-        var native = ToResponses(ToMessages(request), agent: HostedAgentResponse(metadataProvider), receiptPrefix: AgentReceiptPrefix(metadataProvider));
+        var maestro = metadataProvider == Streaik.Providers.AI21.AI21Provider.Id;
+        var native = ToResponses(ToMessages(request, maestro), agent: HostedAgentResponse(metadataProvider), receiptPrefix: AgentReceiptPrefix(metadataProvider));
         native.AdditionalProperties = nativeOptions;
         native.MaxOutputTokens = request.MaxCompletionTokens ?? request.MaxTokens;
+        if (maestro && request.ResponseFormat is ChatCompletionResponseFormatJsonSchema { JsonSchema: { } schema })
+            native.Text = new { format = new { type = "json_schema", name = schema.Name, schema = schema.Schema, strict = schema.Strict } };
         if (request.Stream == true)
             await call.WriteChatStreamAsync(ChatUpdates(call, MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), metadataProvider),
                 request.StreamOptions?.IncludeUsage == true, metadataProvider));
@@ -78,9 +81,10 @@ internal static partial class ProtocolAdapters
         }
     }
 
-    private static MessagesRequest ToMessages(ChatCompletionOptions request)
+    private static MessagesRequest ToMessages(ChatCompletionOptions request, bool maestro = false)
     {
-        if (request.NumberOfChoices is not (null or 1) || request.ResponseFormat is not null || request.Functions is not null
+        if (request.NumberOfChoices is not (null or 1) || request.Functions is not null
+            || request.ResponseFormat is not null && !(maestro && request.ResponseFormat is ChatCompletionResponseFormatText or ChatCompletionResponseFormatJsonSchema)
             || request.FunctionCall is not null || request.Store == true || request.Logprobs == true || request.AdditionalProperties?.Count > 0
             || request.Modalities?.Any(m => m != "text") == true || request.WebSearchOptions is not null
             || request.Audio is not null || request.Prediction is not null

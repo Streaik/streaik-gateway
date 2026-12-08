@@ -84,6 +84,8 @@ internal sealed class GatewayCall
             or "chainhub" or "aki" or "ai302" or "cheaperinference" or "antbase" or "hostyourai" or "callmissed" or LongCatProvider.Id or EvoLinkAIProvider.Id;
     public T? Get<T>() where T : class
     {
+        if (ProviderId == Streaik.Providers.AI21.AI21Provider.Id && (Streaik.Providers.AI21.AI21Provider.IsMaestro(NativeModel)
+            ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == CondenseChatProvider.Id && (CondenseChatProvider.IsAnthropicModel(NativeModel)
             ? typeof(T) == typeof(IChatCompletionsProvider) || typeof(T) == typeof(IResponsesProvider)
             : typeof(T) == typeof(IMessagesProvider))) return null;

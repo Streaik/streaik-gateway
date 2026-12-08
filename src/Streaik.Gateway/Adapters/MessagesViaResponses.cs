@@ -30,7 +30,7 @@ internal static partial class ProtocolAdapters
     private static Dictionary<string, JsonElement>? TakeScopedOptions(Dictionary<string, JsonElement>? properties, string provider)
         => properties?.Remove(provider, out var options) == true ? new() { [provider] = options } : null;
 
-    private static bool PortedAgent(string? provider) => provider is AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id;
+    private static bool PortedAgent(string? provider) => provider is AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {

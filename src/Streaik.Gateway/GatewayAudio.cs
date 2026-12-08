@@ -157,7 +157,7 @@ public static partial class StreaikGateway
             if (!string.IsNullOrWhiteSpace(request.Voice) && call.NativeModel.Split('/', 2) is [_, var voice] && voice != request.Voice.Trim())
                 warnings.Add(new { type = "ignored", feature = "voice", reason = "voice is derived from model id" });
         }
-        if (call.ProviderId == "bytez")
+        if (call.ProviderId is "bytez" or Streaik.Providers.SunoAPI.SunoAPIProvider.Id)
         {
             format = BytezSpeechFormat(type);
             if (!string.IsNullOrWhiteSpace(request.Voice)) warnings.Add(new { type = "unsupported", feature = "voice" });
@@ -209,7 +209,7 @@ public static partial class StreaikGateway
             && (upstream as SpeechProviderResponse)?.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
             && native.TryGetProperty("audioFormat", out var nativeFormat) && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
-        if (call.ProviderId == "bytez") format = BytezSpeechFormat(type);
+        if (call.ProviderId is "bytez" or Streaik.Providers.SunoAPI.SunoAPIProvider.Id) format = BytezSpeechFormat(type);
         if (call.ProviderId == TTSReaderProvider.Id) format = AudioFormatName(type);
         while (await stream.ReadAsync(chunk, call.Ct) is > 0 and var length)
             await Part(new SpeechAudioPart { Audio = Convert.ToBase64String(chunk, 0, length), AudioFormat = new() { Type = format } });

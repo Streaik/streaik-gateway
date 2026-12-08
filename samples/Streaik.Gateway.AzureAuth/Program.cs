@@ -55,6 +55,9 @@ using Streaik.Providers.VoyageAI;
 using Streaik.Providers.Sluis;
 using Streaik.Providers.ZeroEntropy;
 using Streaik.Providers.Zyphra;
+using Streaik.Providers.AI21;
+using Streaik.Providers.RekaAI;
+using Streaik.Providers.SunoAPI;
 using Streaik.Telemetry;
 using Streaik.Telemetry.SqlServer;
 using Streaik.Vercel.Security;
@@ -93,6 +96,7 @@ if (builder.Configuration["Gateway:ApprovalSigningKey"] is { } secret && !string
 builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
     .AddDeepSeek().AddGroq().AddTogether().AddCerebras().AddGoogle().AddSpaceXSI().AddAssemblyAI()
     .AddCanopyWave().AddDaglo().AddVoyageAI().AddSluis().AddZyphra().AddZeroEntropy()
+    .AddAI21().AddRekaAI().AddSunoAPI()
     .AddMoonshot().AddJina().AddBlackForestLabs().AddChutes().AddPinecone().AddRecraft()
     .AddArliAI().AddCartesia().AddCeleris().AddBaseten().AddCohere().AddBria()
     .AddCencori().AddDecart().AddElevenLabs()

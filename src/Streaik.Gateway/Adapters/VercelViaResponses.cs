@@ -242,7 +242,8 @@ internal static partial class VercelAdapter
         object? textOptions = request.Verbosity is null ? null : new { verbosity = request.Verbosity };
         if (request.ResponseFormat is not null)
         {
-            if (call.ProviderId != CortecsProvider.Id || !CortecsProvider.IsOcrModel(call.NativeModel))
+            if (!(call.ProviderId == CortecsProvider.Id && CortecsProvider.IsOcrModel(call.NativeModel))
+                && call.ProviderId != Streaik.Providers.AI21.AI21Provider.Id)
                 throw new ContractException("This Vercel adapter does not translate response_format.");
             textOptions = new { format = request.ResponseFormat };
         }
@@ -261,7 +262,7 @@ internal static partial class VercelAdapter
         if (latestChatUser is not null) OpenAIProvider.SetLatestUserMessage(upstream, latestUser);
         if (nativeAttachments is not null) OpenAIProvider.KeepNativeAttachments(upstream, nativeAttachments);
         // These parameters belong to the agent rather than to the Responses wire schema.
-        if (call.ProviderId is AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id
+        if (call.ProviderId is AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if (nativeOptions)

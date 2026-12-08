@@ -52,6 +52,9 @@ using Streaik.Providers.VoyageAI;
 using Streaik.Providers.Sluis;
 using Streaik.Providers.ZeroEntropy;
 using Streaik.Providers.Zyphra;
+using Streaik.Providers.AI21;
+using Streaik.Providers.RekaAI;
+using Streaik.Providers.SunoAPI;
 using Streaik.Vercel.Security;
 
 namespace Streaik.Gateway.Sample;
@@ -63,6 +66,7 @@ internal static class HeaderAuthProviders
         services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
             .AddDeepSeek().AddGroq().AddTogether().AddCerebras().AddGoogle().AddSpaceXSI().AddAssemblyAI()
             .AddCanopyWave().AddDaglo().AddVoyageAI().AddSluis().AddZyphra().AddZeroEntropy()
+            .AddAI21().AddRekaAI().AddSunoAPI()
             .AddMoonshot().AddJina().AddBlackForestLabs().AddChutes().AddPinecone().AddRecraft()
             .AddArliAI().AddCartesia().AddCeleris()
             .AddBaseten().AddCohere().AddBria()

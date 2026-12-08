@@ -74,8 +74,12 @@ internal static partial class VercelAdapter
                         break;
                     case TextUIPart text: history.Text(message.Role.ToString(), text.Text); break;
                     case FileUIPart file when message.Role == Role.user:
-                        if (preserveDocuments && !ReferenceEquals(message, latestUser)) break;
+                        var rekaVideo = viaChat && call.ProviderId == Streaik.Providers.RekaAI.RekaAIProvider.Id
+                            && file.MediaType.StartsWith("video/", StringComparison.OrdinalIgnoreCase);
+                        if (preserveDocuments && !rekaVideo && !ReferenceEquals(message, latestUser)) break;
                         var attachment = ChatAttachments.ToMessages(file, viaChat, viaChat && call.ProviderId == "mistral", stageAttachments, preserveDocuments);
+                        if (rekaVideo && attachment.Source?.Type == "url")
+                            attachment.Title = Streaik.Providers.RekaAI.RekaAIProvider.VideoFilenamePrefix + file.Filename;
                         // Filter by the original chat turn before MessagesHistory coalesces adjacent user messages.
                         if (stageAttachments && !ReferenceEquals(message, latestUser) && attachment.Source?.Type == "base64")
                             attachment = new() { Type = "text", Text = EmbeddedAttachment.HistoryText(file.Filename) };
