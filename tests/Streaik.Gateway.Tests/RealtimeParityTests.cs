@@ -12,6 +12,32 @@ public sealed class RealtimeParityTests
     private const string LiveSessions = "/v1/live/sessions";
     private const string FixtureKey = "server-credential-fixture";
 
+    [Fact]
+    public async Task Browser_realtime_models_are_listed_with_canonical_tag_and_media_type()
+    {
+        await using var host = await FixtureHost.StartAsync(request => request.Path.Split('?', 2)[0] switch
+        {
+            "/v3/languages" => FixtureHost.Json("""[{"lang":"NL","name":"Dutch","usable_as_target":true}]"""),
+            "/v3/audio/models" => FixtureHost.Json("""{"models":[{"id":"vendor/realtime","output_modalities":["audio"]},{"id":"vendor/realtime-stt","output_modalities":["text"]}]}"""),
+            "/v1/agent/agents" => FixtureHost.Json("""{"agents":[{"agent_id":"demo","status":"active","publication_state":"live"}]}"""),
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+        }, avianFishAudioLumaAI: true, configure: services => services.AddDeepL().AddOpperAI().AddPalabraAI(),
+            additionalHttpClients: ["deepl", "opperai", "palabraai"]);
+        using var response = await host.GetAsync("/v1/models", Key("deepl"), Key("opperai"), Key("fishaudio"), Key("palabraai"));
+        var models = (await Success(response))["data"]!.AsArray().ToDictionary(row => (string)row!["id"]!, row => row!);
+        foreach (var (id, type) in new (string, string)[] { ("deepl/voice-realtime", "transcription"),
+            ("deepl/voice-realtime/translate-to/NL", "transcription"), ("opperai/vendor/realtime", "audio"),
+            ("opperai/vendor/realtime-stt", "transcription"), ("fishaudio/agents/demo", "audio"), ("palabraai/stt", "transcription"),
+            ("palabraai/tts", "speech"), ("palabraai/s2s", "audio") })
+        {
+            Assert.True(models.TryGetValue(id, out var item), $"Missing model {id}");
+            Assert.Equal(type, (string?)item["type"]);
+            var tags = item["tags"]!.AsArray().Select(tag => (string?)tag).ToArray();
+            Assert.Single(tags, tag => tag == "realtime");
+            Assert.DoesNotContain("real-time", tags);
+        }
+    }
+
     [Theory]
     [InlineData("deepl/voice-realtime/translate-to/nl", "api.deepl.com", "/v3/voice/realtime", "Authorization", "DeepL-Auth-Key ", """{"future":[null,true],"target_languages":["xx"]}""", """{"token":"ticket","streaming_url":"wss://voice.deepl.com/live?route=1","future":{"version":2}}""")]
     [InlineData("niavoice/nia-realtime-1", "niavoices.com", "/v1/realtime/session", "Authorization", "Bearer ", """{"future":[null,true]}""", """{"token":"ticket","expires_in":60,"future":{"version":2}}""")]
