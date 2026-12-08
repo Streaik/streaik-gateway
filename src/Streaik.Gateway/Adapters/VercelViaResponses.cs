@@ -38,10 +38,11 @@ internal static partial class VercelAdapter
         string? containerToken = null, containerId = null;
         void ReplayInterpreter(ToolInvocationPart tool, ResponseCodeInterpreterCallItem item)
         {
-            if (item.Id is not { Length: > 0 } id || id != tool.ToolCallId || seen.Contains(id)) return;
+            if (tool is not { ProviderExecuted: true, State: "output-available", Approval: null } || tool.Preliminary == true
+                || (tool.ToolName ?? (tool.Type == "tool-code_interpreter" ? CodeInterpreterTool : null)) != CodeInterpreterTool
+                || item is not { Status: "completed", Id: { Length: > 0 } id } || id != tool.ToolCallId || seen.Contains(id)) return;
             if (protectedContainers)
             {
-                if (item.Status != "completed") return;
                 var token = tool.ResultProviderMetadata?.GetValueOrDefault(call.ProviderId)?.GetValueOrDefault(GatewayContainerArtifacts.ReplayKey)
                     ?? tool.CallProviderMetadata?.GetValueOrDefault(call.ProviderId)?.GetValueOrDefault(GatewayContainerArtifacts.ReplayKey);
                 if (token is not JsonElement { ValueKind: JsonValueKind.String } signed) return;
@@ -352,6 +353,7 @@ internal static partial class VercelAdapter
         var subagents = new HashSet<string>(StringComparer.Ordinal);
         var agentOutput = call.ProviderId == "openai" ? new OpenAIAgentOutput(call.Model, multiAgent, includeEncryptedReasoning) : null;
         var shellOutput = call.ProviderId == "openai" ? new OpenAIShellOutput() : null;
+        var interpreterOutput = new CodeInterpreterOutput(call);
         var calls = new Dictionary<string, string>(StringComparer.Ordinal);
         var sentCalls = new HashSet<string>(StringComparer.Ordinal);
         var completedAgentTools = new HashSet<string>(StringComparer.Ordinal);
@@ -402,6 +404,7 @@ internal static partial class VercelAdapter
                 foreach (var part in agentOutput.Observe(ev)) yield return part;
             if (shellOutput is not null)
                 foreach (var part in shellOutput.Observe(ev)) yield return part;
+            foreach (var part in interpreterOutput.Observe(ev)) yield return part;
             switch (ev)
             {
                 case ResponseInProgress progress when call.ProviderId is AgDevProvider.Id or Connect0Provider.Id or EphoProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id
@@ -538,6 +541,9 @@ internal static partial class VercelAdapter
                     case ResponseShellCallItem or ResponseShellCallOutputItem when shellOutput is not null:
                         foreach (var part in shellOutput.CompleteItem(item)) yield return part;
                         break;
+                    case ResponseCodeInterpreterCallItem code:
+                        foreach (var part in interpreterOutput.CompleteItem(code)) yield return part;
+                        break;
                     case ResponseWebSearchCallItem when multiAgent: break;
                     case ResponseMcpCallItem { Id: { } id, ApprovalRequestId: null } when agentOutput is not null && NativeMcpApprovals.IsHostedHistoryId(id):
                         break; // The signed card was projected from the terminal response by OpenAIAgentOutput.
@@ -550,9 +556,6 @@ internal static partial class VercelAdapter
                         {
                             var raw = Serialize(item);
                             var metadata = ToolMetadata(call.ProviderId, NativeItem, raw);
-                            if (item is ResponseCodeInterpreterCallItem { Status: "completed", ContainerId: { } container }
-                                && GatewayContainerArtifacts.Enabled(call))
-                                metadata[call.ProviderId]![GatewayContainerArtifacts.ReplayKey] = GatewayContainerArtifacts.SignContainer(call, container);
                             yield return new ToolCallPart { ToolCallId = handle, ToolName = toolName, ProviderExecuted = true, Dynamic = true,
                                 Input = item is ResponseMcpCallItem mcp ? MessagesHistory.ParseArguments(mcp.Arguments ?? "{}") : ToolInput(null), ProviderMetadata = metadata };
                             yield return new ToolOutputAvailablePart { ToolCallId = handle, Output = raw, ProviderExecuted = true, Dynamic = true,
@@ -563,6 +566,7 @@ internal static partial class VercelAdapter
             }
             if (shellOutput is not null)
                 foreach (var part in shellOutput.FinishPending()) yield return part;
+            foreach (var part in interpreterOutput.FinishPending()) yield return part;
             foreach (var key in text) yield return new TextEndUIMessageStreamPart { Id = TextId(key) };
             foreach (var id in reasoning) yield return new ReasoningEndUIPart { Id = id };
             if (agentOutput?.WithFallback(null) is { } replay)
@@ -659,7 +663,6 @@ internal static partial class VercelAdapter
     {
         ResponseWebSearchCallItem web => (web.Id, "web_search", web.Status == "completed"),
         ResponseFileSearchCallItem file => (file.Id, "file_search", file.Status == "completed"),
-        ResponseCodeInterpreterCallItem code => (code.Id, "code_interpreter", code.Status == "completed"),
         ResponseMcpCallItem mcp => (mcp.Id, mcp.Name, false),
         _ => (null, null, false)
     };

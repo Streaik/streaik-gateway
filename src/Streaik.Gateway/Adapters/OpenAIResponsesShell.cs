@@ -71,13 +71,20 @@ internal static partial class VercelAdapter
             public bool Finished { get; set; }
             public string InputPrefix { get; set; } = "";
             public SortedDictionary<int, (string Text, bool Done)> Commands { get; } = [];
-            public SortedDictionary<int, (string Stdout, string Stderr)> Preview { get; } = [];
+            public SortedDictionary<int, CommandPreview> Preview { get; } = [];
             public int PreviewSize { get; set; }
             public int PreviewSent { get; set; }
         }
 
+        private sealed record CommandPreview(string Stdout = "", string Stderr = "", JsonElement? Outcome = null, bool Done = false)
+        {
+            public int Length => Stdout.Length + Stderr.Length;
+        }
+
+        private sealed record Item(Invocation Call, bool Output);
         private readonly Dictionary<string, Invocation> calls = new(StringComparer.Ordinal);
-        private readonly Dictionary<int, (string Id, Invocation Call, bool Output)> items = [];
+        private readonly Dictionary<string, Item> items = new(StringComparer.Ordinal);
+        private readonly Dictionary<int, Item> slots = [];
 
         public IEnumerable<UIMessagePart> Observe(ResponseStreamPart frame)
         {
@@ -86,24 +93,45 @@ internal static partial class VercelAdapter
                 var native = JsonSerializer.SerializeToElement(item, ResponseJson.Default).Deserialize<ResponseInputItem>(ResponseJson.Default);
                 return ObserveItem(native, indexed.OutputIndex, frame is ResponseOutputItemDone);
             }
-            if (frame is not ResponseShellCallCommandEvent delta || delta.CommandIndex is < 0 or >= PreviewCommands
-                || !items.TryGetValue(delta.OutputIndex, out var target) || target.Call.Finished
-                || (!string.IsNullOrEmpty(delta.ItemId) && delta.ItemId != target.Id)) return [];
-            if (!target.Output && !target.Call.InputSent)
-                return Command(target.Call, delta);
-            if (target.Output && delta is ResponseShellCallOutputContentDelta { Delta: { ValueKind: JsonValueKind.Object } chunk })
+            if (frame is not ResponseShellCallCommandEvent command || command.CommandIndex is < 0 or >= PreviewCommands) return [];
+            var target = !string.IsNullOrEmpty(command.ItemId) ? items.GetValueOrDefault(command.ItemId) : slots.GetValueOrDefault(command.OutputIndex);
+            if (target is null || target.Call.Finished) return [];
+            return command switch
             {
-                var preview = target.Call.Preview;
-                (string Stdout, string Stderr) current = preview.GetValueOrDefault(delta.CommandIndex, ("", ""));
-                var next = (Extend(current.Stdout, StringField(chunk, "stdout")), Extend(current.Stderr, StringField(chunk, "stderr")));
-                if (current == next) return [];
-                preview[delta.CommandIndex] = next;
-                target.Call.PreviewSize += next.Item1.Length + next.Item2.Length - current.Stdout.Length - current.Stderr.Length;
-                // Preliminary UI results replace the whole preview, so batch small deltas to bound repeated output.
-                return target.Call.InputSent && (target.Call.PreviewSent == 0 || target.Call.PreviewSize - target.Call.PreviewSent >= PreviewInterval)
-                    ? [PreviewOutput(target.Call)] : [];
+                ResponseShellCallOutputContentDelta or ResponseShellCallOutputContentDone when target.Output => ObserveOutput(target.Call, command),
+                ResponseShellCallCommandAdded or ResponseShellCallCommandDelta or ResponseShellCallCommandDone
+                    when !target.Output && !target.Call.InputSent => Command(target.Call, command),
+                _ => []
+            };
+        }
+
+        private static IEnumerable<UIMessagePart> ObserveOutput(Invocation call, ResponseShellCallCommandEvent frame)
+        {
+            var index = frame.CommandIndex;
+            var current = call.Preview.GetValueOrDefault(index) ?? new CommandPreview();
+            if (current.Done) return [];
+            var next = current;
+            if (frame is ResponseShellCallOutputContentDelta { Delta: { ValueKind: JsonValueKind.Object } delta })
+                next = current with { Stdout = Extend(current.Stdout, StringField(delta, "stdout")), Stderr = Extend(current.Stderr, StringField(delta, "stderr")) };
+            else if (frame is ResponseShellCallOutputContentDone { Output: { ValueKind: JsonValueKind.Array } output } && output.GetArrayLength() > 0)
+            {
+                // Providers can send a single command result, or an array covering multiple commands.
+                var snapshotIndex = output.GetArrayLength() == 1 ? 0 : index;
+                if (snapshotIndex < output.GetArrayLength() && output[snapshotIndex] is { ValueKind: JsonValueKind.Object } chunk)
+                    next = current with { Done = true, Stdout = Extend("", StringField(chunk, "stdout") ?? current.Stdout),
+                        Stderr = Extend("", StringField(chunk, "stderr") ?? current.Stderr),
+                        Outcome = chunk.TryGetProperty("outcome", out var outcome) ? outcome : null };
             }
-            return [];
+            if (current != next)
+            {
+                call.Preview[index] = next;
+                call.PreviewSize += next.Length - current.Length;
+            }
+            // Vercel replaces the entire preview. Batch small deltas, but flush at the command boundary.
+            return call.InputSent && (frame is ResponseShellCallOutputContentDone
+                ? current != next || call.PreviewSize != call.PreviewSent
+                : current != next && (call.PreviewSent == 0 || call.PreviewSize - call.PreviewSent >= PreviewInterval))
+                ? [PreviewOutput(call)] : [];
         }
 
         public IEnumerable<UIMessagePart> CompleteItem(ResponseInputItem item) => ObserveItem(item, null, true);
@@ -119,7 +147,7 @@ internal static partial class VercelAdapter
             if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(handle)) yield break;
             if (!calls.TryGetValue(handle, out var state)) calls[handle] = state = new(handle);
             if (state.Finished) yield break;
-            if (index is { } slot) items[slot] = (id, state, isOutput);
+            if (index is { } slot) items[id] = slots[slot] = new(state, isOutput);
             if (item is ResponseShellCallItem shell)
             {
                 if (!state.InputSent) state.Call = shell;
@@ -131,7 +159,7 @@ internal static partial class VercelAdapter
                 if (done && !state.InputSent && shell.Action?.Commands is { Count: > 0 })
                 {
                     yield return Input(state, shell, native: shell.Status == "completed");
-                    if (state.Result is null && state.PreviewSize > 0) yield return PreviewOutput(state);
+                    if (state.Preview.Count > 0) yield return PreviewOutput(state);
                 }
             }
             else if (done && item is ResponseShellCallOutputItem result && result.Status is "completed" or "incomplete" or "failed")
@@ -192,7 +220,7 @@ internal static partial class VercelAdapter
             ToolMetadata("openai", NativeItem, JsonSerializer.SerializeToElement(item, ResponseJson.Default));
 
         private static object PreviewChunks(Invocation state) => state.Preview.Select(pair =>
-            new { commandIndex = pair.Key, stdout = pair.Value.Stdout, stderr = pair.Value.Stderr }).ToArray();
+            new { commandIndex = pair.Key, stdout = pair.Value.Stdout, stderr = pair.Value.Stderr, outcome = pair.Value.Outcome }).ToArray();
 
         private static ToolOutputAvailablePart PreviewOutput(Invocation state)
         {

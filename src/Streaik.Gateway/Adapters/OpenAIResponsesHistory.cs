@@ -141,9 +141,10 @@ internal static partial class VercelAdapter
                     AppendHostedMcp(call, card, input, seen);
                 continue;
             }
-            if (type == "code_interpreter_call" && raw.TryGetProperty("caller", out var caller) && StringField(caller, "type") == "program")
+            if (type == "code_interpreter_call")
             {
-                if (step.OfType<ToolInvocationPart>().FirstOrDefault(tool => tool.ProviderExecuted == true && tool.ToolCallId == id) is { } card)
+                // Like Shell, the snapshot orders the card but cannot supply replayable container state.
+                foreach (var card in step.OfType<ToolInvocationPart>().Where(tool => tool.ProviderExecuted == true && tool.ToolCallId == id))
                     replayInterpreter(card);
                 continue;
             }
@@ -387,9 +388,12 @@ internal static partial class VercelAdapter
             // Ordinary Responses also need ordered replay when a later turn uses the native endpoint.
             var replay = new { model, items = items.Where(item => StringField(item, "type") is
                 "message" or "reasoning" or "function_call" or "web_search_call" or "file_search_call" or "compaction"
-                or "multi_agent_call" or "multi_agent_call_output" or "agent_message" or "shell_call" or "shell_call_output"
+                or "multi_agent_call" or "multi_agent_call_output" or "agent_message" or "shell_call" or "shell_call_output" or "code_interpreter_call"
                 || NativeOpenAIActivity(item)
-                || StringField(item, "type") == "mcp_call" && NativeMcpApprovals.IsHostedHistoryId(StringField(item, "id"))).ToArray() };
+                || StringField(item, "type") == "mcp_call" && NativeMcpApprovals.IsHostedHistoryId(StringField(item, "id")))
+                .Select(item => StringField(item, "type") == "code_interpreter_call"
+                    ? JsonSerializer.SerializeToElement(new { type = "code_interpreter_call", id = StringField(item, "id") }, Json)
+                    : item).ToArray() };
             if (replay.items.Length == 0) yield break;
             var anchor = _tools.LastOrDefault(pair => pair.Value.Output is not null);
             if (_nativeResult is { } native)

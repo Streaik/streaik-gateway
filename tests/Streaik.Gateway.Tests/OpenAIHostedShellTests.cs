@@ -30,20 +30,23 @@ public sealed class OpenAIHostedShellTests
 
         var start = Assert.Single(frames, part => Is(part, "tool-input-start"));
         var input = Assert.Single(frames, part => Is(part, Available));
-        var preview = Assert.Single(frames, part => Is(part, Result) && (bool?)part["preliminary"] == true);
+        var previews = frames.Where(part => Is(part, Result) && (bool?)part["preliminary"] == true).ToArray();
+        Assert.Equal(2, previews.Length);
         var result = Assert.Single(frames, part => Is(part, Result) && (bool?)part["preliminary"] != true);
         var deltas = frames.Where(part => Is(part, "tool-input-delta")).ToArray();
         Assert.NotEmpty(deltas);
         Assert.Contains("cat example/SKILL.md", string.Concat(deltas.Select(part => (string?)part["inputTextDelta"])));
-        Assert.All(deltas.Concat([start, input, preview, result]), part => Assert.Equal("call_fixture", (string?)part["toolCallId"]));
-        Assert.All(new[] { start, input, preview, result }, part =>
+        Assert.All(deltas.Concat([start, input, .. previews, result]), part => Assert.Equal("call_fixture", (string?)part["toolCallId"]));
+        Assert.All(new[] { start, input, result }.Concat(previews), part =>
         {
             Assert.True((bool?)part["providerExecuted"]);
             Assert.True((bool?)part["dynamic"]);
         });
         Assert.Equal("shell", (string?)input["toolName"]);
         Assert.Equal("cat example/SKILL.md", (string?)input["input"]!["commands"]![0]);
-        Assert.Equal("skill text", (string?)preview["output"]!["output"]![0]!["stdout"]);
+        Assert.Equal("skill text", (string?)previews[0]["output"]!["output"]![0]!["stdout"]);
+        Assert.Equal("skill text\n", (string?)previews[1]["output"]!["output"]![0]!["stdout"]);
+        Assert.All(previews, part => Assert.Null(part["providerMetadata"]));
         Assert.Equal("skill text\n", (string?)result["output"]!["output"]![0]!["stdout"]);
         Assert.Equal(0, (int?)result["output"]!["output"]![0]!["outcome"]!["exit_code"]);
         Assert.False((bool?)result["output"]!["isError"]);
@@ -51,7 +54,7 @@ public sealed class OpenAIHostedShellTests
         var before = Assert.Single(frames, part => Is(part, "text-delta") && (string?)part["id"] == "msg_before/0");
         var after = Assert.Single(frames, part => Is(part, "text-delta") && (string?)part["id"] == "msg_after/0");
         Assert.Equal("stop", (string?)Assert.Single(frames, part => Is(part, "finish"))["finishReason"]);
-        var order = new[] { before, start, input, preview, result, after }.Select(frame => Array.IndexOf(frames, frame)).ToArray();
+        var order = new[] { before, start, input, previews[0], previews[1], result, after }.Select(frame => Array.IndexOf(frames, frame)).ToArray();
         Assert.Equal(order.Order().ToArray(), order);
 
         var card = Save(input, result);
@@ -113,6 +116,39 @@ public sealed class OpenAIHostedShellTests
         Assert.True((bool?)results[1]["output"]!["isError"]);
         Assert.Equal("incomplete", (string?)results[1]["output"]!["status"]);
         Assert.Null(results[1]["providerMetadata"]);
+    }
+
+    [Fact]
+    public async Task Command_boundaries_publish_small_buffered_output_for_the_correct_call()
+    {
+        const string otherCall = """
+            {"type":"shell_call","id":"sh_other","call_id":"call_other","status":"completed","action":{"commands":["printf one","printf two"]},"environment":{"type":"container_reference","container_id":"cntr_fixture"}}
+            """;
+        const string otherAddedOutput = """{"type":"shell_call_output","id":"sho_other","call_id":"call_other","status":"in_progress","output":[]}""";
+        const string otherOutput = """
+            {"type":"shell_call_output","id":"sho_other","call_id":"call_other","status":"completed","output":[{"stdout":"one","stderr":"","outcome":{"type":"exit","exit_code":0}},{"stdout":"two","stderr":"","outcome":{"type":"exit","exit_code":0}}]}
+            """;
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Sse(
+            Item("done", 0, Call), Item("done", 1, otherCall), Item("added", 2, AddedOutput), Item("added", 3, otherAddedOutput),
+            """{"type":"response.shell_call_output_content.delta","item_id":"sho_other","command_index":1,"delta":{"stdout":"t"}}""",
+            """{"type":"response.shell_call_output_content.delta","output_index":2,"command_index":0,"delta":{"stdout":"skill text"}}""",
+            """{"type":"response.shell_call_output_content.delta","item_id":"sho_other","command_index":1,"delta":{"stdout":"wo"}}""",
+            """{"type":"response.shell_call_output_content.done","item_id":"sho_other","command_index":1,"output":[{"stdout":"two","stderr":"","outcome":{"type":"exit","exit_code":0}}]}""",
+            """{"type":"response.shell_call_output_content.done","item_id":"sho_other","command_index":0,"output":[{"stdout":"one","stderr":"","outcome":{"type":"exit","exit_code":0}}]}""",
+            Item("done", 3, otherOutput), Item("done", 2, Output), End(Call, otherCall, Output, otherOutput)));
+        var frames = Frames(await Post(host, Request()));
+        var results = frames.Where(part => Is(part, Result)).ToArray();
+        var other = results.Where(part => (string?)part["toolCallId"] == "call_other").ToArray();
+        Assert.Equal(4, other.Length);
+        Assert.Equal("t", (string?)other[0]["output"]!["output"]![0]!["stdout"]);
+        Assert.Equal("two", (string?)other[1]["output"]!["output"]![0]!["stdout"]);
+        var commands = other[2]["output"]!["output"]!.AsArray();
+        Assert.Equal(new[] { 0, 1 }, commands.Select(item => (int)item!["commandIndex"]!));
+        Assert.Equal(new[] { "one", "two" }, commands.Select(item => (string?)item!["stdout"]));
+        Assert.All(other[..3], part => Assert.True((bool?)part["preliminary"]));
+        Assert.NotEqual(true, (bool?)other[3]["preliminary"]);
+        var first = Assert.Single(results, part => (string?)part["toolCallId"] == "call_fixture" && (bool?)part["preliminary"] == true);
+        Assert.Equal("skill text", (string?)first["output"]!["output"]![0]!["stdout"]);
     }
 
     [Fact]
