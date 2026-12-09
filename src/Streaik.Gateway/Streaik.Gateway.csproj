@@ -2,7 +2,7 @@
   <PropertyGroup><TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" />
     <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
     <ProjectReference Include="../../../streaik-providers/src/Streaik.Providers/Streaik.Providers.csproj" />
     <ProjectReference Include="../../../streaik-mcp-servers/src/Streaik.Mcp.Hosting/Streaik.Mcp.Hosting.csproj" />
