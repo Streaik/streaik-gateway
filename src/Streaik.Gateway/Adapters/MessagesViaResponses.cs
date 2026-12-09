@@ -15,7 +15,7 @@ internal static partial class ProtocolAdapters
         var nativeOptions = PortedAgent(providerId) || providerId == Streaik.Providers.Blade.BladeProvider.Id ? TakeAgentOptions(request.AdditionalProperties, providerId!)
             : providerId is not null ? TakeScopedOptions(request.AdditionalProperties, providerId) : null;
         var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId),
-            agentFiles: providerId is Agent37Provider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
+            agentFiles: providerId is Agent37Provider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
                 || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel));
         native.AdditionalProperties = nativeOptions;
         if (request.Stream == true)
@@ -34,7 +34,7 @@ internal static partial class ProtocolAdapters
 
     private static bool PortedAgent(string? provider) => provider is Agent37Provider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id
         or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
-        or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or WriterProvider.Id;
+        or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
@@ -45,6 +45,8 @@ internal static partial class ProtocolAdapters
         Agent37Provider.Id => Agent37Provider.ReceiptPrefix,
         Streaik.Providers.AgentCommons.AgentCommonsProvider.Id => Streaik.Providers.AgentCommons.AgentCommonsProvider.ReceiptPrefix,
         Streaik.Providers.Ainvented.AinventedProvider.Id => Streaik.Providers.Ainvented.AinventedProvider.ReceiptPrefix,
+        AmpersandProvider.Id => AmpersandProvider.ReceiptPrefix,
+        AgentSkyProvider.Id => AgentSkyProvider.ReceiptPrefix,
         _ => null
     };
 
@@ -84,9 +86,12 @@ internal static partial class ProtocolAdapters
                     {
                         { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } } => new InputTextPart(block.Text ?? ""),
                         { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "base64", Data: { Length: > 0 } data } source }
-                            when receiptPrefix == Agent37Provider.ReceiptPrefix => new InputFilePart { Filename = block.Title,
+                            when receiptPrefix is Agent37Provider.ReceiptPrefix or AgentSkyProvider.ReceiptPrefix => new InputFilePart { Filename = block.Title,
                                 FileData = !data.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && source.MediaType is { Length: > 0 } mime
                                     ? $"data:{mime};base64,{data}" : data },
+                        { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "url", Url: { Length: > 0 } url } }
+                            when receiptPrefix == AgentSkyProvider.ReceiptPrefix => block.Type == "image" ? new InputImagePart { ImageUrl = url }
+                                : new InputFilePart { FileUrl = url, Filename = block.Title },
                         { Type: "document" or "image", Title: { Length: > 0 } title, CacheControl: null, AdditionalProperties: null,
                             Source: { Type: "base64", Data: { Length: > 0 } data } } => new InputFilePart { FileData = data, Filename = title },
                         _ => throw new ContractException(receiptPrefix == Agent37Provider.ReceiptPrefix
@@ -121,6 +126,9 @@ internal static partial class ProtocolAdapters
                             { CallId = id, Name = name, Arguments = block.Input?.GetRawText() ?? "{}" },
                         { Type: "tool_result", ToolUseId: { } id, Content.Text: { } output, IsError: not true } when role == ResponseRole.User =>
                             new ResponseFunctionCallOutputItem { CallId = id, Output = output },
+                        { Type: "tool_result", ToolUseId: { } id, Content.Text: { } output, IsError: true }
+                            when role == ResponseRole.User && receiptPrefix == AmpersandProvider.ReceiptPrefix =>
+                            new ResponseFunctionCallOutputItem { CallId = id, Output = output, Status = "failed" },
                         _ => throw new ContractException("Only text and client function history can be translated to Responses.")
                     });
                 }

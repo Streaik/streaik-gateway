@@ -171,13 +171,13 @@ internal static partial class VercelAdapter
                             (nativeAttachments ??= new(ReferenceEqualityComparer.Instance)).Add(attachment);
                         }
                         else if (ChatAttachments.IsLink(file.Url))
-                            attachment = call.ProviderId == EphoProvider.Id || call.ProviderId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
+                            attachment = call.ProviderId is EphoProvider.Id or AgentSkyProvider.Id || call.ProviderId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
                                 ? new InputFilePart { FileUrl = file.Url, Filename = file.Filename }
                                 : ChatAttachments.IsImage(file.MediaType) ? new InputImagePart { ImageUrl = file.Url }
                                 : file.MediaType == "application/pdf" ? new InputFilePart { FileUrl = file.Url }
                                 : new InputTextPart(ChatAttachments.LinkText(file.Url));
                         else if (ChatAttachments.InlineData(file.Url, file.MediaType) is not null)
-                            attachment = ChatAttachments.IsImage(file.MediaType) && call.ProviderId is not (Agent37Provider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id) ? new InputImagePart { ImageUrl = file.Url }
+                            attachment = ChatAttachments.IsImage(file.MediaType) && call.ProviderId is not (Agent37Provider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id) ? new InputImagePart { ImageUrl = file.Url }
                                 : new InputFilePart { FileData = file.Url, Filename = file.Filename ?? "attachment" };
                         else throw ChatAttachments.Unsupported();
                         userParts.Add(attachment);
@@ -247,9 +247,10 @@ internal static partial class VercelAdapter
         if (request.ResponseFormat is not null)
         {
             if (!(call.ProviderId == CortecsProvider.Id && CortecsProvider.IsOcrModel(call.NativeModel))
-                && call.ProviderId != Streaik.Providers.AI21.AI21Provider.Id)
+                && call.ProviderId is not (Streaik.Providers.AI21.AI21Provider.Id or AmpersandProvider.Id))
                 throw new ContractException("This Vercel adapter does not translate response_format.");
-            textOptions = new { format = request.ResponseFormat };
+            textOptions = call.ProviderId == AmpersandProvider.Id ? new { format = request.ResponseFormat, verbosity = request.Verbosity }
+                : new { format = request.ResponseFormat };
         }
         var nativeOptions = call.Get<INativeChatOptionsProvider>() is not null;
         var rawReasoning = Option(request, call.ProviderId, "reasoning", ignoreCase: nativeOptions);
@@ -268,7 +269,7 @@ internal static partial class VercelAdapter
         // These parameters belong to the agent rather than to the Responses wire schema.
         if (call.ProviderId is Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
-            or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or WriterProvider.Id
+            or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if (nativeOptions)
@@ -408,6 +409,14 @@ internal static partial class VercelAdapter
             foreach (var part in interpreterOutput.Observe(ev)) yield return part;
             switch (ev)
             {
+                case ResponseInProgress progress when call.ProviderId is AmpersandProvider.Id or AgentSkyProvider.Id
+                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } nativeProgress
+                    && nativeProgress.TryGetProperty(call.ProviderId, out var providerProgress)
+                    && providerProgress.TryGetProperty("event", out var rawEvent):
+                    var kind = call.ProviderId == AgentSkyProvider.Id ? StringField(rawEvent, "type") switch
+                    { "agent.status" => "data-agentsky-status", "session.deleted" => "data-agentsky-session-deleted", _ => "data-agentsky-event" } : "data-ampersand-event";
+                    yield return new DataUIPart { Type = kind, Data = rawEvent };
+                    break;
                 case ResponseInProgress progress when call.ProviderId is AgDevProvider.Id or Connect0Provider.Id or EphoProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id
                     && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
                     && metadata.TryGetProperty(call.ProviderId, out var agent) && agent.TryGetProperty("events", out var events)
@@ -581,7 +590,7 @@ internal static partial class VercelAdapter
             if (call.ProviderId == CortecsProvider.Id && CortecsProvider.IsOcrModel(call.NativeModel))
                 foreach (var image in CortecsProvider.OcrImages(result))
                     yield return new FileUIPart { MediaType = image.MediaType, Url = image.Url, Filename = image.Filename };
-            if (call.ProviderId is (EphoProvider.Id or AgenProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id)
+            if (call.ProviderId is (EphoProvider.Id or AgenProvider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id)
                 && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } agentMetadata
                 && agentMetadata.TryGetProperty(call.ProviderId, out var agentData))
             {
@@ -656,6 +665,8 @@ internal static partial class VercelAdapter
             EphoProvider.Id => mcp.Name == EphoProvider.SessionTool && id.StartsWith(EphoProvider.ReceiptPrefix, StringComparison.Ordinal),
             AgenProvider.Id => mcp.Name == AgenProvider.SessionTool && id.StartsWith(AgenProvider.ReceiptPrefix, StringComparison.Ordinal),
             Agent37Provider.Id => mcp.Name == Agent37Provider.SessionTool && id.StartsWith(Agent37Provider.ReceiptPrefix, StringComparison.Ordinal),
+            AmpersandProvider.Id => mcp.Name == AmpersandProvider.SessionTool && id.StartsWith(AmpersandProvider.ReceiptPrefix, StringComparison.Ordinal),
+            AgentSkyProvider.Id => mcp.Name == AgentSkyProvider.SessionTool && id.StartsWith(AgentSkyProvider.ReceiptPrefix, StringComparison.Ordinal),
             Streaik.Providers.AgentCommons.AgentCommonsProvider.Id => mcp.Name == Streaik.Providers.AgentCommons.AgentCommonsProvider.SessionTool
                 && id.StartsWith(Streaik.Providers.AgentCommons.AgentCommonsProvider.ReceiptPrefix, StringComparison.Ordinal),
             _ => false

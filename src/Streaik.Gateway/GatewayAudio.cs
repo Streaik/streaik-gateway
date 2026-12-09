@@ -71,10 +71,10 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         CheckStructuredSpeech(call, structured);
         var options = SpeechOptions(call, request.ProviderOptions);
-        if (request.Language is { } language && call.ProviderId is not (ElizaProvider.Id or FeatherlessProvider.Id) && (call.ProviderId is "deapi" or "evolinkai" || call.Get<IStreamingSpeechEventsProvider>() is not null
+        if (request.Language is { } language && call.ProviderId is not (ElizaProvider.Id or FeatherlessProvider.Id) && (call.ProviderId is "deapi" or "evolinkai" or PreAPIProvider.Id || call.Get<IStreamingSpeechEventsProvider>() is not null
                 || call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true))
         {
-            if (call.ProviderId == TTSReaderProvider.Id) NativeMediaOptions.Set(options ??= new(), "language", language);
+            if (call.ProviderId is TTSReaderProvider.Id or PreAPIProvider.Id) NativeMediaOptions.Set(options ??= new(), "language", language);
             else (options ??= new())["language"] = JsonSerializer.SerializeToElement(language, Web);
         }
         using var upstream = await SpeakAsync(call, new() { Model = call.NativeModel, Input = request.Text,
@@ -90,7 +90,7 @@ public static partial class StreaikGateway
             buffer.Write(chunk, 0, length);
         }
         var metadata = (upstream as SpeechProviderResponse)?.ProviderMetadata;
-        var format = call.ProviderId is "google" or "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or LOVOProvider.Id or EverypixelLabsProvider.Id
+        var format = call.ProviderId is "google" or "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or LOVOProvider.Id or EverypixelLabsProvider.Id or PreAPIProvider.Id
             ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
         if (call.ProviderId is "rime" or "neuphonic" or "gradium" or "casedev" or KugelAudioProvider.Id or UVoiceAIProvider.Id
             && metadata?.TryGetValue(call.ProviderId, out var native) == true

@@ -64,10 +64,18 @@ internal static partial class ProtocolAdapters
         var nativeOptions = PortedAgent(metadataProvider) ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
             : metadataProvider is not null ? TakeScopedOptions(request.AdditionalProperties, metadataProvider) : null;
         var maestro = metadataProvider == Streaik.Providers.AI21.AI21Provider.Id;
-        var agentFiles = metadataProvider is Agent37Provider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
+        var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
             || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
-        var native = ToResponses(ToMessages(request, maestro, agentFiles, metadataProvider == Agent37Provider.Id), agent: HostedAgentResponse(metadataProvider),
+        var ampersand = metadataProvider == AmpersandProvider.Id;
+        var native = ToResponses(ToMessages(request, maestro, agentFiles, metadataProvider == Agent37Provider.Id, metadataProvider == AgentSkyProvider.Id, ampersand), agent: HostedAgentResponse(metadataProvider),
             receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles);
+        if (ampersand && (request.ResponseFormat is not null || request.Verbosity is not null))
+        {
+            var text = new Dictionary<string, object>();
+            if (request.ResponseFormat is not null) text["format"] = request.ResponseFormat;
+            if (request.Verbosity is not null) text["verbosity"] = request.Verbosity;
+            native.Text = text;
+        }
         native.AdditionalProperties = nativeOptions;
         native.MaxOutputTokens = request.MaxCompletionTokens ?? request.MaxTokens;
         if (maestro && request.ResponseFormat is ChatCompletionResponseFormatJsonSchema { JsonSchema: { } schema })
@@ -84,16 +92,17 @@ internal static partial class ProtocolAdapters
         }
     }
 
-    private static MessagesRequest ToMessages(ChatCompletionOptions request, bool maestro = false, bool agentFiles = false, bool agent37 = false)
+    private static MessagesRequest ToMessages(ChatCompletionOptions request, bool maestro = false, bool agentFiles = false, bool agent37 = false,
+        bool agentSky = false, bool ampersand = false)
     {
         if (request.NumberOfChoices is not (null or 1) || request.Functions is not null
-            || request.ResponseFormat is not null && !(maestro && request.ResponseFormat is ChatCompletionResponseFormatText or ChatCompletionResponseFormatJsonSchema)
+            || request.ResponseFormat is not null && !ampersand && !(maestro && request.ResponseFormat is ChatCompletionResponseFormatText or ChatCompletionResponseFormatJsonSchema)
             || request.FunctionCall is not null || request.Store == true || request.Logprobs == true || request.AdditionalProperties?.Count > 0
             || request.Modalities?.Any(m => m != "text") == true || request.WebSearchOptions is not null
             || request.Audio is not null || request.Prediction is not null
             || request.FrequencyPenalty is not null || request.PresencePenalty is not null || request.LogitBias is not null
             || request.Seed is not null || request.TopLogprobs is not null || request.PromptCacheOptions is not null
-            || request.Moderation is not null || request.Verbosity is not null || request.StreamOptions?.IncludeObfuscation == true)
+            || request.Moderation is not null || request.Verbosity is not null && !ampersand || request.StreamOptions?.IncludeObfuscation == true)
             throw new ContractException("This Chat Completions option has no Messages translation.");
         var history = new MessagesHistory();
         foreach (var message in request.Messages)
@@ -110,8 +119,12 @@ internal static partial class ProtocolAdapters
                             history.Text("user", textPart.Text);
                             break;
                         case ChatMessageImagePart { PromptCacheBreakpoint: null, AdditionalProperties: null, ImageUrl.Url: { } image }
-                            when agent37 && image.StartsWith("data:", StringComparison.OrdinalIgnoreCase):
+                            when (agent37 || agentSky) && image.StartsWith("data:", StringComparison.OrdinalIgnoreCase):
                             history.Add("user", new() { Type = "image", Source = new() { Type = "base64", Data = image } });
+                            break;
+                        case ChatMessageImagePart { PromptCacheBreakpoint: null, AdditionalProperties: null, ImageUrl.Url: { } image }
+                            when agentSky && ChatAttachments.IsLink(image):
+                            history.Add("user", new() { Type = "image", Source = new() { Type = "url", Url = image } });
                             break;
                         case ChatMessageFilePart { PromptCacheBreakpoint: null, AdditionalProperties: null,
                             File: { FileData: null, FileId: { Length: > 0 } id, AdditionalProperties: null } } when request.Model.StartsWith("agent/", StringComparison.OrdinalIgnoreCase):
@@ -119,7 +132,7 @@ internal static partial class ProtocolAdapters
                             break;
                         case ChatMessageFilePart { PromptCacheBreakpoint: null, AdditionalProperties: null,
                             File: { FileId: null, FileData: { Length: > 0 } data, AdditionalProperties: null } file }
-                            when agent37 || !string.IsNullOrEmpty(file.Filename):
+                            when agent37 || agentSky || !string.IsNullOrEmpty(file.Filename):
                             history.Add("user", new() { Type = "document", Title = file.Filename, Source = new() { Type = "base64", Data = data } });
                             break;
                         default: throw new ContractException("This application accepts text and supported file attachments.", 422);
