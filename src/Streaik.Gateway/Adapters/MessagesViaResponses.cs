@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Streaik.Messages;
 using Streaik.Providers;
+using Streaik.Providers.AgentDiscuss;
+using Streaik.Providers.CamelAI;
 using Streaik.Responses;
 using Streaik.Responses.Streaming;
 
@@ -16,7 +18,7 @@ internal static partial class ProtocolAdapters
             : PortedAgent(providerId) || providerId == Streaik.Providers.Blade.BladeProvider.Id ? TakeAgentOptions(request.AdditionalProperties, providerId!)
             : providerId is not null ? TakeScopedOptions(request.AdditionalProperties, providerId) : null;
         var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId),
-            agentFiles: providerId is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
+            agentFiles: providerId is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
                 || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel));
         native.AdditionalProperties = nativeOptions;
         if (request.Stream == true)
@@ -41,7 +43,7 @@ internal static partial class ProtocolAdapters
         return options;
     }
 
-    private static bool PortedAgent(string? provider) => provider is Agent37Provider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id
+    private static bool PortedAgent(string? provider) => provider is AgentDiscussProvider.Id or CamelAIProvider.Id or Agent37Provider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id
         or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
         or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id;
 
@@ -214,7 +216,10 @@ internal static partial class ProtocolAdapters
     }
 
     private static string MessageStop(ResponseResult result, bool tools)
-        => result.Status == "incomplete" ? (result.IncompleteDetails is { ValueKind: JsonValueKind.Object } details
+        => result.Status == "incomplete" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
+            && metadata.TryGetProperty(CamelAIProvider.Id, out var camel) && camel.ValueKind == JsonValueKind.Object
+            && camel.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String && status.GetString() == "input_required" ? "pause_turn"
+            : result.Status == "incomplete" ? (result.IncompleteDetails is { ValueKind: JsonValueKind.Object } details
             && details.TryGetProperty("reason", out var reason) && reason.GetString() == "content_filter" ? "refusal" : "max_tokens")
             : tools ? "tool_use" : "end_turn";
 

@@ -187,7 +187,7 @@ internal static partial class VercelAdapter
                                 : file.MediaType == "application/pdf" ? new InputFilePart { FileUrl = file.Url }
                                 : new InputTextPart(ChatAttachments.LinkText(file.Url));
                         else if (ChatAttachments.InlineData(file.Url, file.MediaType) is not null)
-                            attachment = ChatAttachments.IsImage(file.MediaType) && call.ProviderId is not (Agent37Provider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id or BrowserUseProvider.Id) ? new InputImagePart { ImageUrl = file.Url }
+                            attachment = ChatAttachments.IsImage(file.MediaType) && call.ProviderId is not (Agent37Provider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id) ? new InputImagePart { ImageUrl = file.Url }
                                 : new InputFilePart { FileData = file.Url, Filename = file.Filename ?? "attachment" };
                         else throw ChatAttachments.Unsupported();
                         userParts.Add(attachment);
@@ -257,7 +257,7 @@ internal static partial class VercelAdapter
         if (request.ResponseFormat is not null)
         {
             if (!(call.ProviderId == CortecsProvider.Id && CortecsProvider.IsOcrModel(call.NativeModel))
-                && call.ProviderId is not (Streaik.Providers.AI21.AI21Provider.Id or AmpersandProvider.Id))
+                && call.ProviderId is not (Streaik.Providers.AI21.AI21Provider.Id or AmpersandProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id))
                 throw new ContractException("This Vercel adapter does not translate response_format.");
             textOptions = call.ProviderId == AmpersandProvider.Id ? new { format = request.ResponseFormat, verbosity = request.Verbosity }
                 : new { format = request.ResponseFormat };
@@ -280,6 +280,7 @@ internal static partial class VercelAdapter
         if (call.ProviderId is Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
             or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id
+            or Streaik.Providers.AgentDiscuss.AgentDiscussProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if (nativeOptions)
@@ -379,6 +380,13 @@ internal static partial class VercelAdapter
         IEnumerable<UIMessagePart> AgentToolParts(ResponseMcpCallItem tool)
         {
             if (tool.Id is not { } handle || !completedAgentTools.Add(handle)) yield break;
+            if (call.ProviderId == Streaik.Providers.CamelAI.CamelAIProvider.Id && tool.Name == "camelai_presented_file" && tool.Output is { } file)
+            {
+                if (StringField(file, "url") is { } url && Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                    && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0)
+                    yield return new FileUIPart { Url = url, Filename = StringField(file, "name"), MediaType = StringField(file, "contentType") ?? "application/octet-stream" };
+                yield break;
+            }
             var raw = Serialize(tool);
             var metadata = ToolMetadata(call.ProviderId, NativeItem, raw);
             if (tool.AdditionalProperties?.GetValueOrDefault(call.ProviderId) is { ValueKind: JsonValueKind.Object } native)
@@ -419,6 +427,13 @@ internal static partial class VercelAdapter
             foreach (var part in interpreterOutput.Observe(ev)) yield return part;
             switch (ev)
             {
+                case ResponseInProgress progress when call.ProviderId == Streaik.Providers.CamelAI.CamelAIProvider.Id
+                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } camelProgress
+                    && camelProgress.TryGetProperty(call.ProviderId, out var camel):
+                    yield return camel.TryGetProperty("event", out var camelEvent)
+                        ? new DataUIPart { Type = "data-camelai-event", Data = camelEvent }
+                        : new DataUIPart { Type = "data-camelai-request", Data = camel };
+                    break;
                 case ResponseInProgress progress when call.ProviderId is AmpersandProvider.Id or AgentSkyProvider.Id
                     && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } nativeProgress
                     && nativeProgress.TryGetProperty(call.ProviderId, out var providerProgress)

@@ -2,6 +2,9 @@ using System.Security.Claims;
 using System.Text.Json;
 using Streaik.Gateway;
 using Streaik.Gateway.AzureAuth;
+using Streaik.Providers.AgentDiscuss;
+using Streaik.Providers.Blink;
+using Streaik.Providers.CamelAI;
 using Streaik.Providers;
 using Streaik.Providers.Ainvented;
 using Streaik.Providers.BaguetteBot;
@@ -171,6 +174,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddClawLite().AddAinvented().AddBaguetteBot()
     .AddBlade().AddAgentCommons().AddClawHub()
     .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse()
+    .AddAgentDiscuss().AddCamelAI().AddBlink()
     .AddAllternit().AddAmnt().AddApertis()
     .AddConway().AddCoze().AddEliza()
     .AddAgDev().AddBlockRun()

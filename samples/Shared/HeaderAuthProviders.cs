@@ -1,4 +1,7 @@
 using Streaik.Gateway;
+using Streaik.Providers.AgentDiscuss;
+using Streaik.Providers.Blink;
+using Streaik.Providers.CamelAI;
 using Streaik.Providers;
 using Streaik.Providers.Ainvented;
 using Streaik.Providers.BaguetteBot;
@@ -159,6 +162,7 @@ internal static class HeaderAuthProviders
             .AddClawLite().AddAinvented().AddBaguetteBot()
             .AddBlade().AddAgentCommons().AddClawHub()
             .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse()
+            .AddAgentDiscuss().AddCamelAI().AddBlink()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();

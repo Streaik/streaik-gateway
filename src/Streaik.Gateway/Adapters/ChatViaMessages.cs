@@ -64,11 +64,11 @@ internal static partial class ProtocolAdapters
         var nativeOptions = metadataProvider == BrowserUseProvider.Id ? TakeBrowserUseOptions(request.AdditionalProperties)
             : PortedAgent(metadataProvider) ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
             : metadataProvider is not null ? TakeScopedOptions(request.AdditionalProperties, metadataProvider) : null;
-        var maestro = metadataProvider == Streaik.Providers.AI21.AI21Provider.Id;
-        var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
+        var structuredAgent = metadataProvider is Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id;
+        var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
             || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var ampersand = metadataProvider == AmpersandProvider.Id;
-        var native = ToResponses(ToMessages(request, maestro, agentFiles, metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id, metadataProvider == AgentSkyProvider.Id, ampersand), agent: HostedAgentResponse(metadataProvider),
+        var native = ToResponses(ToMessages(request, structuredAgent, agentFiles, metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id, metadataProvider == AgentSkyProvider.Id, ampersand), agent: HostedAgentResponse(metadataProvider),
             receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles);
         if (ampersand && (request.ResponseFormat is not null || request.Verbosity is not null))
         {
@@ -79,7 +79,7 @@ internal static partial class ProtocolAdapters
         }
         native.AdditionalProperties = nativeOptions;
         native.MaxOutputTokens = request.MaxCompletionTokens ?? request.MaxTokens;
-        if (maestro && request.ResponseFormat is ChatCompletionResponseFormatJsonSchema { JsonSchema: { } schema })
+        if (structuredAgent && request.ResponseFormat is ChatCompletionResponseFormatJsonSchema { JsonSchema: { } schema })
             native.Text = new { format = new { type = "json_schema", name = schema.Name, schema = schema.Schema, strict = schema.Strict } };
         if (request.Stream == true)
             await call.WriteChatStreamAsync(ChatUpdates(call, MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), metadataProvider),
@@ -128,7 +128,7 @@ internal static partial class ProtocolAdapters
                             history.Add("user", new() { Type = "image", Source = new() { Type = "url", Url = image } });
                             break;
                         case ChatMessageFilePart { PromptCacheBreakpoint: null, AdditionalProperties: null,
-                            File: { FileData: null, FileId: { Length: > 0 } id, AdditionalProperties: null } } when request.Model.StartsWith("agent/", StringComparison.OrdinalIgnoreCase):
+                            File: { FileData: null, FileId: { Length: > 0 } id, AdditionalProperties: null } } when request.Model.StartsWith("agent/", StringComparison.OrdinalIgnoreCase) || request.Model.StartsWith("agents/", StringComparison.OrdinalIgnoreCase):
                             history.Add("user", new() { Type = "document", Source = new() { Type = "file", FileId = id } });
                             break;
                         case ChatMessageFilePart { PromptCacheBreakpoint: null, AdditionalProperties: null,

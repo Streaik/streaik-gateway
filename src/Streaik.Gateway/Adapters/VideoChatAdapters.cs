@@ -3,6 +3,7 @@ using System.Text.Json;
 using Streaik.ChatCompletions.Models;
 using Streaik.Providers;
 using Streaik.Providers.AIHubMix;
+using Streaik.Providers.Blink;
 using Streaik.Providers.LTX;
 using Streaik.Responses;
 using Streaik.Responses.Output;
@@ -35,6 +36,7 @@ public static partial class StreaikGateway
             || call.ProviderId == "azerion" && AzerionProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "aihubmix" && AIHubMixProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "apiairforce" && ApiAirforceProvider.IsVideoModel(call.NativeModel)
+            || call.Get<IVideoProvider>() is BlinkProvider blink && blink.IsVideoModel(call.NativeModel)
             || call.ProviderId == ElizaProvider.Id && call.NativeModel.Equals(ElizaProvider.DefaultVideoModel, StringComparison.OrdinalIgnoreCase)
             || call.ProviderId == ZebracatProvider.Id && ZebracatProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == ZaiProvider.Id && ZaiProvider.IsVideoModel(call.NativeModel)
