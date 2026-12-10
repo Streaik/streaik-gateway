@@ -55,7 +55,8 @@ internal static partial class VercelAdapter
         }
         // CAMBAI translates the last user turn rather than sending conversation history to the translation API.
         var translation = call.ProviderId == "cambai";
-        var messages = translation ? request.Messages.Where(message => message.Role == Role.user).TakeLast(1) : request.Messages;
+        var messages = translation || call.ProviderId == JigsawStackProvider.Id
+            ? request.Messages.Where(message => message.Role == Role.user).TakeLast(1) : request.Messages;
         var latestChatUser = call.ProviderId == OpenAIProvider.Id ? request.Messages.LastOrDefault(message => message.Role == Role.user) : null;
         ResponseInputMessage? latestUser = null;
         var multiAgent = OpenAIMultiAgent(call, request);
@@ -115,13 +116,16 @@ internal static partial class VercelAdapter
                         input.AddRange(UpstreamMcpReview.Resolve(call, request, tools, tool, hosted));
                         break;
                     case ToolInvocationPart { ProviderExecuted: true } tool when message.Role == Role.assistant:
-                        if (call.ProviderId == BrowserUseProvider.Id && ToolName(tool) == BrowserUseProvider.SessionTool
+                        if ((call.ProviderId == BrowserUseProvider.Id && ToolName(tool) == BrowserUseProvider.SessionTool
+                                && tool.ToolCallId.StartsWith(BrowserUseProvider.ReceiptPrefix, StringComparison.Ordinal)
+                            || call.ProviderId == CodebaseProvider.Id && ToolName(tool) == CodebaseProvider.ReceiptTool
+                                && tool.ToolCallId.StartsWith(CodebaseProvider.ReceiptPrefix, StringComparison.Ordinal))
                             && tool is { State: "output-available", Approval: null, Preliminary: not true }
-                            && tool.ToolCallId.StartsWith(BrowserUseProvider.ReceiptPrefix, StringComparison.Ordinal) && seen.Add(tool.ToolCallId))
+                            && seen.Add(tool.ToolCallId))
                         {
                             // Use the returned result, not the replay metadata snapshot. Its receipt is checked by the provider.
-                            input.Add(new ResponseMcpCallItem { Id = tool.ToolCallId, Name = BrowserUseProvider.SessionTool,
-                                ServerLabel = BrowserUseProvider.Id, Status = "completed", Arguments = "{}",
+                            input.Add(new ResponseMcpCallItem { Id = tool.ToolCallId, Name = ToolName(tool),
+                                ServerLabel = call.ProviderId, Status = "completed", Arguments = "{}",
                                 Output = JsonSerializer.SerializeToElement(tool.Output, ResponseJson.Default) });
                             break;
                         }
@@ -285,7 +289,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
             or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id
             or Streaik.Providers.AgentDiscuss.AgentDiscussProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
-            or Streaik.Providers.Buildprint.BuildprintProvider.Id
+            or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or JigsawStackProvider.Id
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if (nativeOptions)
@@ -702,6 +706,7 @@ internal static partial class VercelAdapter
             Agent37Provider.Id => mcp.Name == Agent37Provider.SessionTool && id.StartsWith(Agent37Provider.ReceiptPrefix, StringComparison.Ordinal),
             AmpersandProvider.Id => mcp.Name == AmpersandProvider.SessionTool && id.StartsWith(AmpersandProvider.ReceiptPrefix, StringComparison.Ordinal),
             AgentSkyProvider.Id => mcp.Name == AgentSkyProvider.SessionTool && id.StartsWith(AgentSkyProvider.ReceiptPrefix, StringComparison.Ordinal),
+            CodebaseProvider.Id => mcp.Name == CodebaseProvider.ReceiptTool && id.StartsWith(CodebaseProvider.ReceiptPrefix, StringComparison.Ordinal),
             AgenticWorkforceMERegistration.Id => mcp.Name == AgenticWorkforceMERegistration.ReceiptTool && id.StartsWith(AgenticWorkforceMERegistration.ReceiptPrefix, StringComparison.Ordinal),
             DustRegistration.Id => mcp.Name == DustRegistration.ReceiptTool && id.StartsWith(DustRegistration.ReceiptPrefix, StringComparison.Ordinal),
             Streaik.Providers.AgentCommons.AgentCommonsProvider.Id => mcp.Name == Streaik.Providers.AgentCommons.AgentCommonsProvider.SessionTool

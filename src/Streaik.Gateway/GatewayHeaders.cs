@@ -65,8 +65,11 @@ internal static class GatewayHeaders
         var prefix = registration.Id + "-";
         foreach (var (name, values) in headers)
         {
+            // Idempotency-Key identifies a request, not a credential. Only opt-in providers receive it.
+            var idempotency = name.Equals("Idempotency-Key", StringComparison.OrdinalIgnoreCase)
+                && registration.AdditionalHeaders.Contains(name, StringComparer.OrdinalIgnoreCase);
             if (Blocked.Contains(name) || connection.Contains(name) || name.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase)
-                || name.EndsWith("-key", StringComparison.OrdinalIgnoreCase) || name.EndsWith("-token", StringComparison.OrdinalIgnoreCase)
+                || !idempotency && name.EndsWith("-key", StringComparison.OrdinalIgnoreCase) || name.EndsWith("-token", StringComparison.OrdinalIgnoreCase)
                 || name.EndsWith("-secret", StringComparison.OrdinalIgnoreCase) || name.EndsWith("-authorization", StringComparison.OrdinalIgnoreCase)
                 || name.EndsWith("-cookie", StringComparison.OrdinalIgnoreCase)) continue;
             var value = values.ToString();

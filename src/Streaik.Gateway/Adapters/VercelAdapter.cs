@@ -168,7 +168,7 @@ internal static partial class VercelAdapter
                     if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web, hostedChat: true);
                     return await ProtocolAdapters.ReadHostedMessageUpdatesAsync(call,
                         ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), preserveNativeFields: nativeOptions,
-                            metadataProvider: call.ProviderId is "auriko" or "beastlabai" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id ? call.ProviderId : null,
+                            metadataProvider: call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id ? call.ProviderId : null,
                             translatePresentation: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
                             includeGoogleMedia: googleInteractions),
                         captureChat: parts => events = parts);
@@ -304,7 +304,7 @@ internal static partial class VercelAdapter
             if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);
             var updates = (googleBridge ?? chat).StreamChatAsync(native, call.Headers, call.Ct);
             stream = MessageParts(call, ChatCompletionsBridge.Updates(updates, nativeOptions,
-                metadataProvider: call.ProviderId is "auriko" or "beastlabai" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id
+                metadataProvider: call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id
                     or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.ClawLite.ClawLiteProvider.Id ? call.ProviderId : null,
                 translatePresentation: translatePresentation, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
                 includeBraveActivity: call.ProviderId == "brave", includeAinventedActivity: call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id,

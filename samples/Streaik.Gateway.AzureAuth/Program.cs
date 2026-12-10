@@ -147,6 +147,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAmbient().AddAllToken().AddCirrascale()
     .AddWafer().AddSpeechactors().AddVanceAI()
     .AddBuildprint().AddRenderful().AddRuntimo()
+    .AddLLM7().AddJigsawStack().AddCodebase()
     .AddAskCodi().AddReplicate().AddYourVoic()
     .AddClod().AddVidu().AddVoiceAI()
     .AddAPIpie().AddCanRouter().AddClaudible()
