@@ -67,6 +67,9 @@ using Streaik.Providers.Zyphra;
 using Streaik.Providers.AI21;
 using Streaik.Providers.RekaAI;
 using Streaik.Providers.SunoAPI;
+using Streaik.Providers.Tinfoil;
+using Streaik.Providers.Waslo;
+using Streaik.Providers.WaveSpeed;
 using Streaik.Vercel.Security;
 
 namespace Streaik.Gateway.Sample;
@@ -171,6 +174,7 @@ internal static class HeaderAuthProviders
             .AddBlade().AddAgentCommons().AddClawHub()
             .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse()
             .AddAgentDiscuss().AddCamelAI().AddBlink()
+            .AddTinfoil().AddWaveSpeed().AddWaslo()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();

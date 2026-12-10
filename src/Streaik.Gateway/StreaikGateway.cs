@@ -14,6 +14,7 @@ using Streaik.Providers.ByteIT;
 using Streaik.Providers.Copilot;
 using Streaik.Providers.EmpirioLabsAI;
 using Streaik.Providers.EUrouter;
+using Streaik.Providers.Waslo;
 using Streaik.Responses;
 using Streaik.Vercel.Models;
 
@@ -339,6 +340,13 @@ public static partial class StreaikGateway
         {
             if (tools.Any) throw new ContractException("ByteIT document jobs do not accept hosted tools.", 422);
             await call.WriteVercelStreamAsync(byteIT.StreamVercelAsync(request, call.NativeModel, call.Ct));
+            return;
+        }
+        if (call.Get<IChatCompletionsProvider>() is WasloProvider waslo)
+        {
+            if (tools.Any) throw new ContractException("Waslo does not accept hosted tools.", 422);
+            var trustedUser = context.RequestServices.GetService<IWasloEndUserIdResolver>()?.Resolve(request, context.User);
+            await call.WriteVercelStreamAsync(waslo.StreamVercelAsync(request, call.NativeModel, trustedUser, call.Headers, call.Ct));
             return;
         }
         if (call.ProviderId == BlackboxProvider.Id && BlackboxTasks.Matches(call.NativeModel)

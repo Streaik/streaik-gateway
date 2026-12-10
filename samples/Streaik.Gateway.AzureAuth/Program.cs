@@ -70,6 +70,9 @@ using Streaik.Providers.Zyphra;
 using Streaik.Providers.AI21;
 using Streaik.Providers.RekaAI;
 using Streaik.Providers.SunoAPI;
+using Streaik.Providers.Tinfoil;
+using Streaik.Providers.Waslo;
+using Streaik.Providers.WaveSpeed;
 using Streaik.Telemetry;
 using Streaik.Telemetry.SqlServer;
 using Streaik.Vercel.Security;
@@ -182,6 +185,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddBlade().AddAgentCommons().AddClawHub()
     .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse()
     .AddAgentDiscuss().AddCamelAI().AddBlink()
+    .AddTinfoil().AddWaveSpeed().AddWaslo()
     .AddAllternit().AddAmnt().AddApertis()
     .AddConway().AddCoze().AddEliza()
     .AddAgDev().AddBlockRun()
