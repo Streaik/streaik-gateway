@@ -106,6 +106,7 @@ public static partial class StreaikGateway
         if (hosted.Selection is { } selection) call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
         var tools = hosted.Definitions;
         if (tools.Any) ValidateHostedNativeRoute(call);
+        if (tools.HasAsync) throw new ContractException("Chat Completions cannot represent async tool history. Use Responses or Messages.", 422);
         if (OpenAIManagedAgents.Matches(call))
         { await OpenAIManagedAgents.RunAsync(call, Protocol.Chat, JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web), request.Stream == true); return; }
         if (ManagedAgents.Matches(call))

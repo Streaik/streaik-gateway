@@ -41,6 +41,10 @@ internal static partial class VercelAdapter
         var nativeResponses = !useChatCompletions && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
         var openAIHistory = nativeResponses && call.ProviderId == "openai";
         var multiAgent = openAIHistory && OpenAIMultiAgent(call, request);
+        var clientWait = HasClientWait(call, request);
+        if (clientWait && (multiAgent || hosted is { Length: > 0 } || providerMcp is { Length: > 0 }
+            || !(openAIHistory || call.ProviderId == "anthropic" && !useChatCompletions && !call.PreferChatBridge && call.Get<IMessagesProvider>() is not null)))
+            throw new ContractException("Client async API Chat requires native OpenAI Responses or Anthropic Messages without a gateway-hosted tool batch.", 422);
         foreach (var message in request.Messages)
             message.Parts.RemoveAll(part => part is DataUIPart || !openAIHistory && part is ToolInvocationPart tool && IsOpenAIHostedTool(tool));
         var messagesMcp = !nativeResponses && providerMcp is { Length: > 0 } && call.ProviderId == "anthropic" && call.Get<IMessagesProvider>() is not null;
@@ -258,7 +262,8 @@ internal static partial class VercelAdapter
                 return;
             }
             stream = ResponseParts(call, responses.StreamResponseAsync(native, call.Headers, call.Ct), artifacts,
-                native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), multiAgent: multiAgent);
+                native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), multiAgent: multiAgent,
+                clientAsync: clientWait);
         }
         else if (!useChatCompletions && !call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages)
         {
@@ -277,7 +282,7 @@ internal static partial class VercelAdapter
             }
             var upstream = messages.StreamMessageAsync(native, headers, call.Ct);
             if (call.ProviderId == CondenseChatProvider.Id) upstream = ProtocolAdapters.PreserveProxyMessageExtensions(upstream, call.Ct);
-            stream = MessageParts(call, upstream, artifacts: new(call), observeArtifacts: true);
+            stream = MessageParts(call, upstream, artifacts: new(call), observeArtifacts: true, clientAsync: clientWait);
         }
         else if (call.GetChatBridge() is { } chat)
         {

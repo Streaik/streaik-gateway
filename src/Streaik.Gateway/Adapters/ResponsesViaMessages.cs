@@ -221,6 +221,9 @@ internal static partial class ProtocolAdapters
 
     private static MessageToolDefinition MessageFunction(ResponseToolDefinition tool, bool anthropic)
     {
+        if (anthropic && tool.Type == WaitToolDefinition.AnthropicType)
+            return new MessageToolDefinition { Name = "wait", Type = WaitToolDefinition.AnthropicType,
+                MaxWaitSeconds = Element(tool.Extra, "max_wait_seconds")?.GetInt32() };
         if (tool.Type != "function" || tool.Extra is null || tool.Extra.Keys.Any(k => k is not ("name" or "description" or "parameters" or "strict" or "defer_loading")
             && !(anthropic && k == "allowed_callers")))
             throw new ContractException("Only function tools can be translated to Messages.");

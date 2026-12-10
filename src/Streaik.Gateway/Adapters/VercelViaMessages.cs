@@ -40,9 +40,11 @@ internal static partial class VercelAdapter
         HashSet<string> replayedSteps = new(StringComparer.Ordinal);
         HashSet<string> parentIds = new(StringComparer.Ordinal);
         AnthropicStep? lastAnthropicStep = null;
+        var asyncReplay = anthropic && HasClientWait(call, request) ? new AsyncReplay(call, "messages") : null;
         foreach (var message in request.Messages)
         foreach (var step in anthropic && message.Role == Role.assistant ? MessageSteps(message.Parts) : [message.Parts])
         {
+            if (asyncReplay?.TryAppend(message, history) == true) { lastAnthropicStep = null; continue; }
             if (anthropic && message.Role == Role.assistant)
             {
                 if (ReplayAnthropicStep(call, history, step, deferred, replayedSteps, parentIds) is { } restored)
@@ -277,7 +279,7 @@ internal static partial class VercelAdapter
     private static async IAsyncEnumerable<UIMessagePart> MessageParts(GatewayCall call, IAsyncEnumerable<MessageStreamPart> source,
         bool stepStarted = false, List<JsonElement>? listings = null, bool mcpActivityOnly = false,
         GatewayMessagesArtifacts.Turn? artifacts = null, bool observeArtifacts = false, bool suppressProgramReplay = false,
-        GatewayHostedTools.AnthropicHandoff? handoff = null, IReadOnlySet<string?>? resolvedHostedCalls = null)
+         GatewayHostedTools.AnthropicHandoff? handoff = null, IReadOnlySet<string?>? resolvedHostedCalls = null, bool clientAsync = false)
     {
         var blocks = new Dictionary<int, (MessageContentBlock Block, StringBuilder Arguments)>();
         var usage = new MessagesUsage();
@@ -443,6 +445,8 @@ internal static partial class VercelAdapter
                     MessagesHistory.MergeUsage(usage, part.Usage); break;
                 case { Type: "message_stop" }:
                     if (mcpActivityOnly) yield break;
+                    if (clientAsync && stop is "tool_use" or "end_turn")
+                        yield return AsyncCapture(blocks.OrderBy(entry => entry.Key).Select(entry => (object)WireBlock(entry.Value.Block)).ToArray(), stop);
                     if (anthropic && (handoff is not null || !suppressProgramReplay && blocks.Values.Any(entry => CodeExecutionBlock(entry.Block))))
                     {
                         var replay = SealAnthropicStep(call, new AnthropicStep(call.Model, id, stop, container,

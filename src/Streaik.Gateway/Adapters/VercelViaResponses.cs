@@ -23,7 +23,8 @@ internal static partial class VercelAdapter
             ? ReadNativeOption<List<string>>(value, ResponseJson.Default, "include") ?? []
             : call.ProviderId == "openai" && rawInclude is not null ? null : [EncryptedReasoningInclude];
         var includeEncryptedReasoning = include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true;
-        if (call.ProviderId != "openai" && !includeEncryptedReasoning)
+        var clientWait = HasClientWait(call, request);
+        if ((call.ProviderId != "openai" || clientWait) && !includeEncryptedReasoning)
         {
             (include ??= []).Add(EncryptedReasoningInclude);
             includeEncryptedReasoning = true;
@@ -58,9 +59,11 @@ internal static partial class VercelAdapter
         var latestChatUser = call.ProviderId == OpenAIProvider.Id ? request.Messages.LastOrDefault(message => message.Role == Role.user) : null;
         ResponseInputMessage? latestUser = null;
         var multiAgent = OpenAIMultiAgent(call, request);
+        var asyncReplay = clientWait ? new AsyncReplay(call, "responses") : null;
         foreach (var message in messages)
         foreach (var step in call.ProviderId == "openai" && message.Role == Role.assistant ? ResponseSteps(message.Parts) : new[] { message.Parts })
         {
+            if (asyncReplay?.TryAppend(message, input) == true) continue;
             var snapshot = call.ProviderId == "openai" && message.Role == Role.assistant ? ReadOpenAIHistory(step, call.Model) : [];
             if (!multiAgent && snapshot.Any(NeedsOpenAIMultiAgent)) snapshot = [];
             var replayedFunctions = AppendOpenAIHistory(call, snapshot, step, input, seen, tools, includeEncryptedReasoning, tool =>
@@ -300,6 +303,8 @@ internal static partial class VercelAdapter
             var callers = tool.AllowedCallers?.Where(caller => caller is "direct" or "programmatic").Distinct().ToArray();
             if (callers is { Length: > 0 }) (function.Extra ??= [])["allowed_callers"] = JsonSerializer.SerializeToElement(callers);
             if (provider == "openai" && tool.OutputSchema is not null) (function.Extra ??= [])["output_schema"] = ToolInput(tool.OutputSchema);
+            if (provider == "openai" && tool.Async && callers?.Contains("programmatic") != true)
+                GatewayAsyncTools.EnableOpenAI(function);
             return function;
         }).ToList();
         if (Option(request, provider, "tools") is { ValueKind: JsonValueKind.Array } nativeTools)
@@ -359,7 +364,7 @@ internal static partial class VercelAdapter
     private static async IAsyncEnumerable<UIMessagePart> ResponseParts(GatewayCall call,
         IAsyncEnumerable<ResponseStreamPart> source, GatewayContainerArtifacts.Turn artifacts, bool includeEncryptedReasoning,
         Func<ResponseMcpApprovalRequestItem, Task<IReadOnlyList<UIMessagePart>>>? convertReview = null,
-         IReadOnlyList<UIMessagePart>? hostedApproval = null, bool stepStarted = false, bool multiAgent = false)
+         IReadOnlyList<UIMessagePart>? hostedApproval = null, bool stepStarted = false, bool multiAgent = false, bool clientAsync = false)
     {
         var text = new HashSet<(string Item, int Index)>();
         var reasoning = new HashSet<string>(StringComparer.Ordinal);
@@ -635,6 +640,9 @@ internal static partial class VercelAdapter
                         yield return new FileUIPart { MediaType = "image/png", Url = url };
             if (hostedApproval is not null)
                 foreach (var approvalPart in hostedApproval) yield return approvalPart;
+            if (clientAsync && ev is ResponseCompleted)
+                yield return AsyncCapture(result.OutputItems.Where(item => item is not ResponseReasoningItem { EncryptedContent: null or "" })
+                    .Select(item => (object)JsonSerializer.SerializeToElement(item, ResponseJson.Default)).ToArray());
             var usage = result.NormalizedUsage;
             var filtered = result.IncompleteDetails is { ValueKind: JsonValueKind.Object } details
                 && details.TryGetProperty("reason", out var reason) && reason.GetString() == "content_filter";

@@ -67,7 +67,8 @@ internal static partial class ProtocolAdapters
             foreach (var result in outputs)
             {
                 var references = deferred is not null && result.CallId is { } id && searches.Contains(id) ? AnthropicToolSearch.References(result.Output, deferred) : null;
-                history.Result(result.CallId!, references ?? new MessagesContent(result.Output), result.Status == "failed");
+                history.Result(result.CallId!, references ?? new MessagesContent(result.Output),
+                    result.Status == "running" ? null : result.Status == "failed", result.Status == "running" ? "running" : null);
             }
             outputs.Clear();
         }
