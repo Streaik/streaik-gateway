@@ -94,7 +94,9 @@ internal static partial class ProtocolAdapters
                 case ResponseFunctionCallOutputItem { StructuredOutput: null } result:
                     var resultId = result.CallId ?? throw new ContractException("Missing function call ID.");
                     var references = deferred is not null && searches.Contains(resultId) ? AnthropicToolSearch.References(result.Output, deferred) : null;
-                    history.Result(resultId, references ?? new MessagesContent(result.Output), false);
+                    var running = anthropic && result.Status == "running";
+                    history.Result(resultId, references ?? new MessagesContent(result.Output),
+                        running ? null : anthropic && result.Status == "failed", running ? "running" : null);
                     break;
                 case ResponseReasoningItem:
                     break; // Responses reasoning is not replayable as native Messages history.
@@ -126,7 +128,7 @@ internal static partial class ProtocolAdapters
         var native = history.Build(request.Model!, request.MaxOutputTokens, request.Temperature, request.TopP, request.Stream);
         ReasoningBridge.SetMessagesEffort(native, ReasoningBridge.FromResponses(request.Reasoning));
         if (request.Tools is { Count: > 0 })
-            native.Tools = request.Tools.Select(MessageFunction).ToList();
+            native.Tools = request.Tools.Select(tool => MessageFunction(tool, anthropic)).ToList();
         if (request.ToolChoice is JsonElement choice)
         {
             native.ToolChoice = choice.ValueKind switch

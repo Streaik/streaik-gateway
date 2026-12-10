@@ -179,7 +179,7 @@ internal static partial class GatewayHostedTools
 
     internal sealed record Round(ResponseResult Result, IReadOnlyList<ResponseStreamPart> Events, IReadOnlyList<UIMessagePart>? Approval = null,
         ResponseInputItem? NativeAssistantTurn = null, IReadOnlySet<string>? HostedNames = null, bool HostedProgramRan = false,
-        AnthropicHandoff? Handoff = null);
+        AnthropicHandoff? Handoff = null, bool AsyncApprovalPause = false);
     internal sealed record AnthropicHandoff(List<MessageParam> Prefix, List<MessageContentBlock> Results);
     internal sealed record HostedMcpResult(ResponseMcpCallItem Item, string Receipt, JsonElement Output, string? Error);
 
@@ -263,9 +263,22 @@ internal static partial class GatewayHostedTools
             }
             foreach (var function in turn.Functions()) CheckHostedName(function.Name);
             List<ResponseInputItem> history = nativeApprovals?.RestoreHistory(request, initial).Items?.ToList() ?? initial;
+            var prefixLength = history.Count;
+            var inputHash = asyncTools is null ? "" : NativeMcpApprovals.Hash(new { history = GatewayAsyncContinuation.Pack(history), anthropicHistory });
             List<ResponseMcpCallItem> completed = [];
             Dictionary<string, string> receipts = new(StringComparer.Ordinal);
-            foreach (var decision in decisions ?? [])
+            List<GatewayAsyncContinuation.Decision> asyncDecisions = chatApproval?.AsyncDecisions.ToList() ?? [];
+            foreach (var decision in (decisions ?? []).Where(decision => decision.Proof.AsyncBatch is not null))
+            {
+                var proof = decision.Proof;
+                var input = JsonSerializer.Deserialize<JsonElement>(decision.Item.Arguments!);
+                asyncDecisions.Add(new(proof.AsyncBatch!, proof.AsyncTicket, new(decision.Item.Id!, proof.CallId!, proof.Server,
+                    proof.EndpointBinding!, proof.Name, ToolCaller.Direct, input), decision.Approve));
+            }
+            if (asyncDecisions.Count > 0 && (asyncTools is null || (decisions ?? []).Any(decision => decision.Proof.AsyncBatch is null)
+                || initial.Any(item => item is ResponseMcpApprovalRequestItem or ResponseMcpApprovalResponseItem)))
+                throw GatewayAsyncContinuation.Invalid();
+            foreach (var decision in (decisions ?? []).Where(decision => decision.Proof.AsyncBatch is null))
             {
                 var proof = decision.Proof;
                 var item = decision.Item;
@@ -302,12 +315,95 @@ internal static partial class GatewayHostedTools
             // Only the host dispatches its functions. Keep client and hosted batches separate.
             request.ParallelToolCalls = false;
             List<ResponseInputItem> priorNativeOutput = [];
+            List<GatewayAsyncContinuation.Publication> asyncPublications = [];
+            var carriedPublications = 0;
+            Dictionary<string, (string Id, string? Server, string Name, JsonElement Input, string? ApprovalId)> asyncActivities = new(StringComparer.Ordinal);
+            var asyncReplay = asyncTools is not null && !nativeProtocol ? NativeMcpApprovals.HistoryProtection(call) : null;
+            async Task ReportAsyncCompletion(ResponseFunctionCallItem function, GatewayAsyncTools.Execution execution)
+            {
+                if (!asyncActivities.Remove(function.CallId, out var entry)) return;
+                if (entry.Server is not null && asyncReplay is not null)
+                {
+                    var item = new ResponseMcpCallItem { Id = entry.Id, ServerLabel = entry.Server, Name = entry.Name,
+                        Arguments = entry.Input.GetRawText(), ApprovalRequestId = entry.ApprovalId,
+                        Output = execution.Output is { } output ? JsonSerializer.SerializeToElement(HostedToolOutput.Text(output)) : null,
+                        Error = execution.Error is null ? null : JsonSerializer.SerializeToElement(execution.Error),
+                        Status = execution.Error is null ? "completed" : "failed" };
+                    asyncPublications.Add(new(item, function.Name, execution.Output, execution.Error));
+                    if (reportMcpResult is not null)
+                    {
+                        // A signed result is emitted once the complete provider transcript is available.
+                        return;
+                    }
+                }
+                if (observe is not null && (execution.Output is not null || execution.Error is not null))
+                    await observe(new(function.Name, entry.Id, entry.Input, execution.Error is null ? execution.Output : null, execution.Error));
+            }
+
+            void RegisterActivity(ResponseFunctionCallItem function, JsonElement input, McpExecutionApproval? approval = null)
+            {
+                var identity = turn.McpIdentity(function.Name);
+                if (approval is not null && !HostedToolTurn.IsBuiltInApproval(approval.EndpointBinding)) identity = (approval.ServerLabel, approval.ToolName);
+                var server = identity?.ServerLabel;
+                asyncActivities.Add(function.CallId, (server is not null && asyncReplay is not null ? NativeMcpApprovals.NewHostedId() : function.CallId,
+                    server, identity?.Name ?? function.Name, input, chatApproval is null ? approval?.ApprovalId : null));
+            }
+            Task ReportAsyncStart(HostedToolActivity activity) => observe is null ? Task.CompletedTask
+                : observe(activity with { CallId = asyncActivities[activity.CallId].Id });
+            (string Key, JsonElement Input) Arguments(ResponseFunctionCallItem function, bool background) => background
+                ? asyncTools!.LaunchArguments(function) : ("\0" + function.CallId, JsonSerializer.Deserialize<JsonElement>(function.Arguments));
+
             var hostedProgramRan = false;
             var seenAnthropicIds = (anthropicHistory ?? []).Where(message => message.Role == "assistant")
                 .SelectMany(message => message.Content.Blocks ?? []).Where(block => block.Type == "tool_use")
                 .Select(block => block.Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
-            var seenAsyncIds = initial.OfType<ResponseFunctionCallItem>().Select(function => function.CallId).ToHashSet(StringComparer.Ordinal);
-            asyncTools?.ReserveHistory(initial.OfType<ResponseFunctionCallItem>().Where(function => function.Async == true));
+            if (asyncDecisions.Count > 0)
+            {
+                var pause = GatewayAsyncContinuation.Read(call, asyncDecisions, inputHash, anthropic);
+                history.AddRange(GatewayAsyncContinuation.Unpack(pause.History));
+                asyncPublications.AddRange(pause.Publications);
+                carriedPublications = asyncPublications.Count;
+                priorNativeOutput.AddRange(history.Skip(prefixLength).Where(item => item is ResponseInputMessage { Role: ResponseRole.Assistant } || IsNativeActivity(item)));
+                var byId = asyncDecisions.ToDictionary(decision => decision.Approval.CallId, StringComparer.Ordinal);
+                foreach (var pending in pause.Pending)
+                {
+                    var function = pending.Call;
+                    var decision = byId[function.CallId];
+                    var (_, arguments) = Arguments(function, pending.Async);
+                    if (!JsonElement.DeepEquals(arguments, decision.Approval.Input)) throw GatewayAsyncContinuation.Invalid();
+                }
+                asyncTools!.ReserveHistory(history.OfType<ResponseFunctionCallItem>().Where(function => function.Async == true),
+                    history.OfType<ResponseFunctionCallOutputItem>());
+                foreach (var pending in pause.Pending)
+                {
+                    var function = pending.Call;
+                    var decision = byId[function.CallId];
+                    var (key, arguments) = Arguments(function, pending.Async);
+                    RegisterActivity(function, arguments, decision.Approval);
+                    GatewayAsyncTools.Execution execution;
+                    if (decision.Approved)
+                        execution = await asyncTools.LaunchAsync(function, key, pending.Async && (anthropic || function.Async == true),
+                            (start, token) => turn.ResumeApprovedAsync(function.Name, decision.Approval, start, token), ReportAsyncStart, ReportAsyncCompletion);
+                    else
+                    {
+                        execution = asyncTools.Deny(function, key);
+                        // A denied decision has history but never emits a dispatch notification.
+                        if (chatApproval is not null && observe is not null)
+                            await observe(new(function.Name, asyncActivities[function.CallId].Id, arguments));
+                        await ReportAsyncCompletion(function, execution);
+                    }
+                    if (execution.Approval is not null) throw GatewayAsyncContinuation.Invalid();
+                    if (execution.Answer is { } answer) history.Add(answer);
+                }
+                history.AddRange(await asyncTools.CollectAsync(pause.Wait, ReportAsyncCompletion,
+                    hold: !anthropic && pause.Wait is not null, exclude: anthropic ? byId.Keys.ToHashSet(StringComparer.Ordinal) : null));
+                if (anthropic)
+                    foreach (var id in history.OfType<ProtocolAdapters.NativeAssistantTurn>().SelectMany(turn => turn.Blocks)
+                        .Where(block => block.Type == "tool_use").Select(block => block.Id).OfType<string>()) seenAnthropicIds.Add(id);
+                RelaxToolChoice(request);
+            }
+            var seenAsyncIds = history.OfType<ResponseFunctionCallItem>().Select(function => function.CallId).ToHashSet(StringComparer.Ordinal);
+            asyncTools?.ReserveHistory(history.OfType<ResponseFunctionCallItem>().Where(function => function.Async == true), history.OfType<ResponseFunctionCallOutputItem>());
             var codeParents = ProtocolAdapters.ResumingCodeParents(anthropicHistory, anthropicContainer);
             var codeContainer = codeParents.Count > 0 ? anthropicContainer!.Value.GetString() : null;
             var replay = !nativeProtocol && (nativeSearch || programmatic && programTurn is not null) ? NativeMcpApprovals.HistoryProtection(call) : null;
@@ -353,7 +449,7 @@ internal static partial class GatewayHostedTools
                     {
                         var response = result.NativeAssistantTurn as ProtocolAdapters.NativeAssistantTurn;
                         var waits = calls.Where(WaitCall).ToArray();
-                        if (round == MaxRounds || result.Result.Status != "completed" || result.Result.Error is not null || waits.Length > 1
+                        if (round == MaxRounds || result.Result.Status != "completed" || result.Result.Error is not null || waits.Length > 1 || calls.Length > 16
                             || outputItems.Any(item => item is ResponseMcpApprovalRequestItem or ResponseCustomToolCallItem)
                             || anthropic && (response is null || response.Blocks.Count == 0 || response.StopReason is not ("end_turn" or "tool_use")
                                 || response.Blocks.Count(block => block.Type == "tool_use") != calls.Length
@@ -378,34 +474,66 @@ internal static partial class GatewayHostedTools
                             (Function: function, Input: JsonSerializer.Deserialize<JsonElement>(function.Arguments))).ToArray();
                         if (synchronous.Any(entry => entry.Input.ValueKind != JsonValueKind.Object))
                             throw new ContractException("The provider returned invalid hosted tool arguments.", 502);
+                        if (waits.SingleOrDefault() is { } waitInvocation) asyncTools.ValidateWait(waitInvocation);
                         if (response is not null) history.Add(response);
                         else
                         {
                             history.AddRange(outputItems.Where(item => item is not ResponseReasoningItem { EncryptedContent: null or "" }));
                             priorNativeOutput.AddRange(outputItems.Where(item => item is ResponseInputMessage { Role: ResponseRole.Assistant } || IsNativeActivity(item)));
                         }
-                        // For Messages, the first result and a late result must be separated by another assistant response.
-                        if (anthropic && launches.Length > 0)
-                            history.AddRange(await asyncTools.CollectAsync(waits.SingleOrDefault(), hold: false));
-                        foreach (var (asyncCall, (key, arguments)) in launches)
-                            if (await asyncTools.LaunchAsync(turn, asyncCall, key, arguments) is { } answer) history.Add(answer);
-                        foreach (var (syncCall, arguments) in synchronous)
+                        var firstResults = history.Count;
+                        List<(McpExecutionApproval Approval, GatewayAsyncContinuation.Invocation Invocation)> batchApprovals = [];
+                        foreach (var (functionCall, key, arguments, background) in launches.Select(launch =>
+                            (launch.Function, launch.Arguments.Key, launch.Arguments.Input, true)).Concat(synchronous.Select(entry =>
+                            (entry.Function, "\0" + entry.Function.CallId, entry.Input, false))))
                         {
-                            var syncOutcome = await (observe is null ? turn.InvokeAsync(syncCall.Name, syncCall.CallId, arguments, call.Ct)
-                                : turn.InvokeAsync(syncCall.Name, syncCall.CallId, arguments, observe, call.Ct));
-                            if (syncOutcome is not McpCallOutcome.Completed syncResult)
-                                throw new ContractException("This hosted batch requires approval and cannot continue within this request.", 422);
-                            var answer = Output(syncCall.CallId, HostedToolOutput.Text(syncResult.Output));
-                            if (anthropic && syncResult.Output.ValueKind == JsonValueKind.Object && syncResult.Output.TryGetProperty("isError", out var failed)
-                                && failed.ValueKind == JsonValueKind.True) answer.Status = "failed";
-                            history.Add(answer);
+                            RegisterActivity(functionCall, arguments);
+                            var execution = await asyncTools.LaunchAsync(functionCall, key, background && (anthropic || functionCall.Async == true),
+                                (start, token) => turn.InvokeAsync(functionCall.Name, functionCall.CallId, arguments, start, token), ReportAsyncStart, ReportAsyncCompletion);
+                            if (execution.Answer is { } answer) history.Add(answer);
+                            if (execution.Approval is { } proposal)
+                            {
+                                asyncActivities.Remove(functionCall.CallId);
+                                batchApprovals.Add((proposal, new(functionCall, background)));
+                            }
                         }
-                        if (!anthropic || launches.Length == 0)
-                            history.AddRange(await asyncTools.CollectAsync(waits.SingleOrDefault(),
-                                hold: calls.Length == 0 || waits.Length == 1 && (!anthropic || calls.Length == 1)
-                                    || !anthropic && synchronous.Length == 0, drain: calls.Length == 0));
-                        if (request.ToolChoice is "required" || request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } required && required.ValueEquals("required"))
-                            request.ToolChoice = "auto";
+                        var waitCall = waits.SingleOrDefault();
+                        if (batchApprovals.Count > 0)
+                        {
+                            if (nativeProtocol || chatApproval is null && nativeApprovals is null) throw ApprovalRequiresResponses();
+                            // Do not carry a live job across the approval boundary. A Messages running result
+                            // from this turn hasn't been sent yet; replace it with its final result before resuming.
+                            var settled = await asyncTools.CollectAsync(null, ReportAsyncCompletion, hold: true, drain: true);
+                            if (anthropic)
+                                for (var i = history.Count - 1; i >= firstResults; i--)
+                                    if (history[i] is ResponseFunctionCallOutputItem { Status: "running" }) history.RemoveAt(i);
+                            history.AddRange(settled);
+                            if (reportMcpResult is not null && observe is not null)
+                                foreach (var publication in asyncPublications.Skip(carriedPublications))
+                                    await observe(new(publication.Function, publication.Item.Id!, JsonSerializer.Deserialize<JsonElement>(publication.Item.Arguments!),
+                                        publication.Error is null ? publication.Output : null, publication.Error));
+                            var batch = Guid.NewGuid().ToString("N");
+                            var ticket = GatewayAsyncContinuation.Protect(call, new(batch, call.NativeModel, inputHash,
+                                GatewayAsyncContinuation.Pack(history.Skip(prefixLength)), batchApprovals.Select(item => item.Invocation).ToArray(),
+                                waitCall, anthropic, asyncPublications.ToArray()));
+                            result.Result.Output = [];
+                            var pausedBatch = new Round(result.Result, request.Stream == true ? [new ResponseCompleted { Response = result.Result, SequenceNumber = 0 }] : [],
+                                HostedNames: hostedNames, AsyncApprovalPause: true);
+                            if (chatApproval is not null)
+                                return pausedBatch with { Approval = batchApprovals.SelectMany((item, i) =>
+                                    chatApproval.IssueAsyncBatch(item.Approval, batch, i == 0 ? ticket : null)).ToArray() };
+                            var publicItems = batchApprovals.Select(item => new ResponseMcpApprovalRequestItem { Id = NativeMcpApprovals.PendingId(item.Approval),
+                                ServerLabel = item.Approval.ServerLabel, Name = item.Approval.ToolName, Arguments = item.Approval.Input.GetRawText() }).ToArray();
+                            nativeApprovals!.ObserveAsyncBatch(result.Result, batchApprovals.Select(item => (item.Approval, item.Invocation.Call)).ToArray(), batch, ticket);
+                            return WithMcpItems(pausedBatch, publicItems);
+                        }
+                        var answers = await asyncTools.CollectAsync(waitCall, ReportAsyncCompletion,
+                            hold: calls.Length == 0 || waits.Length == 1 && (!anthropic || calls.Length == 1)
+                                || !anthropic && synchronous.Length == 0, drain: calls.Length == 0,
+                            exclude: anthropic ? launches.Select(launch => launch.Function.CallId).ToHashSet(StringComparer.Ordinal) : null);
+                        if (anthropic) history.InsertRange(firstResults, answers);
+                        else history.AddRange(answers);
+                        RelaxToolChoice(request);
                         continue;
                     }
                 }
@@ -512,6 +640,26 @@ internal static partial class GatewayHostedTools
                 }
                 if (!calls.Any(HostedTarget))
                 {
+                    if (asyncReplay is not null && asyncPublications.Count > 0)
+                    {
+                        // API Chat may resume in a fresh assistant message. Do not emit output for a
+                        // card in an older message; the new anchor carries that work in the transcript.
+                        var published = reportMcpResult is null ? asyncPublications : asyncPublications.Skip(carriedPublications).ToList();
+                        if (published.Count == 0 && reportMcpResult is not null && observe is not null)
+                        {
+                            var anchor = asyncPublications[0];
+                            await observe(new(anchor.Function, anchor.Item.Id!, JsonSerializer.Deserialize<JsonElement>(anchor.Item.Arguments!)));
+                            published.Add(anchor);
+                        }
+                        NativeMcpApprovals.RecordAsyncHistory(call, asyncReplay, published, history.Skip(prefixLength), receipts);
+                        priorNativeOutput.AddRange(published.Select(publication => publication.Item));
+                        if (reportMcpResult is not null)
+                            foreach (var publication in published)
+                                await reportMcpResult(new(publication.Item, receipts[publication.Item.Id!],
+                                    publication.Output ?? JsonSerializer.SerializeToElement(publication.Error), publication.Error));
+                        if (anthropic && chatApproval is not null)
+                            result = result with { Handoff = new(ProtocolAdapters.HostedMessagesPrefix(history.Skip(prefixLength), request.Tools), []) };
+                    }
                     nativeApprovals?.Observe(result.Result);
                     NativeMcpApprovals.AttachHistory(result.Result, receipts);
                     return WithPriorNativeOutput(WithMcpItems(result with { HostedNames = hostedNames, HostedProgramRan = hostedProgramRan }, completed), priorNativeOutput);
@@ -644,7 +792,7 @@ internal static partial class GatewayHostedTools
         item is ResponseMcpCallItem { ApprovalRequestId: null, ServerLabel: { Length: > 0 } label } mcp && label != "streaik"
             && !NativeMcpApprovals.IsHostedHistoryId(mcp.Id);
 
-    private static string? ActivityId(ResponseInputItem item) => item switch
+    internal static string? ActivityId(ResponseInputItem item) => item switch
     {
         ResponseToolSearchCallItem value => value.Id, ResponseToolSearchOutputItem value => value.Id,
         ResponseProgramItem value => value.Id, ResponseProgramOutputItem value => value.Id,
@@ -741,6 +889,11 @@ internal static partial class GatewayHostedTools
     internal static string? FunctionName(ResponseToolDefinition tool) => tool.Extra?.GetValueOrDefault("name") is { ValueKind: JsonValueKind.String } name
         ? name.GetString() : null;
     private static ResponseFunctionCallOutputItem Output(string callId, string output, ResponseCaller? caller = null) => new() { CallId = callId, Output = output, Caller = caller };
+    private static void RelaxToolChoice(ResponseRequest request)
+    {
+        if (request.ToolChoice is "required" || request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } required && required.ValueEquals("required"))
+            request.ToolChoice = "auto";
+    }
     private static bool Permits(object? choice, string name) => choice switch
     {
         null => true,

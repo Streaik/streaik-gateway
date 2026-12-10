@@ -14,7 +14,10 @@ internal sealed class GatewayAsyncTools(bool anthropic, int waitSeconds, Cancell
     private readonly CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(requestCancellation);
     private readonly Dictionary<string, Job> jobs = new(StringComparer.Ordinal);
     private readonly HashSet<string> earlierHandles = new(StringComparer.Ordinal);
-    private sealed record Job(Task<ResponseFunctionCallOutputItem> Result)
+    private readonly HashSet<string> settledHandles = new(StringComparer.Ordinal);
+    internal sealed record Execution(ResponseFunctionCallOutputItem? Answer, JsonElement? Output = null, string? Error = null,
+        McpExecutionApproval? Approval = null);
+    private sealed record Job(ResponseFunctionCallItem Call, Task<Execution> Result)
     {
         public bool Delivered { get; set; }
     }
@@ -60,14 +63,21 @@ internal sealed class GatewayAsyncTools(bool anthropic, int waitSeconds, Cancell
 
     internal void ValidateLaunches(IReadOnlyCollection<string> keys)
     {
-        if (jobs.Count + keys.Count > MaxJobs || keys.Distinct(StringComparer.Ordinal).Count() != keys.Count
+        if (jobs.Count(job => !job.Key.StartsWith('\0')) + keys.Count > MaxJobs || keys.Distinct(StringComparer.Ordinal).Count() != keys.Count
             || keys.Any(key => jobs.ContainsKey(key) || earlierHandles.Contains(key)))
             throw InvalidCall();
     }
 
-    internal void ReserveHistory(IEnumerable<ResponseFunctionCallItem> calls)
+    internal void ValidateWait(ResponseFunctionCallItem wait)
+    {
+        if (anthropic) _ = TimeoutSeconds(wait.Arguments);
+        else _ = RequestedHandles(wait.Arguments);
+    }
+
+    internal void ReserveHistory(IEnumerable<ResponseFunctionCallItem> calls, IEnumerable<ResponseFunctionCallOutputItem> outputs)
     {
         if (anthropic) return;
+        var settled = outputs.Select(output => output.CallId).ToHashSet(StringComparer.Ordinal);
         foreach (var call in calls)
         {
             try
@@ -75,7 +85,10 @@ internal sealed class GatewayAsyncTools(bool anthropic, int waitSeconds, Cancell
                 using var arguments = JsonDocument.Parse(call.Arguments);
                 if (arguments.RootElement.ValueKind == JsonValueKind.Object && arguments.RootElement.TryGetProperty(Handle, out var handle)
                     && handle.ValueKind == JsonValueKind.String && handle.GetString() is { Length: > 0 and <= 128 } key)
+                {
                     earlierHandles.Add(key);
+                    if (settled.Contains(call.CallId)) settledHandles.Add(key);
+                }
             }
             catch (JsonException) { /* Native replay is still validated upstream. */ }
         }
@@ -83,59 +96,78 @@ internal sealed class GatewayAsyncTools(bool anthropic, int waitSeconds, Cancell
 
     private static ContractException InvalidCall() => new("The provider returned invalid async hosted tool arguments or reused a task handle.", 502);
 
-    internal async Task<ResponseFunctionCallOutputItem?> LaunchAsync(HostedToolTurn turn, ResponseFunctionCallItem call, string key,
-        JsonElement input)
+    internal async Task<Execution> LaunchAsync(ResponseFunctionCallItem call, string key, bool runInBackground,
+        Func<Func<HostedToolActivity, Task>, CancellationToken, Task<McpCallOutcome>> invoke,
+        Func<HostedToolActivity, Task>? observe, Func<ResponseFunctionCallItem, Execution, Task> complete)
     {
         var dispatched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var result = RunAsync();
-        var job = new Job(result);
+        var job = new Job(call, result);
         jobs.Add(key, job);
         await Task.WhenAny(dispatched.Task, result).WaitAsync(requestCancellation);
         // Authorization and approval happen before dispatch. Never send 'running' for an approval request.
-        if (!dispatched.Task.IsCompleted || !anthropic && call.Async != true)
+        if (!dispatched.Task.IsCompleted || !runInBackground)
         {
             job.Delivered = true;
-            return await result;
+            var execution = await result;
+            if (execution.Answer is not null) await complete(call, execution);
+            return execution;
         }
-        return anthropic ? Result(call.CallId, $"Tool call {call.CallId} is still running.", "running") : null;
+        return new(anthropic ? Result(call.CallId, $"Tool call {call.CallId} is still running.", "running") : null);
 
-        async Task<ResponseFunctionCallOutputItem> RunAsync()
+        async Task<Execution> RunAsync()
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             deadline.CancelAfter(TimeSpan.FromMinutes(10));
-            Task Activity(HostedToolActivity activity)
+            string? resultError = null;
+            async Task Activity(HostedToolActivity activity)
             {
-                if (activity is { Error: null, Output: null }) dispatched.TrySetResult();
-                return Task.CompletedTask;
+                resultError = activity.Error;
+                if (activity is not { Error: null, Output: null }) return;
+                if (observe is not null) await observe(activity);
+                dispatched.TrySetResult();
             }
             try
             {
-                var outcome = await turn.InvokeAsync(call.Name, call.CallId, input, Activity, deadline.Token);
-                if (outcome is not McpCallOutcome.Completed completed)
-                    throw new ContractException("This async hosted tool requires approval. Run it synchronously to request approval.", 422);
-                var failed = completed.Output.ValueKind == JsonValueKind.Object
-                    && completed.Output.TryGetProperty("isError", out var error) && error.ValueKind == JsonValueKind.True;
-                return Output(HostedToolOutput.Text(completed.Output), failed);
+                return await invoke(Activity, deadline.Token) switch
+                {
+                    McpCallOutcome.ApprovalRequired pending => new(null, Approval: pending.Approval),
+                    McpCallOutcome.Completed completed => new(Output(HostedToolOutput.Text(completed.Output), resultError is not null),
+                        completed.Output, resultError),
+                    _ => throw new ContractException("Unexpected hosted tool outcome.", 502)
+                };
             }
             catch (OperationCanceledException) when (!lifetime.IsCancellationRequested && deadline.IsCancellationRequested)
             {
-                return Output("The hosted tool timed out.", true);
+                const string error = "The hosted tool timed out.";
+                return new(Output(error, true), Error: error);
             }
             catch (HostedToolFailure error) when (dispatched.Task.IsCompleted)
             {
-                return Output(error.Message, true);
+                return new(Output(error.Message, true), Error: error.Message);
             }
         }
 
-        ResponseFunctionCallOutputItem Output(string text, bool failed) => Result(call.CallId,
-            anthropic ? text : JsonSerializer.Serialize(new { task_handle = key, output = text, is_error = failed }),
-            anthropic && failed ? "failed" : null);
+        ResponseFunctionCallOutputItem Output(string text, bool failed) => Final(call, key, text, failed);
     }
 
-    internal async Task<List<ResponseFunctionCallOutputItem>> CollectAsync(ResponseFunctionCallItem? wait, bool hold, bool drain = false)
+    internal Execution Deny(ResponseFunctionCallItem call, string key)
+    {
+        const string denied = "The user declined to run the hosted tool.";
+        settledHandles.Add(key);
+        return new(Final(call, key, denied, true), Error: denied);
+    }
+
+    private ResponseFunctionCallOutputItem Final(ResponseFunctionCallItem call, string key, string text, bool failed) =>
+        Result(call.CallId, anthropic || key.StartsWith('\0') ? text : JsonSerializer.Serialize(new { task_handle = key, output = text, is_error = failed }),
+            anthropic && failed ? "failed" : null);
+
+    internal async Task<List<ResponseFunctionCallOutputItem>> CollectAsync(ResponseFunctionCallItem? wait,
+        Func<ResponseFunctionCallItem, Execution, Task> complete, bool hold, bool drain = false, HashSet<string>? exclude = null)
     {
         var requested = !anthropic && wait is not null ? RequestedHandles(wait.Arguments) : null;
-        var eligible = jobs.Where(entry => !entry.Value.Delivered && (requested is null || requested.Contains(entry.Key))).ToArray();
+        var eligible = jobs.Where(entry => !entry.Value.Delivered && (requested is null || requested.Contains(entry.Key))
+            && exclude?.Contains(entry.Value.Call.CallId) != true).ToArray();
         var clock = Stopwatch.StartNew();
         if (eligible.Length > 0 && hold && (drain || !anthropic && wait is not null || !eligible.Any(entry => entry.Value.Result.IsCompleted)))
         {
@@ -156,7 +188,9 @@ internal sealed class GatewayAsyncTools(bool anthropic, int waitSeconds, Cancell
         List<string> handles = [];
         foreach (var (key, job) in eligible.Where(entry => entry.Value.Result.IsCompleted))
         {
-            output.Add(await job.Result);
+            var execution = await job.Result;
+            await complete(job.Call, execution);
+            output.Add(execution.Answer!);
             handles.Add(key);
             job.Delivered = true;
         }
@@ -164,7 +198,7 @@ internal sealed class GatewayAsyncTools(bool anthropic, int waitSeconds, Cancell
         {
             var status = anthropic
                 ? output.Count > 0 ? "A result arrived." : Pending ? $"No news. The wait ended after {(int)clock.Elapsed.TotalSeconds} seconds." : "No call is running."
-                : JsonSerializer.Serialize(new { status = eligible.All(entry => entry.Value.Delivered) && requested!.All(jobs.ContainsKey)
+                : JsonSerializer.Serialize(new { status = eligible.All(entry => entry.Value.Delivered) && requested!.All(key => jobs.ContainsKey(key) || settledHandles.Contains(key))
                     ? "completed" : "pending_or_unknown", completed_task_handles = handles });
             var result = Result(wait.CallId, status);
             if (anthropic) output.Insert(0, result);

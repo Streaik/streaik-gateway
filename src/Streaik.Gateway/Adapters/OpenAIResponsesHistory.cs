@@ -67,7 +67,8 @@ internal static partial class VercelAdapter
         && metadata.GetValueOrDefault("model") is JsonElement { ValueKind: JsonValueKind.String } scope && scope.ValueEquals(model)
         && metadata.GetValueOrDefault(NativeMcpApprovals.HistoryKey) is JsonElement { ValueKind: JsonValueKind.String };
 
-    private static bool AppendHostedMcp(GatewayCall call, ToolInvocationPart tool, List<ResponseInputItem> input, HashSet<string> seen)
+    private static bool AppendHostedMcp(GatewayCall call, ToolInvocationPart tool, List<ResponseInputItem> input, HashSet<string> seen,
+        IEnumerable<UIMessagePart> step)
     {
         if (call.ProviderId != "openai" || !HasHostedMcpReceipt(tool, call.Model)) return false;
         if (!seen.Add(tool.ToolCallId)) return true;
@@ -75,7 +76,8 @@ internal static partial class VercelAdapter
             ResponseMcpCallItem { ApprovalRequestId: null } item || item.Id != tool.ToolCallId)
             throw new ContractException("Invalid hosted MCP replay item.", 403);
         var token = (JsonElement)tool.ResultProviderMetadata!["openai"]![NativeMcpApprovals.HistoryKey];
-        input.AddRange(NativeMcpApprovals.RestoreCompleted(call, item, token.GetString()!));
+        NativeMcpApprovals.AppendCompleted(call, item, token.GetString()!, input, step.OfType<ToolInvocationPart>()
+            .Where(part => HasHostedMcpReceipt(part, call.Model)).Select(part => part.ToolCallId));
         return true;
     }
 
@@ -138,7 +140,7 @@ internal static partial class VercelAdapter
             {
                 // A snapshot orders the card, but cannot supply or change its authenticated receipt.
                 if (step.OfType<ToolInvocationPart>().FirstOrDefault(tool => tool.ToolCallId == id && HasHostedMcpReceipt(tool, call.Model)) is { } card)
-                    AppendHostedMcp(call, card, input, seen);
+                    AppendHostedMcp(call, card, input, seen, step);
                 continue;
             }
             if (type == "code_interpreter_call")

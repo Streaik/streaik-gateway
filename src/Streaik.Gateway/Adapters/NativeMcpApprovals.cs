@@ -13,15 +13,18 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
     internal const string ReplayKey = "streaik_mcp_approvals";
     internal const string HistoryKey = "streaik_mcp_history";
     private const string HostedCallPrefix = "mcp_streaik_";
+    private const int MaxHistoryProofLength = 4 * 1024 * 1024;
     private readonly string binding = Hash(new { call.NativeModel, request.Tools,
         hosted = hosted.Select(tool => JsonSerializer.SerializeToElement(tool, HostedToolsJson.Options)).ToArray() });
 
     internal sealed record Pending(string Id, string Server, string Name, string ArgumentsHash, string Binding,
         string? Function = null, string? CallId = null, string? EndpointBinding = null, ResponseCaller? Caller = null,
-        string? FunctionItemId = null, string? Namespace = null, string? Status = null);
+        string? FunctionItemId = null, string? Namespace = null, string? Status = null,
+        string? AsyncBatch = null, string? AsyncTicket = null);
     internal sealed record Decision(Pending Proof, ResponseMcpApprovalRequestItem Item, bool Approve);
     private sealed record Completed(string Model, string ItemHash, string Function, string CallId,
-        string? FunctionItemId = null, string? Namespace = null, string? Status = null, ResponseCaller? Caller = null);
+        string? FunctionItemId = null, string? Namespace = null, string? Status = null, ResponseCaller? Caller = null,
+        GatewayAsyncContinuation.Frame[]? Transcript = null, string? Anchor = null);
 
     internal static string NewHostedId() => $"{HostedCallPrefix}{Guid.NewGuid():N}";
 
@@ -48,6 +51,23 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
         return item;
     }
 
+    internal static void RecordAsyncHistory(GatewayCall call, GatewayReferences replay,
+        IReadOnlyList<GatewayAsyncContinuation.Publication> publications, IEnumerable<ResponseInputItem> history, Dictionary<string, string> receipts)
+    {
+        if (publications.Count == 0) return;
+        var anchor = publications[0].Item.Id!;
+        var transcript = GatewayAsyncContinuation.Pack(history);
+        foreach (var publication in publications)
+        {
+            var item = publication.Item;
+            var proof = replay.Protect(new Completed(call.NativeModel, ItemHash(item), "", "",
+                Transcript: item.Id == anchor ? transcript : null, Anchor: anchor), historical: true);
+            if (proof.Length > MaxHistoryProofLength)
+                throw new ContractException("The async hosted transcript is too large to return for stateless replay.", 422);
+            receipts[item.Id!] = proof;
+        }
+    }
+
     public List<Decision> Validate(ResponseRequest request)
     {
         JsonElement proofs = default;
@@ -68,7 +88,7 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
                 || !seen.Add(id) || !proofs.TryGetProperty(id, out var token) || token.ValueKind != JsonValueKind.String
                 || originals.Where(original => original.Id == id).ToArray() is not [var original]) throw Invalid();
             Pending pending;
-            try { pending = references.Read<Pending>(token.GetString()!); }
+            try { pending = references.Read<Pending>(token.GetString()!, maxLength: 128 * 1024); }
             catch (ContractException) { throw Invalid(); }
             if (pending.Binding != binding || pending.Id != original.Id || pending.Server != original.ServerLabel
                 || pending.Name != original.Name || pending.ArgumentsHash != Hash(original.Arguments)) throw Invalid();
@@ -83,6 +103,21 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
             _ => true
         }).ToArray());
         return local;
+    }
+
+    internal void ObserveAsyncBatch(ResponseResult result, IReadOnlyList<(McpExecutionApproval Approval, ResponseFunctionCallItem Call)> pending,
+        string batch, string ticket)
+    {
+        var references = new GatewayReferences(call, "mcp-execution");
+        Dictionary<string, string> proofs = new(StringComparer.Ordinal);
+        foreach (var (approval, invocation) in pending)
+        {
+            var id = PendingId(approval);
+            proofs.Add(id, references.Protect(new Pending(id, approval.ServerLabel, approval.ToolName,
+                Hash(approval.Input.GetRawText()), binding, invocation.Name, invocation.CallId, approval.EndpointBinding,
+                AsyncBatch: batch, AsyncTicket: proofs.Count == 0 ? ticket : null)));
+        }
+        (result.Metadata ??= [])[ReplayKey] = proofs;
     }
 
     public ResponseResult Observe(ResponseResult result, McpExecutionApproval? local = null, string? function = null, ResponseFunctionCallItem? invocation = null)
@@ -123,6 +158,7 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
         request.AdditionalProperties?.Remove(HistoryKey, out receipts);
         List<ResponseInputItem> restored = [];
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var markerIds = input.OfType<ResponseMcpCallItem>().Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var item in input)
         {
             if (item is not ResponseMcpCallItem { Id: { } id } mcp || !IsHostedHistoryId(id))
@@ -133,21 +169,36 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
             if (!seen.Add(id)) continue;
             if (receipts.ValueKind != JsonValueKind.Object || !receipts.TryGetProperty(id, out var token) || token.ValueKind != JsonValueKind.String)
                 throw Invalid();
-            restored.AddRange(RestoreCompleted(call, mcp, token.GetString()!));
+            AppendCompleted(call, mcp, token.GetString()!, restored, markerIds);
         }
         return new ResponseInput(restored);
     }
 
-    internal static ResponseInputItem[] RestoreCompleted(GatewayCall call, ResponseMcpCallItem mcp, string token)
+    internal static void AppendCompleted(GatewayCall call, ResponseMcpCallItem mcp, string token,
+        List<ResponseInputItem> restored, IEnumerable<string?> markerIds)
     {
         Completed receipt;
-        try { receipt = new GatewayReferences(call, "mcp-history").Read<Completed>(token, historical: true); }
+        try { receipt = new GatewayReferences(call, "mcp-history").Read<Completed>(token, historical: true, maxLength: MaxHistoryProofLength); }
         catch (ContractException) { throw Invalid(); }
         if (!IsHostedHistoryId(mcp.Id) || receipt.Model != call.NativeModel || receipt.ItemHash != ItemHash(mcp)) throw Invalid();
-        return [new ResponseFunctionCallItem { CallId = receipt.CallId, Name = receipt.Function, Arguments = mcp.Arguments!,
-            Id = receipt.FunctionItemId, Namespace = receipt.Namespace, Status = receipt.Status, Caller = receipt.Caller },
-            new ResponseFunctionCallOutputItem { CallId = receipt.CallId, Caller = receipt.Caller,
-                Output = HostedToolOutput.Serialized(Text(mcp.Output) ?? Text(mcp.Error) ?? "") }];
+        if (receipt.Anchor is { } anchor)
+        {
+            if (!markerIds.Contains(anchor)) throw Invalid();
+            if (receipt.Transcript is { } frames)
+            {
+                var transcript = GatewayAsyncContinuation.Unpack(frames);
+                var ids = transcript.Select(GatewayHostedTools.ActivityId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+                // The terminal response also contains displayable native assistant items. The
+                // protected transcript places those items back at their exact provider positions.
+                restored.RemoveAll(item => GatewayHostedTools.ActivityId(item) is { } id && ids.Contains(id));
+                restored.AddRange(transcript);
+            }
+            return;
+        }
+        restored.Add(new ResponseFunctionCallItem { CallId = receipt.CallId, Name = receipt.Function, Arguments = mcp.Arguments!,
+            Id = receipt.FunctionItemId, Namespace = receipt.Namespace, Status = receipt.Status, Caller = receipt.Caller });
+        restored.Add(new ResponseFunctionCallOutputItem { CallId = receipt.CallId, Caller = receipt.Caller,
+            Output = HostedToolOutput.Serialized(Text(mcp.Output) ?? Text(mcp.Error) ?? "") });
     }
 
     private static string? Text(JsonElement? value) => value is { ValueKind: JsonValueKind.String } text ? text.GetString() : value?.GetRawText();

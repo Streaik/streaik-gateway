@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Net;
 using Microsoft.Extensions.DependencyInjection;
+using Streaik.Tools;
 using Streaik.Vercel.Security;
 
 namespace Streaik.Gateway.Tests;
@@ -137,6 +138,273 @@ public sealed class AsyncToolTests
             var json = JsonSerializer.Serialize(new { id = $"resp_{round}", @object = "response", model = "test", status = "completed", output });
             return stream ? FixtureHost.Sse($$"""{"type":"response.completed","sequence_number":0,"response":{{json}}}""") : FixtureHost.Json(json);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Responses_async_mcp_batch_requires_both_decisions_and_waits_only_for_approved_work(bool stream)
+    {
+        var rounds = 0;
+        var executions = 0;
+        var keys = new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider();
+        HttpResponseMessage Handle(FixtureHost.UpstreamRequest upstream)
+        {
+            var body = upstream.Body!;
+            var tools = body["tools"]!.AsArray();
+            var lookup = Assert.Single(tools, tool => ((string?)tool?["name"])?.StartsWith("mcp_lookup_", StringComparison.Ordinal) == true)!;
+            Assert.True((bool?)lookup["async"]);
+            Assert.Null(body["streaik_mcp_approvals"]);
+            var round = ++rounds;
+            var input = body["input"]!.AsArray();
+            if (round == 1)
+                return Complete(new { type = "reasoning", id = "rs_lookup", encrypted_content = "opaque", summary = Array.Empty<object>() },
+                    new { type = "function_call", id = "fc_a", call_id = "call_a", name = (string?)lookup["name"], arguments = "{\"country\":\"PL\",\"task_handle\":\"a\"}", @async = true },
+                    new { type = "function_call", id = "fc_b", call_id = "call_b", name = (string?)lookup["name"], arguments = "{\"country\":\"NL\",\"task_handle\":\"b\"}", @async = true },
+                    new { type = "function_call", id = "fc_wait", call_id = "call_wait", name = "wait_for_tasks", arguments = "{\"task_handles\":[\"a\",\"b\"]}" });
+
+            Assert.Equal(1, executions);
+            Assert.Equal("opaque", (string?)Assert.Single(input, item => (string?)item?["type"] == "reasoning")!["encrypted_content"]);
+            var calls = input.Where(item => (string?)item?["type"] == "function_call").ToArray();
+            Assert.Equal(new[] { "call_a", "call_b", "call_wait" }, calls.Select(item => (string?)item?["call_id"]));
+            Assert.True((bool?)calls[0]!["async"]);
+            var outputs = input.Where(item => (string?)item?["type"] == "function_call_output").ToArray();
+            Assert.Equal(3, outputs.Length);
+            var approved = Assert.Single(outputs, item => (string?)item?["call_id"] == "call_a");
+            var denied = Assert.Single(outputs, item => (string?)item?["call_id"] == "call_b");
+            Assert.Contains("Warsaw", (string?)approved!["output"]);
+            Assert.Contains("declined", (string?)denied!["output"]);
+            Assert.Equal("call_wait", (string?)outputs[^1]!["call_id"]);
+            Assert.Equal("completed", (string?)JsonNode.Parse((string)outputs[^1]!["output"]!)!["status"]);
+            return Complete(new { type = "message", id = "msg_answer", role = "assistant", status = "completed",
+                content = new[] { new { type = "output_text", text = "Done." } } });
+        }
+
+        void Configure(IServiceCollection services)
+        {
+            ConfigureMcp(services, () => Interlocked.Increment(ref executions));
+            services.AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(keys);
+        }
+
+        await using var host = await FixtureHost.StartAsync(Handle, Configure);
+        await using var replica = await FixtureHost.StartAsync(Handle, Configure);
+
+        var request = JsonNode.Parse("""
+            {"model":"openai/test","input":[{"role":"user","content":"Look up two countries"}],"tools":[
+                {"type":"mcp","name":"mcp","server_label":"inventory","server_url":"https://inventory.example.test/mcp","require_approval":"always","async":true},
+                {"type":"wait","name":"wait"}]}
+            """)!;
+        request["stream"] = stream;
+        var key = ("x-openai-key", "fixture-key");
+        using var paused = await host.PostAsync("/v1/responses", request.ToJsonString(), key);
+        var envelope = await Read(paused);
+        var proposed = envelope["output"]!.AsArray();
+        Assert.Equal(2, proposed.Count);
+        Assert.All(proposed, item => Assert.Equal("mcp_approval_request", (string?)item?["type"]));
+        Assert.All(proposed, item => Assert.DoesNotContain("task_handle", (string?)item?["arguments"]));
+        Assert.Equal(0, executions);
+
+        request["streaik_mcp_approvals"] = envelope["metadata"]!["streaik_mcp_approvals"]!.DeepClone();
+        AddDecision(proposed[0]!, true);
+        using var partial = await replica.PostAsync("/v1/responses", request.ToJsonString(), key);
+        Assert.Equal(HttpStatusCode.Forbidden, partial.StatusCode);
+        Assert.Equal(0, executions);
+        AddDecision(proposed[1]!, false);
+        using var resumed = await replica.PostAsync("/v1/responses", request.ToJsonString(), key,
+            (HostedToolActivity.ResponsesHeader, "1"));
+        var result = await Read(resumed);
+        var completed = result["output"]!.AsArray().Where(item => (string?)item?["type"] == "mcp_call").ToArray();
+        Assert.Equal(2, completed.Length);
+        Assert.Contains(completed, item => (string?)item?["status"] == "completed");
+        Assert.Contains(completed, item => (string?)item?["status"] == "failed");
+        Assert.Equal(1, executions);
+        Assert.Equal(2, rounds);
+        request.AsObject().Remove("streaik_mcp_approvals");
+        request["streaik_mcp_history"] = result["metadata"]!["streaik_mcp_history"]!.DeepClone();
+        var history = request["input"]!.AsArray();
+        while (history.Count > 1) history.RemoveAt(history.Count - 1);
+        foreach (var item in result["output"]!.AsArray()) history.Add(item!.DeepClone());
+        history.Add(JsonNode.Parse("""{"role":"user","content":"Which city was it?"}"""));
+        using var followup = await host.PostAsync("/v1/responses", request.ToJsonString(), key);
+        await Read(followup);
+        Assert.Equal(3, rounds);
+        Assert.Equal(1, executions);
+
+        void AddDecision(JsonNode proposal, bool approve)
+        {
+            request["input"]!.AsArray().Add(proposal.DeepClone());
+            request["input"]!.AsArray().Add(new JsonObject { ["type"] = "mcp_approval_response", ["approval_request_id"] = proposal["id"]!.DeepClone(), ["approve"] = approve });
+        }
+
+        async Task<JsonNode> Read(HttpResponseMessage response)
+        {
+            var wire = await GatewayTests.Success(response);
+            return stream ? GatewayTests.Part(wire, "response.completed")["response"]! : JsonNode.Parse(wire)!;
+        }
+
+        HttpResponseMessage Complete(params object[] output)
+        {
+            var json = JsonSerializer.Serialize(new { id = $"resp_{rounds}", @object = "response", model = "test", status = "completed", output });
+            return stream ? FixtureHost.Sse($$"""{"type":"response.completed","sequence_number":0,"response":{{json}}}""") : FixtureHost.Json(json);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Api_chat_async_mcp_produces_replayable_provider_executed_activity(bool requiresApproval)
+    {
+        var rounds = 0;
+        var executions = 0;
+        await using var host = await FixtureHost.StartAsync(upstream =>
+        {
+            var body = upstream.Body!;
+            var name = body["tools"]!.AsArray().Select(tool => (string?)tool?["name"]).Single(name => name!.StartsWith("mcp_lookup_"));
+            if (++rounds == 1)
+                return Complete(new { type = "function_call", id = "fc_lookup", call_id = "call_lookup", name,
+                    arguments = "{\"country\":\"PL\",\"task_handle\":\"lookup\"}", @async = true },
+                    new { type = "function_call", id = "fc_wait", call_id = "call_wait", name = "wait_for_tasks", arguments = "{\"task_handles\":[\"lookup\"]}" });
+            var input = body["input"]!.AsArray();
+            Assert.Equal(new[] { "call_lookup", "call_wait" }, input.Where(item => (string?)item?["type"] == "function_call_output")
+                .Select(item => (string?)item?["call_id"]));
+            Assert.Equal(1, executions);
+            return Complete(new { type = "message", id = $"msg_{rounds}", role = "assistant", status = "completed",
+                content = new[] { new { type = "output_text", text = "Done." } } });
+        }, services =>
+        {
+            ConfigureMcp(services, () => Interlocked.Increment(ref executions));
+            services.AddSingleton(new ToolApprovalSigner("hosted-async-test-key"));
+        });
+
+        var request = JsonNode.Parse("""
+            {"id":"async","model":"openai/test","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"Look it up"}]}],"tools":[
+                {"name":"mcp","inputSchema":{"type":"object","mcp":{"server_label":"inventory","server_url":"https://inventory.example.test/mcp","require_approval":"always","async":true}}},
+                {"name":"wait","inputSchema":{"type":"object","wait":{}}}]}
+            """)!;
+        var key = ("x-openai-key", "fixture-key");
+        var messages = request["messages"]!.AsArray();
+        if (requiresApproval)
+        {
+            using var paused = await host.PostAsync("/api/chat", request.ToJsonString(), key);
+            var pause = await GatewayTests.Success(paused);
+            var proposal = GatewayTests.Part(pause, "tool-input-available");
+            var approval = GatewayTests.Part(pause, "tool-approval-request");
+            Assert.Equal(0, executions);
+            messages.Add(new JsonObject { ["id"] = "a", ["role"] = "assistant", ["parts"] = new JsonArray(new JsonObject
+            {
+                ["type"] = "dynamic-tool", ["toolName"] = proposal["toolName"]!.DeepClone(), ["toolCallId"] = proposal["toolCallId"]!.DeepClone(),
+                ["state"] = "approval-responded", ["providerExecuted"] = true, ["input"] = proposal["input"]!.DeepClone(),
+                ["toolMetadata"] = proposal["toolMetadata"]!.DeepClone(), ["approval"] = new JsonObject
+                { ["id"] = approval["approvalId"]!.DeepClone(), ["signature"] = approval["signature"]!.DeepClone(), ["approved"] = true }
+            }) });
+        }
+        else
+        {
+            request["tools"]![0]!["inputSchema"]!["mcp"]!["require_approval"] = "never";
+        }
+        using var resumed = await host.PostAsync("/api/chat", request.ToJsonString(), key);
+        var wire = await GatewayTests.Success(resumed);
+        var start = GatewayTests.Part(wire, "tool-input-available");
+        var result = GatewayTests.LastToolOutput(wire, start["toolCallId"]!.GetValue<string>());
+        Assert.True((bool?)start["providerExecuted"]);
+        Assert.True((bool?)result["providerExecuted"]);
+        Assert.DoesNotContain("task_handle", start["input"]!.ToJsonString());
+        Assert.Contains("Warsaw", result["output"]!.ToJsonString());
+        Assert.NotNull(result["providerMetadata"]?["openai"]?["streaik_mcp_history"]);
+        if (!requiresApproval) messages.Add(new JsonObject { ["id"] = "a", ["role"] = "assistant" });
+        messages[^1]!["parts"] = new JsonArray(new JsonObject
+        {
+            ["type"] = "dynamic-tool", ["toolName"] = start["toolName"]!.DeepClone(), ["toolCallId"] = start["toolCallId"]!.DeepClone(),
+            ["state"] = "output-available", ["providerExecuted"] = true, ["input"] = start["input"]!.DeepClone(),
+            ["output"] = result["output"]!.DeepClone(), ["toolMetadata"] = start["toolMetadata"]!.DeepClone(),
+            ["resultProviderMetadata"] = result["providerMetadata"]!.DeepClone()
+        });
+        messages.Add(JsonNode.Parse("""{"id":"u2","role":"user","parts":[{"type":"text","text":"What was the result?"}]}"""));
+        using var replay = await host.PostAsync("/api/chat", request.ToJsonString(), key);
+        await GatewayTests.Success(replay);
+        Assert.Equal(1, executions);
+        Assert.Equal(3, rounds);
+
+        HttpResponseMessage Complete(params object[] output) => FixtureHost.Sse(JsonSerializer.Serialize(new { type = "response.completed",
+            sequence_number = 0, response = new { id = $"resp_{rounds}", @object = "response", model = "test", status = "completed", output } }));
+    }
+
+    private static void ConfigureMcp(IServiceCollection services, Action dispatch)
+    {
+        services.AddStreaikHostedTools().AddStreaikReferences();
+        services.AddSingleton(new HostedToolAccess((_, _, _, _) => ValueTask.FromResult<McpEndpointAccess?>(new()
+        {
+            ToolNames = new HashSet<string> { "lookup" }, AllowUnreviewedResults = true
+        }), CreateMcpHandler: _ => new HostedToolTests.McpFixture(dispatch, beforeResult: token => Task.Delay(20, token),
+            toolResult: """{"content":[{"type":"text","text":"Warsaw"}]}""",
+            observeCall: parameters => Assert.Equal("PL", parameters.GetProperty("arguments").GetProperty("country").GetString()))));
+    }
+
+    [Fact]
+    public async Task Anthropic_via_Responses_resumes_approval_without_merging_running_and_late_results()
+    {
+        var rounds = 0;
+        var executions = 0;
+        await using var host = await FixtureHost.StartAsync(upstream =>
+        {
+            var body = upstream.Body!;
+            var tools = body["tools"]!.AsArray();
+            var lookup = tools.Select(tool => (string?)tool?["name"]).Single(name => name!.StartsWith("mcp_lookup_"));
+            Assert.Contains(tools, tool => (string?)tool?["type"] == "wait_20261101");
+            var messages = body["messages"]!.AsArray();
+            if (++rounds == 1)
+                return Complete("tool_use", new { type = "tool_use", name = lookup, id = "toolu_lookup", input = new { country = "PL" } },
+                    new { type = "tool_use", name = "wait", id = "toolu_wait1", input = new { } });
+            if (rounds == 2)
+            {
+                var results = messages[^1]!["content"]!.AsArray();
+                Assert.Equal(2, results.Count);
+                var run = Assert.Single(results, item => (string?)item?["tool_use_id"] == "toolu_lookup");
+                Assert.Equal("running", (string?)run!["status"]);
+                Assert.Null(run["is_error"]);
+                return Complete("tool_use", new { type = "tool_use", name = "wait", id = "toolu_wait2", input = new { } });
+            }
+            Assert.Equal(1, executions);
+            Assert.Equal("assistant", (string?)messages[3]!["role"]);
+            var lateResults = messages[4]!["content"]!.AsArray();
+            Assert.Equal("toolu_wait2", (string?)lateResults[0]!["tool_use_id"]);
+            Assert.Equal("toolu_lookup", (string?)lateResults[1]!["tool_use_id"]);
+            Assert.Contains("Warsaw", lateResults[1]!.ToJsonString());
+            return Complete("end_turn", new { type = "text", text = "Done." });
+        }, services => ConfigureMcp(services, () => Interlocked.Increment(ref executions)));
+
+        var request = JsonNode.Parse("""
+            {"model":"anthropic/test","max_output_tokens":1024,"input":[{"role":"user","content":"Look up Poland"}],"tools":[
+                {"type":"mcp","name":"mcp","server_label":"inventory","server_url":"https://inventory.example.test/mcp","require_approval":"always","async":true},
+                {"type":"wait","name":"wait"}]}
+            """)!;
+        var headers = new[] { ("x-anthropic-key", "fixture-key"), ("anthropic-version", "2026-10-21") };
+        using var paused = await host.PostAsync("/v1/responses", request.ToJsonString(), headers);
+        var envelope = JsonNode.Parse(await GatewayTests.Success(paused))!;
+        var proposal = Assert.Single(envelope["output"]!.AsArray())!;
+        Assert.Equal("mcp_approval_request", (string?)proposal["type"]);
+        Assert.Equal(0, executions);
+        var input = request["input"]!.AsArray();
+        input.Add(proposal.DeepClone());
+        input.Add(new JsonObject { ["type"] = "mcp_approval_response", ["approval_request_id"] = proposal["id"]!.DeepClone(), ["approve"] = true });
+        request["streaik_mcp_approvals"] = envelope["metadata"]!["streaik_mcp_approvals"]!.DeepClone();
+        using var resumed = await host.PostAsync("/v1/responses", request.ToJsonString(), headers);
+        var result = JsonNode.Parse(await GatewayTests.Success(resumed))!;
+        Assert.Equal(3, rounds);
+        Assert.Equal(1, executions);
+
+        while (input.Count > 1) input.RemoveAt(input.Count - 1);
+        request.AsObject().Remove("streaik_mcp_approvals");
+        request["streaik_mcp_history"] = result["metadata"]!["streaik_mcp_history"]!.DeepClone();
+        foreach (var item in result["output"]!.AsArray()) input.Add(item!.DeepClone());
+        input.Add(JsonNode.Parse("""{"role":"user","content":"Remind me of the result"}"""));
+        using var followup = await host.PostAsync("/v1/responses", request.ToJsonString(), headers);
+        await GatewayTests.Success(followup);
+        Assert.Equal(4, rounds);
+        Assert.Equal(1, executions);
+
+        HttpResponseMessage Complete(string stop, params object[] content) => FixtureHost.Json(JsonSerializer.Serialize(new
+        { id = $"msg_{rounds}", type = "message", role = "assistant", model = "test", stop_reason = stop, content, usage = new { input_tokens = 2, output_tokens = 3 } }));
     }
 
     [Fact]

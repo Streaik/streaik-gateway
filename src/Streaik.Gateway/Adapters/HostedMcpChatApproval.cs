@@ -10,10 +10,12 @@ namespace Streaik.Gateway;
 internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, HostedToolDefinition[]? hosted,
     McpToolDefinition[]? providerMcp, JsonElement? nativeTools, ToolApprovalSigner? signer, bool enabled) : IAsyncDisposable
 {
-    internal sealed record Call(string Kind, string Server, string Name, string CallId, string? Arguments = null, string? Binding = null);
+    internal sealed record Call(string Kind, string Server, string Name, string CallId, string? Arguments = null, string? Binding = null,
+        string? AsyncBatch = null, string? AsyncTicket = null);
     internal sealed record Receipt(Call Call, bool Approved);
     internal sealed record Result(ResponseInputItem[] Items, bool Denied);
     internal List<UIMessagePart> CompletedParts { get; } = [];
+    internal List<GatewayAsyncContinuation.Decision> AsyncDecisions { get; } = [];
     internal HostedToolTurn? Turn { get; private set; }
     public ValueTask DisposeAsync() => Turn?.DisposeAsync() ?? ValueTask.CompletedTask;
     private readonly HostedToolContinuation wire = new(signer);
@@ -35,6 +37,14 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
         Issue(HostedToolTurn.IsBuiltInApproval(approval.EndpointBinding)
             ? new("builtin", approval.ServerLabel, approval.ToolName, approval.CallId, Binding: approval.EndpointBinding)
             : new("local", approval.ServerLabel, approval.ToolName, approval.CallId), approval.Input);
+
+    internal IReadOnlyList<UIMessagePart> IssueAsyncBatch(McpExecutionApproval approval, string batch, string? ticket)
+    {
+        if (signer is null) throw new ContractException("Async hosted tool approval requires a configured approval signer.", 422);
+        var kind = HostedToolTurn.IsBuiltInApproval(approval.EndpointBinding) ? "builtin" : "local";
+        return Issue(new(kind, approval.ServerLabel, approval.ToolName, approval.CallId, Binding: approval.EndpointBinding,
+            AsyncBatch: batch, AsyncTicket: ticket), approval.Input);
+    }
 
     internal IReadOnlyList<UIMessagePart> Issue(ResponseMcpApprovalRequestItem item)
     {
@@ -82,7 +92,15 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
                     pending.Add((part.ToolCallId, proposal, input, approved, await ContinuationDescriptorAsync(proposal)));
                 }
             }
-            foreach (var item in pending.Where(item => !historical.Contains(item.Id)))
+            var active = pending.Where(item => !historical.Contains(item.Id)).ToArray();
+            if (active.Any(item => item.Call.AsyncBatch is not null))
+            {
+                if (signer is null || active.Any(item => item.Call.AsyncBatch is null || item.Call.Binding is null
+                    || item.Call.Kind is not ("local" or "builtin"))) throw Invalid();
+                AsyncDecisions.AddRange(active.Select(item => new GatewayAsyncContinuation.Decision(item.Call.AsyncBatch!, item.Call.AsyncTicket,
+                    new(item.Id, item.Call.CallId, item.Call.Server, item.Call.Binding!, item.Call.Name, ToolCaller.Direct, item.Input), item.Approved)));
+            }
+            else foreach (var item in active)
                 results.Add(item.Id, await ExecuteAsync(item.Id, item.Call, item.Input, item.Approved, item.Descriptor));
         }
         catch (Exception error) when (error is InvalidDataException or JsonException or UnauthorizedAccessException)

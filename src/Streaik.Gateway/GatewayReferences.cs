@@ -54,9 +54,9 @@ internal sealed class GatewayReferences(GatewayCall call, string purpose)
         ? protector.Protect(JsonSerializer.Serialize(payload))
         : protector.ToTimeLimitedDataProtector().Protect(JsonSerializer.Serialize(payload), TimeSpan.FromHours(1));
 
-    public T Read<T>(string token, bool historical = false) where T : class
+    public T Read<T>(string token, bool historical = false, int maxLength = 8192) where T : class
     {
-        if (token.Length is 0 or > 8192) throw new ContractException("Invalid or expired reference.", 404);
+        if (token.Length == 0 || token.Length > maxLength) throw new ContractException("Invalid or expired reference.", 404);
         try { return JsonSerializer.Deserialize<T>(historical ? protector.Unprotect(token) : protector.ToTimeLimitedDataProtector().Unprotect(token)) ?? throw new JsonException(); }
         catch (Exception e) when (e is CryptographicException or FormatException or JsonException)
         { throw new ContractException("Invalid or expired reference.", 404); }

@@ -127,7 +127,7 @@ internal static partial class VercelAdapter
                         }
                         if (NativeMcpApprovals.IsHostedHistoryId(tool.ToolCallId))
                         {
-                            AppendHostedMcp(call, tool, input, seen);
+                            AppendHostedMcp(call, tool, input, seen, message.Parts);
                             break;
                         }
                         if (IsOpenAIHostedTool(tool)) break; // The ordered native history already owns this projection.

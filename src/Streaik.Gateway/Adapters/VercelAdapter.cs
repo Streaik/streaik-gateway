@@ -222,7 +222,10 @@ internal static partial class VercelAdapter
                         });
                 }, clientFunctionNames: tools.Select(ProtocolAdapters.WireName), clientHistoryNames: clientHistoryNames,
                     anthropicProgrammatic: programmatic, anthropicHistory: history, anthropicContainer: originalContainer, anthropicClientTools: tools);
-                return WithApprovals(HostedMessageParts(call, events, earlierMcp, handled.Approval, started, artifacts, handled.HostedNames,
+                // The paused assistant turn is already in the protected ticket. Replaying its
+                // presentation as ordinary text would duplicate it or change the resume prefix.
+                var visible = handled.AsyncApprovalPause ? events.Where(part => part.Type is "message_start" or "message_delta" or "message_stop").ToArray() : events;
+                return WithApprovals(HostedMessageParts(call, visible, earlierMcp, handled.Approval, started, artifacts, handled.HostedNames,
                     suppressProgramReplay: handled.HostedProgramRan, handoff: handled.Handoff));
             });
             return;
