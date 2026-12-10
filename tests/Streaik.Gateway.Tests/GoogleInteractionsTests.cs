@@ -17,6 +17,158 @@ public sealed class GoogleInteractionsTests
     private const string Answer = """
         {"id":"private-google-run","status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"From Gemini"}]}],"usage":{"total_input_tokens":7,"total_output_tokens":3,"total_tokens":10}}
         """;
+    private const string Banana = "google/gemini-nano-banana-3";
+    private const string ImageBlock = """{"type":"image","mime_type":"image/png","data":"AQID"}""";
+
+    [Theory]
+    [InlineData("delta")]
+    [InlineData("terminal")]
+    [InlineData("both")]
+    public async Task Nano_Banana_image_only_chat_is_a_single_completed_provider_activity(string mode)
+    {
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            AssertInteraction(request, true);
+            Assert.Equal("image", (string?)request.Body!["response_format"]![1]!["type"]);
+            Assert.Equal("inline", (string?)request.Body["response_format"]![1]!["delivery"]);
+            var frames = new List<string>
+            {
+                """{"event_type":"step.start","index":0,"step":{"type":"thought"}}""",
+                """{"event_type":"step.delta","index":0,"delta":{"type":"thought_signature","signature":"fixture"}}""",
+                """{"event_type":"step.stop","index":0}""",
+                """{"event_type":"step.start","index":1,"step":{"type":"model_output"}}"""
+            };
+            if (mode != "terminal") frames.Add($$"""{"event_type":"step.delta","index":1,"delta":{{ImageBlock}}}""");
+            frames.Add("""{"event_type":"step.stop","index":1}""");
+            frames.Add(Completed(mode == "delta" ? """{"id":"banana","status":"completed"}"""
+                : $$"""{"id":"banana","status":"completed","steps":[{"type":"model_output","content":[{{ImageBlock}}]}]}"""));
+            return FixtureHost.Sse(frames.ToArray());
+        }, liveProviders: true);
+
+        var events = Frames(await Post(host, "/api/chat", Banana, true));
+        var call = Assert.Single(events, node => (string?)node["type"] == "tool-input-available");
+        var output = Assert.Single(events, node => (string?)node["type"] == "tool-output-available");
+        Assert.Equal("image_generation", (string?)call["toolName"]);
+        Assert.Equal((string?)call["toolCallId"], (string?)output["toolCallId"]);
+        Assert.True((bool?)call["providerExecuted"]);
+        Assert.True((bool?)output["providerExecuted"]);
+        var image = Assert.Single(output["output"]!["content"]!.AsArray())!;
+        Assert.Equal("image/png", (string?)image["mimeType"]);
+        Assert.Equal("AQID", (string?)image["data"]);
+        Assert.DoesNotContain(events, node => (string?)node["type"] is "tool-approval-request" or "reasoning-end");
+        Assert.Equal("stop", (string?)Assert.Single(events, node => (string?)node["type"] == "finish")["finishReason"]);
+        Assert.Single(host.Requests);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Nano_Banana_chat_completions_keeps_text_and_images_on_the_Interactions_route(bool stream)
+    {
+        var answer = $$"""{"status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"Done."},{{ImageBlock}}]}]}""";
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            AssertInteraction(request, stream);
+            Assert.Equal(false, (bool?)request.Body!["store"]);
+            return stream ? FixtureHost.Sse(Completed(answer)) : FixtureHost.Json(answer);
+        }, liveProviders: true);
+        var body = await Post(host, "/v1/chat/completions", Banana, stream);
+        var messages = (stream ? Frames(body) : [JsonNode.Parse(body)!]).Select(frame => frame["choices"]![0]![stream ? "delta" : "message"]).ToArray();
+        Assert.Contains(messages, message => (string?)message?["content"] == "Done.");
+        var imageMessage = Assert.Single(messages, message => message?["images"] is not null)!;
+        var image = Assert.Single(imageMessage["images"]!.AsArray())!;
+        Assert.Equal("data:image/png;base64,AQID", (string?)image["image_url"]!["url"]);
+        Assert.DoesNotContain(messages, message => message?["tool_calls"] is not null);
+        Assert.Single(host.Requests);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Nano_Banana_responses_keeps_text_and_projects_native_image_item(bool stream)
+    {
+        var request = GatewayTests.Request("/v1/responses", Banana, stream);
+        request["tools"] = JsonNode.Parse("""[{"type":"image_generation","size":"1024x1024","output_format":"png"}]""");
+        var answer = $$"""
+            {"id":"banana","status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"Here you go."},{{ImageBlock}}]}],
+             "usage":{"total_input_tokens":7,"total_output_tokens":3,"total_tokens":10} }
+            """;
+        await using var host = await FixtureHost.StartAsync(upstream =>
+        {
+            AssertInteraction(upstream, stream);
+            Assert.Null(upstream.Body!["tools"]);
+            Assert.Equal("image/png", (string?)upstream.Body["response_format"]![1]!["mime_type"]);
+            Assert.Equal("1K", (string?)upstream.Body["response_format"]![1]!["image_size"]);
+            return stream ? FixtureHost.Sse(
+                """{"event_type":"step.delta","index":0,"delta":{"type":"text","text":"Here you go."}}""",
+                $$"""{"event_type":"step.delta","index":0,"delta":{{ImageBlock}}}""",
+                """{"event_type":"step.stop","index":0}""", Completed(JsonNode.Parse(answer)!.ToJsonString())) : FixtureHost.Json(answer);
+        }, liveProviders: true);
+        using var response = await host.PostAsync("/v1/responses", request.ToJsonString(), ("x-google-key", "gemini-test"));
+        var body = await GatewayTests.Success(response);
+        var frames = stream ? Frames(body) : [];
+        Assert.True(!stream || frames.Any(node => (string?)node["type"] == "response.completed"), body);
+        var result = stream ? Assert.Single(frames, node => (string?)node["type"] == "response.completed")["response"]! : JsonNode.Parse(body)!;
+        Assert.Equal("Here you go.", (string?)result["output"]![0]!["content"]![0]!["text"]);
+        var image = result["output"]![1]!;
+        Assert.Equal("image_generation_call", (string?)image["type"]);
+        Assert.Equal("AQID", (string?)image["result"]);
+        Assert.Equal("png", (string?)image["output_format"]);
+        Assert.Equal(10, (int?)result["usage"]!["total_tokens"]);
+        if (stream)
+        {
+            var added = Assert.Single(frames, node => (string?)node["type"] == "response.output_item.added" && (int?)node["output_index"] == 1);
+            var completed = Assert.Single(frames, node => (string?)node["type"] == "response.image_generation_call.completed");
+            var done = Assert.Single(frames, node => (string?)node["type"] == "response.output_item.done" && (int?)node["output_index"] == 1);
+            Assert.Equal((string?)image["id"], (string?)added["item"]!["id"]);
+            Assert.Equal((string?)image["id"], (string?)completed["item_id"]);
+            Assert.True(JsonNode.DeepEquals(image, done["item"]));
+        }
+    }
+
+    [Theory]
+    [InlineData("/v1/images/generations", false)]
+    [InlineData("/v1/images/edits", true)]
+    [InlineData("/api/images", false)]
+    [InlineData("/api/images", true)]
+    public async Task Nano_Banana_uses_image_only_interactions_on_image_endpoints(string route, bool edit)
+    {
+        await using var host = await FixtureHost.StartAsync(upstream =>
+        {
+            Assert.Equal("/v1beta/interactions", upstream.Path);
+            Assert.Equal("gemini-nano-banana-3", (string?)upstream.Body!["model"]);
+            Assert.Equal("image", (string?)upstream.Body["response_format"]!["type"]);
+            if (edit) Assert.Equal("AQID", (string?)upstream.Body["input"]![1]!["data"]);
+            return FixtureHost.Json($$"""{"status":"completed","steps":[{"type":"model_output","content":[{{ImageBlock}}]}]}""");
+        }, liveProviders: true);
+        var request = new JsonObject { ["model"] = Banana, ["prompt"] = "Draw a house and tree" };
+        if (edit) request[route == "/api/images" ? "files" : "images"] = JsonNode.Parse(route == "/api/images"
+            ? """[{"type":"file","mediaType":"image/png","data":"AQID"}]"""
+            : """[{"image_url":"data:image/png;base64,AQID"}]""");
+        using var response = await host.PostAsync(route, request.ToJsonString(), ("x-google-key", "gemini-test"));
+        Assert.Contains("AQID", await GatewayTests.Success(response));
+        Assert.Single(host.Requests);
+    }
+
+    [Fact]
+    public async Task Nano_Banana_catalog_exposes_chat_and_image_rows_under_one_model_id()
+    {
+        await using var host = await FixtureHost.StartAsync(upstream => upstream.Path switch
+        {
+            "/v1beta/models?pageSize=1000" => FixtureHost.Json("""
+                {"models":[{"name":"models/gemini-nano-banana-3","displayName":"Nano Banana 3","inputTokenLimit":131072},
+                           {"name":"models/nano-banana-pro-preview"},{"name":"models/gemini-3.1-flash-image"},
+                           {"name":"models/imagen-4.0-generate-001"}]}
+                """),
+            "/v1beta/agents?page_size=1000" => FixtureHost.Json("{}"),
+            _ => throw new InvalidOperationException(upstream.Path)
+        }, liveProviders: true);
+        using var response = await host.GetAsync("/v1/models", ("x-google-key", "gemini-test"));
+        var models = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray();
+        foreach (var id in new[] { Banana, "google/nano-banana-pro-preview", "google/gemini-3.1-flash-image" })
+            Assert.Equal(new[] { "language", "image" }, models.Where(x => (string?)x!["id"] == id).Select(x => (string?)x!["type"]));
+        Assert.Equal("image", (string?)Assert.Single(models, x => (string?)x!["id"] == "google/imagen-4.0-generate-001")!["type"]);
+    }
 
     [Theory]
     [InlineData("/api/chat", true)]

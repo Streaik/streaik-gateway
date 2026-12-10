@@ -26,7 +26,7 @@ internal static partial class ProtocolAdapters
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
         var preserveDocuments = ChatAttachments.PreserveDocuments(call);
-        var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments), request.MaxOutputTokens,
+        var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments, googleInteractions: googleInteractions), request.MaxOutputTokens,
             preserveDocuments: preserveDocuments, googleInteractions: googleInteractions);
         if (call.ProviderId == "google" && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
             native.ToolChoice = "none";
@@ -37,7 +37,7 @@ internal static partial class ProtocolAdapters
         else
         {
             var completion = await provider.CompleteChatAsync(native, call.Headers, call.Ct);
-            var message = ChatCompletionsBridge.Result(completion, metadataProvider);
+            var message = ChatCompletionsBridge.Result(completion, metadataProvider, googleInteractions);
             await WriteMessageAsResponseAsync(call, message, completion.Created, metadataProvider);
         }
     }
@@ -45,14 +45,14 @@ internal static partial class ProtocolAdapters
     internal static async Task<GatewayHostedTools.Round> ReadGoogleHostedResponsesAsync(GatewayCall call, ResponseRequest request,
         IChatCompletionsProvider provider)
     {
-        var native = ChatCompletionsBridge.Request(ToMessages(request), request.MaxOutputTokens, googleInteractions: true);
+        var native = ChatCompletionsBridge.Request(ToMessages(request, googleInteractions: true), request.MaxOutputTokens, googleInteractions: true);
         if (request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none")) native.ToolChoice = "none";
         if (request.Stream == true)
             return await ReadHostedMessageUpdatesAsync(call, ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct),
                 googleInteractions: true));
 
         var completion = await provider.CompleteChatAsync(native, call.Headers, call.Ct);
-        var message = ChatCompletionsBridge.Result(completion);
+        var message = ChatCompletionsBridge.Result(completion, googleInteractions: true);
         var result = MessageAsResponse(call, message, completion.Created, metadataProvider: null);
         if (completion.Choices?.FirstOrDefault()?.Message?.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionReplayKey)
             is { ValueKind: JsonValueKind.Object } replay)
@@ -79,10 +79,11 @@ internal static partial class ProtocolAdapters
         {
             request.AdditionalProperties = extensions is null ? null : new(extensions);
             var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
-            var native = ChatCompletionsBridge.Request(ToMessages(request), request.MaxOutputTokens);
+            var google = call.ProviderId == "google" && GoogleModelIds.IsConversationalImage(call.NativeModel);
+            var native = ChatCompletionsBridge.Request(ToMessages(request, googleInteractions: google), request.MaxOutputTokens, googleInteractions: google);
             native.AdditionalProperties = options;
             var completion = await chat.CompleteChatAsync(native, call.Headers, call.Ct);
-            return MessageAsResponse(call, ChatCompletionsBridge.Result(completion, metadataProvider), completion.Created, metadataProvider);
+            return MessageAsResponse(call, ChatCompletionsBridge.Result(completion, metadataProvider, google), completion.Created, metadataProvider);
         }
         finally { request.AdditionalProperties = extensions; }
     }
@@ -103,10 +104,11 @@ internal static partial class ProtocolAdapters
         {
             request.AdditionalProperties = extensions is null ? null : new(extensions);
             var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
-            var native = ChatCompletionsBridge.Request(ToMessages(request), request.MaxOutputTokens);
+            var google = call.ProviderId == "google" && GoogleModelIds.IsConversationalImage(call.NativeModel);
+            var native = ChatCompletionsBridge.Request(ToMessages(request, googleInteractions: google), request.MaxOutputTokens, googleInteractions: google);
             native.AdditionalProperties = options;
             return ResponseUpdates(ChatCompletionsBridge.Updates(chat.StreamChatAsync(native, call.Headers, call.Ct), metadataProvider is not null,
-                metadataProvider), metadataProvider);
+                metadataProvider, googleInteractions: google), metadataProvider);
         }
         finally { request.AdditionalProperties = extensions; }
     }

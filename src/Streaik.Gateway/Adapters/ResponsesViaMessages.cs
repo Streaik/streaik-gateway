@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Streaik.Vercel.Models;
 using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Responses;
@@ -39,7 +40,7 @@ internal static partial class ProtocolAdapters
     }
 
     private static MessagesRequest ToMessages(ResponseRequest request, McpToolDefinition[]? mcp = null, bool listings = false, bool anthropic = false,
-        bool preserveDocuments = false)
+        bool preserveDocuments = false, bool googleInteractions = false)
     {
         if (request.Text is not null || request.Prompt is not null || request.Include?.Count > 0
             || request.ContextManagement?.Length > 0 || request.AdditionalProperties?.Keys.Any(key => !anthropic || key != "anthropic") == true || request.TopLogprobs is not null
@@ -65,6 +66,18 @@ internal static partial class ProtocolAdapters
                     {
                         if (part.AdditionalProperties?.Any(p => p.Key != "annotations" || p.Value.ValueKind != JsonValueKind.Array || p.Value.GetArrayLength() != 0) == true)
                             throw new ContractException("This Responses content has no Messages translation.");
+                        if (googleInteractions && role == "user" && part is InputImagePart { FileId: null, ImageUrl: { } url })
+                        {
+                            if (ChatAttachments.IsLink(url)) history.Add(role, new() { Type = "image", Source = new() { Type = "url", Url = url } });
+                            else
+                            {
+                                var split = url.IndexOf(";base64,", StringComparison.Ordinal);
+                                if (split <= 5 || !url.StartsWith("data:", StringComparison.Ordinal) || !ChatAttachments.IsImage(url[5..split]))
+                                    throw ChatAttachments.Unsupported();
+                                history.Add(role, ChatAttachments.ToMessages(new FileUIPart { MediaType = url[5..split], Url = url }, viaChat: true));
+                            }
+                            continue;
+                        }
                         if (preserveDocuments && role == "user" && part is InputFilePart or InputImagePart)
                         {
                             if (ReferenceEquals(message, latestUser)) history.Add(role, OcrAttachment(part));
@@ -259,6 +272,9 @@ internal static partial class ProtocolAdapters
         { Type: "tool_use" } => new ResponseFunctionCallItem { Id = $"{id}_{index}", CallId = block.Id!, Name = block.Name!,
             Status = "completed", Arguments = block.Input?.GetRawText() ?? "{}" },
         { Type: "thinking" } => new ResponseReasoningItem { Id = $"{id}_{index}", Summary = Summary(block.Thinking) },
+        { Type: "image", Source: { Type: "base64", Data: { } data, MediaType: { } mime } } when !anthropic
+            => new ResponseOutputImageGenerationCall { Id = $"ig_{id}_{index}", Status = "completed", Result = data,
+                OutputFormat = mime switch { "image/jpeg" => "jpeg", "image/webp" => "webp", _ => "png" } },
         _ => throw new IOException("This Messages block cannot be represented as Responses output.")
     };
 
@@ -328,6 +344,8 @@ internal static partial class ProtocolAdapters
                 Content = JsonSerializer.SerializeToElement(done ? new[] { Text(block.Text) } : [], ResponseJson.Default) },
             "thinking" => new() { Type = "reasoning", Id = ItemId(i), AdditionalProperties = new()
                 { ["summary"] = JsonSerializer.SerializeToElement(Summary(done ? block.Thinking : null), ResponseJson.Default) } },
+            "image" => done ? JsonSerializer.SerializeToElement(OutputItem(id, i, block), ResponseJson.Default).Deserialize<ResponseStreamItem>(ResponseJson.Default)!
+                : new() { Type = "image_generation_call", Id = $"ig_{ItemId(i)}", Status = "in_progress" },
             _ => new() { Type = "function_call", Id = ItemId(i), Status = done ? "completed" : "in_progress",
                 Name = block.Name, CallId = block.Id, Arguments = JsonSerializer.SerializeToElement(done ? block.Input?.GetRawText() ?? "{}" : "") }
         };
@@ -349,7 +367,8 @@ internal static partial class ProtocolAdapters
                         foreach (var update in NativeItemEvents(prior, item)) yield return update;
                     }
                     break;
-                case { Type: "content_block_start", ContentBlock: { Type: "text" or "tool_use" or "thinking" } block }:
+                case { Type: "content_block_start", ContentBlock: { Type: "text" or "tool_use" or "thinking" or "image" } block }
+                    when !anthropic || block.Type != "image":
                     blocks.Add(index, (block, new StringBuilder()));
                     yield return new ResponseOutputItemAdded { SequenceNumber = sequence++, OutputIndex = index, Item = StreamItem(index, block, false) };
                     if (block.Type == "text")
@@ -416,6 +435,8 @@ internal static partial class ProtocolAdapters
                         yield return new ResponseReasoningSummaryTextDone { SequenceNumber = sequence++, OutputIndex = index, ItemId = ItemId(index), Text = current.Block.Thinking ?? "" };
                         yield return new ResponseReasoningSummaryPartDone { SequenceNumber = sequence++, OutputIndex = index, ItemId = ItemId(index), Part = Thought(current.Block.Thinking) };
                     }
+                    else if (current.Block.Type == "image")
+                        yield return new ResponseImageGenerationCallCompleted { SequenceNumber = sequence++, OutputIndex = index, ItemId = $"ig_{ItemId(index)}" };
                     else
                     {
                         if (current.Arguments.Length > 0) current.Block.Input = MessagesHistory.ParseArguments(current.Arguments.ToString());

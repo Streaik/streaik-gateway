@@ -364,7 +364,7 @@ internal static partial class VercelAdapter
                         if (resolvedHostedCalls?.Contains(block.Id) != true) yield return new ToolCallStreamingStartPart
                     { ToolCallId = block.Id!, ToolName = block.Name!, ProviderExecuted = block.Type != "tool_use", Dynamic = true };
                     }
-                    else if (block.Type != "mcp_tool_listing" && !IsServerResult(block.Type))
+                    else if (block.Type != "mcp_tool_listing" && !(call.ProviderId == "google" && block.Type == "image") && !IsServerResult(block.Type))
                         throw new IOException("Unsupported Messages content block for Vercel chat.");
                     break;
                 case { Type: "content_block_delta", Delta: { } delta } when blocks.TryGetValue(index, out var current):
@@ -397,6 +397,14 @@ internal static partial class VercelAdapter
                         Citations = output.Citations?.Select(citation => JsonSerializer.SerializeToElement(citation, MessagesJson.Default)).ToList() };
                     else if (output.Type is "thinking" or "redacted_thinking") yield return new ReasoningEndUIPart { Id = partId,
                         ProviderMetadata = new() { [call.ProviderId] = new() { [NativeBlock] = WireBlock(output) } } };
+                    else if (call.ProviderId == "google" && output is { Type: "image", Source: { Type: "base64", MediaType: { } mime, Data: { } data } })
+                    {
+                        yield return new ToolCallPart { ToolCallId = $"{partId}/image", ToolName = "image_generation", Title = "Generate image",
+                            Input = new { }, Dynamic = true, ProviderExecuted = true,
+                            ToolMetadata = new() { [HostedToolActivity.UiMetadataKey] = JsonSerializer.SerializeToElement(true) } };
+                        yield return new ToolOutputAvailablePart { ToolCallId = $"{partId}/image", Dynamic = true, ProviderExecuted = true,
+                            Output = new { content = new[] { new { type = "image", mimeType = mime, data } } } };
+                    }
                     else if (IsTool(output.Type))
                     {
                         if (completed.Arguments.Length > 0) output.Input = MessagesHistory.ParseArguments(completed.Arguments.ToString());

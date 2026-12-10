@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Streaik.Interactions.Models;
 using Streaik.Providers;
 using Streaik.Responses;
@@ -15,10 +16,52 @@ internal static class GoogleMcp
     {
         if (Provider(call) is not { } google) return null;
         var searches = request.Tools?.Where(tool => tool.Type == "tool_search").ToArray() ?? [];
-        if (searches.Length == 0 && connectors.Length == 0) return null;
-        var options = searches.Length == 0 ? (JsonElement?)null : JsonSerializer.SerializeToElement(new { tools = searches }, ResponseJson.Default);
+        var imageTools = request.Tools?.Where(tool => tool.Type == "image_generation").ToArray() ?? [];
+        if (imageTools.Length > 1) throw new ContractException("Google Responses supports a single image_generation declaration.", 422);
+        if (searches.Length == 0 && connectors.Length == 0 && imageTools.Length == 0) return null;
+        var options = new JsonObject();
+        if (searches.Length != 0) options["tools"] = JsonSerializer.SerializeToNode(searches, ResponseJson.Default);
+        if (imageTools.Length != 0)
+        {
+            if (!GoogleModelIds.IsConversationalImage(call.NativeModel))
+                throw new ContractException("Select a Gemini image model to use image_generation with Google.", 422);
+            var onlyImageTool = request.Tools!.Count == 1 && connectors.Length == 0;
+            var force = request.ToolChoice is JsonElement { ValueKind: JsonValueKind.Object } named && named.TryGetProperty("type", out var type)
+                && type.ValueKind == JsonValueKind.String && type.ValueEquals("image_generation")
+                || onlyImageTool && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } mode && mode.ValueEquals("required");
+            var disable = request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } disabled && disabled.ValueEquals("none");
+            if (force) request.ToolChoice = JsonSerializer.SerializeToElement("none"); // Force image output, not another tool.
+            var format = ImageFormat(imageTools[0].Extra);
+            options["response_format"] = disable ? new JsonObject { ["type"] = "text" }
+                : force ? format : new JsonArray(new JsonObject { ["type"] = "text" }, format);
+            request.Tools.RemoveAll(tool => tool.Type == "image_generation");
+        }
         request.Tools?.RemoveAll(tool => tool.Type == "tool_search");
-        return google.InteractionChat(options, Tools(connectors));
+        return google.InteractionChat(JsonSerializer.SerializeToElement(options), Tools(connectors));
+    }
+
+    private static JsonObject ImageFormat(Dictionary<string, JsonElement>? fields)
+    {
+        var format = new JsonObject { ["type"] = "image", ["delivery"] = "inline" };
+        foreach (var (field, value) in fields ?? [])
+        {
+            if (value.ValueKind == JsonValueKind.Null) continue;
+            if (field is "quality" or "size" or "action" && value.ValueEquals("auto")
+                || field is "partial_images" && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var count) && count == 0) continue;
+            if (field is "size" && value.ValueKind == JsonValueKind.String)
+            {
+                var dimensions = GoogleGeminiProvider.GoogleImageFormat(value.GetString(), "image/png", null);
+                foreach (var key in new[] { "image_size", "aspect_ratio" })
+                    if (dimensions[key] is { } dimension) format[key] ??= dimension.DeepClone();
+                continue;
+            }
+            if (field is "output_format" && value.ValueKind == JsonValueKind.String && value.GetString() is "png" or "jpeg" or "jpg")
+                format["mime_type"] = value.ValueEquals("png") ? "image/png" : "image/jpeg";
+            else if (field is "background" or "aspect_ratio" or "image_size" && value.ValueKind == JsonValueKind.String)
+                format[field] = value.GetString();
+            else throw new ContractException($"Google image_generation does not support '{field}' with this value.", 422);
+        }
+        return format;
     }
 
     internal static InteractionMcpServerTool[] Tools(McpToolDefinition[]? descriptors)

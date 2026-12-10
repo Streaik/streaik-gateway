@@ -200,7 +200,7 @@ public static partial class StreaikGateway
         if (call.Get<IResponsesProvider>() is not { } native)
         {
             if (!call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages) await ProtocolAdapters.ResponsesViaMessagesAsync(call, request, messages);
-            else if (call.GetChatBridge() is { } chat) await ProtocolAdapters.ResponsesViaChatAsync(call, request, chat);
+            else if (call.GetChatBridge() is { } chat) await ProtocolAdapters.ResponsesViaChatAsync(call, request, chat, googleInteractions: call.ProviderId == "google");
             else if (call.ProviderId != "deapi" && call.Get<IImageProvider>() is { } images) await ImageAdapters.ResponsesAsync(call, request, images);
             else await GatewayCall.ErrorAsync(context, Protocol.Responses, 400, "Provider does not support this protocol.");
             return;
@@ -372,7 +372,8 @@ public static partial class StreaikGateway
     }
 
     private static async Task<IImageProvider?> ImageRouteAsync(GatewayCall call)
-        => call.CatalogModelType == "image" ? call.Get<IImageProvider>()
+        => call.ProviderId == "google" && GoogleModelIds.IsConversationalImage(call.NativeModel) ? null
+            : call.CatalogModelType == "image" ? call.Get<IImageProvider>()
             : call.Get<IImageModelRoutingProvider>() is { } provider && await provider.IsImageModelAsync(call.NativeModel, call.Ct) ? provider : null;
 
     private static async Task<T> ReadAsync<T>(HttpContext context, JsonSerializerOptions options)

@@ -152,7 +152,7 @@ internal static class ChatCompletionsBridge
                 ? new() { ["defer_loading"] = JsonSerializer.SerializeToElement(deferred) } : null } };
     }
 
-    public static MessagesResponse Result(ChatCompletion result, string? metadataProvider = null)
+    public static MessagesResponse Result(ChatCompletion result, string? metadataProvider = null, bool googleInteractions = false)
     {
         if (result.AdditionalProperties?.TryGetValue("error", out var error) == true)
             throw new UpstreamStreamException(ProviderErrorText.Message(error));
@@ -163,6 +163,7 @@ internal static class ChatCompletionsBridge
         if (ReasoningBridge.ChatText(message.AdditionalProperties) is { } thought)
             blocks.Add(new() { Type = "thinking", Thinking = thought, Signature = "" });
         if (message.Content is { Length: > 0 } text) blocks.Add(new() { Type = "text", Text = text });
+        if (googleInteractions) blocks.AddRange(GoogleImages(message.AdditionalProperties));
         foreach (var tool in message.ToolCalls ?? [])
         {
             if (tool is not ChatCompletionMessageToolCall { Id.Length: > 0, Function.Name.Length: > 0 } function)
@@ -275,6 +276,8 @@ internal static class ChatCompletionsBridge
                 }
                 yield return Delta(textIndex.Value, new() { Type = "text_delta", Text = text });
             }
+            if (googleInteractions)
+                foreach (var image in GoogleImages(delta.AdditionalProperties)) yield return Start(next++, image);
             // Only the Vercel adapter consumes this in-process frame. Native chat keeps the same data in extension fields.
             if (includeBraveActivity && delta.AdditionalProperties?.GetValueOrDefault(BraveProvider.EventsKey) is { ValueKind: JsonValueKind.Array } brave)
                 yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new() { [BraveProvider.EventsKey] = brave } };
@@ -335,6 +338,20 @@ internal static class ChatCompletionsBridge
         if (interactionReplay is { } snapshot)
             (nativeFields ??= new(StringComparer.Ordinal))[GoogleGeminiProvider.InteractionReplayKey] = snapshot;
         yield return new MessageStreamPart { Type = "message_stop", Metadata = metadata, AdditionalProperties = metadataProvider is null ? nativeFields : null };
+    }
+
+    private static IEnumerable<MessageContentBlock> GoogleImages(Dictionary<string, JsonElement>? fields)
+    {
+        if (fields?.GetValueOrDefault("images") is not { ValueKind: JsonValueKind.Array } images) yield break;
+        foreach (var image in images.EnumerateArray())
+        {
+            // This is the inline image_url extension produced by the Google Interactions bridge.
+            var url = image.GetProperty("image_url").GetProperty("url").GetString();
+            var split = url?.IndexOf(";base64,", StringComparison.Ordinal) ?? -1;
+            if (url is null || split <= 5 || !url.StartsWith("data:", StringComparison.Ordinal))
+                throw new IOException("Invalid Google image output.");
+            yield return new() { Type = "image", Source = new() { Type = "base64", MediaType = url[5..split], Data = url[(split + 8)..] } };
+        }
     }
 
     private static void AddRaw<T>(Dictionary<string, JsonElement> raw, string key, T? value) where T : class
