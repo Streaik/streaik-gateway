@@ -45,7 +45,7 @@ public sealed class HostedModelSelectionTests
             Assert.Contains($"\"model\":\"{Claude}\"", result);
         }
         Assert.DoesNotContain("select_model", result);
-        Assert.Equal(new[] { "/v1/models", "/v1/models?limit=100", "/v1/decisions", "/v1/messages" }, host.Requests.Select(r => r.Path));
+        Assert.Equal(new[] { "/v1/models", "/v1/models?limit=1000", "/v1/decisions", "/v1/messages" }, host.Requests.Select(r => r.Path));
 
         var decision = Assert.Single(host.Requests, request => request.Path == "/v1/decisions");
         Assert.Equal("Bearer selector-key", decision.Headers["Authorization"]);
@@ -192,7 +192,7 @@ public sealed class HostedModelSelectionTests
             {"data":[{"id":"gpt-6-luna","type":"language","name":"Catalog Luna",
               "description":"Fast model description","context_window":64000,"max_tokens":4096},{"id":"gpt-4.1-mini"}]}
             """),
-        "/v1/models?limit=100" when request.Host == "api.anthropic.com" && request.Headers["x-api-key"] == "answer-key" => FixtureHost.Json("""
+        "/v1/models?limit=1000" when request.Host == "api.anthropic.com" && request.Headers["x-api-key"] == "answer-key" => FixtureHost.Json("""
             {"data":[{"id":"claude-sonnet-4-6","name":"Catalog Claude","pricing":{"input":0.004,"output":0.0123}}],
               "has_more":true,"last_id":"not-required"}
             """),

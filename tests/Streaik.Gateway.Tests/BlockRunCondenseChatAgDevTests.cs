@@ -20,7 +20,7 @@ public sealed class BlockRunCondenseChatAgDevTests
         {
             ("blockrun.ai", "/api/v1/models") => FixtureHost.Json("""{"data":[{"id":"vendor/chat","pricing":{"input":1.5,"output":2.5}}]}"""),
             ("api.openai.com", "/v1/models") => FixtureHost.Json("""{"data":[{"id":"gpt-4.1","object":"model"},{"id":"text-embedding-3-small","object":"model"},{"id":"gpt-4o-audio-preview","object":"model"}]}"""),
-            ("api.anthropic.com", "/v1/models?limit=100") => FixtureHost.Json("""{"data":[{"id":"claude-fixture","type":"model","name":"Claude Fixture"}],"has_more":false}"""),
+            ("api.anthropic.com", "/v1/models?limit=1000") => FixtureHost.Json("""{"data":[{"id":"claude-fixture","type":"model","name":"Claude Fixture"}],"has_more":false}"""),
             ("api.ag.dev", "/v0.1/agents") => FixtureHost.Json("""[{"id":"report","name":"Report","hasChanges":true,"isPublished":true,"createdAt":"2026-01-01T00:00:00Z"}]"""),
             ("api.openai.com" or "api.anthropic.com", _) => FixtureHost.Json("{}", HttpStatusCode.NotFound), // Optional managed-agent listings.
             _ => throw new InvalidOperationException(request.Host + request.Path)

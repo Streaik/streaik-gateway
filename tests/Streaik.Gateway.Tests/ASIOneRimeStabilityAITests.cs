@@ -89,7 +89,7 @@ public sealed class ASIOneRimeStabilityAITests
         Assert.Equal("coda.api.rime.ai", request.Host);
         Assert.Equal("/", request.Path);
         Assert.Equal("Bearer rime-fixture", request.Headers["Authorization"]);
-        Assert.Equal("coda", (string?)request.Body!["modelId"]);
+        Assert.False(request.Body!.AsObject().ContainsKey("modelId"));
         Assert.Equal("en", (string?)request.Body["lang"]);
         Assert.Equal("speaker", (string?)request.Body["speaker"]);
         Assert.Equal("Speak this", (string?)request.Body["text"]);
@@ -115,9 +115,10 @@ public sealed class ASIOneRimeStabilityAITests
         Assert.Equal("mock-upstream", (string?)frames[1]["headers"]!["x-request-id"]);
         Assert.Equal(22050, (int)frames[^1]["providerMetadata"]!["rime"]!["samplingRate"]!);
         var request = Assert.Single(host.Requests);
-        Assert.Equal("users.rime.ai", request.Host);
-        Assert.Equal("/v1/rime-tts", request.Path);
-        Assert.Equal("Hello", (string?)request.Body!["text"]);
+        Assert.Equal("mist.api.rime.ai", request.Host);
+        Assert.Equal("/", request.Path);
+        Assert.False(request.Body!.AsObject().ContainsKey("modelId"));
+        Assert.Equal("Hello", (string?)request.Body["text"]);
         Assert.Equal(16000, (int)request.Body["samplingRate"]!);
         Assert.True((bool)request.Body["pauseBetweenBrackets"]!);
 

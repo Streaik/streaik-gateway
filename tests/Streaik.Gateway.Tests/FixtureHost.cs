@@ -353,8 +353,8 @@ internal sealed class FixtureHost : IAsyncDisposable
     public static HttpResponseMessage Reply(UpstreamRequest request) => request.Path switch
     {
         "/v1/models" => Json("""{"data":[{"id":"vendor/Model","owned_by":"fixture"}]}"""),
-        "/v1/models?limit=100" => Json("""{"data":[{"id":"vendor/Model"}],"has_more":true,"last_id":"with space"}"""),
-        "/v1/models?limit=100&after_id=with%20space" => Json("""{"data":[{"id":"second"}],"has_more":false}"""),
+        "/v1/models?limit=1000" => Json("""{"data":[{"id":"vendor/Model"}],"has_more":true,"last_id":"with space"}"""),
+        "/v1/models?limit=1000&after_id=with%20space" => Json("""{"data":[{"id":"second"}],"has_more":false}"""),
         "/v1/agents?limit=100" => Json("""{"data":[],"next_page":null}"""),
         "/v1/agents?order=desc&limit=100" => Json("""{"data":[],"has_more":false}"""),
         "/v1/chat/completions" when request.Stream => Sse("""
