@@ -112,6 +112,16 @@ internal static partial class VercelAdapter
                         input.AddRange(UpstreamMcpReview.Resolve(call, request, tools, tool, hosted));
                         break;
                     case ToolInvocationPart { ProviderExecuted: true } tool when message.Role == Role.assistant:
+                        if (call.ProviderId == BrowserUseProvider.Id && ToolName(tool) == BrowserUseProvider.SessionTool
+                            && tool is { State: "output-available", Approval: null, Preliminary: not true }
+                            && tool.ToolCallId.StartsWith(BrowserUseProvider.ReceiptPrefix, StringComparison.Ordinal) && seen.Add(tool.ToolCallId))
+                        {
+                            // Use the returned result, not the replay metadata snapshot. Its receipt is checked by the provider.
+                            input.Add(new ResponseMcpCallItem { Id = tool.ToolCallId, Name = BrowserUseProvider.SessionTool,
+                                ServerLabel = BrowserUseProvider.Id, Status = "completed", Arguments = "{}",
+                                Output = JsonSerializer.SerializeToElement(tool.Output, ResponseJson.Default) });
+                            break;
+                        }
                         if (NativeMcpApprovals.IsHostedHistoryId(tool.ToolCallId))
                         {
                             AppendHostedMcp(call, tool, input, seen);
@@ -171,13 +181,13 @@ internal static partial class VercelAdapter
                             (nativeAttachments ??= new(ReferenceEqualityComparer.Instance)).Add(attachment);
                         }
                         else if (ChatAttachments.IsLink(file.Url))
-                            attachment = call.ProviderId is EphoProvider.Id or AgentSkyProvider.Id || call.ProviderId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
+                            attachment = call.ProviderId is EphoProvider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id || call.ProviderId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
                                 ? new InputFilePart { FileUrl = file.Url, Filename = file.Filename }
                                 : ChatAttachments.IsImage(file.MediaType) ? new InputImagePart { ImageUrl = file.Url }
                                 : file.MediaType == "application/pdf" ? new InputFilePart { FileUrl = file.Url }
                                 : new InputTextPart(ChatAttachments.LinkText(file.Url));
                         else if (ChatAttachments.InlineData(file.Url, file.MediaType) is not null)
-                            attachment = ChatAttachments.IsImage(file.MediaType) && call.ProviderId is not (Agent37Provider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id) ? new InputImagePart { ImageUrl = file.Url }
+                            attachment = ChatAttachments.IsImage(file.MediaType) && call.ProviderId is not (Agent37Provider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id or BrowserUseProvider.Id) ? new InputImagePart { ImageUrl = file.Url }
                                 : new InputFilePart { FileData = file.Url, Filename = file.Filename ?? "attachment" };
                         else throw ChatAttachments.Unsupported();
                         userParts.Add(attachment);
@@ -269,7 +279,7 @@ internal static partial class VercelAdapter
         // These parameters belong to the agent rather than to the Responses wire schema.
         if (call.ProviderId is Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
-            or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id
+            or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if (nativeOptions)
@@ -590,13 +600,13 @@ internal static partial class VercelAdapter
             if (call.ProviderId == CortecsProvider.Id && CortecsProvider.IsOcrModel(call.NativeModel))
                 foreach (var image in CortecsProvider.OcrImages(result))
                     yield return new FileUIPart { MediaType = image.MediaType, Url = image.Url, Filename = image.Filename };
-            if (call.ProviderId is (EphoProvider.Id or AgenProvider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id)
+            if (call.ProviderId is (EphoProvider.Id or AgenProvider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or BrowserUseProvider.Id)
                 && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } agentMetadata
                 && agentMetadata.TryGetProperty(call.ProviderId, out var agentData))
             {
                 if (agentData.TryGetProperty("files", out var files) && files.ValueKind == JsonValueKind.Array)
                     foreach (var file in files.EnumerateArray())
-                        if (StringField(file, "url") is { } url && StringField(file, "media_type") is { } mediaType)
+                        if (StringField(file, "url") is { } url && (StringField(file, "media_type") ?? StringField(file, "mediaType")) is { } mediaType)
                             yield return new FileUIPart { Url = url, MediaType = mediaType, Filename = StringField(file, "name") };
                 if (agentData.TryGetProperty("sources", out var sources) && sources.ValueKind == JsonValueKind.Array)
                     foreach (var link in sources.EnumerateArray())

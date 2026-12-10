@@ -170,7 +170,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAgencyOSX()
     .AddClawLite().AddAinvented().AddBaguetteBot()
     .AddBlade().AddAgentCommons().AddClawHub()
-    .AddAmpersand().AddAgentSky().AddPreAPI()
+    .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse()
     .AddAllternit().AddAmnt().AddApertis()
     .AddConway().AddCoze().AddEliza()
     .AddAgDev().AddBlockRun()

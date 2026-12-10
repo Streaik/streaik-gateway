@@ -158,7 +158,7 @@ internal static class HeaderAuthProviders
             .AddAgencyOSX()
             .AddClawLite().AddAinvented().AddBaguetteBot()
             .AddBlade().AddAgentCommons().AddClawHub()
-            .AddAmpersand().AddAgentSky().AddPreAPI()
+            .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();

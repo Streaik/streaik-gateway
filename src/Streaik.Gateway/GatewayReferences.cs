@@ -3,7 +3,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Streaik.Providers;
 
 namespace Streaik.Gateway;
@@ -15,11 +17,32 @@ public static class StreaikReferences
     {
         services.AddDataProtection().SetApplicationName("Streaik.Gateway");
         services.AddSingleton(new ReferencesEnabled());
+        services.AddHttpContextAccessor();
+        services.TryAddScoped<IBrowserUseSessionReceipts, BrowserUseSessionReceipts>();
         return services;
     }
 }
 
 internal sealed class ReferencesEnabled;
+
+internal sealed class BrowserUseSessionReceipts(IHttpContextAccessor accessor) : IBrowserUseSessionReceipts
+{
+    public string? Write(BrowserUseSession session)
+        => References()?.Protect(session, historical: true);
+
+    public BrowserUseSession Read(string token)
+    {
+        try { return References()?.Read<BrowserUseSession>(token, historical: true) ?? throw new ContractException("References unavailable.", 403); }
+        catch (ContractException) { throw new ProviderRequestException("Invalid or unavailable Browser Use session receipt.", 403); }
+    }
+
+    private GatewayReferences? References()
+    {
+        if (accessor.HttpContext is not { } context || (context.User.Identity?.IsAuthenticated != true
+            && context.RequestServices.GetService<IProviderCredentials>() is not IHeaderProviderCredentials)) return null;
+        return new(new GatewayCall(context, "browseruse/agent", activateProvider: false), "browseruse-session");
+    }
+}
 
 internal sealed class GatewayReferences(GatewayCall call, string purpose)
 {

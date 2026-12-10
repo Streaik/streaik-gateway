@@ -61,13 +61,14 @@ internal static partial class ProtocolAdapters
     public static async Task ChatViaResponsesAsync(GatewayCall call, ChatCompletionOptions request, IResponsesProvider provider)
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
-        var nativeOptions = PortedAgent(metadataProvider) ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
+        var nativeOptions = metadataProvider == BrowserUseProvider.Id ? TakeBrowserUseOptions(request.AdditionalProperties)
+            : PortedAgent(metadataProvider) ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
             : metadataProvider is not null ? TakeScopedOptions(request.AdditionalProperties, metadataProvider) : null;
         var maestro = metadataProvider == Streaik.Providers.AI21.AI21Provider.Id;
-        var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
+        var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
             || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var ampersand = metadataProvider == AmpersandProvider.Id;
-        var native = ToResponses(ToMessages(request, maestro, agentFiles, metadataProvider == Agent37Provider.Id, metadataProvider == AgentSkyProvider.Id, ampersand), agent: HostedAgentResponse(metadataProvider),
+        var native = ToResponses(ToMessages(request, maestro, agentFiles, metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id, metadataProvider == AgentSkyProvider.Id, ampersand), agent: HostedAgentResponse(metadataProvider),
             receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles);
         if (ampersand && (request.ResponseFormat is not null || request.Verbosity is not null))
         {
