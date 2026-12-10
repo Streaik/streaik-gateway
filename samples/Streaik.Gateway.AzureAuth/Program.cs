@@ -108,6 +108,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddCanopyWave().AddDaglo().AddVoyageAI().AddSluis().AddZyphra().AddZeroEntropy()
     .AddAI21().AddRekaAI().AddSunoAPI()
     .AddMoonshot().AddJina().AddBlackForestLabs().AddChutes().AddPinecone().AddRecraft()
+    .AddMiniMax().AddScaleway().AddMorph()
     .AddArliAI().AddCartesia().AddCeleris().AddBaseten().AddCohere().AddBria()
     .AddCencori().AddDecart().AddElevenLabs()
     .AddNebius().AddNomic().AddIdeogram().AddMistral()
