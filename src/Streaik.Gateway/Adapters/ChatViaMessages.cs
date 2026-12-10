@@ -61,6 +61,8 @@ internal static partial class ProtocolAdapters
     public static async Task ChatViaResponsesAsync(GatewayCall call, ChatCompletionOptions request, IResponsesProvider provider)
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
+        if (metadataProvider == Streaik.Providers.Buildprint.BuildprintProvider.Id && request.Tools?.Any() == true)
+            throw new ContractException("Buildprint does not accept client tools.", 422);
         var nativeOptions = metadataProvider == BrowserUseProvider.Id ? TakeBrowserUseOptions(request.AdditionalProperties)
             : PortedAgent(metadataProvider) ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
             : metadataProvider is not null ? TakeScopedOptions(request.AdditionalProperties, metadataProvider) : null;

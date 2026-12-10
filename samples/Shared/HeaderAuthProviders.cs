@@ -3,6 +3,9 @@ using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.Blink;
 using Streaik.Providers.CamelAI;
 using Streaik.Providers;
+using Streaik.Providers.Buildprint;
+using Streaik.Providers.Renderful;
+using Streaik.Providers.Runtimo;
 using Streaik.Providers.Ainvented;
 using Streaik.Providers.BaguetteBot;
 using Streaik.Providers.ClawLite;
@@ -113,6 +116,7 @@ internal static class HeaderAuthProviders
             .AddAnyRouter().AddAether().AddRunway()
             .AddAmbient().AddAllToken().AddCirrascale()
             .AddWafer().AddSpeechactors().AddVanceAI()
+            .AddBuildprint().AddRenderful().AddRuntimo()
             .AddAskCodi().AddReplicate().AddYourVoic()
             .AddClod().AddVidu().AddVoiceAI()
             .AddAPIpie().AddCanRouter().AddClaudible()
