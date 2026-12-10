@@ -138,7 +138,10 @@ public static partial class StreaikGateway
     private static async Task<bool> TryVercelAudioChatAsync(GatewayCall call, ChatRequest request)
     {
         var route = call.Get<IChatAudioRoutingProvider>();
-        var speech = call.CatalogModelType == "speech" || route?.IsSpeechModel(call.NativeModel) == true;
+        var googleOptions = call.ProviderId == "google" ? request.ProviderMetadata?.GetValueOrDefault("google") : null;
+        var speech = call.CatalogModelType == "speech" || route?.IsSpeechModel(call.NativeModel) == true
+            || GoogleModelIds.IsSpeech(call.NativeModel) && googleOptions is { } google
+                && GoogleGeminiProvider.HasSingleChatFormat(google, "audio");
         var transcription = call.CatalogModelType == "transcription" || route?.IsTranscriptionModel(call.NativeModel) == true;
         if (!transcription && call.ProviderId == InfercomProvider.Id && call.Get<IModelListingProvider>() is { } infercom
             && request.Messages.LastOrDefault(message => message.Role == Role.user)?.Parts.OfType<FileUIPart>()
@@ -217,7 +220,8 @@ public static partial class StreaikGateway
                 yield break;
             }
             var (audio, mediaType, metadata) = await ReadInlineSpeechAsync(call, new() { Model = call.NativeModel, Input = input,
-                AdditionalProperties = SpeechOptions(call, request.ProviderMetadata) }, stream: call.ProviderId == "casedev");
+                AdditionalProperties = SpeechOptions(call, request.ProviderMetadata) }, stream: call.ProviderId == "casedev",
+                googleChatOptions: call.ProviderId == "google" ? googleOptions ?? default(JsonElement) : null);
             yield return new StartStepUIPart();
             yield return new FileUIPart { MediaType = mediaType, Url = $"data:{mediaType};base64,{audio}" };
             yield return Finish(metadata);
@@ -383,9 +387,11 @@ public static partial class StreaikGateway
     private static string SpeechFileName(string mime) => $"speech.{(mime is "audio/mpeg" or "audio/mp3" ? "mp3" : "wav")}";
 
     private static async Task<(string Base64, string MediaType, Dictionary<string, JsonElement>? Metadata)> ReadInlineSpeechAsync(GatewayCall call,
-        AudioSpeechRequest request, bool stream = false)
+        AudioSpeechRequest request, bool stream = false, JsonElement? googleChatOptions = null)
     {
-        using var upstream = await SpeakAsync(call, request, stream);
+        if (googleChatOptions is not null) Need(request.Input, "input");
+        using var upstream = googleChatOptions is { } options && call.Get<ISpeechProvider>() is GoogleGeminiProvider google
+            ? await google.SpeakChatAsync(request, options, call.Ct) : await SpeakAsync(call, request, stream);
         var mediaType = AudioType(upstream);
         await using var source = await upstream.Content.ReadAsStreamAsync(call.Ct);
         using var buffer = new MemoryStream();

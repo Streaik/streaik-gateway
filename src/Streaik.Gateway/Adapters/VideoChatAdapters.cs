@@ -42,6 +42,12 @@ public static partial class StreaikGateway
             || call.ProviderId == ZaiProvider.Id && ZaiProvider.IsVideoModel(call.NativeModel)
             ? call.Get<IVideoProvider>() : null;
 
+    private static IVideoProvider? GoogleVideoChatRoute(GatewayCall call, ChatRequest request)
+        // Keep mixed formats on the conversational bridge; the dedicated route is video-only.
+        => call.ProviderId == "google" && GoogleModelIds.IsOmni(call.NativeModel) && request.Tools?.Any() != true
+            && request.ProviderMetadata?.GetValueOrDefault("google") is { } options && GoogleGeminiProvider.HasSingleChatFormat(options, "video")
+            ? call.Get<IVideoProvider>() : null;
+
     private static Task VideoViaVercelAsync(GatewayCall call, ChatRequest request, IVideoProvider provider)
     {
         if (request.Tools?.Any() == true || request.ResponseFormat is not null)

@@ -302,6 +302,16 @@ internal static partial class VercelAdapter
         }
         await foreach (var part in source.WithCancellation(call.Ct))
         {
+            if (call.ProviderId == "google" && part.Type == "ping"
+                && part.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionMediaKey) is { ValueKind: JsonValueKind.Array } files)
+            {
+                foreach (var file in files.EnumerateArray())
+                {
+                    var mime = file.GetProperty("mediaType").GetString()!;
+                    yield return new FileUIPart { MediaType = mime, Url = $"data:{mime};base64,{file.GetProperty("data").GetString()}" };
+                }
+                continue;
+            }
             if (call.ProviderId == "ainvented" && part.Type == "ping"
                 && part.AdditionalProperties?.GetValueOrDefault("ainvented") is { ValueKind: JsonValueKind.Object } ainvented)
             {

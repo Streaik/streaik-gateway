@@ -24,6 +24,109 @@ public sealed class GoogleInteractionsTests
     [InlineData("delta")]
     [InlineData("terminal")]
     [InlineData("both")]
+    public async Task Api_chat_keeps_mixed_formats_native_and_emits_playable_inline_files(string mode)
+    {
+        var formats = JsonNode.Parse("""
+            [{"type":"text","mime_type":"text/plain"},{"type":"image","mime_type":"image/png","image_size":"2K"},
+             {"type":"audio","mime_type":"audio/l16","sample_rate":16000,"delivery":"inline"},
+             {"type":"video","duration":"6s","aspect_ratio":"9:16","resolution":"1080p","delivery":"inline"}]
+            """)!;
+        const string audio = """{"type":"audio","mime_type":"audio/l16","sample_rate":16000,"channels":1,"data":"AQIDBA=="}""";
+        const string video = """{"type":"video","mime_type":"video/mp4","data":"BQYHCA=="}""";
+        var body = GatewayTests.Request("/api/chat", PricedModel, true);
+        body["providerMetadata"] = new JsonObject { ["google"] = new JsonObject { ["response_format"] = formats } };
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            AssertInteraction(request, true);
+            Assert.True(JsonNode.DeepEquals(formats, request.Body!["response_format"]));
+            Assert.False(request.Body!.AsObject().ContainsKey("service_tier"));
+            var events = new List<string> {
+                """{"event_type":"step.start","index":0,"step":{"type":"thought"}}""",
+                """{"event_type":"step.delta","index":0,"delta":{"type":"thought_signature","signature":"fixture"}}""",
+                """{"event_type":"step.start","index":1,"step":{"type":"model_output"}}""",
+                """{"event_type":"step.delta","index":1,"delta":{"type":"text","text":"Mixed reply"}}""",
+            };
+            if (mode != "terminal") events.AddRange([
+                $$"""{"event_type":"step.delta","index":1,"delta":{{ImageBlock}}}""",
+                """{"event_type":"step.delta","index":1,"delta":{"type":"audio","mime_type":"audio/l16","sample_rate":16000,"channels":1,"data":"AQI="}}""",
+                """{"event_type":"step.delta","index":1,"delta":{"type":"video","mime_type":"video/mp4","data":"BQY="}}""",
+                """{"event_type":"step.delta","index":1,"delta":{"type":"audio","data":"AwQ="}}""",
+                """{"event_type":"step.delta","index":1,"delta":{"type":"video","data":"Bwg="}}""",
+            ]);
+            var terminal = mode == "delta" ? """{"status":"completed"}""" : $$"""
+                {"status":"completed","steps":[{"type":"thought","signature":"fixture"},{"type":"model_output","content":[
+                    {"type":"text","text":"Mixed reply"},{{ImageBlock}},{{audio}},{{video}}]}]}
+                """;
+            events.Add(Completed(JsonNode.Parse(terminal)!.ToJsonString()));
+            return FixtureHost.Sse(events.ToArray());
+        }, liveProviders: true);
+
+        using var response = await host.PostAsync("/api/chat", body.ToJsonString(), ("x-google-key", "gemini-test"));
+        var stream = await GatewayTests.Success(response);
+        var frames = Frames(stream);
+        Assert.Single(frames, frame => (string?)frame["delta"] == "Mixed reply");
+        var files = frames.Where(frame => (string?)frame["type"] == "file").ToArray();
+        Assert.True(files.Length == 2, stream);
+        Assert.Contains(frames, frame => (string?)frame["output"]?["content"]?[0]?["mimeType"] == "image/png"
+            && (string?)frame["output"]?["content"]?[0]?["data"] == "AQID");
+        Assert.Contains(files, frame => (string?)frame["url"] == "data:video/mp4;base64,BQYHCA==");
+        var url = (string)Assert.Single(files, frame => (string?)frame["mediaType"] == "audio/wav")["url"]!;
+        var wave = Convert.FromBase64String(url.Split(',')[1]);
+        Assert.Equal("RIFF", System.Text.Encoding.ASCII.GetString(wave, 0, 4));
+        Assert.Equal(16000, System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(wave.AsSpan(24)));
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, wave[44..]);
+        Assert.DoesNotContain("googleInteractionsReplay", stream);
+    }
+
+    [Fact]
+    public async Task Api_chat_Google_speech_preserves_single_entry_array_and_returns_browser_MIME()
+    {
+        const string model = "google/gemini-3.8-flash-tts";
+        var formats = JsonNode.Parse("""[{"type":"audio","mime_type":"audio/mp3","delivery":"inline","sample_rate":24000,"bit_rate":64000}]""")!;
+        var body = GatewayTests.Request("/api/chat", model, true);
+        body["providerMetadata"] = new JsonObject { ["google"] = new JsonObject { ["response_format"] = formats } };
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            Assert.Equal("/v1beta/interactions", request.Path);
+            Assert.True(JsonNode.DeepEquals(formats, request.Body!["response_format"]));
+            return FixtureHost.Json("""
+                {"status":"completed","steps":[{"type":"model_output","content":[{"type":"audio","mime_type":"audio/mp3","data":"AQID"}]}]}
+                """);
+        }, liveProviders: true);
+        using var response = await host.PostAsync("/api/chat", body.ToJsonString(), ("x-google-key", "gemini-test"));
+        var file = Assert.Single(Frames(await GatewayTests.Success(response)), frame => (string?)frame["type"] == "file");
+        Assert.Equal("data:audio/mpeg;base64,AQID", (string?)file["url"]);
+    }
+
+    [Fact]
+    public async Task Api_chat_Omni_video_only_preserves_format_and_returns_polled_video()
+    {
+        const string model = "google/gemini-omni-1.2-flash";
+        var format = JsonNode.Parse("""{"type":"video","aspect_ratio":"9:16","duration":"6s","delivery":"inline","resolution":"1080p"}""")!;
+        var body = GatewayTests.Request("/api/chat", model, true);
+        body["providerMetadata"] = new JsonObject { ["google"] = new JsonObject { ["response_format"] = format, ["service_tier"] = "priority" } };
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            if (request.Path == "/v1beta/interactions/omni-chat") return FixtureHost.Json("""
+                {"status":"completed","model":"gemini-omni-1.2-flash","steps":[{"type":"model_output",
+                 "content":[{"type":"video","mime_type":"video/mp4","data":"AQID"}]}]}
+                """);
+            Assert.Equal("/v1beta/interactions", request.Path);
+            Assert.True(JsonNode.DeepEquals(format, request.Body!["response_format"]));
+            Assert.True((bool?)request.Body["background"]);
+            Assert.Equal("priority", (string?)request.Body["service_tier"]);
+            return FixtureHost.Json("""{"id":"omni-chat","status":"in_progress"}""");
+        }, configure: services => services.AddStreaikReferences(), liveProviders: true);
+        using var response = await host.PostAsync("/api/chat", body.ToJsonString(), ("x-google-key", "gemini-test"));
+        var output = Assert.Single(Frames(await GatewayTests.Success(response)), frame => (string?)frame["output"]?["structuredContent"]?["status"] == "completed");
+        Assert.Equal("AQID", (string?)output["output"]!["content"]![0]!["resource"]!["blob"]);
+        Assert.Equal("video/mp4", (string?)output["output"]!["content"]![0]!["resource"]!["mimeType"]);
+    }
+
+    [Theory]
+    [InlineData("delta")]
+    [InlineData("terminal")]
+    [InlineData("both")]
     public async Task Nano_Banana_image_only_chat_is_a_single_completed_provider_activity(string mode)
     {
         await using var host = await FixtureHost.StartAsync(request =>

@@ -195,7 +195,7 @@ internal static class ChatCompletionsBridge
 
     public static async IAsyncEnumerable<MessageStreamPart> Updates(IAsyncEnumerable<ChatCompletionUpdate> source,
         bool preserveNativeFields = false, string? metadataProvider = null, bool translatePresentation = false, bool googleInteractions = false,
-        bool replayReasoning = false, bool includeBraveActivity = false, bool includeAinventedActivity = false)
+        bool replayReasoning = false, bool includeBraveActivity = false, bool includeAinventedActivity = false, bool includeGoogleMedia = false)
     {
         var tools = new Dictionary<int, ToolState>();
         var next = 0;
@@ -278,6 +278,8 @@ internal static class ChatCompletionsBridge
             }
             if (googleInteractions)
                 foreach (var image in GoogleImages(delta.AdditionalProperties)) yield return Start(next++, image);
+            if (includeGoogleMedia && delta.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionMediaKey) is { ValueKind: JsonValueKind.Array } media)
+                yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new() { [GoogleGeminiProvider.InteractionMediaKey] = media } };
             // Only the Vercel adapter consumes this in-process frame. Native chat keeps the same data in extension fields.
             if (includeBraveActivity && delta.AdditionalProperties?.GetValueOrDefault(BraveProvider.EventsKey) is { ValueKind: JsonValueKind.Array } brave)
                 yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new() { [BraveProvider.EventsKey] = brave } };

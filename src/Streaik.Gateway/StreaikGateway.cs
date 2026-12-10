@@ -363,7 +363,7 @@ public static partial class StreaikGateway
             && message.Role == Role.assistant && message.Parts.All(part => part is StartStepUIPart or StepStartUIPart));
         if (tools.Any) await VercelAdapter.RunAsync(call, request, tools.Local, tools.Provider);
         else if (await ImageRouteAsync(call) is { } image) await ImageAdapters.VercelAsync(call, request, image);
-        else if (VideoRoute(call) is { } video) await VideoViaVercelAsync(call, request, video);
+        else if ((GoogleVideoChatRoute(call, request) ?? VideoRoute(call)) is { } video) await VideoViaVercelAsync(call, request, video);
         else if (!await TryVercelAudioChatAsync(call, request))
         {
             if (call.ProviderId == "deapi") throw new ContractException("Provider model does not support chat.", 422);
