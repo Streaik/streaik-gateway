@@ -97,8 +97,10 @@ internal static partial class VercelAdapter
         catch (ToolApprovalSignatureException error) { throw new ContractException(error.Message); }
 
         Func<Streaik.Responses.ResponseMcpApprovalRequestItem, Task<IReadOnlyList<UIMessagePart>>>? ConvertReview(
-            Streaik.Responses.ResponseRequest native) => nativeResponses && !signingUnavailable && (upstreamReviews || providerMcp is { Length: > 0 })
-            ? item => Task.FromResult(hostedApproval.Issue(item))
+            Streaik.Responses.ResponseRequest native) => nativeResponses && !signingUnavailable && (upstreamReviews || providerMcp is { Length: > 0 } || call.ProviderId == DustRegistration.Id)
+            ? item => Task.FromResult(call.ProviderId == DustRegistration.Id
+                ? ProviderMcpApproval.Create(call, request, providerMcp, item) ?? throw new ContractException("Invalid Dust approval request.", 502)
+                : hostedApproval.Issue(item))
             : null;
 
         IAsyncEnumerable<UIMessagePart> WithApprovals(IAsyncEnumerable<UIMessagePart> parts)

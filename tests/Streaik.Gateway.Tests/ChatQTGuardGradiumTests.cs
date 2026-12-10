@@ -157,7 +157,8 @@ public sealed class ChatQTGuardGradiumTests
         Assert.False((bool?)host.Requests.Last().Body!["only_audio"]);
         Assert.All(host.Requests, sent =>
         {
-            Assert.Equal("/api/post/speech/tts", sent.Path);
+            Assert.Equal("POST", sent.Method);
+            Assert.Equal("/api/speech/tts", sent.Path);
             Assert.Equal(Gradium.Item2, sent.Headers["x-api-key"]);
             Assert.Equal("ava", (string?)sent.Body!["voice_id"]);
             Assert.Equal("hello", (string?)sent.Body["text"]);

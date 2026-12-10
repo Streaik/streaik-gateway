@@ -120,6 +120,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAkashML().AddArceeAI().AddAsyncAI()
     .AddNscale().AddDigitalOcean().AddSpeechify()
     .AddCloudRift().AddCoralBricks().AddAudixa()
+    .AddAgentics().AddAgenticWorkforceME().AddDust()
     .AddCrusoe().AddAtlasCloud().AddDeepdub()
     .AddDoubleword().AddBananaPeel().AddCreora()
     .AddAkumi().AddClarifai().AddBespokeLabs()

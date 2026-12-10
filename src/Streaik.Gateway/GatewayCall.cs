@@ -87,6 +87,8 @@ internal sealed class GatewayCall
             or "chainhub" or "aki" or "ai302" or "cheaperinference" or "antbase" or "hostyourai" or "callmissed" or LongCatProvider.Id or EvoLinkAIProvider.Id;
     public T? Get<T>() where T : class
     {
+        if (ProviderId == AgenticsRegistration.Id && (NativeModel == "agent"
+            ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == WriterProvider.Id && (WriterProvider.UsesResponses(NativeModel)
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == AinventedProvider.Id && (AinventedProvider.IsOperation(NativeModel)

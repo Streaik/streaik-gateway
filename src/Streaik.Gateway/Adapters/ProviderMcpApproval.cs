@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Streaik.Providers;
 using Streaik.Responses;
 using Streaik.Tools;
 using Streaik.Vercel.Models;
@@ -20,8 +21,9 @@ internal static class ProviderMcpApproval
         ResponseMcpApprovalRequestItem item)
     {
         var server = servers?.SingleOrDefault(descriptor => descriptor.ServerLabel == item.ServerLabel);
-        if (server is null) return null;
-        if (server.RequireApproval is McpApprovalPolicy.Never)
+        var dust = IsDustApproval(call, item.ServerLabel, item.Id);
+        if (server is null && !dust) return null;
+        if (server?.RequireApproval is McpApprovalPolicy.Never)
             throw new ContractException("The provider requested approval for an MCP server with approval disabled.", 502);
         if (chat.Id is not { Length: > 0 and <= 256 } chatId || item.Id is not { Length: > 0 and <= 256 } id
             || item.Name is not { Length: > 0 and <= 256 } name || item.Arguments is { Length: > 65536 })
@@ -32,13 +34,13 @@ internal static class ProviderMcpApproval
         catch (JsonException) { throw new ContractException("The provider returned invalid MCP approval arguments.", 502); }
         if (input.ValueKind != JsonValueKind.Object) throw new ContractException("The provider returned invalid MCP approval arguments.", 502);
         var proof = Prefix + new GatewayReferences(call, "vercel-mcp-execution").Protect(
-            new Receipt(chatId, call.NativeModel, Binding(server), id, server.ServerLabel, name, NativeMcpApprovals.Hash(arguments)));
+            new Receipt(chatId, call.NativeModel, dust ? DustRegistration.Id : Binding(server!), id, item.ServerLabel!, name, NativeMcpApprovals.Hash(arguments)));
         return [new ToolCallPart { ToolCallId = id, ToolName = ToolName, Title = $"Run MCP tool: {name}",
                     Input = input, ProviderExecuted = true, Dynamic = true,
                     ToolMetadata = new() { [ArgumentsKey] = JsonSerializer.SerializeToElement(arguments) } },
                 new ToolApprovalRequestUIPart { ToolCallId = id, ApprovalId = proof,
                     Reason = "Approve this MCP tool call before the provider runs it.",
-                    ApprovalDescriptor = new { server = server.ServerLabel, name, input } }];
+                    ApprovalDescriptor = new { server = item.ServerLabel, name, input } }];
     }
 
     internal static ResponseInputItem[] Resolve(GatewayCall call, ChatRequest chat, McpToolDefinition[]? servers, ToolInvocationPart part)
@@ -51,8 +53,9 @@ internal static class ProviderMcpApproval
         try { receipt = new GatewayReferences(call, "vercel-mcp-execution").Read<Receipt>(part.Approval.Id[Prefix.Length..]); }
         catch (ContractException) { throw Invalid(); }
         var server = servers?.SingleOrDefault(descriptor => descriptor.ServerLabel == receipt.Server);
-        if (server is null || receipt.Chat != chat.Id || receipt.Model != call.NativeModel || receipt.Id != part.ToolCallId
-            || receipt.Binding != Binding(server) || part.ToolMetadata?.GetValueOrDefault(ArgumentsKey) is not { ValueKind: JsonValueKind.String } raw
+        var dust = IsDustApproval(call, receipt.Server, receipt.Id);
+        if (server is null && !dust || receipt.Chat != chat.Id || receipt.Model != call.NativeModel || receipt.Id != part.ToolCallId
+            || receipt.Binding != (dust ? DustRegistration.Id : Binding(server!)) || part.ToolMetadata?.GetValueOrDefault(ArgumentsKey) is not { ValueKind: JsonValueKind.String } raw
             || raw.GetString() is not { Length: <= 65536 } arguments || receipt.ArgumentsHash != NativeMcpApprovals.Hash(arguments)
             || !JsonElement.DeepEquals(input, JsonSerializer.Deserialize<JsonElement>(arguments)))
             throw Invalid();
@@ -61,5 +64,7 @@ internal static class ProviderMcpApproval
     }
 
     private static string Binding(McpToolDefinition server) => NativeMcpApprovals.Hash(JsonSerializer.SerializeToElement<HostedToolDefinition>(server, HostedToolsJson.Options));
+    private static bool IsDustApproval(GatewayCall call, string? server, string? id) => call.ProviderId == DustRegistration.Id && server == DustRegistration.Id
+        && id?.StartsWith(DustRegistration.ApprovalPrefix, StringComparison.Ordinal) == true;
     private static ContractException Invalid() => new("Missing, invalid, or expired provider MCP approval.", 403);
 }

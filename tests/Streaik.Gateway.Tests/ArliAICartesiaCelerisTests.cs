@@ -193,7 +193,7 @@ public sealed class ArliAICartesiaCelerisTests
         var outbound = host.Requests.Last();
         Assert.Equal("Bearer fixture-cartesia", outbound.Headers["Authorization"]);
         Assert.Equal("2026-08-15", outbound.Headers["Cartesia-Version"]);
-        Assert.Equal("voice", (string?)outbound.Body!["voice"]!["id"]);
+        Assert.Equal("voice", (string?)outbound.Body!["voice"]);
         Assert.Equal("hello", (string?)outbound.Body["transcript"]);
         Assert.Equal(4, (int?)outbound.Body["future"]!["deep"]![0]);
     }

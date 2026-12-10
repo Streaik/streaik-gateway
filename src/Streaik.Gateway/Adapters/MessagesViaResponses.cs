@@ -46,6 +46,7 @@ internal static partial class ProtocolAdapters
     private static bool PortedAgent(string? provider) => provider is AgentDiscussProvider.Id or CamelAIProvider.Id or Agent37Provider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id
         or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
         or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id
+        or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
@@ -60,6 +61,8 @@ internal static partial class ProtocolAdapters
         AmpersandProvider.Id => AmpersandProvider.ReceiptPrefix,
         AgentSkyProvider.Id => AgentSkyProvider.ReceiptPrefix,
         BrowserUseProvider.Id => BrowserUseProvider.ReceiptPrefix,
+        AgenticWorkforceMERegistration.Id => AgenticWorkforceMERegistration.ReceiptPrefix,
+        DustRegistration.Id => DustRegistration.ReceiptPrefix,
         Streaik.Providers.Buildprint.BuildprintProvider.Id => Streaik.Providers.Buildprint.BuildprintProvider.ReceiptPrefix,
         _ => null
     };

@@ -146,6 +146,7 @@ internal static class HeaderAuthProviders
             .AddAIRouter().AddDocsRouter().AddModelScope()
             .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
             .AddAgentAIGateway().AddClankie().AddCallMissed()
+            .AddAgentics().AddAgenticWorkforceME().AddDust()
             .AddAllternit().AddAmnt().AddApertis()
             .AddConway().AddCoze().AddEliza()
             .AddAgDev().AddBlockRun()
