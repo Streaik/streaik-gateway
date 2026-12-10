@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Providers.EUrouter;
+using Streaik.Providers.Haimaker;
 using Streaik.Tools;
 using Streaik.Vercel.Models;
 using Streaik.Vercel.Security;
@@ -35,6 +36,8 @@ internal static partial class VercelAdapter
         var useChatCompletions = call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi" or "aihubmix" or CrazyrouterProvider.Id
             or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub" or "boundless" or "empiriolabsai" or FriendliProvider.Id
             || call.ProviderId == InfercomProvider.Id && !InfercomProvider.UsesResponsesForChat(call.NativeModel)
+            || call.ProviderId == HaimakerProvider.Id && call.Get<IResponsesProvider>() is HaimakerProvider haimaker
+                && !await haimaker.UsesResponsesForChatAsync(call.NativeModel, call.Ct)
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
         var replayChatReasoning = call.ProviderId is "deepseek" or "together";

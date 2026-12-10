@@ -72,6 +72,9 @@ using Streaik.Providers.RekaAI;
 using Streaik.Providers.SunoAPI;
 using Streaik.Providers.Tinfoil;
 using Streaik.Providers.Waslo;
+using Streaik.Providers.Haimaker;
+using Streaik.Providers.Infermatic;
+using Streaik.Providers.Vapi;
 using Streaik.Providers.WaveSpeed;
 using Streaik.Telemetry;
 using Streaik.Telemetry.SqlServer;
@@ -186,6 +189,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse()
     .AddAgentDiscuss().AddCamelAI().AddBlink()
     .AddTinfoil().AddWaveSpeed().AddWaslo()
+    .AddHaimaker().AddInfermatic().AddVapi()
     .AddAllternit().AddAmnt().AddApertis()
     .AddConway().AddCoze().AddEliza()
     .AddAgDev().AddBlockRun()
