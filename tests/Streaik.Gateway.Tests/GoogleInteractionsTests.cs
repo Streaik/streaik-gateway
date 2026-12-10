@@ -124,16 +124,32 @@ public sealed class GoogleInteractionsTests
     }
 
     [Theory]
-    [InlineData("delta")]
-    [InlineData("terminal")]
-    [InlineData("both")]
-    public async Task Nano_Banana_image_only_chat_is_a_single_completed_provider_activity(string mode)
+    [InlineData("delta", null)]
+    [InlineData("terminal", null)]
+    [InlineData("both", null)]
+    [InlineData("terminal", "object")]
+    [InlineData("terminal", "mixed")]
+    public async Task Nano_Banana_image_only_chat_is_a_single_completed_provider_activity(string mode, string? configuration)
     {
+        const string image = """{"type":"image","mime_type":"image/png","image_size":"2K","aspect_ratio":"16:9","background":"opaque"}""";
+        var expectedFormat = JsonNode.Parse(configuration switch
+        {
+            "object" => image,
+            "mixed" => $$"""[{"type":"text"},{{image}},{"type":"audio","delivery":"inline"},{"type":"video","delivery":"inline"}]""",
+            _ => """[{"type":"text"},{"type":"image"}]"""
+        })!;
+        var body = GatewayTests.Request("/api/chat", Banana, true);
+        if (configuration is not null)
+        {
+            var clientFormat = expectedFormat.DeepClone();
+            var clientImage = configuration == "object" ? clientFormat : clientFormat[1]!;
+            clientImage["delivery"] = "inline";
+            body["providerMetadata"] = new JsonObject { ["google"] = new JsonObject { ["response_format"] = clientFormat } };
+        }
         await using var host = await FixtureHost.StartAsync(request =>
         {
             AssertInteraction(request, true);
-            Assert.Equal("image", (string?)request.Body!["response_format"]![1]!["type"]);
-            Assert.Equal("inline", (string?)request.Body["response_format"]![1]!["delivery"]);
+            Assert.True(JsonNode.DeepEquals(expectedFormat, request.Body!["response_format"]));
             var frames = new List<string>
             {
                 """{"event_type":"step.start","index":0,"step":{"type":"thought"}}""",
@@ -148,16 +164,18 @@ public sealed class GoogleInteractionsTests
             return FixtureHost.Sse(frames.ToArray());
         }, liveProviders: true);
 
-        var events = Frames(await Post(host, "/api/chat", Banana, true));
+        using var response = await host.PostAsync("/api/chat", body.ToJsonString(), ("x-google-key", "gemini-test"));
+        var events = Frames(await GatewayTests.Success(response));
         var call = Assert.Single(events, node => (string?)node["type"] == "tool-input-available");
         var output = Assert.Single(events, node => (string?)node["type"] == "tool-output-available");
         Assert.Equal("image_generation", (string?)call["toolName"]);
         Assert.Equal((string?)call["toolCallId"], (string?)output["toolCallId"]);
         Assert.True((bool?)call["providerExecuted"]);
         Assert.True((bool?)output["providerExecuted"]);
-        var image = Assert.Single(output["output"]!["content"]!.AsArray())!;
-        Assert.Equal("image/png", (string?)image["mimeType"]);
-        Assert.Equal("AQID", (string?)image["data"]);
+        var embedded = Assert.Single(output["output"]!["content"]!.AsArray())!;
+        Assert.Equal("image", (string?)embedded["type"]);
+        Assert.Equal("image/png", (string?)embedded["mimeType"]);
+        Assert.Equal("AQID", (string?)embedded["data"]);
         Assert.DoesNotContain(events, node => (string?)node["type"] is "tool-approval-request" or "reasoning-end");
         Assert.Equal("stop", (string?)Assert.Single(events, node => (string?)node["type"] == "finish")["finishReason"]);
         Assert.Single(host.Requests);
@@ -186,12 +204,15 @@ public sealed class GoogleInteractionsTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Nano_Banana_responses_keeps_text_and_projects_native_image_item(bool stream)
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task Nano_Banana_responses_keeps_text_and_projects_native_image_item(bool stream, bool imageTool)
     {
         var request = GatewayTests.Request("/v1/responses", Banana, stream);
-        request["tools"] = JsonNode.Parse("""[{"type":"image_generation","size":"1024x1024","output_format":"png"}]""");
+        if (imageTool)
+            request["tools"] = JsonNode.Parse("""[{"type":"image_generation","size":"1024x1024","output_format":"png"}]""");
         var answer = $$"""
             {"id":"banana","status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"Here you go."},{{ImageBlock}}]}],
              "usage":{"total_input_tokens":7,"total_output_tokens":3,"total_tokens":10} }
@@ -200,8 +221,11 @@ public sealed class GoogleInteractionsTests
         {
             AssertInteraction(upstream, stream);
             Assert.Null(upstream.Body!["tools"]);
-            Assert.Equal("image/png", (string?)upstream.Body["response_format"]![1]!["mime_type"]);
-            Assert.Equal("1K", (string?)upstream.Body["response_format"]![1]!["image_size"]);
+            var formats = upstream.Body["response_format"]!.AsArray();
+            Assert.Equal(new[] { "text", "image" }, formats.Select(format => (string?)format!["type"]));
+            Assert.False(formats[1]!.AsObject().ContainsKey("delivery"));
+            Assert.Equal(imageTool ? "image/png" : null, (string?)formats[1]!["mime_type"]);
+            Assert.Equal(imageTool ? "1K" : null, (string?)formats[1]!["image_size"]);
             return stream ? FixtureHost.Sse(
                 """{"event_type":"step.delta","index":0,"delta":{"type":"text","text":"Here you go."}}""",
                 $$"""{"event_type":"step.delta","index":0,"delta":{{ImageBlock}}}""",
@@ -215,6 +239,7 @@ public sealed class GoogleInteractionsTests
         Assert.Equal("Here you go.", (string?)result["output"]![0]!["content"]![0]!["text"]);
         var image = result["output"]![1]!;
         Assert.Equal("image_generation_call", (string?)image["type"]);
+        Assert.Equal("completed", (string?)image["status"]);
         Assert.Equal("AQID", (string?)image["result"]);
         Assert.Equal("png", (string?)image["output_format"]);
         Assert.Equal(10, (int?)result["usage"]!["total_tokens"]);

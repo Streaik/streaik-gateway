@@ -42,7 +42,7 @@ internal static class GoogleMcp
 
     private static JsonObject ImageFormat(Dictionary<string, JsonElement>? fields)
     {
-        var format = new JsonObject { ["type"] = "image", ["delivery"] = "inline" };
+        var format = new JsonObject { ["type"] = "image" };
         foreach (var (field, value) in fields ?? [])
         {
             if (value.ValueKind == JsonValueKind.Null) continue;
