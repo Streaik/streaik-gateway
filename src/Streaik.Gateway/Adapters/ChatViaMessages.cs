@@ -66,11 +66,13 @@ internal static partial class ProtocolAdapters
         var nativeOptions = metadataProvider == BrowserUseProvider.Id ? TakeBrowserUseOptions(request.AdditionalProperties)
             : PortedAgent(metadataProvider) || metadataProvider == JigsawStackProvider.Id ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
             : metadataProvider is not null ? TakeScopedOptions(request.AdditionalProperties, metadataProvider) : null;
-        var structuredAgent = metadataProvider is Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id;
-        var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
+        var structuredAgent = metadataProvider is Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis";
+        var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
             || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var ampersand = metadataProvider == AmpersandProvider.Id;
-        var native = ToResponses(ToMessages(request, structuredAgent, agentFiles, metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id, metadataProvider == AgentSkyProvider.Id, ampersand), agent: HostedAgentResponse(metadataProvider),
+        var native = ToResponses(ToMessages(request, structuredAgent, agentFiles,
+            metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis",
+            metadataProvider is AgentSkyProvider.Id or "agentcontainer", ampersand), agent: HostedAgentResponse(metadataProvider),
             receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles);
         if (ampersand && (request.ResponseFormat is not null || request.Verbosity is not null))
         {

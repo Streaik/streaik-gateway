@@ -188,7 +188,7 @@ internal static partial class VercelAdapter
                             (nativeAttachments ??= new(ReferenceEqualityComparer.Instance)).Add(attachment);
                         }
                         else if (ChatAttachments.IsLink(file.Url))
-                            attachment = call.ProviderId is EphoProvider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id || call.ProviderId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
+                            attachment = call.ProviderId is EphoProvider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or "agentcontainer" || call.ProviderId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
                                 ? new InputFilePart { FileUrl = file.Url, Filename = file.Filename }
                                 : ChatAttachments.IsImage(file.MediaType) ? new InputImagePart { ImageUrl = file.Url }
                                 : file.MediaType == "application/pdf" ? new InputFilePart { FileUrl = file.Url }
@@ -264,7 +264,7 @@ internal static partial class VercelAdapter
         if (request.ResponseFormat is not null)
         {
             if (!(call.ProviderId == CortecsProvider.Id && CortecsProvider.IsOcrModel(call.NativeModel))
-                && call.ProviderId is not (Streaik.Providers.AI21.AI21Provider.Id or AmpersandProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id))
+                && call.ProviderId is not (Streaik.Providers.AI21.AI21Provider.Id or AmpersandProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis"))
                 throw new ContractException("This Vercel adapter does not translate response_format.");
             textOptions = call.ProviderId == AmpersandProvider.Id ? new { format = request.ResponseFormat, verbosity = request.Verbosity }
                 : new { format = request.ResponseFormat };
@@ -289,7 +289,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
             or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id
             or Streaik.Providers.AgentDiscuss.AgentDiscussProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
-            or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or JigsawStackProvider.Id
+            or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or JigsawStackProvider.Id or "agentcontainer" or "ellipsis"
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if (nativeOptions)
@@ -595,6 +595,9 @@ internal static partial class VercelAdapter
                         break; // The signed card was projected from the terminal response by OpenAIAgentOutput.
                     case ResponseMcpCallItem tool when hostedAgent:
                         foreach (var part in AgentToolParts(tool)) yield return part;
+                        if (call.ProviderId == "agentcontainer" && tool is { Name: "agentcontainer_output_file", Output: { } file }
+                            && StringField(file, "url") is { } fileUrl && StringField(file, "media_type") is { } mediaType)
+                            yield return new FileUIPart { Url = fileUrl, MediaType = mediaType, Filename = StringField(file, "name") };
                         break;
                     default:
                         if (agentOutput is not null && item is (ResponseMcpListToolsItem or ResponseMcpCallItem) && NativeOpenAIActivity(Serialize(item))) break;
@@ -626,6 +629,10 @@ internal static partial class VercelAdapter
             if (call.ProviderId == CortecsProvider.Id && CortecsProvider.IsOcrModel(call.NativeModel))
                 foreach (var image in CortecsProvider.OcrImages(result))
                     yield return new FileUIPart { MediaType = image.MediaType, Url = image.Url, Filename = image.Filename };
+            if (call.ProviderId == "ellipsis" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } ellipsisMetadata
+                && ellipsisMetadata.TryGetProperty("ellipsis", out var ellipsis) && ellipsis.TryGetProperty("structured_output", out var structured)
+                && structured.ValueKind != JsonValueKind.Null)
+                yield return new DataUIPart { Type = "data-ellipsis.structured-output", Data = structured };
             if (call.ProviderId is (EphoProvider.Id or AgenProvider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or BrowserUseProvider.Id)
                 && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } agentMetadata
                 && agentMetadata.TryGetProperty(call.ProviderId, out var agentData))
@@ -704,6 +711,9 @@ internal static partial class VercelAdapter
             EphoProvider.Id => mcp.Name == EphoProvider.SessionTool && id.StartsWith(EphoProvider.ReceiptPrefix, StringComparison.Ordinal),
             AgenProvider.Id => mcp.Name == AgenProvider.SessionTool && id.StartsWith(AgenProvider.ReceiptPrefix, StringComparison.Ordinal),
             Agent37Provider.Id => mcp.Name == Agent37Provider.SessionTool && id.StartsWith(Agent37Provider.ReceiptPrefix, StringComparison.Ordinal),
+            "agentcontainer" => (mcp.Name == "create_agentcontainer_conversation" && id.StartsWith("agentcontainer-conversation-", StringComparison.Ordinal))
+                || (mcp.Name == "dispatch_agentcontainer_task" && id.StartsWith("agentcontainer-task-", StringComparison.Ordinal)),
+            "ellipsis" => mcp.Name == "create_ellipsis_session" && id.StartsWith("ellipsis-create-session-", StringComparison.Ordinal),
             AmpersandProvider.Id => mcp.Name == AmpersandProvider.SessionTool && id.StartsWith(AmpersandProvider.ReceiptPrefix, StringComparison.Ordinal),
             AgentSkyProvider.Id => mcp.Name == AgentSkyProvider.SessionTool && id.StartsWith(AgentSkyProvider.ReceiptPrefix, StringComparison.Ordinal),
             CodebaseProvider.Id => mcp.Name == CodebaseProvider.ReceiptTool && id.StartsWith(CodebaseProvider.ReceiptPrefix, StringComparison.Ordinal),

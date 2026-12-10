@@ -18,7 +18,7 @@ internal static partial class ProtocolAdapters
             : PortedAgent(providerId) || providerId is Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id ? TakeAgentOptions(request.AdditionalProperties, providerId!)
             : providerId is not null ? TakeScopedOptions(request.AdditionalProperties, providerId) : null;
         var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId),
-            agentFiles: providerId is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
+            agentFiles: providerId is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
                 || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel));
         native.AdditionalProperties = nativeOptions;
         if (request.Stream == true)
@@ -47,7 +47,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
         or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id
         or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id
-        or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id;
+        or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or "agentcontainer" or "ellipsis";
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
@@ -56,6 +56,8 @@ internal static partial class ProtocolAdapters
         EphoProvider.Id => EphoProvider.ReceiptPrefix,
         AgenProvider.Id => AgenProvider.ReceiptPrefix,
         Agent37Provider.Id => Agent37Provider.ReceiptPrefix,
+        "agentcontainer" => "agentcontainer-",
+        "ellipsis" => "ellipsis-create-session-",
         Streaik.Providers.AgentCommons.AgentCommonsProvider.Id => Streaik.Providers.AgentCommons.AgentCommonsProvider.ReceiptPrefix,
         Streaik.Providers.Ainvented.AinventedProvider.Id => Streaik.Providers.Ainvented.AinventedProvider.ReceiptPrefix,
         AmpersandProvider.Id => AmpersandProvider.ReceiptPrefix,
@@ -104,11 +106,11 @@ internal static partial class ProtocolAdapters
                     {
                         { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } } => new InputTextPart(block.Text ?? ""),
                         { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "base64", Data: { Length: > 0 } data } source }
-                            when receiptPrefix is Agent37Provider.ReceiptPrefix or AgentSkyProvider.ReceiptPrefix or BrowserUseProvider.ReceiptPrefix => new InputFilePart { Filename = block.Title,
+                            when receiptPrefix is Agent37Provider.ReceiptPrefix or AgentSkyProvider.ReceiptPrefix or BrowserUseProvider.ReceiptPrefix or "agentcontainer-" or "ellipsis-create-session-" => new InputFilePart { Filename = block.Title,
                                 FileData = !data.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && source.MediaType is { Length: > 0 } mime
                                     ? $"data:{mime};base64,{data}" : data },
                         { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "url", Url: { Length: > 0 } url } }
-                            when receiptPrefix == AgentSkyProvider.ReceiptPrefix => block.Type == "image" ? new InputImagePart { ImageUrl = url }
+                            when receiptPrefix is AgentSkyProvider.ReceiptPrefix or "agentcontainer-" => block.Type == "image" ? new InputImagePart { ImageUrl = url }
                                 : new InputFilePart { FileUrl = url, Filename = block.Title },
                         { Type: "document" or "image", Title: { Length: > 0 } title, CacheControl: null, AdditionalProperties: null,
                             Source: { Type: "base64", Data: { Length: > 0 } data } } => new InputFilePart { FileData = data, Filename = title },

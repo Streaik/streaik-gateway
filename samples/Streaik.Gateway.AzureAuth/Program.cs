@@ -186,6 +186,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddConway().AddCoze().AddEliza()
     .AddAgDev().AddBlockRun()
     .AddAuriko().AddBeastLabAI().AddEdenAI()
+    .AddAmazonBedrock().AddAgentContainer().AddEllipsis()
     .AddEmberCloud().AddEuGPT().AddAIgateway()
     .AddVerda().AddVocalStack().AddZebracat()
     .AddCircuitNotion().AddTwelveLabs().AddAIML()
