@@ -14,6 +14,7 @@ public static class GatewayHeaderAuth
     public static IServiceCollection AddStreaikHeaderAuth(this IServiceCollection services)
     {
         services.AddHttpContextAccessor();
+        services.AddDataProtection(); // Authenticated, client-held continuation references also work in BYOK hosts.
         services.Replace(ServiceDescriptor.Scoped<IProviderCredentials, HeaderCredentials>());
         return services;
     }

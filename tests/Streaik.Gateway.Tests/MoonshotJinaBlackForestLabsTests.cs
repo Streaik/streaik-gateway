@@ -16,8 +16,13 @@ public sealed class MoonshotJinaBlackForestLabsTests
         await using var host = await FixtureHost.StartAsync(request =>
         {
             Assert.Equal("api.moonshot.ai", request.Host);
-            Assert.Equal("/v1/models", request.Path);
             Assert.Equal("Bearer test-moonshot", request.Headers["Authorization"]);
+            if (request.Path == "/v1/agents")
+            {
+                Assert.Equal("2026-09-01-beta", request.Headers["kimi-api-version"]);
+                return FixtureHost.Json("""{"items":[]}""");
+            }
+            Assert.Equal("/v1/models", request.Path);
             return FixtureHost.Json("""{"data":[{"id":"kimi-fixture","owned_by":"moonshot","context_length":256000,"pricing":{"input":"0.000001","output":0.000002}}]}""");
         }, moonshotJinaBlackForestLabs: true);
         using var response = await host.GetAsync("/v1/models", MoonshotKey, JinaKey, BflKey);
@@ -27,7 +32,7 @@ public sealed class MoonshotJinaBlackForestLabsTests
         Assert.Equal("0.000001", moonshot["pricing"]!["input"]!.ToString());
         Assert.Contains(models, model => (string?)model?["id"] == "jina/jina-embeddings-v4" && (string?)model?["type"] == "embedding");
         Assert.Contains(models, model => (string?)model?["id"] == "blackforestlabs/flux-tools/video-edit-v1" && (string?)model?["type"] == "video");
-        Assert.Single(host.Requests);
+        Assert.Equal(["/v1/models", "/v1/agents"], host.Requests.Select(r => r.Path));
     }
 
     [Fact]

@@ -116,6 +116,8 @@ public static partial class StreaikGateway
         }
         if (ManagedAgents.Matches(call))
         { await ManagedAgents.RunAsync(call, Protocol.Chat, JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web), request.Stream == true); return; }
+        if (MoonshotAgents.Matches(call))
+        { await MoonshotAgents.RunAsync(call, Protocol.Chat, JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web), request.Stream == true); return; }
         request.Store = false;
         request.Model = call.NativeModel;
         await call.ResolveCatalogModelAsync();
@@ -155,6 +157,12 @@ public static partial class StreaikGateway
         }
         if (ManagedAgents.Matches(call))
         { await ManagedAgents.RunAsync(call, Protocol.Responses, JsonSerializer.SerializeToElement(request, ResponseJson.Default), request.Stream == true); return; }
+        if (MoonshotAgents.Matches(call))
+        {
+            if (GatewayHostedTools.Extract(request).Any) throw MoonshotAgentHostedToolsUnsupported();
+            await MoonshotAgents.RunAsync(call, Protocol.Responses, JsonSerializer.SerializeToElement(request, ResponseJson.Default), request.Stream == true);
+            return;
+        }
         request.Store = false;
         request.Model = call.NativeModel;
         await call.ResolveCatalogModelAsync();
@@ -240,6 +248,8 @@ public static partial class StreaikGateway
         }
         if (ManagedAgents.Matches(call))
         { await ManagedAgents.RunAsync(call, Protocol.Messages, JsonSerializer.SerializeToElement(request, MessagesJson.Default), request.Stream == true); return; }
+        if (MoonshotAgents.Matches(call))
+        { await MoonshotAgents.RunAsync(call, Protocol.Messages, raw, request.Stream == true); return; }
         GatewayMessagesArtifacts.StripHistory(request);
         request.Model = call.NativeModel;
         await call.ResolveCatalogModelAsync();
@@ -303,6 +313,7 @@ public static partial class StreaikGateway
         if (call.ProviderId == CopilotProvider.Id) throw CopilotHostedToolsUnsupported();
         if (IsAppNZAgent(call)) throw new ContractException("AppNZ agent tasks do not accept hosted tools.", 422);
         if (IsZaiAgent(call)) throw new ContractException("Z.AI agents do not accept hosted tools.", 422);
+        if (MoonshotAgents.Matches(call)) throw MoonshotAgentHostedToolsUnsupported();
         if (OpenAIManagedAgents.Matches(call) || ManagedAgents.Matches(call))
             throw new ContractException("Streaik hosted tools are not supported on managed agent routes for this protocol.", 422);
     }
@@ -313,6 +324,7 @@ public static partial class StreaikGateway
     }
 
     private static ContractException CopilotHostedToolsUnsupported() => new("Microsoft 365 Copilot uses built-in grounding and does not support hosted tools.", 422);
+    private static ContractException MoonshotAgentHostedToolsUnsupported() => new("Kimi Hosted Agents do not accept Streaik-hosted tools.", 422);
 
     private static bool IsAppNZAgent(GatewayCall call) => call.ProviderId == AppNZProvider.Id && AppNZProvider.IsAgentModel(call.NativeModel);
 
@@ -345,6 +357,13 @@ public static partial class StreaikGateway
             return;
         }
         if (ManagedAgents.Matches(call)) { RejectStructuredOutput(request); await ManagedAgents.RunVercelAsync(call, request); return; }
+        if (MoonshotAgents.Matches(call))
+        {
+            RejectStructuredOutput(request);
+            if (GatewayHostedTools.Extract(request).Any) throw MoonshotAgentHostedToolsUnsupported();
+            await MoonshotAgents.RunAsync(call, Protocol.Vercel, JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web), true);
+            return;
+        }
         await call.ResolveCatalogModelAsync(vercel: true);
         var tools = GatewayHostedTools.Extract(request);
         if (IsZaiAgent(call) && call.Get<IChatCompletionsProvider>() is ZaiProvider zai)
