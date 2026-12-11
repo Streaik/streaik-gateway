@@ -66,7 +66,8 @@ internal static partial class ProtocolAdapters
         var nativeOptions = metadataProvider == BrowserUseProvider.Id ? TakeBrowserUseOptions(request.AdditionalProperties)
             : PortedAgent(metadataProvider) || metadataProvider is JigsawStackProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
             : metadataProvider is not null ? TakeScopedOptions(request.AdditionalProperties, metadataProvider) : null;
-        var structuredAgent = metadataProvider is Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis";
+        var structuredAgent = metadataProvider is Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
+            or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or "ellipsis";
         var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
             || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var ampersand = metadataProvider == AmpersandProvider.Id;

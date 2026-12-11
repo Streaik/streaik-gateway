@@ -447,6 +447,11 @@ internal static partial class VercelAdapter
             foreach (var part in interpreterOutput.Observe(ev)) yield return part;
             switch (ev)
             {
+                case ResponseInProgress progress when call.ProviderId is Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id
+                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } taskMetadata
+                    && taskMetadata.TryGetProperty(call.ProviderId, out var taskProgress):
+                    yield return new DataUIPart { Type = $"data-{call.ProviderId}-{(taskProgress.TryGetProperty("progress", out _) ? "progress" : "task")}", Data = taskProgress };
+                    break;
                 case ResponseInProgress progress when call.ProviderId == Streaik.Providers.CamelAI.CamelAIProvider.Id
                     && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } camelProgress
                     && camelProgress.TryGetProperty(call.ProviderId, out var camel):
@@ -607,6 +612,11 @@ internal static partial class VercelAdapter
                         if (call.ProviderId == "agentcontainer" && tool is { Name: "agentcontainer_output_file", Output: { } file }
                             && StringField(file, "url") is { } fileUrl && StringField(file, "media_type") is { } mediaType)
                             yield return new FileUIPart { Url = fileUrl, MediaType = mediaType, Filename = StringField(file, "name") };
+                        if (call.ProviderId == Streaik.Providers.Yutori.YutoriProvider.Id
+                            && tool is { Name: Streaik.Providers.Yutori.YutoriProvider.TrajectoryTool, Output: { } screenshot }
+                            && StringField(screenshot, "url") is { } screenshotUrl)
+                            yield return new FileUIPart { Url = screenshotUrl, MediaType = "image/webp", Filename = StringField(screenshot, "filename"),
+                                ProviderMetadata = new() { [call.ProviderId] = new() { ["raw"] = screenshot } } };
                         break;
                     default:
                         if (agentOutput is not null && item is (ResponseMcpListToolsItem or ResponseMcpCallItem) && NativeOpenAIActivity(Serialize(item))) break;
@@ -638,6 +648,21 @@ internal static partial class VercelAdapter
             if (call.ProviderId == CortecsProvider.Id && CortecsProvider.IsOcrModel(call.NativeModel))
                 foreach (var image in CortecsProvider.OcrImages(result))
                     yield return new FileUIPart { MediaType = image.MediaType, Url = image.Url, Filename = image.Filename };
+            if (call.ProviderId is Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id
+                && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } taskResult
+                && taskResult.TryGetProperty(call.ProviderId, out var nativeTask))
+            {
+                var structuredName = call.ProviderId == Streaik.Providers.Yutori.YutoriProvider.Id ? "structured_result" : "structured_output";
+                if (nativeTask.TryGetProperty(structuredName, out var nativeStructured) && nativeStructured.ValueKind != JsonValueKind.Null)
+                    yield return new DataUIPart { Type = $"data-{call.ProviderId}.{structuredName.Replace('_', '-')}", Data = nativeStructured };
+                foreach (var annotation in result.OutputItems.OfType<ResponseInputMessage>().SelectMany(message => message.Content.Parts ?? [])
+                    .OfType<OutputTextPart>().SelectMany(content => content.Annotations ?? []))
+                {
+                    var citation = JsonSerializer.SerializeToElement(annotation);
+                    if (StringField(citation, "url") is { } url)
+                        yield return new SourceUIPart { SourceId = url, Url = url, Title = StringField(citation, "title") };
+                }
+            }
             if (call.ProviderId == "ellipsis" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } ellipsisMetadata
                 && ellipsisMetadata.TryGetProperty("ellipsis", out var ellipsis) && ellipsis.TryGetProperty("structured_output", out var structured)
                 && structured.ValueKind != JsonValueKind.Null)

@@ -3,6 +3,9 @@ using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.Blink;
 using Streaik.Providers.CamelAI;
 using Streaik.Providers;
+using Streaik.Providers.TextSynth;
+using Streaik.Providers.YouCom;
+using Streaik.Providers.Yutori;
 using Streaik.Providers.FrontiereAI;
 using Streaik.Providers.JassieAI;
 using Streaik.Providers.Krutrim;
@@ -184,6 +187,7 @@ internal static class HeaderAuthProviders
             .AddTinfoil().AddWaveSpeed().AddWaslo()
             .AddHaimaker().AddInfermatic().AddVapi()
             .AddOpenCodeGo().AddStepFun().AddHeyGen()
+            .AddTextSynth().AddYouCom().AddYutori()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();

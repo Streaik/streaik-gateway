@@ -6,6 +6,9 @@ using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.Blink;
 using Streaik.Providers.CamelAI;
 using Streaik.Providers;
+using Streaik.Providers.TextSynth;
+using Streaik.Providers.YouCom;
+using Streaik.Providers.Yutori;
 using Streaik.Providers.FrontiereAI;
 using Streaik.Providers.JassieAI;
 using Streaik.Providers.Krutrim;
@@ -194,6 +197,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddTinfoil().AddWaveSpeed().AddWaslo()
     .AddHaimaker().AddInfermatic().AddVapi()
     .AddOpenCodeGo().AddStepFun().AddHeyGen()
+    .AddTextSynth().AddYouCom().AddYutori()
     .AddAllternit().AddAmnt().AddApertis()
     .AddConway().AddCoze().AddEliza()
     .AddAgDev().AddBlockRun()

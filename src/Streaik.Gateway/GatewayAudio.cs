@@ -319,7 +319,8 @@ public static partial class StreaikGateway
                     catch (JsonException) { throw new ContractException($"'{key}' must be valid JSON."); }
                 }
         }
-        else if (call.ProviderId is "soniox" or "aether" or "depaza" or "smallestai" or "casedev" or "apiairforce" or EverypixelLabsProvider.Id or AgenticsRegistration.Id)
+        else if (call.ProviderId is "soniox" or "aether" or "depaza" or "smallestai" or "casedev" or "apiairforce"
+            or Streaik.Providers.TextSynth.TextSynthProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id)
         {
             // Multipart uses text fields. Decode the structured native options without changing other providers' handling.
             foreach (var key in options.Keys.ToArray())
