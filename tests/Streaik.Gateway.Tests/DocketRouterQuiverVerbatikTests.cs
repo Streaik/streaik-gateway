@@ -164,30 +164,49 @@ public class DocketRouterQuiverVerbatikTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task QuiverTurnsNativeDraftAndContentFramesIntoImageEvents(bool edit)
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task QuiverTurnsNativeDraftAndContentFramesIntoImageEvents(bool edit, bool vectorize)
     {
-        await using var host = await Start(request =>
+        await using var host = await Start(request => Authenticated(request, Quiver, new HttpResponseMessage(HttpStatusCode.OK)
         {
-            Assert.Equal(edit ? "/v1/svgs/vectorizations" : "/v1/svgs/generations", request.Path);
-            Assert.True(request.Stream);
-            Assert.True((bool?)request.Body!["stream"]);
-            if (edit) Assert.Equal("aW1hZ2U=", (string?)request.Body["image"]!["base64"]);
-            return Authenticated(request, Quiver, new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("event: generating\ndata: {\"message\":\"working\"}\n\n"
-                    + $"event: draft\ndata: {{\"data\":{{\"svg\":\"{Svg}\"}},\"index\":2}}\n\n"
-                    + $"event: content\ndata: {{\"svg\":\"{Svg}\",\"usage\":{{\"total_tokens\":21}}}}\n\n"
-                    + "data: [DONE]\n\n", Encoding.UTF8, "text/event-stream")
-            });
-        });
-        using var response = await host.PostAsync(edit ? Edit : Generate, edit ? """
-            {"model":"quiverai/arrow-preview","prompt":"vectorize","images":[{"image_url":"data:image/png;base64,aW1hZ2U="}],"stream":true}
-            """ : """
-            {"model":"quiverai/arrow-preview","prompt":"draw an owl","stream":true}
-            """, Quiver);
+            Content = new StringContent("event: generating\ndata: {\"message\":\"working\"}\n\n"
+                + $"event: draft\ndata: {{\"data\":{{\"svg\":\"{Svg}\"}},\"index\":2}}\n\n"
+                + $"event: content\ndata: {{\"svg\":\"{Svg}\",\"usage\":{{\"total_tokens\":21}}}}\n\n"
+                + "data: [DONE]\n\n", Encoding.UTF8, "text/event-stream")
+        }));
+        var payload = (edit, vectorize) switch
+        {
+            (true, true) => """
+                {"model":"quiverai/arrow-preview","prompt":"vectorize","images":[{"image_url":"data:image/png;base64,aW1hZ2U="}],
+                 "stream":true,"quiverai":{"operation":"vectorize"}}
+                """,
+            (true, false) => """
+                {"model":"quiverai/arrow-preview","prompt":"add a border","images":[{"image_url":"data:image/png;base64,aW1hZ2U="}],"stream":true}
+                """,
+            _ => """
+                {"model":"quiverai/arrow-preview","prompt":"draw an owl","stream":true}
+                """
+        };
+        using var response = await host.PostAsync(edit ? Edit : Generate, payload, Quiver);
         var stream = await GatewayTests.Success(response);
+        var upstream = Assert.Single(host.Requests);
+        Assert.Equal(vectorize ? "/v1/svgs/vectorizations" : "/v1/svgs/generations", upstream.Path);
+        Assert.True(upstream.Stream);
+        Assert.True((bool?)upstream.Body!["stream"]);
+        if (vectorize)
+        {
+            Assert.Equal("aW1hZ2U=", (string?)upstream.Body["image"]!["base64"]);
+            Assert.Null(upstream.Body["references"]);
+        }
+        else if (edit)
+        {
+            Assert.Equal("add a border", (string?)upstream.Body["prompt"]);
+            Assert.Equal("aW1hZ2U=", (string?)Assert.Single(upstream.Body["references"]!.AsArray())!["base64"]);
+            Assert.Null(upstream.Body["image"]);
+        }
+
         var kind = edit ? "image_edit" : "image_generation";
         Assert.Contains($"event: {kind}.partial_image", stream);
         Assert.Contains("\"partial_image_index\":2", stream);

@@ -31,7 +31,15 @@ public sealed class AIBramhaReveAddisAITests
         Assert.Contains("addisai/addis-1-alef", models.Keys);
         Assert.Contains("addisai/stt/om", models.Keys);
         Assert.Contains("addisai/tts/am", models.Keys);
-        Assert.Equal(6, models.Keys.Count(id => id.StartsWith("addisai/translate/", StringComparison.Ordinal)));
+        string[] expectedTranslations =
+        [
+            "addisai/translate/am/en", "addisai/translate/am/om", "addisai/translate/am/ti",
+            "addisai/translate/en/am", "addisai/translate/en/om", "addisai/translate/en/ti",
+            "addisai/translate/om/am", "addisai/translate/om/en", "addisai/translate/om/ti",
+            "addisai/translate/ti/am", "addisai/translate/ti/en", "addisai/translate/ti/om"
+        ];
+        var translationIds = models.Keys.Where(id => id.StartsWith("addisai/translate/", StringComparison.Ordinal)).Order(StringComparer.Ordinal);
+        Assert.Equal(expectedTranslations, translationIds);
         var request = Assert.Single(host.Requests);
         Assert.Equal("/api/v1/models", request.Path);
         Assert.Equal("Bearer bramha-fixture", request.Headers["Authorization"]);

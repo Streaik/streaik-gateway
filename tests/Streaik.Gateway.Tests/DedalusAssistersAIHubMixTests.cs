@@ -179,10 +179,32 @@ public sealed class DedalusAssistersAIHubMixTests
         var events = await GatewayTests.Success(stream);
         Assert.Contains("image_generation.partial_image", events);
         Assert.Contains("upstream_trace", events);
-        using var edit = await host.PostAsync("/api/images", """
-            {"model":"aihubmix/gpt-image-1","prompt":"ball","files":[{"type":"file","data":"AQID","mediaType":"image/png"}]}
+    }
+
+    [Fact]
+    public async Task AIHubMix_image_edits_upload_multipart_images_and_return_inline_output()
+    {
+        await using var host = await Start(_ => FixtureHost.Json("""
+            {"data":[{"b64_json":"AQID","native_quality":9}],"output_format":"png"}
+            """));
+        using var response = await host.PostAsync("/api/images", """
+            {"model":"aihubmix/gpt-image-1","prompt":"add a border",
+             "files":[{"type":"file","data":"aW5wdXQtaW1hZ2U=","mediaType":"image/png"}]}
             """, Hub);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, edit.StatusCode);
+        var body = await Json(response);
+        Assert.Equal("data:image/png;base64,AQID", (string?)Assert.Single(body["images"]!.AsArray()));
+        Assert.Equal(9, (int?)body["providerMetadata"]!["aihubmix"]!["data"]![0]!["native_quality"]);
+
+        var upstream = Assert.Single(host.Requests);
+        Assert.Equal("POST", upstream.Method);
+        Assert.Equal(Domain("aihubmix"), upstream.Host);
+        Assert.Equal("/v1/images/edits", upstream.Path);
+        Assert.Equal("Bearer test-aihubmix", upstream.Headers["Authorization"]);
+        Assert.Contains("name=model\r\n\r\ngpt-image-1\r\n", upstream.RawBody);
+        Assert.Contains("name=prompt\r\n\r\nadd a border\r\n", upstream.RawBody);
+        Assert.Contains("name=image;", upstream.RawBody);
+        Assert.Contains("Content-Type: image/png", upstream.RawBody);
+        Assert.Contains("\r\n\r\ninput-image\r\n", upstream.RawBody);
     }
 
     [Theory]
