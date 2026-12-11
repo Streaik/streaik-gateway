@@ -9,7 +9,6 @@ namespace Streaik.Gateway.Tests;
 public class OpenAIManagedAgentsTests
 {
     private const string Model = "openai/agent/agent_saved";
-    private const string Options = "streaik_openai_managed_agents";
     private const string Activity = "streaik_openai_agent_tool";
     private const string Tools = "streaik_openai_agent_tools";
     private const string Sessions = "/v1/agents/sessions";
@@ -44,9 +43,8 @@ public class OpenAIManagedAgentsTests
         request["tools"] = new JsonArray(Definition(route));
         var inline = (JsonObject)JsonNode.Parse("""{"agent":{"instructions":"Be concise.","reasoning":{"effort":"low"},"tools":[{"type":"web_search"}]},"environment":{"type":"none"}}""")!;
         if (explicitModel) inline["agent"]!["model"] = "gpt-explicit";
-        if (route == "/api/chat") request["providerMetadata"] = new JsonObject { ["openai"] = explicitModel
-            ? inline : new JsonObject { ["managed_agents"] = inline } };
-        else request[Options] = inline;
+        var options = OptionsFor(route, request);
+        foreach (var (name, value) in inline) options[name] = value?.DeepClone();
 
         var first = await Post(host, route, request, stream);
         Assert.Contains("initial reply", Wire(first));
@@ -71,6 +69,29 @@ public class OpenAIManagedAgentsTests
         Assert.Contains("continued reply", Wire(followUp));
         Assert.DoesNotContain("create_openai_agent_session", Wire(followUp));
         Assert.Equal(new[] { Sessions, Session, Events, Events }, host.Requests.Select(r => r.Path));
+    }
+
+    [Theory]
+    [InlineData("/api/chat", true)]
+    [InlineData("/v1/responses", false)]
+    [InlineData("/v1/chat/completions", false)]
+    [InlineData("/v1/messages", false)]
+    public async Task Empty_inline_agent_uses_selected_model_without_reading_retired_wrapper(string route, bool stream)
+    {
+        await using var host = await StartAsync(r => r.Path == Sessions
+            ? FixtureHost.Sse(Initial, Turn("created", "turn_one"), Turn("completed", "turn_one"))
+            : throw new InvalidOperationException(r.Path));
+        var request = Request(route, stream, User(route, "start"));
+        request["model"] = "openai/gpt-fixture";
+        var options = OptionsFor(route, request);
+        options["agent"] = new JsonObject();
+        options[route == "/api/chat" ? "managed_agents" : "streaik_openai_managed_agents"] =
+            JsonNode.Parse("""{"agent":{"model":"ignored"},"environment":{"type":"openai_hosted"},"session_reference":"ignored"}""");
+
+        await Post(host, route, request, stream);
+        var body = Assert.Single(host.Requests).Body!;
+        Assert.Equal("gpt-fixture", (string?)body["agent"]!["model"]);
+        Assert.Equal("none", (string?)body["environment"]!["type"]);
     }
 
     [Fact]
@@ -138,7 +159,7 @@ public class OpenAIManagedAgentsTests
         var id = Guid.NewGuid();
         var request = Request(route, false);
         AddReference(route, request, token);
-        var options = route == "/api/chat" ? request["providerMetadata"]!["openai"]!["managed_agents"]! : request[Options]!;
+        var options = OptionsFor(route, request);
         options["session_input"] = new JsonObject { ["text"] = "Focus on the summary", ["submission_id"] = id.ToString() };
 
         async Task<bool> SendAsync()
@@ -375,10 +396,15 @@ public class OpenAIManagedAgentsTests
             ["approval"] = new JsonObject { ["id"] = approval["approvalId"]!.DeepClone(), ["signature"] = approval["signature"]!.DeepClone(), ["approved"] = true } };
     }
     private static void AddReference(string route, JsonObject request, string token)
+        => OptionsFor(route, request)["session_reference"] = token;
+
+    private static JsonObject OptionsFor(string route, JsonObject request)
     {
-        var options = new JsonObject { ["session_reference"] = token };
-        if (route == "/api/chat") request["providerMetadata"] = new JsonObject { ["openai"] = new JsonObject { ["managed_agents"] = options } };
-        else request[Options] = options;
+        if (route != "/api/chat") return request;
+        if (request["providerMetadata"]?["openai"] is JsonObject options) return options;
+        options = new();
+        request["providerMetadata"] = new JsonObject { ["openai"] = options };
+        return options;
     }
 
     private static JsonNode Handoff(string route, bool stream, JsonNode[] parts)

@@ -283,11 +283,20 @@ internal static partial class VercelAdapter
         // A latest user message with no translatable parts must not promote old attachments.
         if (latestChatUser is not null) OpenAIProvider.SetLatestUserMessage(upstream, latestUser);
         if (nativeAttachments is not null) OpenAIProvider.KeepNativeAttachments(upstream, nativeAttachments);
+        if (call.ProviderId == BrowserUseProvider.Id)
+        {
+            if (request.ProviderMetadata?.TryGetValue(BrowserUseProvider.Id, out var options) == true)
+            {
+                if (options.ValueKind != JsonValueKind.Object) throw new ContractException("providerMetadata.browseruse must be an object.");
+                upstream.AdditionalProperties = new(StringComparer.Ordinal);
+                foreach (var property in options.EnumerateObject()) upstream.AdditionalProperties[property.Name] = property.Value;
+            }
+        }
         // These parameters belong to the agent rather than to the Responses wire schema.
-        if (call.ProviderId is Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
+        else if (call.ProviderId is Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
             or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
-            or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id
+            or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id
             or Streaik.Providers.AgentDiscuss.AgentDiscussProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or HeyGenProvider.Id
             or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or JigsawStackProvider.Id or "agentcontainer" or "ellipsis"
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)

@@ -26,10 +26,10 @@ public sealed class BrowserUseTests
     {
         await using var host = await Start(request => Reply(request, First));
         using var reply = await host.PostAsync("/v1/responses", """
-            {"model":"browseruse/bu-4.0","input":"Read the public report","providerOptions":{"browseruse":{
+            {"model":"browseruse/bu-4.0","input":"Read the public report",
                 "modelParams":{"thinkingConfig":{"thinkingLevel":"high"},"extra":null},"browserSettings":{"record":false,"networkPolicyId":null},
                 "outputSchema":{"type":"object","properties":{"ok":{"type":"boolean"}}},"maxCostUsd":"0.30",
-                "futureOption":[1,null,{}],"task":"ignored","model":"ignored","X-Browser-Use-API-Key":"wrong"}}}
+                "futureOption":[1,null,{}],"task":"ignored","X-Browser-Use-API-Key":"wrong"}
             """, Key);
         var result = JsonNode.Parse(await GatewayTests.Success(reply))!;
         Assert.Equal("completed", (string?)result["status"]);
@@ -147,15 +147,23 @@ public sealed class BrowserUseTests
     }
 
     [Theory]
+    [InlineData("/v1/responses", "\"input\":\"Read\"")]
     [InlineData("/v1/messages", "\"max_tokens\":64,\"messages\":[{\"role\":\"user\",\"content\":\"Read\"}]")]
     [InlineData("/v1/chat/completions", "\"messages\":[{\"role\":\"user\",\"content\":\"Read\"}]")]
-    public async Task ExistingBridgesForwardNativeExtraFields(string route, string input)
+    public async Task NativeRoutesForwardFlatFieldsWithoutReadingRetiredEnvelopes(string route, string input)
     {
         await using var host = await Start(request => Reply(request, First));
-        using var response = await host.PostAsync(route, "{\"model\":\"browseruse/agent\",\"keepAlive\":240," + input + "}", Key);
-        var body = await GatewayTests.Success(response);
-        Assert.Contains("browseruse", body);
-        Assert.Equal(240, (int?)Assert.Single(host.Requests, request => request.Path == Root + "runs").Body!["keepAlive"]);
+        using var response = await host.PostAsync(route, """
+            {"model":"browseruse/agent","keepAlive":240,"CaseSensitiveOption":null,
+                "providerOptions":{"browseruse":{"keepAlive":1}},
+                "browseruse":{"keepAlive":2},"providerMetadata":{"browseruse":{"keepAlive":3}},
+            """ + input + "}", Key);
+        Assert.Contains("browseruse", await GatewayTests.Success(response));
+        var body = Assert.Single(host.Requests, request => request.Path == Root + "runs").Body!.AsObject();
+        Assert.Equal(240, (int?)body["keepAlive"]);
+        Assert.True(body.ContainsKey("CaseSensitiveOption"));
+        Assert.Null(body["CaseSensitiveOption"]);
+        Assert.DoesNotContain(body, property => property.Key is "providerOptions" or "providerMetadata" or "browseruse");
     }
 
     [Fact]

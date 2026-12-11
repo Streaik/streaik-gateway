@@ -11,20 +11,21 @@ internal static partial class OpenAIManagedAgents
 {
     private const string SessionTool = "create_openai_agent_session";
     private const string ActivityType = "streaik_openai_agent_tool";
-    internal const string OptionsKey = "streaik_openai_managed_agents";
     private const string ActivitiesKey = "streaik_openai_agent_tools";
     private sealed record SessionReference(string Id, string Model, string? Organization, string? Project);
 
     public static bool Matches(GatewayCall call) => call.ProviderId == OpenAIProvider.Id
         && (call.NativeModel == "agent" || call.NativeModel.StartsWith(OpenAIProvider.ManagedAgentPrefix, StringComparison.Ordinal));
 
-    public static bool Matches(GatewayCall call, JsonElement options) => Matches(call)
-        || call.ProviderId == OpenAIProvider.Id && (Present(Get(options, "agent")) || Present(Get(options, "session_reference")));
+    public static bool MatchesNative(GatewayCall call, Dictionary<string, JsonElement>? extensions) => Matches(call)
+        || call.ProviderId == OpenAIProvider.Id && extensions is not null
+            && (Present(extensions.GetValueOrDefault("agent")) || Present(extensions.GetValueOrDefault("session_reference")));
 
     public static bool MatchesVercel(GatewayCall call, ChatRequest request)
     {
         var options = request.ProviderMetadata?.GetValueOrDefault(OpenAIProvider.Id) ?? default;
-        return Matches(call, Get(options, "managed_agents")) || call.ProviderId == OpenAIProvider.Id && Present(Get(options, "agent"));
+        return Matches(call) || call.ProviderId == OpenAIProvider.Id
+            && (Present(Get(options, "agent")) || Present(Get(options, "session_reference")));
     }
 
     private static SessionReference Scope(GatewayCall call) => new("", call.NativeModel,
@@ -82,15 +83,7 @@ internal static partial class OpenAIManagedAgents
     }
 
     private static JsonElement Options(Protocol protocol, JsonElement request) => protocol == Protocol.Vercel
-        ? Get(VercelOptions(request), "managed_agents") : Get(request, OptionsKey);
-
-    private static JsonElement VercelOptions(JsonElement request) => Get(Get(request, "providerMetadata"), OpenAIProvider.Id);
-
-    private static JsonElement ConfiguredField(Protocol protocol, JsonElement request, JsonElement options, string name)
-    {
-        var field = Get(options, name);
-        return field.ValueKind == JsonValueKind.Undefined && protocol == Protocol.Vercel ? Get(VercelOptions(request), name) : field;
-    }
+        ? Get(Get(request, "providerMetadata"), OpenAIProvider.Id) : request;
 
     private static async Task<Turn> PrepareAsync(GatewayCall call, Protocol protocol, JsonElement request)
     {
@@ -102,8 +95,8 @@ internal static partial class OpenAIManagedAgents
         var references = new GatewayReferences(call, "openai-managed-agent-session");
         var scope = Scope(call);
         var options = Options(protocol, request);
-        if (Present(options) && options.ValueKind != JsonValueKind.Object) throw new ContractException("OpenAI managed-agent options must be an object.");
-        var configured = ConfiguredField(protocol, request, options, "agent");
+        if (Present(options) && options.ValueKind != JsonValueKind.Object) throw new ContractException("providerMetadata.openai must be an object.");
+        var configured = Get(options, "agent");
         if (Present(configured) && configured.ValueKind != JsonValueKind.Object)
             throw new ContractException("OpenAI agent configuration must be an object.");
         var history = History(protocol, request);

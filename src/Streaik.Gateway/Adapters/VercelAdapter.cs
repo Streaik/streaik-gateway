@@ -458,7 +458,7 @@ internal static partial class VercelAdapter
         foreach (var property in options.EnumerateObject())
         {
             if (OwnedRequestFields.Contains(property.Name) || property.Name.Equals(call.ProviderId, StringComparison.OrdinalIgnoreCase)) continue;
-            if (call.ProviderId == "openai" && property.Name is "agent" or "environment" or "managed_agents" or OpenAIManagedAgents.OptionsKey) continue;
+            if (call.ProviderId == "openai" && property.Name is "agent" or "environment") continue;
             if (hostedChat && (property.Name.Equals("parallel_tool_calls", StringComparison.OrdinalIgnoreCase)
                 || property.Name.Equals("n", StringComparison.OrdinalIgnoreCase))) continue;
             // The protocol's own JSON contract handles known fields; future fields remain raw JSON.

@@ -95,15 +95,12 @@ internal static partial class OpenAIManagedAgents
     {
         var body = new Dictionary<string, object?> { ["stream"] = true, ["input"] = messages };
         if (agentId is not null) body["agent_id"] = agentId;
-        var environment = ConfiguredField(protocol, request, options, "environment");
+        var environment = Get(options, "environment");
         if (Present(environment) && Str(environment, "type") is not ("none" or "openai_hosted"))
             throw new ContractException("OpenAI agents require environment.type none or openai_hosted; Streaik does not run an executor.", 422);
         body["environment"] = Present(environment) ? environment : Json(new { type = "none" });
         foreach (var name in new[] { "metadata", "spend_control", "prompt_cache_options" })
             if (Present(Get(options, name))) body[name] = Get(options, name);
-        if (!body.ContainsKey("metadata") && protocol == Protocol.Responses && Present(Get(request, "metadata")))
-            body["metadata"] = Get(request, "metadata");
-
         var instructions = (protocol == Protocol.Messages ? [Get(request, "system")] : history
             .Where(m => Str(m, "role") is "system" or "developer").Select(m => Get(m, protocol == Protocol.Vercel ? "parts" : "content")))
             .SelectMany(v => Text(v) is { } text ? [text] : Items(v).Select(p => Str(p, "text")))
