@@ -18,7 +18,7 @@ internal static partial class GatewayModelMetadata
         {
             var tag = raw?.Trim().ToLowerInvariant();
             if (IsRealtime(tag)) tags.Add("realtime");
-            else if (tag is "agent" or "voice" or "translate" || tag == "steering" && managedAgent) tags.Add(tag);
+            else if (tag is "agent" or "voice" or "translate" or "video" || tag == "steering" && managedAgent) tags.Add(tag);
         }
 
         var openAiVoice = provider == "openai" && (OpenAiRealtime().IsMatch(name) || OpenAiLive().IsMatch(name));

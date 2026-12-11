@@ -139,8 +139,9 @@ public static partial class StreaikGateway
     {
         var route = call.Get<IChatAudioRoutingProvider>();
         var googleOptions = call.ProviderId == "google" ? request.ProviderMetadata?.GetValueOrDefault("google") : null;
+        var lyria = call.ProviderId == "google" && GoogleModelIds.IsLyria(call.NativeModel);
         var speech = call.CatalogModelType == "speech" || route?.IsSpeechModel(call.NativeModel) == true
-            || GoogleModelIds.IsSpeech(call.NativeModel) && googleOptions is { } google
+            || lyria || call.ProviderId == "google" && GoogleModelIds.IsSpeech(call.NativeModel) && googleOptions is { } google
                 && GoogleGeminiProvider.HasSingleChatFormat(google, "audio");
         var transcription = call.CatalogModelType == "transcription" || route?.IsTranscriptionModel(call.NativeModel) == true || GoogleTranscription(call);
         if (!transcription && call.ProviderId == InfercomProvider.Id && call.Get<IModelListingProvider>() is { } infercom
@@ -175,6 +176,8 @@ public static partial class StreaikGateway
             throw new ContractException("Audio chat turns do not support tools or structured output.", 422);
         var user = request.Messages.LastOrDefault(message => message.Role == Role.user)
             ?? throw new ContractException("An audio chat turn requires a user message.");
+        if (lyria && request.Messages.Count(message => message.Role == Role.user || message.Role == Role.assistant) != 1)
+            throw new ContractException("Lyria music generation is single-turn.", 422);
         if (speech)
         {
             if (user.Parts.Any(part => part is not TextUIPart)) throw new ContractException("Speech turns require text input only.", 422);
