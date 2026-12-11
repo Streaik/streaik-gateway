@@ -45,20 +45,26 @@ public sealed class NscaleDigitalOceanSpeechifyTests
     }
 
     [Theory]
-    [InlineData("nscale", "/v1/chat/completions", false)]
-    [InlineData("nscale", "/v1/responses", true)]
-    [InlineData("nscale", "/api/chat", true)]
-    [InlineData("digitalocean", "/v1/chat/completions", true)]
-    [InlineData("digitalocean", "/v1/messages", false)]
-    public async Task Chat_uses_compatible_endpoint_and_preserves_extensions(string provider, string path, bool stream)
+    [InlineData("nscale", "/v1/chat/completions", false, "/v1/chat/completions")]
+    [InlineData("nscale", "/v1/responses", true, "/v1/responses")]
+    [InlineData("nscale", "/api/chat", true, "/v1/responses")]
+    [InlineData("digitalocean", "/v1/chat/completions", true, "/v1/chat/completions")]
+    [InlineData("digitalocean", "/v1/messages", false, "/v1/chat/completions")]
+    public async Task Chat_uses_compatible_endpoint_and_preserves_extensions(string provider, string path, bool stream, string upstreamPath)
     {
-        await using var host = await StartAsync(request => request.Stream
-            ? FixtureHost.Sse("""
+        await using var host = await StartAsync(request => (request.Path, request.Stream) switch
+        {
+            ("/v1/responses", true) => FixtureHost.Sse(
+                """{"type":"response.output_text.delta","sequence_number":0,"item_id":"msg_1","output_index":0,"content_index":0,"delta":"hello"}""",
+                """{"type":"response.completed","sequence_number":1,"response":{"id":"resp_1","object":"response","model":"vendor/chat","created_at":1,"status":"completed","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"hello","annotations":[]}]}],"native_reply":{"detail":[1,2]}}}"""),
+            ("/v1/chat/completions", true) => FixtureHost.Sse("""
                 {"id":"chat-1","object":"chat.completion.chunk","model":"vendor/chat","created":1,"choices":[{"index":0,"delta":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"native_reply":{"detail":[1,2]}}
-                """, "[DONE]")
-            : FixtureHost.Json("""
+                """, "[DONE]"),
+            ("/v1/chat/completions", false) => FixtureHost.Json("""
                 {"id":"chat-1","object":"chat.completion","model":"vendor/chat","created":1,"choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"native_reply":{"detail":[1,2]}}
-                """));
+                """),
+            _ => new(HttpStatusCode.NotFound)
+        });
         var payload = JsonNode.Parse(path switch
         {
             "/v1/responses" => """{"input":"Hi"}""",
@@ -68,8 +74,8 @@ public sealed class NscaleDigitalOceanSpeechifyTests
         })!.AsObject();
         payload["model"] = $"{provider}/vendor/chat";
         if (path != "/api/chat") payload["stream"] = stream;
-        // The existing cross-protocol OpenAI and Messages adapters reject root options they cannot translate.
-        if (path == "/v1/chat/completions") payload["native_request"] = JsonNode.Parse("""{"flag":true}""");
+        // The Messages-to-Chat Completions adapter rejects root options it cannot translate.
+        if (path is "/v1/chat/completions" or "/v1/responses") payload["native_request"] = JsonNode.Parse("""{"flag":true}""");
         if (path == "/api/chat") payload["providerMetadata"] = new JsonObject
             { [provider] = JsonNode.Parse("""{"native_request":{"flag":true}}""") };
         using var response = await host.PostAsync(path, payload.ToJsonString(), provider == "nscale" ? Nscale : DigitalOcean);
@@ -78,10 +84,11 @@ public sealed class NscaleDigitalOceanSpeechifyTests
         Assert.Contains("native_reply", wire);
         var sent = Assert.Single(host.Requests);
         Assert.Equal(provider == "nscale" ? "inference.api.nscale.com" : "inference.do-ai.run", sent.Host);
-        Assert.Equal("/v1/chat/completions", sent.Path);
+        Assert.Equal(upstreamPath, sent.Path);
+        Assert.Equal(stream, sent.Stream);
         Assert.Equal($"Bearer {provider}-fixture", sent.Headers["Authorization"]);
         Assert.Equal("vendor/chat", (string?)sent.Body!["model"]);
-        if (path is "/v1/chat/completions" or "/api/chat") Assert.True((bool?)sent.Body["native_request"]!["flag"]);
+        if (path != "/v1/messages") Assert.True((bool?)sent.Body["native_request"]!["flag"]);
         if (provider == "digitalocean") Assert.Null(sent.Body["tools"]);
     }
 
