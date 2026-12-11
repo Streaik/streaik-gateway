@@ -42,7 +42,7 @@ internal static partial class VercelAdapter
         AnthropicStep? lastAnthropicStep = null;
         var asyncReplay = anthropic && HasClientWait(call, request) ? new AsyncReplay(call, "messages") : null;
         foreach (var message in request.Messages)
-        foreach (var step in anthropic && message.Role == Role.assistant ? MessageSteps(message.Parts) : [message.Parts])
+        foreach (var step in (anthropic || googleInteractions) && message.Role == Role.assistant ? MessageSteps(message.Parts) : [message.Parts])
         {
             if (asyncReplay?.TryAppend(message, history) == true) { lastAnthropicStep = null; continue; }
             if (anthropic && message.Role == Role.assistant)
@@ -54,6 +54,11 @@ internal static partial class VercelAdapter
                 }
                 if (step.Any(part => part is TextUIPart or ToolInvocationPart { ProviderExecuted: not true })) lastAnthropicStep = null;
             }
+            var snapshots = googleInteractions && message.Role == Role.assistant
+                ? step.OfType<ReasoningUIPart>().Select(GoogleSnapshot).Where(snapshot => StringField(snapshot, "model") == call.NativeModel).ToArray()
+                : [];
+            var googleMedia = snapshots.Any(GoogleGeminiProvider.HasReplayMedia);
+            if (googleMedia && snapshots.Length != 1) throw new ContractException("Invalid Google media replay round.", 422);
             var results = new List<(string Id, MessagesContent Output, bool IsError)>();
             void FlushResults()
             {
@@ -89,14 +94,7 @@ internal static partial class VercelAdapter
                         break;
                     case FileUIPart when message.Role == Role.assistant: break;
                     case ReasoningUIPart reasoning when message.Role == Role.assistant:
-                        if (googleInteractions)
-                        {
-                            if (reasoning.ProviderMetadata?.GetValueOrDefault("google") is JsonElement { ValueKind: JsonValueKind.Object } provider
-                                && provider.TryGetProperty(GoogleGeminiProvider.InteractionReplayKey, out var snapshot)
-                                && StringField(snapshot, "model") == call.NativeModel)
-                                history.Add("assistant", new() { Type = GoogleGeminiProvider.InteractionReplayKey, Data = snapshot.GetRawText() });
-                        }
-                        else if (ReplayPart<MessageContentBlock>(reasoning.ProviderMetadata, call.ProviderId, NativeBlock, MessagesJson.Default)
+                        if (!googleInteractions && ReplayPart<MessageContentBlock>(reasoning.ProviderMetadata, call.ProviderId, NativeBlock, MessagesJson.Default)
                             is { Type: "thinking" or "redacted_thinking" } block) history.Add("assistant", block);
                         break;
                     case ToolInvocationPart tool when HostedMcpChatApproval.IsContinuation(tool):
@@ -114,6 +112,9 @@ internal static partial class VercelAdapter
                         results.Add((reviewed.CallId, new MessagesContent(reviewedOutput.Output), tool.Approval?.Approved == false));
                         break;
                     case ToolInvocationPart { ProviderExecuted: true } tool when GatewayMessagesArtifacts.IsDownload(tool.ToolCallId, ToolName(tool)):
+                        break;
+                    case ToolInvocationPart tool when googleInteractions && message.Role == Role.assistant && IsGoogleReplayMediaCard(tool):
+                        if (googleMedia) history.Add("assistant", ReadGoogleMediaCard(tool));
                         break;
                     case ToolInvocationPart { ProviderExecuted: true } tool when message.Role == Role.assistant:
                         var native = Replay<MessageContentBlock>(tool.CallProviderMetadata, call.ProviderId, NativeBlock, MessagesJson.Default);
@@ -147,6 +148,8 @@ internal static partial class VercelAdapter
                     case StepStartUIPart or StartStepUIPart or SourceUIPart or SourceDocumentPart or MessageMetadataUIPart: break;
                     default: throw new ContractException($"Vercel part '{part.Type}' has no Messages translation.");
                 }
+            foreach (var snapshot in snapshots)
+                history.Add("assistant", new() { Type = GoogleGeminiProvider.InteractionReplayKey, Data = snapshot.GetRawText() });
             FlushResults();
         }
         var maxTokens = request.MaxOutputTokens;
@@ -376,7 +379,8 @@ internal static partial class VercelAdapter
                         if (resolvedHostedCalls?.Contains(block.Id) != true) yield return new ToolCallStreamingStartPart
                     { ToolCallId = block.Id!, ToolName = block.Name!, ProviderExecuted = block.Type != "tool_use", Dynamic = true };
                     }
-                    else if (block.Type != "mcp_tool_listing" && !(call.ProviderId == "google" && block.Type == "image") && !IsServerResult(block.Type))
+                    else if (block.Type != "mcp_tool_listing" && !(call.ProviderId == "google" && ChatCompletionsBridge.GoogleMediaKind(block.Type) is not null)
+                        && !IsServerResult(block.Type))
                         throw new IOException("Unsupported Messages content block for Vercel chat.");
                     break;
                 case { Type: "content_block_delta", Delta: { } delta } when blocks.TryGetValue(index, out var current):
@@ -409,13 +413,17 @@ internal static partial class VercelAdapter
                         Citations = output.Citations?.Select(citation => JsonSerializer.SerializeToElement(citation, MessagesJson.Default)).ToList() };
                     else if (output.Type is "thinking" or "redacted_thinking") yield return new ReasoningEndUIPart { Id = partId,
                         ProviderMetadata = new() { [call.ProviderId] = new() { [NativeBlock] = WireBlock(output) } } };
-                    else if (call.ProviderId == "google" && output is { Type: "image", Source: { Type: "base64", MediaType: { } mime, Data: { } data } })
+                    else if (call.ProviderId == "google" && ChatCompletionsBridge.GoogleMediaKind(output.Type) is { } kind
+                        && output is { Source: { Type: "base64", MediaType: { } mime, Data: { } data } })
                     {
-                        yield return new ToolCallPart { ToolCallId = $"{partId}/image", ToolName = "image_generation", Title = "Generate image",
+                        var (name, title) = GoogleMediaTool(kind);
+                        var mediaId = $"{partId}/{kind}";
+                        var blob = new { type = "resource", resource = new { uri = $"streaik://google/{mediaId}", mimeType = mime, blob = data } };
+                        yield return new ToolCallPart { ToolCallId = mediaId, ToolName = name, Title = title,
                             Input = new { }, Dynamic = true, ProviderExecuted = true,
                             ToolMetadata = new() { [HostedToolActivity.UiMetadataKey] = JsonSerializer.SerializeToElement(true) } };
-                        yield return new ToolOutputAvailablePart { ToolCallId = $"{partId}/image", Dynamic = true, ProviderExecuted = true,
-                            Output = new { content = new[] { new { type = "image", mimeType = mime, data } } } };
+                        yield return new ToolOutputAvailablePart { ToolCallId = mediaId, Dynamic = true, ProviderExecuted = true,
+                            Output = new { content = new[] { kind == "image" ? (object)new { type = "image", mimeType = mime, data } : blob } } };
                     }
                     else if (IsTool(output.Type))
                     {
@@ -483,6 +491,49 @@ internal static partial class VercelAdapter
     }
 
     private static bool IsTool(string type) => type is "tool_use" or "server_tool_use" or "mcp_tool_use";
+
+    private static JsonElement GoogleSnapshot(ReasoningUIPart part)
+        => part.ProviderMetadata?.GetValueOrDefault("google") is JsonElement { ValueKind: JsonValueKind.Object } provider
+            && provider.TryGetProperty(GoogleGeminiProvider.InteractionReplayKey, out var snapshot) ? snapshot : default;
+
+    private static (string Name, string Title) GoogleMediaTool(string kind) => kind switch
+    {
+        "image" => ("image_generation", "Generate image"),
+        "audio" => ("audio_generation", "Generate audio"),
+        "video" => ("video_generation", "Generate video"),
+        _ => ("document_generation", "Generate document")
+    };
+
+    private static string? GoogleMediaCardKind(ToolInvocationPart tool) => ToolName(tool) switch
+    {
+        "image_generation" => "image", "audio_generation" => "audio", "video_generation" => "video", "document_generation" => "document", _ => null
+    };
+
+    private static bool IsGoogleReplayMediaCard(ToolInvocationPart tool) => tool is { ProviderExecuted: true, Approval: null }
+        && GoogleMediaCardKind(tool) is { } kind && tool.ToolCallId.EndsWith("/" + kind, StringComparison.Ordinal)
+        && tool.ToolMetadata?.GetValueOrDefault(HostedToolActivity.UiMetadataKey).ValueKind == JsonValueKind.True;
+
+    private static MessageContentBlock ReadGoogleMediaCard(ToolInvocationPart tool)
+    {
+        var kind = GoogleMediaCardKind(tool)!;
+        if (tool is { State: "output-available", Preliminary: not true, Output: JsonElement { ValueKind: JsonValueKind.Object } output }
+            && output.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.Array && content.GetArrayLength() == 1)
+        {
+            var block = content[0];
+            if (kind == "image" && StringField(block, "type") == "image")
+                return ToBlock(block, "data");
+            if (kind != "image" && StringField(block, "type") == "resource" && block.TryGetProperty("resource", out var resource))
+                return ToBlock(resource, "blob");
+        }
+        throw new ContractException("Invalid Google generated media history.", 422);
+
+        MessageContentBlock ToBlock(JsonElement block, string dataField) => StringField(block, "mimeType") is { Length: > 0 } mime
+            && StringField(block, dataField) is { Length: > 0 } data
+            ? new() { Type = kind == "image" ? "image" : ChatCompletionsBridge.GoogleMediaBlockPrefix + kind,
+                Source = new() { Type = "base64", MediaType = mime, Data = data } }
+            : throw new ContractException("Invalid Google generated media history.", 422);
+    }
+
     private static bool AnthropicHostedSearch(MessageContentBlock block) => block.Type == "server_tool_use"
         && block.Name is "tool_search_tool_regex" or "tool_search_tool_bm25";
     private static bool IsServerResult(string type) => type != "tool_result" && type.EndsWith("_tool_result", StringComparison.Ordinal);

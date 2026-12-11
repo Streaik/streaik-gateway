@@ -65,7 +65,7 @@ internal static partial class VercelAdapter
         var googleClientSearch = googleSearch is { Execution: "client" };
         if (googleClientSearch && GatewayHostedTools.IsReserved(googleSearch!.Name))
             throw new ContractException("Client function names cannot use the Streaik hosted function prefix.");
-        var googleBridge = google?.InteractionChat(googleOptions, GoogleMcp.Tools(providerMcp));
+        var googleBridge = google?.InteractionChat(googleOptions, GoogleMcp.Tools(providerMcp), replayMedia: true);
         if (providerMcp is { Length: > 0 } && !nativeResponses && !messagesMcp && googleBridge is null)
             throw new ContractException("The selected provider route cannot forward provider-executed MCP.", 422);
         if (converted && ((!nativeResponses && hosted is not { Length: > 0 }) || !upstreamReviews))
@@ -92,11 +92,12 @@ internal static partial class VercelAdapter
             Parts = message.Parts.Where(part => part is not ToolInvocationPart tool || !HostedMcpChatApproval.IsContinuation(tool)).ToList() })); }
         catch (ToolApprovalSignatureException error) { throw new ContractException(error.Message); }
 
-        // Activity is display only, except for completed Responses MCP cards with a signed receipt.
+        // Google media cards are consumed only alongside a matching replay snapshot; the
+        // Messages translator keeps other marked activity display-only.
         foreach (var message in request.Messages.Where(message => message.Role == Role.assistant))
             message.Parts.RemoveAll(part => part is ToolInvocationPart { ProviderExecuted: true, Approval: null } tool
                 && tool.ToolMetadata?.GetValueOrDefault(HostedToolActivity.UiMetadataKey).ValueKind == JsonValueKind.True
-                && (!openAIHistory || !HasHostedMcpReceipt(tool, call.Model)));
+                && (googleBridge is null || !IsGoogleReplayMediaCard(tool)) && (!openAIHistory || !HasHostedMcpReceipt(tool, call.Model)));
 
         Dictionary<string, HostedMcpChatApproval.Result> hostedReplay;
         try { hostedReplay = await hostedApproval.ResolveAsync(); }
@@ -300,7 +301,8 @@ internal static partial class VercelAdapter
         {
             var nativeOptions = call.Get<INativeChatOptionsProvider>() is not null;
             if ((!nativeOptions && google is null && request.ProviderMetadata?.ContainsKey(call.ProviderId) == true)
-                || request.Messages.SelectMany(message => message.Parts).OfType<ToolInvocationPart>().Any(tool => tool.ProviderExecuted == true))
+                || request.Messages.SelectMany(message => message.Parts).OfType<ToolInvocationPart>()
+                    .Any(tool => tool.ProviderExecuted == true && (googleBridge is null || !IsGoogleReplayMediaCard(tool))))
                 throw new ContractException("Provider-specific Vercel options require a native adapter.");
             var translatePresentation = call.ProviderId is "cohere" or "mistral" or "brave";
             var googleInteractions = call.ProviderId == "google";

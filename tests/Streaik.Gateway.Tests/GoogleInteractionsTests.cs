@@ -22,6 +22,115 @@ public sealed class GoogleInteractionsTests
 
     [Theory]
     [InlineData("delta")]
+    [InlineData("sparse")]
+    [InlineData("later-step")]
+    [InlineData("terminal")]
+    [InlineData("legacy")]
+    public async Task Api_chat_replays_saved_Google_images_as_ordered_model_output(string mode)
+    {
+        const string thought = """{"type":"thought","signature":"image-turn-signature"}""";
+        const string secondImage = """{"type":"image","mime_type":"image/jpeg","data":"BAUG"}""";
+        const string annotation = """[{"type":"url_citation","url":"https://example.test/trees"}]""";
+        var image = JsonNode.Parse(ImageBlock)!;
+        image["annotations"] = JsonNode.Parse(annotation);
+        var output = mode == "legacy" ? $$"""{"type":"model_output","content":[{{ImageBlock}}]}"""
+            : $$"""{"type":"model_output","content":[{{image.ToJsonString()}}, {"type":"text","text":"Here you go."}, {{secondImage}}]}""";
+        const string later = """{"type":"model_output","content":[{"type":"text","text":"Caption."}]}""";
+        var upstreamCalls = 0;
+        var body = GatewayTests.Request("/api/chat", Banana, true);
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            AssertInteraction(request, true);
+            Assert.False((bool?)request.Body!["store"]);
+            Assert.False(request.Body.AsObject().ContainsKey("previous_interaction_id"));
+            if (++upstreamCalls == 1)
+            {
+                if (mode is "terminal" or "legacy") return FixtureHost.Sse(Completed($$"""{"status":"completed","steps":[{{thought}},{{output}}]}"""));
+                var stream = new List<string> {
+                    """{"event_type":"step.start","index":0,"step":{"type":"thought"}}""",
+                    """{"event_type":"step.delta","index":0,"delta":{"type":"thought_signature","signature":"image-turn-signature"}}""",
+                    """{"event_type":"step.stop","index":0}""",
+                    """{"event_type":"step.start","index":1,"step":{"type":"model_output"}}""",
+                    $$"""{"event_type":"step.delta","index":1,"delta":{{ImageBlock}}}""",
+                    $$$"""{"event_type":"step.delta","index":1,"delta":{"type":"image_annotation_delta","annotations":{{{annotation}}}}}""",
+                    """{"event_type":"step.delta","index":1,"delta":{"type":"text","text":"Here you "}}""",
+                    """{"event_type":"step.delta","index":1,"delta":{"type":"text","text":"go."}}""",
+                    $$"""{"event_type":"step.delta","index":1,"delta":{{secondImage}}}""",
+                    """{"event_type":"step.stop","index":1}""" };
+                if (mode == "later-step") stream.AddRange([
+                    """{"event_type":"step.start","index":2,"step":{"type":"model_output"}}""",
+                    """{"event_type":"step.delta","index":2,"delta":{"type":"text","text":"Caption."}}""",
+                    """{"event_type":"step.stop","index":2}""",
+                ]);
+                stream.Add(Completed(mode switch
+                {
+                    "delta" => """{"status":"completed"}""",
+                    "later-step" => $$"""{"status":"completed","steps":[{{later}}]}""",
+                    _ => $$"""{"status":"completed","steps":[{"type":"model_output","content":[{{ImageBlock}}]}]}"""
+                }));
+                return FixtureHost.Sse(stream.ToArray());
+            }
+            return FixtureHost.Sse(Completed(Answer));
+        }, liveProviders: true);
+
+        using var first = await host.PostAsync("/api/chat", body.ToJsonString(), ("x-google-key", "gemini-test"));
+        var frames = Frames(await GatewayTests.Success(first));
+        var parts = SavedGoogleParts(frames, includeReplay: mode != "legacy");
+        Assert.Equal(mode == "legacy" ? 1 : 2, parts.Count(part => (string?)part?["type"] == "dynamic-tool"));
+        Assert.DoesNotContain(frames, frame => (string?)frame["type"] is "file" or "tool-approval-request");
+        if (mode != "legacy")
+        {
+            var replay = Assert.Single(parts, part => (string?)part?["type"] == "reasoning")!.ToJsonString();
+            Assert.DoesNotContain("AQID", replay);
+            Assert.DoesNotContain("BAUG", replay);
+        }
+        body["messages"]!.AsArray().Add(new JsonObject { ["role"] = "assistant", ["id"] = "banana-1", ["parts"] = parts });
+        body["messages"]!.AsArray().Add(JsonNode.Parse("""{"role":"user","id":"next-turn","parts":[{"type":"text","text":"Thanks!"}]}"""));
+        using var second = await host.PostAsync("/api/chat", body.ToJsonString(), ("x-google-key", "gemini-test"));
+        Assert.Contains("From Gemini", await GatewayTests.Success(second));
+        var input = host.Requests.Last().Body!["input"]!.AsArray();
+        Assert.Equal("user_input", (string?)input[0]!["type"]);
+        Assert.EndsWith("Thanks!", (string?)input[^1]!["content"]!.AsArray()[^1]!["text"]);
+        if (mode == "legacy") Assert.All(input, step => Assert.Equal("user_input", (string?)step!["type"]));
+        else
+        {
+            Assert.Equal(mode == "later-step" ? 5 : 4, input.Count);
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(thought), input[1]), input.ToJsonString());
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(output), input[2]), input.ToJsonString());
+            if (mode == "later-step") Assert.True(JsonNode.DeepEquals(JsonNode.Parse(later), input[3]), input.ToJsonString());
+        }
+        if (mode == "terminal")
+        {
+            parts[2]!["output"]!["content"]![0]!["data"] = "CCCC";
+            using var changed = await host.PostAsync("/api/chat", body.ToJsonString(), ("x-google-key", "gemini-test"));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, changed.StatusCode);
+            Assert.Contains("does not match the saved interaction", await changed.Content.ReadAsStringAsync());
+        }
+        Assert.Equal(2, upstreamCalls);
+    }
+
+    private static JsonArray SavedGoogleParts(JsonNode[] frames, bool includeReplay = true)
+    {
+        var parts = new JsonArray(JsonNode.Parse("""{"type":"step-start"}"""));
+        var text = string.Concat(frames.Where(frame => (string?)frame["type"] == "text-delta").Select(frame => (string?)frame["delta"]));
+        if (text.Length != 0) parts.Add(new JsonObject { ["type"] = "text", ["text"] = text });
+        foreach (var frame in frames.Where(frame => (string?)frame["type"] == "tool-output-available"))
+        {
+            var call = Assert.Single(frames, candidate => (string?)candidate["type"] == "tool-input-available"
+                && JsonNode.DeepEquals(candidate["toolCallId"], frame["toolCallId"]));
+            parts.Add(new JsonObject { ["type"] = "dynamic-tool", ["state"] = "output-available",
+                ["toolCallId"] = call["toolCallId"]!.DeepClone(), ["toolName"] = call["toolName"]!.DeepClone(),
+                ["providerExecuted"] = true, ["toolMetadata"] = call["toolMetadata"]?.DeepClone(), ["input"] = call["input"]!.DeepClone(),
+                ["output"] = frame["output"]!.DeepClone(), ["resultProviderMetadata"] = frame["providerMetadata"]?.DeepClone() });
+        }
+        if (includeReplay)
+            foreach (var reasoning in frames.Where(frame => (string?)frame["type"] == "reasoning-end" && frame["providerMetadata"] is not null))
+                parts.Add(new JsonObject { ["type"] = "reasoning", ["text"] = "", ["state"] = "done", ["providerMetadata"] = reasoning["providerMetadata"]!.DeepClone() });
+        return parts;
+    }
+
+    [Theory]
+    [InlineData("delta")]
     [InlineData("terminal")]
     [InlineData("both")]
     public async Task Api_chat_keeps_mixed_formats_native_and_emits_playable_inline_files(string mode)
@@ -35,11 +144,20 @@ public sealed class GoogleInteractionsTests
         const string video = """{"type":"video","mime_type":"video/mp4","data":"BQYHCA=="}""";
         var body = GatewayTests.Request("/api/chat", PricedModel, true);
         body["providerMetadata"] = new JsonObject { ["google"] = new JsonObject { ["response_format"] = formats } };
+        var expectedOutput = JsonNode.Parse($$"""{"type":"model_output","content":[{"type":"text","text":"Mixed reply"},{{ImageBlock}},{{audio}},{{video}}]}""")!;
+        var rounds = 0;
         await using var host = await FixtureHost.StartAsync(request =>
         {
             AssertInteraction(request, true);
             Assert.True(JsonNode.DeepEquals(formats, request.Body!["response_format"]));
             Assert.False(request.Body!.AsObject().ContainsKey("service_tier"));
+            if (++rounds > 1)
+            {
+                var steps = request.Body["input"]!.AsArray();
+                Assert.Equal(new[] { "user_input", "thought", "model_output", "user_input" }, steps.Select(step => (string?)step!["type"]));
+                Assert.True(JsonNode.DeepEquals(expectedOutput, steps[2]), steps.ToJsonString());
+                return FixtureHost.Sse(Completed(Answer));
+            }
             var events = new List<string> {
                 """{"event_type":"step.start","index":0,"step":{"type":"thought"}}""",
                 """{"event_type":"step.delta","index":0,"delta":{"type":"thought_signature","signature":"fixture"}}""",
@@ -65,17 +183,25 @@ public sealed class GoogleInteractionsTests
         var stream = await GatewayTests.Success(response);
         var frames = Frames(stream);
         Assert.Single(frames, frame => (string?)frame["delta"] == "Mixed reply");
-        var files = frames.Where(frame => (string?)frame["type"] == "file").ToArray();
-        Assert.True(files.Length == 2, stream);
+        Assert.DoesNotContain(frames, frame => (string?)frame["type"] == "file");
+        var files = frames.Select(frame => frame["output"]?["content"]?[0]?["resource"]).OfType<JsonNode>().ToArray();
+        Assert.Equal(2, files.Length);
         Assert.Contains(frames, frame => (string?)frame["output"]?["content"]?[0]?["mimeType"] == "image/png"
             && (string?)frame["output"]?["content"]?[0]?["data"] == "AQID");
-        Assert.Contains(files, frame => (string?)frame["url"] == "data:video/mp4;base64,BQYHCA==");
-        var url = (string)Assert.Single(files, frame => (string?)frame["mediaType"] == "audio/wav")["url"]!;
-        var wave = Convert.FromBase64String(url.Split(',')[1]);
+        Assert.Contains(files, file => (string?)file["mimeType"] == "video/mp4" && (string?)file["blob"] == "BQYHCA==");
+        var wav = (string)Assert.Single(files, file => (string?)file["mimeType"] == "audio/wav")["blob"]!;
+        var wave = Convert.FromBase64String(wav);
         Assert.Equal("RIFF", System.Text.Encoding.ASCII.GetString(wave, 0, 4));
         Assert.Equal(16000, System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(wave.AsSpan(24)));
         Assert.Equal(new byte[] { 1, 2, 3, 4 }, wave[44..]);
-        Assert.DoesNotContain("googleInteractionsReplay", stream);
+        var snapshot = Assert.Single(frames, frame => (string?)frame["type"] == "reasoning-end")["providerMetadata"]!.ToJsonString();
+        Assert.DoesNotContain(wav, snapshot);
+        Assert.DoesNotContain("BQYHCA==", snapshot);
+        body["messages"]!.AsArray().Add(new JsonObject { ["role"] = "assistant", ["id"] = "mixed", ["parts"] = SavedGoogleParts(frames) });
+        body["messages"]!.AsArray().Add(JsonNode.Parse("""{"role":"user","id":"follow-up","parts":[{"type":"text","text":"Thanks!"}]}"""));
+        using var followUp = await host.PostAsync("/api/chat", body.ToJsonString(), ("x-google-key", "gemini-test"));
+        Assert.Contains("From Gemini", await GatewayTests.Success(followUp));
+        Assert.Equal(2, rounds);
     }
 
     [Fact]
@@ -176,7 +302,8 @@ public sealed class GoogleInteractionsTests
         Assert.Equal("image", (string?)embedded["type"]);
         Assert.Equal("image/png", (string?)embedded["mimeType"]);
         Assert.Equal("AQID", (string?)embedded["data"]);
-        Assert.DoesNotContain(events, node => (string?)node["type"] is "tool-approval-request" or "reasoning-end");
+        Assert.DoesNotContain(events, node => (string?)node["type"] is "tool-approval-request" or "file");
+        Assert.Single(events, node => (string?)node["type"] == "reasoning-end");
         Assert.Equal("stop", (string?)Assert.Single(events, node => (string?)node["type"] == "finish")["finishReason"]);
         Assert.Single(host.Requests);
     }

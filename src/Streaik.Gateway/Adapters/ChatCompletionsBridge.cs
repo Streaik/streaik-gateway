@@ -10,6 +10,7 @@ namespace Streaik.Gateway;
 // This is an in-process mapping: no Messages endpoint or provider is called.
 internal static class ChatCompletionsBridge
 {
+    internal const string GoogleMediaBlockPrefix = "google_interaction_media_";
     private const string ReasoningField = "streaik_chat_reasoning_field";
 
     public static ChatCompletionOptions Request(MessagesRequest request, int? maxTokens, bool translatePresentation = false,
@@ -37,6 +38,7 @@ internal static class ChatCompletionsBridge
             var text = new StringBuilder();
             var calls = new List<ChatCompletionToolCall>();
             var parts = new List<ChatMessageContentPart>();
+            var replayMedia = new List<object>();
             Dictionary<string, JsonElement>? extensions = null;
             void FlushText()
             {
@@ -45,6 +47,9 @@ internal static class ChatCompletionsBridge
             }
             void Flush()
             {
+                if (replayMedia.Count > 0 && extensions?.ContainsKey(GoogleGeminiProvider.InteractionReplayKey) == true)
+                    extensions[GoogleGeminiProvider.InteractionReplayMediaKey] = JsonSerializer.SerializeToElement(replayMedia);
+                replayMedia.Clear();
                 if (text.Length == 0 && calls.Count == 0 && parts.Count == 0
                     && (!googleInteractions || extensions?.ContainsKey(GoogleGeminiProvider.InteractionReplayKey) != true)) return;
                 ChatMessageContent content;
@@ -77,6 +82,10 @@ internal static class ChatCompletionsBridge
                     case { Type: "image", Source: { Type: "base64", MediaType: { } media, Data: { } data, AdditionalProperties: null } }
                         when message.Role == "user" && ChatAttachments.IsImage(media):
                         FlushText(); parts.Add(new ChatMessageImagePart { ImageUrl = new() { Url = $"data:{media};base64,{data}" } }); break;
+                    case { Source: { Type: "base64", MediaType: { } replayMime, Data: { } replayData, AdditionalProperties: null } }
+                        when googleInteractions && message.Role == "assistant" && GoogleMediaKind(block.Type) is { } kind:
+                        replayMedia.Add(new { type = kind, mime_type = replayMime, data = replayData });
+                        break;
                     case { Type: "document", Source: { Type: "base64", Data: { } data, AdditionalProperties: null } source }
                         when preserveDocuments && message.Role == "user":
                         FlushText(); parts.Add(new ChatMessageFilePart { File = new() { Filename = block.Title,
@@ -100,7 +109,8 @@ internal static class ChatCompletionsBridge
                     case { Type: GoogleGeminiProvider.InteractionReplayKey, Data: { Length: > 0 } snapshot }
                         when googleInteractions && message.Role == "assistant":
                         using (var replay = JsonDocument.Parse(snapshot))
-                            extensions = new() { [GoogleGeminiProvider.InteractionReplayKey] = replay.RootElement.Clone() };
+                            (extensions ??= new())[GoogleGeminiProvider.InteractionReplayKey] = replay.RootElement.Clone();
+                        Flush();
                         break;
                     case { Type: "tool_use", Id: { Length: > 0 } id, Name: { Length: > 0 } name, Caller: null,
                         Input: { ValueKind: JsonValueKind.Object } input } when message.Role == "assistant":
@@ -279,7 +289,19 @@ internal static class ChatCompletionsBridge
             if (googleInteractions)
                 foreach (var image in GoogleImages(delta.AdditionalProperties)) yield return Start(next++, image);
             if (includeGoogleMedia && delta.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionMediaKey) is { ValueKind: JsonValueKind.Array } media)
-                yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new() { [GoogleGeminiProvider.InteractionMediaKey] = media } };
+            {
+                var legacy = new List<JsonElement>();
+                foreach (var file in media.EnumerateArray())
+                {
+                    if (file.TryGetProperty("type", out var type) && type.GetString() is "audio" or "video" or "document")
+                        yield return Start(next++, new() { Type = GoogleMediaBlockPrefix + type.GetString(), Source = new()
+                            { Type = "base64", MediaType = file.GetProperty("mediaType").GetString(), Data = file.GetProperty("data").GetString() } });
+                    else legacy.Add(file);
+                }
+                if (legacy.Count > 0)
+                    yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new()
+                        { [GoogleGeminiProvider.InteractionMediaKey] = JsonSerializer.SerializeToElement(legacy) } };
+            }
             // Only the Vercel adapter consumes this in-process frame. Native chat keeps the same data in extension fields.
             if (includeBraveActivity && delta.AdditionalProperties?.GetValueOrDefault(BraveProvider.EventsKey) is { ValueKind: JsonValueKind.Array } brave)
                 yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new() { [BraveProvider.EventsKey] = brave } };
@@ -355,6 +377,15 @@ internal static class ChatCompletionsBridge
             yield return new() { Type = "image", Source = new() { Type = "base64", MediaType = url[5..split], Data = url[(split + 8)..] } };
         }
     }
+
+    internal static string? GoogleMediaKind(string type) => type switch
+    {
+        "image" => "image",
+        GoogleMediaBlockPrefix + "audio" => "audio",
+        GoogleMediaBlockPrefix + "video" => "video",
+        GoogleMediaBlockPrefix + "document" => "document",
+        _ => null
+    };
 
     private static void AddRaw<T>(Dictionary<string, JsonElement> raw, string key, T? value) where T : class
     {
