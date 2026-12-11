@@ -63,6 +63,11 @@ internal sealed class GatewayCall
             CatalogModelType = await aiGateway.ResolveModelTypeAsync(NativeModel, Ct);
             return;
         }
+        if (ProviderId == Streaik.Providers.GMICloud.GMICloudProvider.Id && Get<IModelListingProvider>() is Streaik.Providers.GMICloud.GMICloudProvider gmiCloud)
+        {
+            CatalogModelType = await gmiCloud.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         var evoLinkMedia = vercel && ProviderId == EvoLinkAIProvider.Id;
         if (!evoLinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml" or GetimgProvider.Id
             or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id)) return;

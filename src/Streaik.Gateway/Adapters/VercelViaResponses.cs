@@ -642,6 +642,9 @@ internal static partial class VercelAdapter
             if (call.ProviderId == CortecsProvider.Id && CortecsProvider.IsOcrModel(call.NativeModel))
                 foreach (var image in CortecsProvider.OcrImages(result))
                     yield return new FileUIPart { MediaType = image.MediaType, Url = image.Url, Filename = image.Filename };
+            if (call.ProviderId == Streaik.Providers.MaritacaAI.MaritacaAIProvider.Id)
+                foreach (var file in Streaik.Providers.MaritacaAI.MaritacaAIProvider.GeneratedFiles(result))
+                    yield return new FileUIPart { MediaType = file.Mime, Url = $"data:{file.Mime};base64,{file.Data}", Filename = file.Name };
             if (call.ProviderId is Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id
                 && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } taskResult
                 && taskResult.TryGetProperty(call.ProviderId, out var nativeTask))

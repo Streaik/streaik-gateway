@@ -177,7 +177,7 @@ internal static partial class VercelAdapter
                     if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
                     return await ProtocolAdapters.ReadHostedMessageUpdatesAsync(call,
                         ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), preserveNativeFields: nativeOptions,
-                            metadataProvider: call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id
+                            metadataProvider: call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.GMICloud.GMICloudProvider.Id
                                 or Streaik.Providers.Tinfoil.TinfoilProvider.Id or Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id ? call.ProviderId : null,
                             translatePresentation: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
                             includeGoogleMedia: googleInteractions),
@@ -265,6 +265,9 @@ internal static partial class VercelAdapter
         else if (nativeResponses && call.Get<IResponsesProvider>() is { } responses)
         {
             var native = await ResponseRequestFromAsync(call, request, providerMcp: providerMcp, hostedReplay: hostedReplay);
+            IAsyncEnumerable<Streaik.Responses.Streaming.ResponseStreamPart> NativeEvents() => responses is Streaik.Providers.MaritacaAI.MaritacaAIProvider maritaca
+                ? maritaca.StreamChatResponseAsync(native, call.Headers, call.Ct)
+                : responses.StreamResponseAsync(native, call.Headers, call.Ct);
             await GatewayContainerArtifacts.PrepareAsync(call, native);
             var artifacts = new GatewayContainerArtifacts.Turn(call);
             if (hostedApproval.CompletedParts.Count > 0)
@@ -272,12 +275,12 @@ internal static partial class VercelAdapter
                 await call.WriteVercelStreamAsync(async write =>
                 {
                     await WriteApprovedActivity(write);
-                    return WithApprovals(ResponseParts(call, responses.StreamResponseAsync(native, call.Headers, call.Ct), artifacts,
+                    return WithApprovals(ResponseParts(call, NativeEvents(), artifacts,
                         native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), stepStarted: true, multiAgent: multiAgent));
                 });
                 return;
             }
-            stream = ResponseParts(call, responses.StreamResponseAsync(native, call.Headers, call.Ct), artifacts,
+            stream = ResponseParts(call, NativeEvents(), artifacts,
                 native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), multiAgent: multiAgent,
                 clientAsync: clientWait);
         }
@@ -318,7 +321,7 @@ internal static partial class VercelAdapter
             if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
             var updates = (googleBridge ?? chat).StreamChatAsync(native, call.Headers, call.Ct);
             stream = MessageParts(call, ChatCompletionsBridge.Updates(updates, nativeOptions,
-                metadataProvider: call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id
+                metadataProvider: call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.GMICloud.GMICloudProvider.Id
                     or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.ClawLite.ClawLiteProvider.Id
                     or Streaik.Providers.Tinfoil.TinfoilProvider.Id or Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id
                     or Streaik.Providers.JassieAI.JassieAIProvider.Id or Streaik.Providers.Krutrim.KrutrimProvider.Id or Streaik.Providers.FrontiereAI.FrontiereAIProvider.Id
