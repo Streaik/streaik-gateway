@@ -30,7 +30,8 @@ internal static partial class VercelAdapter
             && Option(request, call.ProviderId, "tools") is { ValueKind: JsonValueKind.Array } requestedTools
             && requestedTools.EnumerateArray().Any(AnthropicProvider.IsCodeExecutionTool);
         var preserveDocuments = viaChat && ChatAttachments.PreserveDocuments(call);
-        var latestUser = stageAttachments || preserveDocuments ? request.Messages.LastOrDefault(message => message.Role == Role.user) : null;
+        var translation = viaChat && call.ProviderId == Streaik.Providers.LectoAI.LectoAIProvider.Id;
+        var latestUser = stageAttachments || preserveDocuments || translation ? request.Messages.LastOrDefault(message => message.Role == Role.user) : null;
         var history = new MessagesHistory();
         var googleInteractions = viaChat && call.ProviderId == "google";
         var deferred = !viaChat && call.ProviderId == "anthropic" && request.Tools?.Any(tool => tool.Name == ClientToolSearch) == true
@@ -41,7 +42,8 @@ internal static partial class VercelAdapter
         HashSet<string> parentIds = new(StringComparer.Ordinal);
         AnthropicStep? lastAnthropicStep = null;
         var asyncReplay = anthropic && HasClientWait(call, request) ? new AsyncReplay(call, "messages") : null;
-        foreach (var message in request.Messages)
+        // LectoAI translates the latest turn only; select it before adjacent user turns are coalesced.
+        foreach (var message in translation ? request.Messages.Where(message => ReferenceEquals(message, latestUser)) : request.Messages)
         foreach (var step in (anthropic || googleInteractions) && message.Role == Role.assistant ? MessageSteps(message.Parts) : [message.Parts])
         {
             if (asyncReplay?.TryAppend(message, history) == true) { lastAnthropicStep = null; continue; }

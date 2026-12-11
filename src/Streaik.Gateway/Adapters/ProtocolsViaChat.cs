@@ -2,6 +2,7 @@ using System.Text.Json;
 using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Providers;
+using Streaik.Providers.LectoAI;
 using Streaik.Responses;
 using Streaik.Vercel.Models;
 
@@ -13,7 +14,8 @@ internal static partial class ProtocolAdapters
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
-        var native = ChatCompletionsBridge.Request(request, request.MaxTokens, preserveDocuments: ChatAttachments.PreserveDocuments(call));
+        var native = ChatCompletionsBridge.Request(request, request.MaxTokens, preserveDocuments: ChatAttachments.PreserveDocuments(call),
+            preserveTextParts: provider is LectoAIProvider);
         native.AdditionalProperties = options;
         if (request.Stream == true)
             await call.WriteMessagesStreamAsync(ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), metadataProvider is not null, metadataProvider));
@@ -27,7 +29,7 @@ internal static partial class ProtocolAdapters
         var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
         var preserveDocuments = ChatAttachments.PreserveDocuments(call);
         var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments, googleInteractions: googleInteractions), request.MaxOutputTokens,
-            preserveDocuments: preserveDocuments, googleInteractions: googleInteractions);
+            preserveDocuments: preserveDocuments, googleInteractions: googleInteractions, preserveTextParts: provider is LectoAIProvider);
         if (call.ProviderId == "google" && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
             native.ToolChoice = "none";
         native.AdditionalProperties = options;

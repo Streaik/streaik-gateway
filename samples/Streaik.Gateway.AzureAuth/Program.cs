@@ -50,6 +50,9 @@ using Streaik.Providers.CARouter;
 using Streaik.Providers.Databricks;
 using Streaik.Providers.DeepInfra;
 using Streaik.Providers.LTX;
+using Streaik.Providers.Infomaniak;
+using Streaik.Providers.Kilo;
+using Streaik.Providers.LectoAI;
 using Streaik.Providers.Mammouth;
 using Streaik.Providers.Respeecher;
 using Streaik.Providers.Abliteration;
@@ -178,6 +181,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAionLabs().AddHyperbolic().AddAIBadgr()
     .AddChainHub().AddAKI().AddAI302()
     .AddMammouth().AddRespeecher().AddLTX()
+    .AddKilo().AddLectoAI().AddInfomaniak()
     .AddAPIPod().AddBytePlus().AddSmallestAI()
     .AddDocketRouter().AddQuiverAI().AddVerbatik()
     .AddAPIPASS().AddEntrim().AddAlphaNeural()

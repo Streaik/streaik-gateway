@@ -14,7 +14,8 @@ internal static class ChatCompletionsBridge
     private const string ReasoningField = "streaik_chat_reasoning_field";
 
     public static ChatCompletionOptions Request(MessagesRequest request, int? maxTokens, bool translatePresentation = false,
-        bool documentUrls = false, bool googleInteractions = false, bool replayReasoning = false, bool preserveDocuments = false)
+        bool documentUrls = false, bool googleInteractions = false, bool replayReasoning = false, bool preserveDocuments = false,
+        bool preserveTextParts = false)
     {
         if (request.CacheControl is not null || request.Container is not null || request.InferenceGeo is not null
             || request.Metadata is not null || request.ServiceTier is not null
@@ -75,6 +76,8 @@ internal static class ChatCompletionsBridge
                     throw Unsupported("content block");
                 switch (block)
                 {
+                    case { Type: "text", Text: { } value } when preserveTextParts && message.Role == "user":
+                        parts.Add(new ChatMessageTextPart { Text = value }); break;
                     case { Type: "text", Text: { } value }: text.Append(value); break;
                     case { Type: "image", Source: { Type: "url", Url: { } url, AdditionalProperties: null } }
                         when message.Role == "user" && ChatAttachments.IsLink(url):
