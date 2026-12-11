@@ -108,8 +108,13 @@ public static partial class StreaikGateway
         var tools = hosted.Definitions;
         if (tools.Any) ValidateHostedNativeRoute(call);
         if (tools.HasAsync) throw new ContractException("Chat Completions cannot represent async tool history. Use Responses or Messages.", 422);
-        if (OpenAIManagedAgents.Matches(call))
-        { await OpenAIManagedAgents.RunAsync(call, Protocol.Chat, JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web), request.Stream == true); return; }
+        if (OpenAIManagedAgents.Matches(call, OpenAIAgentOptions(request.AdditionalProperties)))
+        {
+            RejectManagedAgentHostedTools(tools);
+            await OpenAIManagedAgents.RunAsync(call, Protocol.Chat, JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web), request.Stream == true);
+            return;
+        }
+        request.AdditionalProperties?.Remove(OpenAIManagedAgents.OptionsKey);
         if (ManagedAgents.Matches(call))
         { await ManagedAgents.RunAsync(call, Protocol.Chat, JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web), request.Stream == true); return; }
         request.Store = false;
@@ -143,8 +148,13 @@ public static partial class StreaikGateway
             throw new ContractException("Streaik Responses require inline history and do not support stored or background responses.");
         if (GatewayHostedTools.ExtractSelection(request) is { } selection)
             call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
-        if (OpenAIManagedAgents.Matches(call))
-        { await OpenAIManagedAgents.RunAsync(call, Protocol.Responses, JsonSerializer.SerializeToElement(request, ResponseJson.Default), request.Stream == true); return; }
+        if (OpenAIManagedAgents.Matches(call, OpenAIAgentOptions(request.AdditionalProperties)))
+        {
+            RejectManagedAgentHostedTools(GatewayHostedTools.Extract(request));
+            await OpenAIManagedAgents.RunAsync(call, Protocol.Responses, JsonSerializer.SerializeToElement(request, ResponseJson.Default), request.Stream == true);
+            return;
+        }
+        request.AdditionalProperties?.Remove(OpenAIManagedAgents.OptionsKey);
         if (ManagedAgents.Matches(call))
         { await ManagedAgents.RunAsync(call, Protocol.Responses, JsonSerializer.SerializeToElement(request, ResponseJson.Default), request.Stream == true); return; }
         request.Store = false;
@@ -224,8 +234,13 @@ public static partial class StreaikGateway
         if (hosted.Selection is { } selection) call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
         var tools = hosted.Definitions;
         if (tools.Any) ValidateHostedNativeRoute(call);
-        if (OpenAIManagedAgents.Matches(call))
-        { await OpenAIManagedAgents.RunAsync(call, Protocol.Messages, JsonSerializer.SerializeToElement(request, MessagesJson.Default), request.Stream == true); return; }
+        if (OpenAIManagedAgents.Matches(call, OpenAIAgentOptions(request.AdditionalProperties)))
+        {
+            RejectManagedAgentHostedTools(tools);
+            await OpenAIManagedAgents.RunAsync(call, Protocol.Messages, JsonSerializer.SerializeToElement(request, MessagesJson.Default), request.Stream == true);
+            return;
+        }
+        request.AdditionalProperties?.Remove(OpenAIManagedAgents.OptionsKey);
         if (ManagedAgents.Matches(call))
         { await ManagedAgents.RunAsync(call, Protocol.Messages, JsonSerializer.SerializeToElement(request, MessagesJson.Default), request.Stream == true); return; }
         GatewayMessagesArtifacts.StripHistory(request);
@@ -295,6 +310,13 @@ public static partial class StreaikGateway
             throw new ContractException("Streaik hosted tools are not supported on managed agent routes for this protocol.", 422);
     }
 
+    private static JsonElement OpenAIAgentOptions(Dictionary<string, JsonElement>? extra) => extra?.GetValueOrDefault(OpenAIManagedAgents.OptionsKey) ?? default;
+
+    private static void RejectManagedAgentHostedTools(GatewayHostedTools.Tools tools)
+    {
+        if (tools.Any) throw new ContractException("Streaik hosted tools are not supported on OpenAI agent routes.", 422);
+    }
+
     private static ContractException CopilotHostedToolsUnsupported() => new("Microsoft 365 Copilot uses built-in grounding and does not support hosted tools.", 422);
 
     private static bool IsAppNZAgent(GatewayCall call) => call.ProviderId == AppNZProvider.Id && AppNZProvider.IsAgentModel(call.NativeModel);
@@ -320,7 +342,12 @@ public static partial class StreaikGateway
             call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
             request.Model = call.Model;
         }
-        if (OpenAIManagedAgents.Matches(call)) { await OpenAIManagedAgents.RunVercelAsync(call, request); return; }
+        if (OpenAIManagedAgents.MatchesVercel(call, request))
+        {
+            RejectManagedAgentHostedTools(GatewayHostedTools.Extract(request));
+            await OpenAIManagedAgents.RunVercelAsync(call, request);
+            return;
+        }
         if (ManagedAgents.Matches(call)) { await ManagedAgents.RunVercelAsync(call, request); return; }
         await call.ResolveCatalogModelAsync(vercel: true);
         var tools = GatewayHostedTools.Extract(request);

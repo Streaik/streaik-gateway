@@ -21,6 +21,71 @@ public class OpenAIManagedAgentsTests
     private const string Sensitive = """{"type":"computer_use_approval_request","request_id":"req_sensitive","turn_id":"turn_one","request":{"type":"browser_authentication","fields":[{"id":"pwd","label":"Password","type":"password","value":"test-only-secret"}],"options":[]}}""";
 
     [Theory]
+    [InlineData("/api/chat", true, true)]
+    [InlineData("/api/chat", true, false)]
+    [InlineData("/v1/responses", true, false)]
+    [InlineData("/v1/chat/completions", false, true)]
+    [InlineData("/v1/messages", false, false)]
+    public async Task Inline_agent_starts_without_saved_definition_and_resumes(string route, bool stream, bool explicitModel)
+    {
+        const string model = "openai/gpt-fixture";
+        await using var host = await StartAsync(r => r.Path switch
+        {
+            Sessions => FixtureHost.Sse(Initial, Turn("created", "turn_one"), TextDelta("turn_one", "initial reply"),
+                TextDone("turn_one", "initial reply"), Turn("completed", "turn_one")),
+            Session => FixtureHost.Json(SessionSnapshot("")),
+            Events when r.Method == "GET" => FixtureHost.Sse(Turn("created", "turn_two"), TextDelta("turn_two", "continued reply"),
+                TextDone("turn_two", "continued reply"), Turn("completed", "turn_two")),
+            Events => FixtureHost.Json("{}", HttpStatusCode.Accepted),
+            _ => throw new InvalidOperationException(r.Path)
+        });
+        var request = Request(route, stream, User(route, "start"));
+        request["model"] = model;
+        request["tools"] = new JsonArray(Definition(route));
+        var inline = (JsonObject)JsonNode.Parse("""{"agent":{"instructions":"Be concise.","reasoning":{"effort":"low"},"tools":[{"type":"web_search"}]},"environment":{"type":"none"}}""")!;
+        if (explicitModel) inline["agent"]!["model"] = "gpt-explicit";
+        if (route == "/api/chat") request["providerMetadata"] = new JsonObject { ["openai"] = explicitModel
+            ? inline : new JsonObject { ["managed_agents"] = inline } };
+        else request[Options] = inline;
+
+        var first = await Post(host, route, request, stream);
+        Assert.Contains("initial reply", Wire(first));
+        var handoff = Handoff(route, stream, first);
+        var create = Assert.Single(host.Requests);
+        Assert.Equal(Sessions, create.Path);
+        Assert.Equal("agents=v1", create.Headers["OpenAI-Beta"]);
+        var body = create.Body!.AsObject();
+        Assert.False(body.ContainsKey("agent_id"));
+        Assert.Equal(explicitModel ? "gpt-explicit" : "gpt-fixture", (string?)body["agent"]!["model"]);
+        Assert.Equal("Be concise.", (string?)body["agent"]!["instructions"]);
+        Assert.Equal("low", (string?)body["agent"]!["reasoning"]!["effort"]);
+        Assert.Equal("web_search", (string?)body["agent"]!["tools"]![0]!["type"]);
+        Assert.Equal("lookup", (string?)body["agent"]!["tools"]![1]!["name"]);
+        Assert.Equal("none", (string?)body["environment"]!["type"]);
+
+        var token = (string)handoff["output"]!["session_reference"]!;
+        var next = Request(route, stream, User(route, "continue"));
+        next["model"] = model;
+        AddReference(route, next, token);
+        var followUp = await Post(host, route, next, stream);
+        Assert.Contains("continued reply", Wire(followUp));
+        Assert.DoesNotContain("create_openai_agent_session", Wire(followUp));
+        Assert.Equal(new[] { Sessions, Session, Events, Events }, host.Requests.Select(r => r.Path));
+    }
+
+    [Fact]
+    public async Task Invalid_inline_configuration_is_rejected_before_contacting_openai()
+    {
+        await using var host = await StartAsync(r => throw new InvalidOperationException(r.Path));
+        var request = Request("/api/chat", true, User("/api/chat", "start"));
+        request["model"] = "openai/gpt-fixture";
+        request["providerMetadata"] = JsonNode.Parse("""{"openai":{"agent":true}}""");
+        using var response = await host.PostAsync("/api/chat", request.ToJsonString());
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(host.Requests);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Model_discovery_keeps_standard_models_and_preserves_agent_slug(bool denied)

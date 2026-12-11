@@ -91,10 +91,11 @@ internal static partial class OpenAIManagedAgents
     }
 
     private static async Task<JsonElement> CreateBodyAsync(OpenAIProvider provider, GatewayCall call, Protocol protocol, JsonElement request,
-        JsonElement options, JsonElement[] history, string agentId, List<JsonElement> messages)
+        JsonElement options, JsonElement[] history, string? agentId, JsonElement configured, List<JsonElement> messages)
     {
-        var body = new Dictionary<string, object?> { ["agent_id"] = agentId, ["stream"] = true, ["input"] = messages };
-        var environment = Get(options, "environment");
+        var body = new Dictionary<string, object?> { ["stream"] = true, ["input"] = messages };
+        if (agentId is not null) body["agent_id"] = agentId;
+        var environment = ConfiguredField(protocol, request, options, "environment");
         if (Present(environment) && Str(environment, "type") is not ("none" or "openai_hosted"))
             throw new ContractException("OpenAI agents require environment.type none or openai_hosted; Streaik does not run an executor.", 422);
         body["environment"] = Present(environment) ? environment : Json(new { type = "none" });
@@ -127,25 +128,43 @@ internal static partial class OpenAIManagedAgents
                 };
             if (text.Count != 0) overrides["text"] = text;
         }
-        if (instructions.Length > 0 || tools.Count > 0)
+        if (configured.ValueKind == JsonValueKind.Object)
+            foreach (var field in configured.EnumerateObject()) overrides[field.Name] = field.Value;
+        if (agentId is null)
         {
-            var saved = await provider.GetManagedAgentAsync(agentId, call.Headers, call.Ct);
-            if (Str(saved, "id") != agentId) throw new JsonException("Invalid OpenAI agent definition.");
-            if (instructions.Length > 0) overrides["instructions"] = string.Join("\n\n",
-                instructions.Prepend(Str(saved, "instructions")).Where(i => !string.IsNullOrWhiteSpace(i)));
-            if (tools.Count > 0)
+            var model = Get(configured, "model");
+            if (Present(model) && model.ValueKind != JsonValueKind.String)
+                throw new ContractException("OpenAI agent.model must be a string.");
+            if (string.IsNullOrWhiteSpace(Text(model)))
             {
-                var merged = Items(saved, "tools").ToList();
-                foreach (var tool in tools)
-                {
-                    var name = Str(tool, "name");
-                    var configured = merged.FindIndex(t => Str(t, "type") == "function" && Str(t, "name") == name);
-                    if (configured < 0) merged.Add(tool);
-                    else if (!JsonElement.DeepEquals(Get(merged[configured], "parameters"), Get(tool, "parameters")))
-                        throw new ContractException($"Client function '{name}' conflicts with a saved OpenAI agent function.", 422);
-                }
-                overrides["tools"] = merged;
+                if (call.NativeModel == "agent") throw new ContractException("An inline OpenAI agent requires a model.");
+                overrides["model"] = call.NativeModel;
             }
+        }
+        var mergeInstructions = instructions.Length > 0 && !overrides.ContainsKey("instructions");
+        var configuredTools = Get(configured, "tools");
+        if (Present(configuredTools) && configuredTools.ValueKind != JsonValueKind.Array)
+            throw new ContractException("OpenAI agent.tools must be an array or null.");
+        JsonElement saved = default;
+        if (agentId is not null && (mergeInstructions || tools.Count > 0 && configuredTools.ValueKind == JsonValueKind.Undefined))
+        {
+            saved = await provider.GetManagedAgentAsync(agentId, call.Headers, call.Ct);
+            if (Str(saved, "id") != agentId) throw new JsonException("Invalid OpenAI agent definition.");
+        }
+        if (mergeInstructions) overrides["instructions"] = string.Join("\n\n",
+                instructions.Prepend(Str(saved, "instructions")).Where(i => !string.IsNullOrWhiteSpace(i)));
+        if (tools.Count > 0)
+        {
+            var merged = Items(configuredTools.ValueKind == JsonValueKind.Undefined ? Get(saved, "tools") : configuredTools).ToList();
+            foreach (var tool in tools)
+            {
+                var name = Str(tool, "name");
+                var index = merged.FindIndex(t => Str(t, "type") == "function" && Str(t, "name") == name);
+                if (index < 0) merged.Add(tool);
+                else if (!JsonElement.DeepEquals(Get(merged[index], "parameters"), Get(tool, "parameters")))
+                    throw new ContractException($"Client function '{name}' conflicts with a configured OpenAI agent function.", 422);
+            }
+            overrides["tools"] = merged;
         }
         if (overrides.Count > 0) body["agent"] = overrides;
         return Json(body);
