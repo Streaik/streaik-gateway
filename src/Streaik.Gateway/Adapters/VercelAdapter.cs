@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Streaik.ChatCompletions.Models;
 using Microsoft.Extensions.DependencyInjection;
@@ -304,7 +305,7 @@ internal static partial class VercelAdapter
                 || request.Messages.SelectMany(message => message.Parts).OfType<ToolInvocationPart>()
                     .Any(tool => tool.ProviderExecuted == true && (googleBridge is null || !IsGoogleReplayMediaCard(tool))))
                 throw new ContractException("Provider-specific Vercel options require a native adapter.");
-            var translatePresentation = call.ProviderId is "cohere" or "mistral" or "brave";
+            var translatePresentation = call.ProviderId is "cohere" or "mistral" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id;
             var googleInteractions = call.ProviderId == "google";
             var native = ChatCompletionsBridge.Request(MessagesRequestFrom(call, request, viaChat: true), request.MaxOutputTokens,
                 translatePresentation, documentUrls: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
@@ -316,10 +317,13 @@ internal static partial class VercelAdapter
                 metadataProvider: call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id
                     or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.ClawLite.ClawLiteProvider.Id
                     or Streaik.Providers.Tinfoil.TinfoilProvider.Id or Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id
+                    or Streaik.Providers.JassieAI.JassieAIProvider.Id or Streaik.Providers.Krutrim.KrutrimProvider.Id or Streaik.Providers.FrontiereAI.FrontiereAIProvider.Id
                     or OpenCodeGoProvider.Id or StepFunProvider.Id ? call.ProviderId : null,
                 translatePresentation: translatePresentation, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
                 includeBraveActivity: call.ProviderId == "brave", includeAinventedActivity: call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id,
                 includeGoogleMedia: googleBridge is not null));
+            if (call.ProviderId == Streaik.Providers.JassieAI.JassieAIProvider.Id && request.ResponseFormat is { } format)
+                stream = JassieStructuredOutput(stream, JsonSerializer.SerializeToElement(format, Web));
         }
         else if (call.Get<IImageProvider>() is { } images)
         {
@@ -332,6 +336,32 @@ internal static partial class VercelAdapter
             return;
         }
         await call.WriteVercelStreamAsync(WithApprovals(stream));
+    }
+
+    private static async IAsyncEnumerable<UIMessagePart> JassieStructuredOutput(IAsyncEnumerable<UIMessagePart> stream, JsonElement format)
+    {
+        const int limit = 1024 * 1024;
+        var name = format.ValueKind == JsonValueKind.Object && format.TryGetProperty("json_schema", out var schema)
+            && schema.ValueKind == JsonValueKind.Object && schema.TryGetProperty("name", out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() : null;
+        StringBuilder? text = new();
+        await foreach (var part in stream)
+        {
+            if (text is not null && part is TextDeltaUIMessageStreamPart delta)
+            {
+                if (delta.Delta.Length <= limit - text.Length) text.Append(delta.Delta);
+                else text = null;
+            }
+            if (part is FinishUIPart { FinishReason: "stop" } && text is { Length: > 0 })
+            {
+                JsonElement data = default;
+                try { data = JsonSerializer.Deserialize<JsonElement>(text.ToString(), Web); }
+                catch (JsonException) { } // Text is still the result when the provider did not generate JSON.
+                if (data.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null))
+                    yield return new DataUIPart { Type = $"data-{name ?? "unknown"}", Data = data };
+            }
+            yield return part;
+        }
     }
 
     private static UIMessagePart HostedActivityPart(HostedToolActivity activity) => activity switch

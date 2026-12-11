@@ -238,9 +238,10 @@ public static partial class StreaikGateway
             && format.GetString() == "url") await airforce.InlineImagesAsync(result, call.Ct);
         var providerWarnings = result.AdditionalProperties?.GetValueOrDefault("warnings") is { ValueKind: JsonValueKind.Array } warnings
             ? warnings.EnumerateArray().Select(static item => (object)item).ToList() : [];
-        if ((clarifai || aisa || electronHub || call.ProviderId == EuqaiProvider.Id || ovhcloud) && request.Seed.HasValue)
+        var frontiere = call.ProviderId == Streaik.Providers.FrontiereAI.FrontiereAIProvider.Id;
+        if ((clarifai || aisa || electronHub || call.ProviderId == EuqaiProvider.Id || ovhcloud || frontiere) && request.Seed.HasValue)
             providerWarnings.Add(new { type = "unsupported", feature = "seed" });
-        if ((clarifai || electronHub || aisa && string.IsNullOrWhiteSpace(request.Size)) && !string.IsNullOrWhiteSpace(request.AspectRatio))
+        if ((clarifai || electronHub || frontiere || aisa && string.IsNullOrWhiteSpace(request.Size)) && !string.IsNullOrWhiteSpace(request.AspectRatio))
             providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
         if (call.ProviderId == "aether")
         {

@@ -22,7 +22,8 @@ internal static partial class VercelAdapter
     private static MessagesRequest MessagesRequestFrom(GatewayCall call, ChatRequest request, bool viaChat = false, HostedToolDefinition[]? hosted = null,
         IReadOnlyDictionary<string, HostedMcpChatApproval.Result>? hostedReplay = null, Action<AnthropicStep?>? captureProgramStep = null)
     {
-        if (request.ResponseFormat is not null || request.Verbosity is not null || request.MaxToolCalls is not null)
+        if (request.ResponseFormat is not null && !(viaChat && call.ProviderId == Streaik.Providers.JassieAI.JassieAIProvider.Id)
+            || request.Verbosity is not null || request.MaxToolCalls is not null)
             throw new ContractException("This Vercel option has no Messages translation.");
         var anthropic = !viaChat && call.ProviderId == AnthropicProvider.Id;
         var stageAttachments = anthropic && (request.ToolChoice is null or "auto" or "required" or AnthropicProvider.CodeExecutionName)
@@ -93,6 +94,10 @@ internal static partial class VercelAdapter
                         history.Add("user", attachment);
                         break;
                     case FileUIPart when message.Role == Role.assistant: break;
+                    case ReasoningUIPart reasoning when message.Role == Role.assistant && viaChat && call.ProviderId == Streaik.Providers.JassieAI.JassieAIProvider.Id:
+                        // JassieAI accepts plain-text history, including prior thoughts, not signed thinking blocks.
+                        history.Text("assistant", reasoning.Text);
+                        break;
                     case ReasoningUIPart reasoning when message.Role == Role.assistant:
                         if (!googleInteractions && ReplayPart<MessageContentBlock>(reasoning.ProviderMetadata, call.ProviderId, NativeBlock, MessagesJson.Default)
                             is { Type: "thinking" or "redacted_thinking" } block) history.Add("assistant", block);
@@ -293,7 +298,7 @@ internal static partial class VercelAdapter
         var anthropic = call.ProviderId == AnthropicProvider.Id && !mcpActivityOnly;
         var metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         listings ??= [];
-        HashSet<string>? sourceUrls = call.ProviderId is "cohere" or "brave" ? new(StringComparer.Ordinal) : null;
+        HashSet<string>? sourceUrls = call.ProviderId is "cohere" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id ? new(StringComparer.Ordinal) : null;
         var braveActivity = call.ProviderId == "brave" ? new BraveActivity(call) : null;
         var preserveNativeFields = call.Get<Streaik.Providers.INativeChatOptionsProvider>() is not null;
         string PartId(int index) => $"{id}/{index}";

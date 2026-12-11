@@ -3,6 +3,9 @@ using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.Blink;
 using Streaik.Providers.CamelAI;
 using Streaik.Providers;
+using Streaik.Providers.FrontiereAI;
+using Streaik.Providers.JassieAI;
+using Streaik.Providers.Krutrim;
 using Streaik.Providers.Buildprint;
 using Streaik.Providers.Renderful;
 using Streaik.Providers.Runtimo;
@@ -166,6 +169,7 @@ internal static class HeaderAuthProviders
             .AddBlackbox().AddElectronHub().AddHostYourAI()
             .AddBoundless().AddEUrouter().AddEmpirioLabsAI()
             .AddLongCat().AddSubQ().AddTTSReader()
+            .AddKrutrim().AddFrontiereAI().AddJassieAI()
             .AddTEAI().AddWavenAI().AddOVHcloud()
             .AddGWDG().AddInfercom().AddSunbirdAI()
             .AddFriendli().AddFeatherless().AddGetimg()
