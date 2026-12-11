@@ -339,33 +339,38 @@ public static partial class StreaikGateway
         }
         if (OpenAIManagedAgents.MatchesVercel(call, request))
         {
+            RejectStructuredOutput(request);
             RejectManagedAgentHostedTools(GatewayHostedTools.Extract(request));
             await OpenAIManagedAgents.RunVercelAsync(call, request);
             return;
         }
-        if (ManagedAgents.Matches(call)) { await ManagedAgents.RunVercelAsync(call, request); return; }
+        if (ManagedAgents.Matches(call)) { RejectStructuredOutput(request); await ManagedAgents.RunVercelAsync(call, request); return; }
         await call.ResolveCatalogModelAsync(vercel: true);
         var tools = GatewayHostedTools.Extract(request);
         if (IsZaiAgent(call) && call.Get<IChatCompletionsProvider>() is ZaiProvider zai)
         {
+            RejectStructuredOutput(request);
             if (tools.Any) throw new ContractException("Z.AI agents do not accept hosted tools.", 422);
             await call.WriteVercelStreamAsync(zai.StreamVercelAgentAsync(request, call.NativeModel, call.Headers, call.Ct));
             return;
         }
         if (IsAppNZAgent(call) && call.Get<IChatCompletionsProvider>() is AppNZProvider appnz)
         {
+            RejectStructuredOutput(request);
             if (tools.Any) throw new ContractException("AppNZ agent tasks do not accept hosted tools.", 422);
             await call.WriteVercelStreamAsync(appnz.StreamVercelAgentAsync(request, call.Headers, call.Ct));
             return;
         }
         if (call.Get<IChatCompletionsProvider>() is ByteITProvider byteIT)
         {
+            RejectStructuredOutput(request);
             if (tools.Any) throw new ContractException("ByteIT document jobs do not accept hosted tools.", 422);
             await call.WriteVercelStreamAsync(byteIT.StreamVercelAsync(request, call.NativeModel, call.Ct));
             return;
         }
         if (call.Get<IChatCompletionsProvider>() is WasloProvider waslo)
         {
+            RejectStructuredOutput(request);
             if (tools.Any) throw new ContractException("Waslo does not accept hosted tools.", 422);
             var trustedUser = context.RequestServices.GetService<IWasloEndUserIdResolver>()?.Resolve(request, context.User);
             await call.WriteVercelStreamAsync(waslo.StreamVercelAsync(request, call.NativeModel, trustedUser, call.Headers, call.Ct));
@@ -374,18 +379,21 @@ public static partial class StreaikGateway
         if (call.ProviderId == BlackboxProvider.Id && BlackboxTasks.Matches(call.NativeModel)
             && call.Get<IChatCompletionsProvider>() is BlackboxProvider blackbox)
         {
+            RejectStructuredOutput(request);
             if (tools.Any) throw new ContractException("BLACKBOX cloud tasks do not accept hosted tools.", 422);
             await call.WriteVercelStreamAsync(blackbox.StreamVercelAsync(request, call.NativeModel, call.Ct));
             return;
         }
         if (EmpirioLabsAIProvider.IsManus(call.NativeModel) && call.Get<IChatCompletionsProvider>() is EmpirioLabsAIProvider empirio)
         {
+            RejectStructuredOutput(request);
             if (tools.Any) throw new ContractException("EmpirioLabsAI Manus does not accept hosted tools.", 422);
             await call.WriteVercelStreamAsync(empirio.StreamManusAsync(request, call.Headers, call.Ct));
             return;
         }
         if (call.ProviderId == CopilotProvider.Id && call.Get<IChatCompletionsProvider>() is CopilotProvider copilot)
         {
+            RejectStructuredOutput(request);
             if (tools.Any) throw CopilotHostedToolsUnsupported();
             await call.WriteVercelStreamAsync(copilot.StreamVercelAsync(request, call.NativeModel, call.Ct));
             return;
@@ -393,13 +401,18 @@ public static partial class StreaikGateway
         request.Messages?.RemoveAll(message => message.Parts.RemoveAll(CopilotProvider.IsCreationActivity) > 0
             && message.Role == Role.assistant && message.Parts.All(part => part is StartStepUIPart or StepStartUIPart));
         if (tools.Any) await VercelAdapter.RunAsync(call, request, tools.Local, tools.Provider);
-        else if (await ImageRouteAsync(call) is { } image) await ImageAdapters.VercelAsync(call, request, image);
-        else if ((GoogleVideoChatRoute(call, request) ?? VideoRoute(call)) is { } video) await VideoViaVercelAsync(call, request, video);
+        else if (await ImageRouteAsync(call) is { } image) { RejectStructuredOutput(request); await ImageAdapters.VercelAsync(call, request, image); }
+        else if ((GoogleVideoChatRoute(call, request) ?? VideoRoute(call)) is { } video) { RejectStructuredOutput(request); await VideoViaVercelAsync(call, request, video); }
         else if (!await TryVercelAudioChatAsync(call, request))
         {
             if (call.ProviderId == "deapi") throw new ContractException("Provider model does not support chat.", 422);
             await VercelAdapter.RunAsync(call, request);
         }
+    }
+
+    private static void RejectStructuredOutput(ChatRequest request)
+    {
+        if (request.ResponseFormat is not null) throw new ContractException("The selected route does not support structured output.", 422);
     }
 
     private static async Task<IImageProvider?> ImageRouteAsync(GatewayCall call)

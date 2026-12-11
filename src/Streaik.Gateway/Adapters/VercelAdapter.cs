@@ -174,6 +174,7 @@ internal static partial class VercelAdapter
                         preserveDocuments: ChatAttachments.PreserveDocuments(call));
                     if (request.Reasoning is { } effort) native.ReasoningEffort = new(effort);
                     if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web, hostedChat: true);
+                    if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
                     return await ProtocolAdapters.ReadHostedMessageUpdatesAsync(call,
                         ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), preserveNativeFields: nativeOptions,
                             metadataProvider: call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id
@@ -192,6 +193,7 @@ internal static partial class VercelAdapter
         {
             AnthropicStep? replayStep = null;
             var native = MessagesRequestFrom(call, request, hosted: hosted, hostedReplay: hostedReplay, captureProgramStep: step => replayStep = step);
+            if (StructuredFormat(request.ResponseFormat) is { } format) ApplyStructuredMessages(native, format, request.Reasoning);
             var headers = MessagesHeaders(call, request);
             if (MessagesMcp.WireTools(native).Any(tool => tool.ValueKind == JsonValueKind.Object
                 && tool.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String && GatewayHostedTools.IsReserved(name.GetString())))
@@ -284,6 +286,7 @@ internal static partial class VercelAdapter
             var native = MessagesRequestFrom(call, request);
             if (call.ProviderId is CondenseChatProvider.Id or OpenCodeGoProvider.Id)
                 native.AdditionalProperties = ApplyNativeOptions(call, request, native, MessagesJson.Default);
+            if (StructuredFormat(request.ResponseFormat) is { } format) ApplyStructuredMessages(native, format, request.Reasoning);
             var headers = MessagesHeaders(call, request);
             if (messagesMcp)
             {
@@ -312,6 +315,7 @@ internal static partial class VercelAdapter
                 preserveDocuments: ChatAttachments.PreserveDocuments(call));
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
             if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);
+            if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
             var updates = (googleBridge ?? chat).StreamChatAsync(native, call.Headers, call.Ct);
             stream = MessageParts(call, ChatCompletionsBridge.Updates(updates, nativeOptions,
                 metadataProvider: call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id
@@ -322,11 +326,12 @@ internal static partial class VercelAdapter
                 translatePresentation: translatePresentation, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
                 includeBraveActivity: call.ProviderId == "brave", includeAinventedActivity: call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id,
                 includeGoogleMedia: googleBridge is not null));
-            if (call.ProviderId == Streaik.Providers.JassieAI.JassieAIProvider.Id && request.ResponseFormat is { } format)
-                stream = JassieStructuredOutput(stream, JsonSerializer.SerializeToElement(format, Web));
+            if (call.ProviderId == Streaik.Providers.JassieAI.JassieAIProvider.Id && StructuredFormat(request.ResponseFormat) is { } jassieFormat)
+                stream = JassieStructuredOutput(stream, jassieFormat);
         }
         else if (call.Get<IImageProvider>() is { } images)
         {
+            if (request.ResponseFormat is not null) throw new ContractException("Image Chat does not support structured output.", 422);
             await ImageAdapters.VercelAsync(call, request, images);
             return;
         }
@@ -341,8 +346,7 @@ internal static partial class VercelAdapter
     private static async IAsyncEnumerable<UIMessagePart> JassieStructuredOutput(IAsyncEnumerable<UIMessagePart> stream, JsonElement format)
     {
         const int limit = 1024 * 1024;
-        var name = format.ValueKind == JsonValueKind.Object && format.TryGetProperty("json_schema", out var schema)
-            && schema.ValueKind == JsonValueKind.Object && schema.TryGetProperty("name", out var value) && value.ValueKind == JsonValueKind.String
+        var name = format.TryGetProperty("name", out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString() : null;
         StringBuilder? text = new();
         await foreach (var part in stream)

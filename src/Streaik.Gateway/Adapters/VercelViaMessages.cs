@@ -22,8 +22,7 @@ internal static partial class VercelAdapter
     private static MessagesRequest MessagesRequestFrom(GatewayCall call, ChatRequest request, bool viaChat = false, HostedToolDefinition[]? hosted = null,
         IReadOnlyDictionary<string, HostedMcpChatApproval.Result>? hostedReplay = null, Action<AnthropicStep?>? captureProgramStep = null)
     {
-        if (request.ResponseFormat is not null && !(viaChat && call.ProviderId == Streaik.Providers.JassieAI.JassieAIProvider.Id)
-            || request.Verbosity is not null || request.MaxToolCalls is not null)
+        if (request.Verbosity is not null || request.MaxToolCalls is not null)
             throw new ContractException("This Vercel option has no Messages translation.");
         var anthropic = !viaChat && call.ProviderId == AnthropicProvider.Id;
         var stageAttachments = anthropic && (request.ToolChoice is null or "auto" or "required" or AnthropicProvider.CodeExecutionName)
@@ -172,6 +171,9 @@ internal static partial class VercelAdapter
                     maxTokens = value;
                 }
             }
+            // API Chat does not require callers to know Anthropic's native token limit field.
+            // Keep the existing validation for explicit values and plain chat requests.
+            if (maxTokens is null && request.ResponseFormat is not null) maxTokens = 4096;
             StreaikGateway.ValidateAnthropicMessageInputs(call, maxTokens);
         }
         var nativeRequest = history.Build(call.NativeModel, maxTokens, temperature: null, topP: null, stream: true);

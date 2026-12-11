@@ -261,14 +261,7 @@ internal static partial class VercelAdapter
             input.RemoveAll(item => item is ResponseCodeInterpreterCallItem code && (codeTool is null || code.ContainerId != containerId));
         }
         object? textOptions = request.Verbosity is null ? null : new { verbosity = request.Verbosity };
-        if (request.ResponseFormat is not null)
-        {
-            if (!(call.ProviderId == CortecsProvider.Id && CortecsProvider.IsOcrModel(call.NativeModel))
-                && call.ProviderId is not (Streaik.Providers.AI21.AI21Provider.Id or AmpersandProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis"))
-                throw new ContractException("This Vercel adapter does not translate response_format.");
-            textOptions = call.ProviderId == AmpersandProvider.Id ? new { format = request.ResponseFormat, verbosity = request.Verbosity }
-                : new { format = request.ResponseFormat };
-        }
+        var structuredFormat = StructuredFormat(request.ResponseFormat);
         var nativeOptions = call.Get<INativeChatOptionsProvider>() is not null;
         var rawReasoning = Option(request, call.ProviderId, "reasoning", ignoreCase: nativeOptions);
         var upstream = new ResponseRequest
@@ -303,6 +296,7 @@ internal static partial class VercelAdapter
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if (nativeOptions)
             upstream.AdditionalProperties = ApplyNativeOptions(call, request, upstream, ResponseJson.Default);
+        if (structuredFormat is { } format) ApplyStructuredText(upstream, format);
         if (request.Reasoning is { } effort && (rawReasoning is null || (rawReasoning is { ValueKind: JsonValueKind.Object } config
             && !config.EnumerateObject().Any(property => property.Name.Equals("effort", StringComparison.OrdinalIgnoreCase)))))
             (upstream.Reasoning ??= new Reasoning()).Effort = effort;
