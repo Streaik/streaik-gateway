@@ -53,7 +53,9 @@ public sealed class ChatRoutingTests
     {
         var nativeText = provider is "deepseek" or "together";
         var messagesPath = provider == "deepseek" ? "/anthropic/v1/messages" : prefix + "/messages";
-        await using var host = await FixtureHost.StartAsync(request => request.Path.EndsWith("/models", StringComparison.Ordinal)
+        await using var host = await FixtureHost.StartAsync(request => request.Path.StartsWith("/v2/supported-models?", StringComparison.Ordinal)
+            ? FixtureHost.Json("""{"data":[],"object":"list"}""")
+            : request.Path.EndsWith("/models", StringComparison.Ordinal)
             ? FixtureHost.Json(provider == "together" ? """[{"id":"vendor/Model","created_at":1700000000,"type":"chat"},{"id":"embedding","type":"embedding"}]"""
                 : """{"data":[{"id":"vendor/Model","created":1700000000}]}""")
             : FixtureHost.Reply(request with { Path = request.Path == prefix + "/responses" ? Responses : request.Path == messagesPath ? Messages : Chat }),
@@ -69,7 +71,7 @@ public sealed class ChatRoutingTests
         if (provider == "together")
             Assert.Equal("embedding", (string?)Assert.Single(models, item => (string?)item?["id"] == "together/embedding")!["type"]);
         else Assert.Single(models);
-        var discovery = Assert.Single(host.Requests);
+        var discovery = Assert.Single(host.Requests, r => r.Path.EndsWith("/models", StringComparison.Ordinal));
         Assert.Equal(upstreamHost, discovery.Host);
         Assert.Equal(prefix + "/models", discovery.Path);
         Assert.Equal("Bearer provider-key", discovery.Headers["Authorization"]);
@@ -147,7 +149,7 @@ public sealed class ChatRoutingTests
             Assert.Equal("Bearer provider-key", sent.Headers["Authorization"]);
             Assert.DoesNotContain("X-OpenRouter-Key", sent.Headers.Keys, StringComparer.OrdinalIgnoreCase);
         }
-        Assert.Equal(8, host.Requests.Count);
+        Assert.Equal(provider == "together" ? 9 : 8, host.Requests.Count);
     }
 
     [Theory]

@@ -64,7 +64,10 @@ internal static partial class GatewayPricing
         var uncached = input - (counts.IncludesCache ? (long)read + write : 0);
         if (uncached < 0 || output < 0 || read < 0 || write < 0 || uncached + output + read + write == 0) return null;
 
-        var rates = (upstreamModel is null ? null : TurnRates(upstreamModel)) ?? TurnRates(call.NativeModel);
+        var rates = call.ProviderId == TogetherProvider.Id
+            ? call.Get<IModelListingProvider>() is TogetherProvider together
+                ? await together.ServerlessPricingAsync(call.NativeModel, upstreamModel, call.Ct) : null
+            : (upstreamModel is null ? null : TurnRates(upstreamModel)) ?? TurnRates(call.NativeModel);
         if (rates is null && call.ProviderId is ("arceeai" or "aionlabs" or "hyperbolic" or "eurouter") && call.Get<IModelListingProvider>() is { } listing)
         {
             // These providers publish rates via model discovery rather than the static catalog.

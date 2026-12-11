@@ -354,6 +354,8 @@ public sealed class HostedToolTests
         await using var host = await FixtureHost.StartAsync(request =>
         {
             Assert.Equal(upstreamHost, request.Host);
+            if (provider == "together" && request.Path.StartsWith("/v2/supported-models?", StringComparison.Ordinal))
+                return FixtureHost.Json("""{"object":"list","data":[]}""");
             Assert.Equal(path, request.Path);
             Assert.Equal(web, request.Stream);
             Assert.Equal("Bearer inference-fixture-key", request.Headers["Authorization"]);
