@@ -18,7 +18,7 @@ public static partial class StreaikGateway
     {
         var route = call.Get<IChatAudioRoutingProvider>();
         var speech = call.CatalogModelType == "speech" || route?.IsSpeechModel(call.NativeModel) == true;
-        var transcription = call.CatalogModelType == "transcription" || route?.IsTranscriptionModel(call.NativeModel) == true;
+        var transcription = call.CatalogModelType == "transcription" || route?.IsTranscriptionModel(call.NativeModel) == true || GoogleTranscription(call);
         if (!speech && !transcription) return false;
         if (request.Tools?.Any() == true || request.ResponseFormat is not null
             || request.AdditionalProperties?.TryGetValue("n", out var choices) == true
@@ -142,7 +142,7 @@ public static partial class StreaikGateway
         var speech = call.CatalogModelType == "speech" || route?.IsSpeechModel(call.NativeModel) == true
             || GoogleModelIds.IsSpeech(call.NativeModel) && googleOptions is { } google
                 && GoogleGeminiProvider.HasSingleChatFormat(google, "audio");
-        var transcription = call.CatalogModelType == "transcription" || route?.IsTranscriptionModel(call.NativeModel) == true;
+        var transcription = call.CatalogModelType == "transcription" || route?.IsTranscriptionModel(call.NativeModel) == true || GoogleTranscription(call);
         if (!transcription && call.ProviderId == InfercomProvider.Id && call.Get<IModelListingProvider>() is { } infercom
             && request.Messages.LastOrDefault(message => message.Role == Role.user)?.Parts.OfType<FileUIPart>()
                 .Any(file => file.Url?.StartsWith("data:audio/", StringComparison.OrdinalIgnoreCase) == true) == true)
@@ -274,7 +274,10 @@ public static partial class StreaikGateway
         or ElizaProvider.Id or EverypixelLabsProvider.Id or KugelAudioProvider.Id or UVoiceAIProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.Blink.BlinkProvider.Id or AgenticsRegistration.Id
         && call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true;
 
-    private static bool UseTranscriptionFileAdapter(GatewayCall call) => call.CatalogModelType == "transcription" || call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "addisai" or "resembleai" or "soniox" or "mistral" or "yourvoic" or "gradium" or "aicredits" or "regoloai" or "aibadgr" or "apipie" or "smallestai" or "cortecs" or "nagaai" or "sambanova" or "arklabs" or "electronhub"
+    private static bool GoogleTranscription(GatewayCall call) => call.ProviderId == "google"
+        && (GoogleModelIds.IsBatchTranscription(call.NativeModel) || GoogleGeminiProvider.IsLiveTranscriptionModel(call.NativeModel));
+
+    private static bool UseTranscriptionFileAdapter(GatewayCall call) => GoogleTranscription(call) || call.CatalogModelType == "transcription" || call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "addisai" or "resembleai" or "soniox" or "mistral" or "yourvoic" or "gradium" or "aicredits" or "regoloai" or "aibadgr" or "apipie" or "smallestai" or "cortecs" or "nagaai" or "sambanova" or "arklabs" or "electronhub"
         or ElizaProvider.Id or EverypixelLabsProvider.Id or ZaiProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or ScalewayProvider.Id or AgenticsRegistration.Id
         && call.Get<IChatAudioRoutingProvider>()?.IsTranscriptionModel(call.NativeModel) == true;
 

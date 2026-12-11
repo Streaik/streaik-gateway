@@ -389,6 +389,7 @@ public static partial class StreaikGateway
         result.Response.Timestamp = DateTime.UtcNow;
         result.ProviderMetadata = GatewayPricing.Transcription(call, result.ProviderMetadata);
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
+        if (GatewayPricing.Cost(result.ProviderMetadata) is { } cost) call.ObserveUsage(null, cost);
     }
 
     private static async Task TranscriptionStreamAsync(HttpContext context)

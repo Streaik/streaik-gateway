@@ -13,10 +13,10 @@ public sealed class GoogleLiveTranscriptionTests
         await using var host = await FixtureHost.StartAsync(request => request.Path switch
         {
             "/v1beta/models?pageSize=1000" => useFallback ? FixtureHost.Json("{}") : FixtureHost.Json("""
-                {"models":[{"name":"models/gemini-3.5-transcribe-live","supportedGenerationMethods":["bidiGenerateContent"]},{"name":"models/gemini-2.5-flash-native-audio-preview"}]}
+                {"models":[{"name":"models/gemini-3.5-transcribe-live","supportedGenerationMethods":["bidiGenerateContent"]},{"name":"models/gemini-transcribe-live-1","supportedGenerationMethods":["bidiGenerateContent"]},{"name":"models/gemini-transcribe-1","supportedGenerationMethods":["generateContent"]},{"name":"models/gemini-2.5-flash-native-audio-preview"}]}
                 """),
             "/v1beta/openai/models" when useFallback => FixtureHost.Json("""
-                {"data":[{"id":"models/gemini-3.5-transcribe-live","type":"audio"},{"id":"models/gemini-2.5-flash-native-audio-preview"}]}
+                {"data":[{"id":"models/gemini-3.5-transcribe-live","type":"audio"},{"id":"models/gemini-transcribe-live-1","type":"audio"},{"id":"models/gemini-transcribe-1","type":"language","tags":["realtime"]},{"id":"models/gemini-2.5-flash-native-audio-preview"}]}
                 """),
             "/v1beta/agents?page_size=1000" => FixtureHost.Json("{}"),
             _ => throw new InvalidOperationException("Unexpected Google request.")
@@ -26,15 +26,25 @@ public sealed class GoogleLiveTranscriptionTests
         var live = Assert.Single(data, row => (string?)row?["id"] == "google/gemini-3.5-transcribe-live")!;
         Assert.Equal("transcription", (string?)live["type"]);
         Assert.Equal("realtime", (string?)Assert.Single(live["tags"]!.AsArray()));
+        var current = Assert.Single(data, row => (string?)row?["id"] == "google/gemini-transcribe-live-1")!;
+        Assert.Equal("transcription", (string?)current["type"]);
+        Assert.Equal("realtime", (string?)Assert.Single(current["tags"]!.AsArray()));
+        Assert.Equal(0.0000025m, decimal.Parse(current["pricing"]!["input"]!.ToString(), System.Globalization.CultureInfo.InvariantCulture));
+        var batch = Assert.Single(data, row => (string?)row?["id"] == "google/gemini-transcribe-1")!;
+        Assert.Equal("transcription", (string?)batch["type"]);
+        Assert.Null(batch["tags"]);
+        Assert.Equal(0.0000075m, decimal.Parse(batch["pricing"]!["output"]!.ToString(), System.Globalization.CultureInfo.InvariantCulture));
         var voice = Assert.Single(data, row => (string?)row?["id"] == "google/gemini-2.5-flash-native-audio-preview")!;
         Assert.Equal("audio", (string?)voice["type"]);
     }
 
-    [Fact]
-    public async Task Transcribe_Live_mints_a_constrained_beta_token_and_rejects_file_uploads()
+    [Theory]
+    [InlineData("gemini-3.5-transcribe-live")]
+    [InlineData("gemini-transcribe-live-1")]
+    public async Task Transcribe_Live_mints_a_constrained_beta_token_and_rejects_file_uploads(string model)
     {
         await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""{"name":"auth_tokens/temporary-google-token"}"""), liveProviders: true);
-        using var token = await host.PostAsync("/api/realtime/token/google/gemini-3.5-transcribe-live", """
+        using var token = await host.PostAsync($"/api/realtime/token/google/{model}", """
             {"sessionConfig":{"providerOptions":{"google":{"uses":1,"bidiGenerateContentSetup":{
               "model":"models/not-the-route-model","generationConfig":{"responseModalities":["TEXT"]},
               "inputAudioTranscription":{"languageCodes":["nl-NL"],"mode":"VERBATIM"}}}}}}
@@ -46,8 +56,8 @@ public sealed class GoogleLiveTranscriptionTests
         Assert.Equal("auth_tokens/temporary-google-token", (string?)payload["token"]);
         Assert.EndsWith(".v1beta.GenerativeService.BidiGenerateContentConstrained", (string?)payload["url"]);
 
-        using var file = await host.PostAsync("/api/transcriptions", """
-            {"model":"google/gemini-3.5-transcribe-live","audio":"YXVkaW8=","mediaType":"audio/wav"}
+        using var file = await host.PostAsync("/api/transcriptions", $$"""
+            {"model":"google/{{model}}","audio":"YXVkaW8=","mediaType":"audio/wav"}
             """, ("x-google-key", "google-fixture-key"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, file.StatusCode);
 
@@ -61,9 +71,51 @@ public sealed class GoogleLiveTranscriptionTests
         Assert.True(startBefore < expires);
         Assert.Equal(expires.ToUnixTimeSeconds(), (long?)payload["expiresAt"]);
         var setup = upstream.Body["bidiGenerateContentSetup"]!;
-        Assert.Equal("models/gemini-3.5-transcribe-live", (string?)setup["model"]);
+        Assert.Equal($"models/{model}", (string?)setup["model"]);
         Assert.Equal("TEXT", (string?)Assert.Single(setup["generationConfig"]!["responseModalities"]!.AsArray()));
         Assert.Equal("nl-NL", (string?)Assert.Single(setup["inputAudioTranscription"]!["languageCodes"]!.AsArray()));
         Assert.Equal("VERBATIM", (string?)setup["inputAudioTranscription"]!["mode"]);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Batch_transcription_uses_native_audio_and_keeps_usage_and_cost(bool chat, bool hasCompleteUsage)
+    {
+        await using var host = await FixtureHost.StartAsync(request => request.Path switch
+        {
+            "/v1beta/interactions" => FixtureHost.Json($$"""
+                {"steps":[{"type":"model_output","content":[{"type":"text","text":"Hello","annotations":[
+                  {"type":"word_info","text":"Hello","start_offset":"0.100s","end_offset":"0.400s","speaker":"spk:0","language_code":"en"}]}]}],
+                 "usage":{"total_input_tokens":100,"input_tokens_by_modality":[{"modality":"audio","tokens":100}]{{(hasCompleteUsage ? ",\"total_output_tokens\":10,\"total_tokens\":110" : "")}}}
+                }
+                """),
+            _ => throw new InvalidOperationException($"Unexpected Google request {request.Path}")
+        }, liveProviders: true);
+        using var reply = await host.PostAsync(chat ? "/api/chat" : "/api/transcriptions", chat ? """
+            {"model":"google/gemini-transcribe-1","messages":[{"id":"u","role":"user","parts":[{"type":"file","mediaType":"audio/wav","url":"data:audio/wav;base64,AQID"}]}],
+              "providerMetadata":{"google":{"generation_config":{"transcription_config":{"mode":{"type":"verbatim","timestamp_granularities":["word"]}}}}}}
+            """ : """
+            {"model":"google/gemini-transcribe-1","audio":"AQID","mediaType":"audio/wav",
+              "providerOptions":{"google":{"generation_config":{"transcription_config":{"mode":{"type":"verbatim","timestamp_granularities":["word"]}}}}}}
+            """, ("x-google-key", "google-fixture-key"));
+        var wire = await GatewayTests.Success(reply);
+        var result = chat ? GatewayTests.Part(wire, "finish")["messageMetadata"]! : JsonNode.Parse(wire)!;
+        Assert.Contains("Hello", wire);
+        var metadata = result["providerMetadata"]!;
+        Assert.Equal("spk:0", (string?)metadata["google"]!["annotations"]![0]!["speaker"]);
+        if (hasCompleteUsage)
+        {
+            Assert.Equal(0.0002m, (decimal?)metadata["gateway"]!["cost"]);
+            // The chat stream may also carry existing gateway timing metrics.
+            Assert.All(metadata["gateway"]!.AsObject(), field => Assert.True(field.Key == "cost" || chat && field.Key == "ttft"));
+        }
+        else Assert.Null(metadata["gateway"]);
+        if (!chat) Assert.Equal(0.1, (double?)result["segments"]![0]!["startSecond"]);
+        var body = Assert.Single(host.Requests).Body!;
+        Assert.Equal("gemini-transcribe-1", (string?)body["model"]);
+        Assert.Equal("audio", (string?)Assert.Single(body["input"]!.AsArray())!["type"]);
+        Assert.Equal("word", (string?)body["generation_config"]!["transcription_config"]!["mode"]!["timestamp_granularities"]![0]);
     }
 }
