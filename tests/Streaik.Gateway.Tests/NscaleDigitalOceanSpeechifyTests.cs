@@ -37,7 +37,7 @@ public sealed class NscaleDigitalOceanSpeechifyTests
         Assert.Equal(4096, (int?)models["nscale/vendor/chat"]!["context_window"]);
         Assert.Equal(0.001m, (decimal?)models["nscale/vendor/chat"]!["pricing"]!["input"]);
         Assert.Equal("image", (string?)models["digitalocean/flux-schnell"]!["type"]);
-        Assert.False(models.ContainsKey("digitalocean/vendor/embedding"));
+        Assert.Equal("embedding", (string?)models["digitalocean/vendor/embedding"]!["type"]);
         Assert.Equal("speech", (string?)models["speechify/simba-english/ava"]!["type"]);
         Assert.True(models.ContainsKey("speechify/simba-english/leo"));
         Assert.Equal(5, host.Requests.Count);
@@ -85,31 +85,45 @@ public sealed class NscaleDigitalOceanSpeechifyTests
         if (provider == "digitalocean") Assert.Null(sent.Body["tools"]);
     }
 
-    [Fact]
-    public async Task Nscale_preserves_embedding_request_extensions_and_sdk_raw_metadata()
+    [Theory]
+    [InlineData("nscale", "inference.api.nscale.com")]
+    [InlineData("digitalocean", "inference.do-ai.run")]
+    public async Task Embeddings_preserve_request_extensions_and_sdk_raw_metadata(string provider, string upstreamHost)
     {
+        var credentials = provider == "nscale" ? Nscale : DigitalOcean;
+        var model = $"{provider}/vendor/embedding";
         await using var host = await StartAsync(request =>
         {
+            Assert.Equal(upstreamHost, request.Host);
             Assert.Equal("/v1/embeddings", request.Path);
+            Assert.Equal($"Bearer {provider}-fixture", request.Headers["Authorization"]);
             Assert.Equal("vendor/embedding", (string?)request.Body!["model"]);
             Assert.Equal("query", (string?)request.Body["native_config"]!["mode"]);
             return WithHeaders(FixtureHost.Json("""
                 {"model":"vendor/embedding","data":[{"index":0,"embedding":[0.5,1]}],"usage":{"prompt_tokens":3,"total_tokens":3},"native_extra":{"revision":7}}
                 """));
         });
-        using var native = await host.PostAsync("/v1/embeddings", """
-            {"model":"nscale/vendor/embedding","input":"hello","native_config":{"mode":"query"}}
-            """, Nscale);
-        Assert.Equal("nscale/vendor/embedding", (string?)(await Json(native))["model"]);
-        using var sdk = await host.PostAsync("/api/embeddings", """
-            {"model":"nscale/vendor/embedding","values":["hello"],"providerOptions":{"nscale":{"native_config":{"mode":"query"}}}}
-            """, Nscale);
+        using var native = await host.PostAsync("/v1/embeddings", $$$"""
+            {"model":"{{{model}}}","input":"hello","native_config":{"mode":"query"}}
+            """, credentials);
+        var nativeResult = await Json(native);
+        Assert.Equal(model, (string?)nativeResult["model"]);
+        Assert.Equal(0.5, (double?)nativeResult["data"]![0]!["embedding"]![0]);
+
+        using var sdk = await host.PostAsync("/api/embeddings", $$$$$"""
+            {"model":"{{{{{model}}}}}","values":["hello"],"providerOptions":{"{{{{{provider}}}}}":{"native_config":{"mode":"query"}}}}
+            """, credentials);
         var result = await Json(sdk);
         Assert.Equal(0.5, (double?)result["embeddings"]![0]![0]);
         Assert.Equal(3, (int?)result["usage"]!["tokens"]);
-        Assert.Contains("native_extra", result.ToJsonString());
-        Assert.Contains("request-42", result.ToJsonString());
+        var metadata = result["response"]!;
+        Assert.Equal(7, (int?)metadata["body"]!["native_extra"]!["revision"]);
+        Assert.Contains(metadata["headers"]!.AsObject(), pair =>
+            pair.Key.Equals("x-request-id", StringComparison.OrdinalIgnoreCase) && (string?)pair.Value == "request-42");
         Assert.DoesNotContain("secret-cookie", result.ToJsonString());
+        Assert.Collection(host.Requests,
+            request => Assert.Equal("hello", (string?)request.Body!["input"]),
+            request => Assert.Equal("hello", (string?)Assert.Single(request.Body!["input"]!.AsArray())));
     }
 
     [Fact]
