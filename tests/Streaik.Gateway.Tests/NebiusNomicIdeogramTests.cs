@@ -30,7 +30,11 @@ public sealed class NebiusNomicIdeogramTests
         var models = (await Json(response))["data"]!.AsArray().ToDictionary(model => (string)model!["id"]!, model => (string)model!["type"]!);
         Assert.Equal("language", models["nebius/vendor/Model"]);
         Assert.Equal("embedding", models["nebius/BAAI/bge-en-icl"]);
-        Assert.Equal(2, models.Count(model => model.Key.StartsWith("nomic/", StringComparison.Ordinal) && model.Value == "embedding"));
+        var nomicModels = models.Where(model => model.Key.StartsWith("nomic/", StringComparison.Ordinal))
+            .OrderBy(model => model.Key, StringComparer.Ordinal).ToArray();
+        Assert.Equal(new[] { "nomic/nomic-embed-text-v1", "nomic/nomic-embed-text-v1.5", "nomic/nomic-embed-vision-v1", "nomic/nomic-embed-vision-v1.5" },
+            nomicModels.Select(model => model.Key));
+        Assert.All(nomicModels, model => Assert.Equal("embedding", model.Value));
         Assert.Equal(6, models.Count(model => model.Key.StartsWith("ideogram/", StringComparison.Ordinal) && model.Value == "image"));
         Assert.Single(host.Requests);
     }

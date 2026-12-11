@@ -84,7 +84,7 @@ public sealed class ModelDirectoryTests
         Check("openai/gpt-transcribe", "transcription", "realtime");
         Check("openai/gpt-4o-mini-tts", "speech");
         Check("openai/whisper-1", "transcription");
-        Check("google/gemini-2.5-flash-native-audio-preview", "audio", "realtime");
+        Check("google/gemini-2.5-flash-native-audio-preview", "audio", "realtime", "video");
         Check("google/gemini-embedding-001", "embedding");
         Check("spacexsi/grok-voice-latest", "audio", "realtime");
         Check("spacexsi/grok-4", "language");

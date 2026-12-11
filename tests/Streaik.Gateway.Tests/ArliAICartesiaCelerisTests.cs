@@ -19,6 +19,7 @@ public sealed class ArliAICartesiaCelerisTests
         await using var host = await FixtureHost.StartAsync(request => (request.Host, request.Path) switch
         {
             ("api.arliai.com", "/v1/models") => FixtureHost.Json("""{"data":[{"id":"vendor/chat","tags":["agent","realtime","provider-tag"]}]}"""),
+            ("api.arliai.com", "/v1/embedding-models") => FixtureHost.Json("""{"data":[{"id":"vendor/embed"}]}"""),
             ("api.arliai.com", "/v1/models/image-models") => FixtureHost.Json("""{"models":[{"model_name":"custom-checkpoint"}]}"""),
             ("inference.celeris.ai", "/celeris-1/v1/models") => FixtureHost.Json("""{"data":[{"id":"celeris-1","name":"Native Celeris","tags":true}]}"""),
             ("inference.celeris.ai", "/celeris-1-decision/v1/models") => FixtureHost.Json("""{"data":[{"id":"celeris-1-decision","tags":["agent","realtime","provider-tag"]}]}"""),
@@ -30,6 +31,7 @@ public sealed class ArliAICartesiaCelerisTests
         using var response = await host.GetAsync("/v1/models", Arli, Cartesia, Celeris);
         var models = (await Json(response))["data"]!.AsArray().ToDictionary(model => (string)model!["id"]!, model => model!);
         Check("arliai/vendor/chat", "language");
+        Check("arliai/vendor/embed", "embedding");
         Check("arliai/custom-checkpoint", "image");
         Check("celeris/celeris-1", "language");
         Assert.Equal("Native Celeris", (string?)models["celeris/celeris-1"]["name"]);
