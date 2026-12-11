@@ -190,6 +190,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAgentDiscuss().AddCamelAI().AddBlink()
     .AddTinfoil().AddWaveSpeed().AddWaslo()
     .AddHaimaker().AddInfermatic().AddVapi()
+    .AddOpenCodeGo().AddStepFun().AddHeyGen()
     .AddAllternit().AddAmnt().AddApertis()
     .AddConway().AddCoze().AddEliza()
     .AddAgDev().AddBlockRun()

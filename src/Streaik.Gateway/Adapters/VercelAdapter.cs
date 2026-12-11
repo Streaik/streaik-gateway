@@ -31,17 +31,20 @@ internal static partial class VercelAdapter
         var upstreamReviews = services.GetService<HostedToolsEnabled>() is not null;
         await using var hostedApproval = new HostedMcpChatApproval(call, request, hosted, providerMcp, Option(request, call.ProviderId, "tools"), signer, upstreamReviews);
         var mistralChat = call.ProviderId == "mistral";
+        var goMessages = call.ProviderId == OpenCodeGoProvider.Id && (call.NativeModel.StartsWith("claude", StringComparison.OrdinalIgnoreCase)
+            || call.NativeModel.StartsWith("qwen", StringComparison.OrdinalIgnoreCase));
         // API Chat keeps the same inference dialect for ordinary and gateway-hosted turns,
         // independently of which protocols the provider exposes on native ingress routes.
         var useChatCompletions = call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi" or "aihubmix" or CrazyrouterProvider.Id
-            or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub" or "boundless" or "empiriolabsai" or FriendliProvider.Id
+            or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub" or "boundless" or "empiriolabsai" or StepFunProvider.Id or FriendliProvider.Id
+            || call.ProviderId == OpenCodeGoProvider.Id && !goMessages && !call.NativeModel.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase)
             || call.ProviderId == InfercomProvider.Id && !InfercomProvider.UsesResponsesForChat(call.NativeModel)
             || call.ProviderId == HaimakerProvider.Id && call.Get<IResponsesProvider>() is HaimakerProvider haimaker
                 && !await haimaker.UsesResponsesForChatAsync(call.NativeModel, call.Ct)
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
         var replayChatReasoning = call.ProviderId is "deepseek" or "together";
-        var nativeResponses = !useChatCompletions && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
+        var nativeResponses = !useChatCompletions && !goMessages && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
         var openAIHistory = nativeResponses && call.ProviderId == "openai";
         var multiAgent = openAIHistory && OpenAIMultiAgent(call, request);
         var clientWait = HasClientWait(call, request);
@@ -277,7 +280,7 @@ internal static partial class VercelAdapter
         else if (!useChatCompletions && !call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages)
         {
             var native = MessagesRequestFrom(call, request);
-            if (call.ProviderId == CondenseChatProvider.Id)
+            if (call.ProviderId is CondenseChatProvider.Id or OpenCodeGoProvider.Id)
                 native.AdditionalProperties = ApplyNativeOptions(call, request, native, MessagesJson.Default);
             var headers = MessagesHeaders(call, request);
             if (messagesMcp)
@@ -310,7 +313,8 @@ internal static partial class VercelAdapter
             stream = MessageParts(call, ChatCompletionsBridge.Updates(updates, nativeOptions,
                 metadataProvider: call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id
                     or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.ClawLite.ClawLiteProvider.Id
-                    or Streaik.Providers.Tinfoil.TinfoilProvider.Id or Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id ? call.ProviderId : null,
+                    or Streaik.Providers.Tinfoil.TinfoilProvider.Id or Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id
+                    or OpenCodeGoProvider.Id or StepFunProvider.Id ? call.ProviderId : null,
                 translatePresentation: translatePresentation, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
                 includeBraveActivity: call.ProviderId == "brave", includeAinventedActivity: call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id,
                 includeGoogleMedia: googleBridge is not null));

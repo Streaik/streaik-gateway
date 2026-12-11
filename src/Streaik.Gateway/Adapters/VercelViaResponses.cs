@@ -288,7 +288,7 @@ internal static partial class VercelAdapter
             or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
             or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id
-            or Streaik.Providers.AgentDiscuss.AgentDiscussProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
+            or Streaik.Providers.AgentDiscuss.AgentDiscussProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or HeyGenProvider.Id
             or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or JigsawStackProvider.Id or "agentcontainer" or "ellipsis"
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
@@ -633,14 +633,16 @@ internal static partial class VercelAdapter
                 && ellipsisMetadata.TryGetProperty("ellipsis", out var ellipsis) && ellipsis.TryGetProperty("structured_output", out var structured)
                 && structured.ValueKind != JsonValueKind.Null)
                 yield return new DataUIPart { Type = "data-ellipsis.structured-output", Data = structured };
-            if (call.ProviderId is (EphoProvider.Id or AgenProvider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or BrowserUseProvider.Id)
+            if (call.ProviderId is (EphoProvider.Id or AgenProvider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or BrowserUseProvider.Id or HeyGenProvider.Id)
                 && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } agentMetadata
                 && agentMetadata.TryGetProperty(call.ProviderId, out var agentData))
             {
                 if (agentData.TryGetProperty("files", out var files) && files.ValueKind == JsonValueKind.Array)
                     foreach (var file in files.EnumerateArray())
                         if (StringField(file, "url") is { } url && (StringField(file, "media_type") ?? StringField(file, "mediaType")) is { } mediaType)
-                            yield return new FileUIPart { Url = url, MediaType = mediaType, Filename = StringField(file, "name") };
+                            yield return new FileUIPart { Url = url, MediaType = mediaType, Filename = StringField(file, "name"),
+                                ProviderMetadata = call.ProviderId == HeyGenProvider.Id && file.TryGetProperty("raw", out var rawFile)
+                                    ? new() { [call.ProviderId] = new() { ["raw"] = rawFile } } : null };
                 if (agentData.TryGetProperty("sources", out var sources) && sources.ValueKind == JsonValueKind.Array)
                     foreach (var link in sources.EnumerateArray())
                         if (link.ValueKind == JsonValueKind.String && link.GetString() is { } url)
@@ -718,6 +720,7 @@ internal static partial class VercelAdapter
             "ellipsis" => mcp.Name == "create_ellipsis_session" && id.StartsWith("ellipsis-create-session-", StringComparison.Ordinal),
             AmpersandProvider.Id => mcp.Name == AmpersandProvider.SessionTool && id.StartsWith(AmpersandProvider.ReceiptPrefix, StringComparison.Ordinal),
             AgentSkyProvider.Id => mcp.Name == AgentSkyProvider.SessionTool && id.StartsWith(AgentSkyProvider.ReceiptPrefix, StringComparison.Ordinal),
+            HeyGenProvider.Id => mcp.Name == HeyGenProvider.SessionTool && id.StartsWith(HeyGenProvider.ReceiptPrefix, StringComparison.Ordinal),
             CodebaseProvider.Id => mcp.Name == CodebaseProvider.ReceiptTool && id.StartsWith(CodebaseProvider.ReceiptPrefix, StringComparison.Ordinal),
             AgenticWorkforceMERegistration.Id => mcp.Name == AgenticWorkforceMERegistration.ReceiptTool && id.StartsWith(AgenticWorkforceMERegistration.ReceiptPrefix, StringComparison.Ordinal),
             DustRegistration.Id => mcp.Name == DustRegistration.ReceiptTool && id.StartsWith(DustRegistration.ReceiptPrefix, StringComparison.Ordinal),

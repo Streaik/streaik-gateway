@@ -179,6 +179,7 @@ internal static class HeaderAuthProviders
             .AddAgentDiscuss().AddCamelAI().AddBlink()
             .AddTinfoil().AddWaveSpeed().AddWaslo()
             .AddHaimaker().AddInfermatic().AddVapi()
+            .AddOpenCodeGo().AddStepFun().AddHeyGen()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();

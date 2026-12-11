@@ -49,7 +49,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
         or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id
         or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id
-        or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or "agentcontainer" or "ellipsis";
+        or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or "agentcontainer" or "ellipsis";
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
@@ -64,6 +64,7 @@ internal static partial class ProtocolAdapters
         Streaik.Providers.Ainvented.AinventedProvider.Id => Streaik.Providers.Ainvented.AinventedProvider.ReceiptPrefix,
         AmpersandProvider.Id => AmpersandProvider.ReceiptPrefix,
         AgentSkyProvider.Id => AgentSkyProvider.ReceiptPrefix,
+        HeyGenProvider.Id => HeyGenProvider.ReceiptPrefix,
         BrowserUseProvider.Id => BrowserUseProvider.ReceiptPrefix,
         CodebaseProvider.Id => CodebaseProvider.ReceiptPrefix,
         AgenticWorkforceMERegistration.Id => AgenticWorkforceMERegistration.ReceiptPrefix,

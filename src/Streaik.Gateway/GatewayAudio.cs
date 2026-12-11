@@ -303,14 +303,23 @@ public static partial class StreaikGateway
         var format = form["response_format"].ToString();
         if (format is not ("" or "json" or "text" or "verbose_json")) throw new ContractException("Unsupported transcription response format.");
         var stream = form["stream"] == "true";
-        if (stream && call.ProviderId is not ("bineric" or "cambai" or "addisai" or "resembleai" or "soniox" or "aether" or "aicredits" or "smallestai" or "casedev" or "apiairforce" or EverypixelLabsProvider.Id or AgenticsRegistration.Id)) throw new ContractException("Use the streaming transcription route.");
+        if (stream && call.ProviderId is not ("bineric" or "cambai" or "addisai" or "resembleai" or "soniox" or "aether" or "aicredits" or "smallestai" or "casedev" or "apiairforce" or StepFunProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id)) throw new ContractException("Use the streaming transcription route.");
         if (stream && format is not ("" or "json")) throw new ContractException("Streaming transcription requires JSON response format.");
         var options = form.Where(k => k.Key is not ("model" or "file" or "language" or "response_format" or "stream"))
             .ToDictionary(k => k.Key, k => JsonSerializer.SerializeToElement(k.Value.ToString()));
         if (call.ProviderId == "apiairforce")
             foreach (var name in new[] { "timestamp_granularities", "timestamp_granularities[]" })
                 if (form.TryGetValue(name, out var fields)) options[name] = JsonSerializer.SerializeToElement(fields.ToArray());
-        if (call.ProviderId is "soniox" or "aether" or "depaza" or "smallestai" or "casedev" or "apiairforce" or EverypixelLabsProvider.Id or AgenticsRegistration.Id)
+        if (call.ProviderId == StepFunProvider.Id)
+        {
+            foreach (var key in options.Keys.ToArray())
+                if (key is "providerOptions" or "stepfun" or "providerMetadata" or "audio" or "enable_itn")
+                {
+                    try { options[key] = JsonSerializer.Deserialize<JsonElement>(options[key].GetString()!); }
+                    catch (JsonException) { throw new ContractException($"'{key}' must be valid JSON."); }
+                }
+        }
+        else if (call.ProviderId is "soniox" or "aether" or "depaza" or "smallestai" or "casedev" or "apiairforce" or EverypixelLabsProvider.Id or AgenticsRegistration.Id)
         {
             // Multipart uses text fields. Decode the structured native options without changing other providers' handling.
             foreach (var key in options.Keys.ToArray())
@@ -322,6 +331,21 @@ public static partial class StreaikGateway
             }
         }
         await using var audio = file.OpenReadStream();
+        if (stream && call.Get<ITranscriptionProvider>() is StepFunProvider stepFun)
+        {
+            using var bytes = new MemoryStream();
+            await audio.CopyToAsync(bytes, call.Ct);
+            await foreach (var part in stepFun.StreamUploadAsync(call.NativeModel, Convert.ToBase64String(bytes.GetBuffer(), 0, (int)bytes.Length),
+                file.ContentType, form["language"], options, call.Headers, call.Ct))
+            {
+                if (part is TranscriptionStreamStartPart) StartMediaStream(call);
+                else if (part is TranscriptionDeltaPart delta) await GatewayCall.WriteFrameAsync(context.Response,
+                    JsonSerializer.Serialize(new OpenAITranscriptionTextDelta { Delta = delta.Delta }, Web), null, call.Ct);
+                else if (part is TranscriptionFinishPart done) await GatewayCall.WriteFrameAsync(context.Response,
+                    JsonSerializer.Serialize(new OpenAITranscriptionTextDone { Text = done.Text }, Web), null, call.Ct);
+            }
+            return;
+        }
         var result = await call.Require<ITranscriptionProvider>().TranscribeAsync(call.NativeModel, audio, file.ContentType, file.FileName,
             form["language"], options, call.Headers, call.Ct);
         if (stream)
