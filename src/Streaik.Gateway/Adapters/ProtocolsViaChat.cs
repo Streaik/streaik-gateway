@@ -153,7 +153,8 @@ internal static partial class ProtocolAdapters
 
     private static Dictionary<string, JsonElement>? TakeChatOptions(string? provider, Dictionary<string, JsonElement>? extensions)
     {
-        if (provider == Streaik.Providers.TextSynth.TextSynthProvider.Id) return TakeAgentOptions(extensions, provider);
+        if (provider is Streaik.Providers.TextSynth.TextSynthProvider.Id or Streaik.Providers.Porten.PortenProvider.Id)
+            return TakeAgentOptions(extensions, provider);
         if (provider is null || extensions?.Remove(provider, out var native) != true) return null;
         if (native.ValueKind != JsonValueKind.Object) throw new ContractException("Provider-specific chat options must be an object.");
         // Ainvented accepts native workflow selectors in tools, not just function definitions.

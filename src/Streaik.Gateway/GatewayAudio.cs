@@ -90,7 +90,7 @@ public static partial class StreaikGateway
             buffer.Write(chunk, 0, length);
         }
         var metadata = (upstream as SpeechProviderResponse)?.ProviderMetadata;
-        var format = call.ProviderId is "google" or "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or LOVOProvider.Id or EverypixelLabsProvider.Id or PreAPIProvider.Id
+        var format = call.ProviderId is "google" or "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or "synexa" or LOVOProvider.Id or EverypixelLabsProvider.Id or PreAPIProvider.Id
             ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
         if (call.ProviderId is "rime" or "neuphonic" or "gradium" or "casedev" or KugelAudioProvider.Id or UVoiceAIProvider.Id
             && metadata?.TryGetValue(call.ProviderId, out var native) == true
@@ -303,7 +303,7 @@ public static partial class StreaikGateway
         var format = form["response_format"].ToString();
         if (format is not ("" or "json" or "text" or "verbose_json")) throw new ContractException("Unsupported transcription response format.");
         var stream = form["stream"] == "true";
-        if (stream && call.ProviderId is not ("bineric" or "cambai" or "addisai" or "resembleai" or "soniox" or "aether" or "aicredits" or "smallestai" or "casedev" or "apiairforce" or StepFunProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id)) throw new ContractException("Use the streaming transcription route.");
+        if (stream && call.ProviderId is not ("bineric" or "cambai" or "addisai" or "resembleai" or "soniox" or "aether" or "aicredits" or "smallestai" or "casedev" or "apiairforce" or "synexa" or StepFunProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id)) throw new ContractException("Use the streaming transcription route.");
         if (stream && format is not ("" or "json")) throw new ContractException("Streaming transcription requires JSON response format.");
         var options = form.Where(k => k.Key is not ("model" or "file" or "language" or "response_format" or "stream"))
             .ToDictionary(k => k.Key, k => JsonSerializer.SerializeToElement(k.Value.ToString()));
@@ -319,13 +319,13 @@ public static partial class StreaikGateway
                     catch (JsonException) { throw new ContractException($"'{key}' must be valid JSON."); }
                 }
         }
-        else if (call.ProviderId is "soniox" or "aether" or "depaza" or "smallestai" or "casedev" or "apiairforce"
+        else if (call.ProviderId is "soniox" or "aether" or "depaza" or "smallestai" or "casedev" or "apiairforce" or "synexa"
             or Streaik.Providers.TextSynth.TextSynthProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id)
         {
             // Multipart uses text fields. Decode the structured native options without changing other providers' handling.
             foreach (var key in options.Keys.ToArray())
             {
-                if (key != "providerOptions" && key != call.ProviderId && (call.ProviderId != "soniox"
+                if (key != "providerOptions" && key != call.ProviderId && !(call.ProviderId == "synexa" && key is "temperature" or "translate") && (call.ProviderId != "soniox"
                     || key is not ("context" or "language_hints" or "language_hints_strict" or "enable_speaker_diarization" or "enable_language_identification"))) continue;
                 try { options[key] = JsonSerializer.Deserialize<JsonElement>(options[key].GetString()!); }
                 catch (JsonException) { throw new ContractException($"'{key}' must be valid JSON."); }

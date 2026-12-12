@@ -291,6 +291,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
             or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id
+            or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id
             or Streaik.Providers.AgentDiscuss.AgentDiscussProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or HeyGenProvider.Id
             or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or JigsawStackProvider.Id or "agentcontainer" or "ellipsis"
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
@@ -454,12 +455,12 @@ internal static partial class VercelAdapter
                         ? new DataUIPart { Type = "data-camelai-event", Data = camelEvent }
                         : new DataUIPart { Type = "data-camelai-request", Data = camel };
                     break;
-                case ResponseInProgress progress when call.ProviderId is AmpersandProvider.Id or AgentSkyProvider.Id
+                case ResponseInProgress progress when call.ProviderId is AmpersandProvider.Id or AgentSkyProvider.Id or Streaik.Providers.SippulseAI.SippulseAIProvider.Id
                     && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } nativeProgress
                     && nativeProgress.TryGetProperty(call.ProviderId, out var providerProgress)
                     && providerProgress.TryGetProperty("event", out var rawEvent):
                     var kind = call.ProviderId == AgentSkyProvider.Id ? StringField(rawEvent, "type") switch
-                    { "agent.status" => "data-agentsky-status", "session.deleted" => "data-agentsky-session-deleted", _ => "data-agentsky-event" } : "data-ampersand-event";
+                    { "agent.status" => "data-agentsky-status", "session.deleted" => "data-agentsky-session-deleted", _ => "data-agentsky-event" } : $"data-{call.ProviderId}-event";
                     yield return new DataUIPart { Type = kind, Data = rawEvent };
                     break;
                 case ResponseInProgress progress when call.ProviderId is AgDevProvider.Id or Connect0Provider.Id or EphoProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id
@@ -762,6 +763,8 @@ internal static partial class VercelAdapter
                 && id.StartsWith(Streaik.Providers.DevicAI.DevicAIProvider.ReceiptPrefix, StringComparison.Ordinal),
             Streaik.Providers.AgentCommons.AgentCommonsProvider.Id => mcp.Name == Streaik.Providers.AgentCommons.AgentCommonsProvider.SessionTool
                 && id.StartsWith(Streaik.Providers.AgentCommons.AgentCommonsProvider.ReceiptPrefix, StringComparison.Ordinal),
+            Streaik.Providers.SippulseAI.SippulseAIProvider.Id => mcp.Name == Streaik.Providers.SippulseAI.SippulseAIProvider.SessionTool
+                && id.StartsWith(Streaik.Providers.SippulseAI.SippulseAIProvider.ReceiptPrefix, StringComparison.Ordinal),
             _ => false
         };
 

@@ -13,6 +13,9 @@ using Streaik.Providers.MaritacaAI;
 using Streaik.Providers.YouCom;
 using Streaik.Providers.Yutori;
 using Streaik.Providers.FrontiereAI;
+using Streaik.Providers.Porten;
+using Streaik.Providers.SippulseAI;
+using Streaik.Providers.Synexa;
 using Streaik.Providers.JassieAI;
 using Streaik.Providers.Krutrim;
 using Streaik.Providers.Buildprint;
@@ -183,6 +186,7 @@ internal static class HeaderAuthProviders
             .AddBoundless().AddEUrouter().AddEmpirioLabsAI()
             .AddLongCat().AddSubQ().AddTTSReader()
             .AddKrutrim().AddFrontiereAI().AddJassieAI()
+            .AddPorten().AddSippulseAI().AddSynexa()
             .AddTEAI().AddWavenAI().AddOVHcloud()
             .AddGWDG().AddInfercom().AddSunbirdAI()
             .AddFriendli().AddFeatherless().AddGetimg()

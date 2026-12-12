@@ -8,6 +8,7 @@ using Streaik.Providers.Ainvented;
 using Streaik.Providers.DeepInfra;
 using Streaik.Providers.EvoLinkAI;
 using Streaik.Providers.OVHcloud;
+using Streaik.Providers.Synexa;
 using Streaik.Responses;
 using Streaik.Responses.Output;
 using Streaik.Responses.Streaming;
@@ -69,7 +70,7 @@ internal sealed class GatewayCall
             return;
         }
         var evoLinkMedia = vercel && ProviderId == EvoLinkAIProvider.Id;
-        if (!evoLinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml" or GetimgProvider.Id
+        if (!evoLinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml" or GetimgProvider.Id or SynexaProvider.Id
             or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id)) return;
         if (string.IsNullOrWhiteSpace(Context.RequestServices.GetService<IProviderCredentials>()?.GetApiKey(ProviderId)))
             throw new ProviderCredentialException(ProviderId);

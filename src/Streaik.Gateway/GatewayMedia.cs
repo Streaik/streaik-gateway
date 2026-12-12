@@ -76,6 +76,7 @@ public static partial class StreaikGateway
             var ecoia = form["model"].ToString().StartsWith("ecoia/", StringComparison.OrdinalIgnoreCase);
             var cheaperInference = form["model"].ToString().StartsWith("cheaperinference/", StringComparison.OrdinalIgnoreCase);
             var electronHub = form["model"].ToString().StartsWith("electronhub/", StringComparison.OrdinalIgnoreCase);
+            var synexa = form["model"].ToString().StartsWith("synexa/", StringComparison.OrdinalIgnoreCase);
             try
             {
                 foreach (var (key, value) in form)
@@ -90,6 +91,7 @@ public static partial class StreaikGateway
                         "ecoia" or "providerOptions" or "settings" when ecoia => JsonNode.Parse(value.ToString()),
                         "cheaperinference" or "providerOptions" when cheaperInference => JsonNode.Parse(value.ToString()),
                         "electronhub" or "providerOptions" when electronHub => JsonNode.Parse(value.ToString()),
+                        "synexa" or "providerOptions" when synexa => JsonNode.Parse(value.ToString()),
                         _ => JsonValue.Create(value.ToString())
                     };
                 request = BindImageSettings<OpenAIImageEditRequest>(json);
@@ -127,7 +129,7 @@ public static partial class StreaikGateway
                 if (!completed && outbound.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                     call.ObserveUsage(usage, GatewayPricing.ImageEventCost(call, usage, type == "image_edit.completed"));
                 if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion" or "ecoia" or "cheaperinference" or "callmissed" or EuqaiProvider.Id or "electronhub" or "modelscope" or AppNZProvider.Id
-                    or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id)) return;
+                    or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id or "porten" or "synexa")) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }
@@ -195,7 +197,7 @@ public static partial class StreaikGateway
         var clarifai = call.ProviderId == "clarifai";
         var aisa = call.ProviderId == "aisa";
         if (aisa && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("AIsa image editing requires at least one image.");
-        if (!clarifai && !aisa && !electronHub && request.AspectRatio is not null && (call.ProviderId != "segmind" || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
+        if (!clarifai && !aisa && !electronHub && call.ProviderId != "porten" && request.AspectRatio is not null && (call.ProviderId != "segmind" || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
         if (!clarifai && !aisa && !electronHub && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
         OpenAIImagesResponse result;
         var editImage = quiver ? vectorize : !warnOnUnusedFiles && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
@@ -239,6 +241,13 @@ public static partial class StreaikGateway
         var providerWarnings = result.AdditionalProperties?.GetValueOrDefault("warnings") is { ValueKind: JsonValueKind.Array } warnings
             ? warnings.EnumerateArray().Select(static item => (object)item).ToList() : [];
         var frontiere = call.ProviderId == Streaik.Providers.FrontiereAI.FrontiereAIProvider.Id;
+        if (call.ProviderId == "porten" && string.IsNullOrWhiteSpace(request.Size) && !string.IsNullOrWhiteSpace(request.AspectRatio))
+            providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
+        if (call.ProviderId == "synexa")
+        {
+            if (request.N is > 1) providerWarnings.Add(new { type = "unsupported", feature = "n" });
+            if (files is { Length: > 1 }) providerWarnings.Add(new { type = "unsupported", feature = "files", details = "Only the first file is used." });
+        }
         if ((clarifai || aisa || electronHub || call.ProviderId == EuqaiProvider.Id || ovhcloud || frontiere) && request.Seed.HasValue)
             providerWarnings.Add(new { type = "unsupported", feature = "seed" });
         if ((clarifai || electronHub || frontiere || aisa && string.IsNullOrWhiteSpace(request.Size)) && !string.IsNullOrWhiteSpace(request.AspectRatio))
