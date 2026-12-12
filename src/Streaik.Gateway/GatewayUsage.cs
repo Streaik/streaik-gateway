@@ -8,14 +8,17 @@ namespace Streaik.Gateway;
 
 internal static class GatewayUsage
 {
+    private const string ClientNameHeader = "X-Streaik-Client-Name";
+
     private sealed class Capture(UsageRecorder recorder, HttpContext context, string endpoint)
     {
+        private readonly string? _clientName = context.Request.Headers[ClientNameHeader] is { Count: 1 } values ? values[0] : null;
         public string Provider { get; set; } = null!;
         public string Model { get; set; } = null!;
         public JsonElement Usage { get; set; }
         public decimal? Cost { get; set; }
 
-        public Task WriteAsync() => recorder.RecordAsync(context.User, endpoint, Provider, Model, Usage, Cost);
+        public Task WriteAsync() => recorder.RecordAsync(context.User, endpoint, Provider, Model, Usage, Cost, _clientName);
     }
 
     internal static void Observe(GatewayCall call, object? usage, GatewayPrice? cost, JsonSerializerOptions? options)

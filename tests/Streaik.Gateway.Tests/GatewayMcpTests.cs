@@ -100,7 +100,8 @@ public class GatewayMcpTests
         }
     }
 
-    internal static async Task<HttpResponseMessage> SendAsync(HttpClient client, string path, string method, string? tool = null, string? model = null, string? bearer = null)
+    internal static async Task<HttpResponseMessage> SendAsync(HttpClient client, string path, string method, string? tool = null, string? model = null,
+        string? bearer = null, object? arguments = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, path);
         request.Headers.Add(McpTransport.VersionHeader, McpTransport.ProtocolVersion);
@@ -117,7 +118,7 @@ public class GatewayMcpTests
         if (tool is not null)
         {
             parameters["name"] = tool;
-            parameters["arguments"] = new { model, prompt = "Hello" };
+            parameters["arguments"] = arguments ?? new { model, prompt = "Hello" };
         }
         request.Content = JsonContent.Create(new { jsonrpc = "2.0", id = 1, method, @params = parameters });
         return await client.SendAsync(request);

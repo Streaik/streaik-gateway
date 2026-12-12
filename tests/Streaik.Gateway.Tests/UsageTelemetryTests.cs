@@ -24,11 +24,14 @@ public sealed class UsageTelemetryTests
         await using var host = await Start(writer, () => stream ? FixtureHost.Sse(
             $$"""{"type":"response.created","sequence_number":0,"response":{{Result}}}""",
             $$"""{"type":"response.completed","sequence_number":1,"response":{{Result}}}""") : FixtureHost.Json(Result));
-        using var response = await host.PostAsync(route + "?ignore=this", GatewayTests.Request(route, Model, stream).ToJsonString(), ("X-OpenRouter-Key", "fixture"));
+        using var response = await host.PostAsync(route + "?ignore=this", GatewayTests.Request(route, Model, stream).ToJsonString(),
+            ("X-OpenRouter-Key", "fixture"), ("x-streaik-client-name", "Team Chat (web)"));
         var body = await GatewayTests.Success(response);
         var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(route, row.Endpoint);
         Assert.Equal($"entra:{Tenant}:{ObjectId}", row.UserId);
+        Assert.Equal("Team Chat (web)", row.ClientName);
+        Assert.False(Assert.Single(host.Requests).Headers.Keys.Contains("X-Streaik-Client-Name", StringComparer.OrdinalIgnoreCase));
         Assert.Equal("openrouter", row.Provider);
         Assert.Equal("vendor/model", row.Model);
         Assert.Equal(0.125m, row.Cost);
@@ -48,6 +51,22 @@ public sealed class UsageTelemetryTests
             Assert.True(JsonElement.DeepEquals(usage, row.Usage));
         }
         Assert.Single(writer.Rows);
+    }
+
+    [Fact]
+    public async Task No_client_header_or_unusable_client_name_does_not_drop_usage()
+    {
+        const string route = "/v1/responses";
+        (string Name, string Value)[][] headers = [[], [("X-Streaik-Client-Name", new string('x', 2049))]];
+        foreach (var metadata in headers)
+        {
+            var writer = new TestWriter();
+            await using var host = await Start(writer, () => FixtureHost.Json(Result));
+            using var response = await host.PostAsync(route, GatewayTests.Request(route, Model, false).ToJsonString(),
+                [("X-OpenRouter-Key", "fixture"), .. metadata]);
+            await GatewayTests.Success(response);
+            Assert.Null((await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5))).ClientName);
+        }
     }
 
     [Fact]

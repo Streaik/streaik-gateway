@@ -85,6 +85,7 @@ public sealed class PricingAndAuthTests
             EntraGatewayAuth.Add(builder.Services, builder.Configuration.GetSection("AzureAd"));
             builder.Services.AddStreaikSqlUsageTelemetry<EntraUsageUserIdResolver>(telemetry
                 ? "Server=localhost;Database=StreaikTelemetry;Integrated Security=true" : null);
+            if (telemetry) builder.Services.AddSingleton<IUsageReader>(new FixtureUsageReader());
             builder.Services.AddStreaikGatewayMcp(builder.Configuration);
             // JwtBearer and Microsoft.Identity.Web's issuer validator each load discovery metadata.
             const string discoveryClient = "entra-fixture";
@@ -156,7 +157,17 @@ public sealed class PricingAndAuthTests
             using var invalidTelemetry = await GatewayMcpTests.SendAsync(host.Client, TelemetryMcp.Path, "tools/list", bearer: Token(scope: "Fixture.Read", aud: "agents"));
             Assert.Equal(HttpStatusCode.Unauthorized, invalidTelemetry.StatusCode);
             using var tools = await GatewayMcpTests.SendAsync(host.Client, TelemetryMcp.Path, "tools/list", bearer: Token(scope: "Fixture.Read"));
-            Assert.Equal(4, (await GatewayMcpTests.ReadAsync(tools))["result"]!["tools"]!.AsArray().Count);
+            var definitions = (await GatewayMcpTests.ReadAsync(tools))["result"]!["tools"]!.AsArray();
+            Assert.Equal(4, definitions.Count);
+            foreach (var name in new[] { "ai_telemetry_list_users", "ai_telemetry_list_events" })
+            {
+                var tool = Assert.Single(definitions, definition => (string?)definition!["name"] == name);
+                Assert.NotNull(tool!["outputSchema"]!["properties"]!["items"]!["items"]!["properties"]!["clientName"]);
+                using var call = await GatewayMcpTests.SendAsync(host.Client, TelemetryMcp.Path, "tools/call", name,
+                    bearer: Token(scope: "Fixture.Read"), arguments: new { });
+                var items = (await GatewayMcpTests.ReadAsync(call))["result"]!["structuredContent"]!["items"]!.AsArray();
+                Assert.Equal("Team Chat (web)", (string?)Assert.Single(items)!["clientName"]);
+            }
         }
 
         Assert.All(host.Requests, received =>
