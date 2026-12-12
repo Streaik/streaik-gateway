@@ -280,7 +280,7 @@ public static partial class StreaikGateway
     private static bool GoogleTranscription(GatewayCall call) => call.ProviderId == "google"
         && (GoogleModelIds.IsBatchTranscription(call.NativeModel) || GoogleGeminiProvider.IsLiveTranscriptionModel(call.NativeModel));
 
-    private static bool UseTranscriptionFileAdapter(GatewayCall call) => GoogleTranscription(call) || call.CatalogModelType == "transcription" || call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "addisai" or "resembleai" or "soniox" or "mistral" or "yourvoic" or "gradium" or "aicredits" or "regoloai" or "aibadgr" or "apipie" or "smallestai" or "cortecs" or "nagaai" or "sambanova" or "arklabs" or "electronhub"
+    private static bool UseTranscriptionFileAdapter(GatewayCall call) => GoogleTranscription(call) || call.CatalogModelType == "transcription" || call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "addisai" or "resembleai" or "soniox" or "mistral" or "yourvoic" or "gradium" or "aicredits" or "regoloai" or "aibadgr" or "apipie" or "smallestai" or "cortecs" or "nagaai" or "sambanova" or "arklabs" or "electronhub" or TogetherProvider.Id
         or "synexa" or ElizaProvider.Id or EverypixelLabsProvider.Id or ZaiProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or ScalewayProvider.Id or AgenticsRegistration.Id or Streaik.Providers.Gnani.GnaniProvider.Id
         && call.Get<IChatAudioRoutingProvider>()?.IsTranscriptionModel(call.NativeModel) == true;
 
