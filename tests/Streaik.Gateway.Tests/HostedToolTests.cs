@@ -302,16 +302,29 @@ public sealed class HostedToolTests
         Assert.Equal(2, host.Requests.Count);
     }
 
+    private const string ResourceSearchOnlyChat = """{"model":"openai/test","id":"one","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"hello"}]}],"tools":[{"name":"resource_search","inputSchema":{"type":"object","resource_search":{}}}]}""";
+
     [Theory]
     [InlineData("/v1/responses", """{"model":"openai/test","input":"hello","tools":[{"name":"mcp","type":"mcp","server_label":"inventory","server_url":"https://inventory.example.test/mcp"}]}""")]
     [InlineData("/api/chat", """{"model":"openai/test","id":"one","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"hello"}]}],"tools":[{"name":"mcp","inputSchema":{"type":"object","mcp":{"server_label":"inventory","server_url":"https://inventory.example.test/mcp"}}}]}""")]
-    [InlineData("/api/chat", """{"model":"openai/test","id":"one","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"hello"}]}],"tools":[{"name":"resource_search","inputSchema":{"type":"object","resource_search":{}}}]}""")]
+    [InlineData("/api/chat", ResourceSearchOnlyChat)]
     public async Task Named_hosted_tools_fail_closed_when_disabled(string route, string body)
     {
         await using var host = await FixtureHost.StartAsync();
         using var result = await host.PostAsync(route, body, Key);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, result.StatusCode);
         Assert.Empty(host.Requests);
+    }
+
+    [Fact]
+    public async Task Api_chat_with_hosting_enabled_does_not_forward_resource_search_without_resource_read()
+    {
+        await using var host = await FixtureHost.StartAsync(configure: services => services.AddStreaikHostedTools());
+        using var result = await host.PostAsync("/api/chat", ResourceSearchOnlyChat, Key);
+        Assert.Contains("hello", await GatewayTests.Success(result));
+        var upstream = Assert.Single(host.Requests);
+        Assert.Equal("/v1/responses", upstream.Path);
+        Assert.Null(upstream.Body!["tools"]);
     }
 
     private static JsonObject McpRequest(string route, string? execution, string model = "openai/test")

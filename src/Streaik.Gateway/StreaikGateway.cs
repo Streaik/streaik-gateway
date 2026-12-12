@@ -385,8 +385,11 @@ public static partial class StreaikGateway
             await MoonshotAgents.RunAsync(call, Protocol.Vercel, JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web), true);
             return;
         }
-        await call.ResolveCatalogModelAsync(vercel: true);
         var tools = GatewayHostedTools.Extract(request);
+        // Local descriptors require hosted tools to be enabled even if none are executable on this turn.
+        if (tools.Local.Length != 0 && context.RequestServices.GetService<HostedToolsEnabled>() is null)
+            throw new ContractException("Streaik hosted tools are not enabled on this gateway.", 422);
+        await call.ResolveCatalogModelAsync(vercel: true);
         HostedMcpForms.ValidateTools(call, tools.Local);
         if (IsZaiAgent(call) && call.Get<IChatCompletionsProvider>() is ZaiProvider zai)
         {
