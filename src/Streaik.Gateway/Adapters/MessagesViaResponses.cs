@@ -116,6 +116,7 @@ internal static partial class ProtocolAdapters
                     var parts = blocks.Select<MessageContentBlock, ResponseContentPart>(block => block switch
                     {
                         { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } } => new InputTextPart(block.Text ?? ""),
+                        _ when IsAudioDocument(block) => ResponseAudio(block.Source!),
                         { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "base64", Data: { Length: > 0 } data } source }
                             when receiptPrefix is Agent37Provider.ReceiptPrefix or AgentSkyProvider.ReceiptPrefix or BrowserUseProvider.ReceiptPrefix or "agentcontainer-" or "ellipsis-create-session-" => new InputFilePart { Filename = block.Title,
                                 FileData = !data.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && source.MediaType is { Length: > 0 } mime
@@ -137,6 +138,7 @@ internal static partial class ProtocolAdapters
                     input.Add(ResponseTextMessage(role, string.Join('\n', blocks.Select(b => b.Text))));
                     continue;
                 }
+                List<ResponseContentPart>? audioTurn = role == ResponseRole.User && blocks.Any(IsAudioDocument) ? [] : null;
                 foreach (var block in blocks)
                 {
                     if (role == ResponseRole.Assistant && (block.Type is "thinking" or "redacted_thinking")) continue;
@@ -150,6 +152,13 @@ internal static partial class ProtocolAdapters
                     if (agent && role == ResponseRole.Assistant && block.Type is "mcp_tool_use" or "mcp_tool_result") continue;
                     if (block.CacheControl is not null || block.AdditionalProperties?.Count > 0)
                         throw new ContractException("This Messages block has no Responses translation.");
+                    if (audioTurn is not null)
+                    {
+                        if (IsAudioDocument(block)) { audioTurn.Add(ResponseAudio(block.Source!)); continue; }
+                        if (block is { Type: "text", Citations: null or { Count: 0 } })
+                        { audioTurn.Add(new InputTextPart(block.Text ?? "")); continue; }
+                        FlushAudioTurn();
+                    }
                     input.Add(block switch
                     {
                         { Type: "text", Citations: null or { Count: 0 } } => ResponseTextMessage(role, block.Text ?? ""),
@@ -162,6 +171,14 @@ internal static partial class ProtocolAdapters
                             new ResponseFunctionCallOutputItem { CallId = id, Output = output, Status = "failed" },
                         _ => throw new ContractException("Only text and client function history can be translated to Responses.")
                     });
+                }
+                FlushAudioTurn();
+
+                void FlushAudioTurn()
+                {
+                    if (audioTurn is not { Count: > 0 }) return;
+                    input.Add(new ResponseInputMessage { Role = role, Content = new ResponseMessageContent(audioTurn) });
+                    audioTurn.Clear();
                 }
             }
             else throw new ContractException("Unsupported Messages content.");
@@ -188,6 +205,14 @@ internal static partial class ProtocolAdapters
         }
         return native;
     }
+
+    private static bool IsAudioDocument(MessageContentBlock block) => block is
+        { Type: "document", CacheControl: null, AdditionalProperties: null or { Count: 0 }, Citations: null or { Count: 0 },
+            Source: { Type: "base64", MediaType: { } mime, Data.Length: > 0, AdditionalProperties: null or { Count: 0 } } }
+        && ChatAttachments.IsAudio(mime);
+
+    private static InputAudioPart ResponseAudio(MessageSource source) =>
+        new() { AudioUrl = $"data:{source.MediaType};base64,{source.Data}" };
 
     internal static ResponseInputMessage ResponseTextMessage(ResponseRole role, string text) => new()
     { Role = role, Content = new ResponseMessageContent([role == ResponseRole.Assistant ? new OutputTextPart(text) : new InputTextPart(text)]) };

@@ -19,6 +19,22 @@ internal static class ChatAttachments
 
     public static bool IsImage(string mediaType) => mediaType.StartsWith("image/", StringComparison.Ordinal);
 
+    public static bool IsAudio(string? mediaType) => mediaType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true;
+
+    public static string? ChatAudioFormat(string mediaType) => mediaType.ToLowerInvariant() switch
+    {
+        "audio/wav" or "audio/x-wav" => "wav",
+        "audio/mpeg" or "audio/mp3" => "mp3",
+        _ => null
+    };
+
+    public static string? ChatAudioMediaType(string format) => format switch
+    {
+        "wav" => "audio/wav",
+        "mp3" => "audio/mpeg",
+        _ => null
+    };
+
     // Validate the input shape; never resolve or download an attached URL in the gateway.
     public static bool IsLink(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri)
         && uri.Scheme is "http" or "https" && !string.IsNullOrEmpty(uri.Host) && uri.UserInfo.Length == 0;
@@ -46,7 +62,7 @@ internal static class ChatAttachments
                 : new() { Type = "text", Text = LinkText(file.Url) };
 
         var data = InlineData(file.Url, file.MediaType) ?? throw Unsupported();
-        if (image || pdf || containerUpload || preserveDocuments) return new() { Type = image ? "image" : "document", Title = !image || containerUpload ? file.Filename : null,
+        if (image || pdf || IsAudio(file.MediaType) || containerUpload || preserveDocuments) return new() { Type = image ? "image" : "document", Title = !image || containerUpload ? file.Filename : null,
             Source = new() { Type = "base64", MediaType = file.MediaType, Data = data } };
         if (file.MediaType != "text/plain" || viaChat) throw Unsupported();
         try

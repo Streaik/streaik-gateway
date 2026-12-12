@@ -74,7 +74,7 @@ internal static partial class ProtocolAdapters
         var ampersand = metadataProvider == AmpersandProvider.Id;
         var native = ToResponses(ToMessages(request, structuredAgent, agentFiles,
             metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis",
-            metadataProvider is AgentSkyProvider.Id or "agentcontainer", ampersand), agent: HostedAgentResponse(metadataProvider),
+            metadataProvider is AgentSkyProvider.Id or "agentcontainer", ampersand, viaResponses: true), agent: HostedAgentResponse(metadataProvider),
             receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles);
         if (ampersand && (request.ResponseFormat is not null || request.Verbosity is not null))
         {
@@ -100,7 +100,7 @@ internal static partial class ProtocolAdapters
     }
 
     private static MessagesRequest ToMessages(ChatCompletionOptions request, bool maestro = false, bool agentFiles = false, bool agent37 = false,
-        bool agentSky = false, bool ampersand = false)
+        bool agentSky = false, bool ampersand = false, bool viaResponses = false)
     {
         if (request.NumberOfChoices is not (null or 1) || request.Functions is not null
             || request.ResponseFormat is not null && !ampersand && !(maestro && request.ResponseFormat is ChatCompletionResponseFormatText or ChatCompletionResponseFormatJsonSchema)
@@ -117,13 +117,19 @@ internal static partial class ProtocolAdapters
             if (message.Audio is not null || message.Refusal is not null || message.FunctionCall is not null
                 || message.AdditionalProperties?.Count > 0 || message.Name is not null)
                 throw new ContractException("This Chat Completions message has no Messages translation.");
-            if (agentFiles && message.Role == "user" && message.Content.Parts is { } parts)
+            if (message.Role == "user" && message.Content.Parts is { } parts
+                && (agentFiles || viaResponses && parts.Any(part => part is ChatMessageInputAudioPart)))
             {
                 foreach (var part in parts)
                     switch (part)
                     {
                         case ChatMessageTextPart { PromptCacheBreakpoint: null, AdditionalProperties: null } textPart:
                             history.Text("user", textPart.Text);
+                            break;
+                        case ChatMessageInputAudioPart { PromptCacheBreakpoint: null, AdditionalProperties: null,
+                            InputAudio: { Data: { Length: > 0 } data, Format: { } format, AdditionalProperties: null } }
+                            when viaResponses && ChatAttachments.ChatAudioMediaType(format) is { } mime:
+                            history.Add("user", new() { Type = "document", Source = new() { Type = "base64", MediaType = mime, Data = data } });
                             break;
                         case ChatMessageImagePart { PromptCacheBreakpoint: null, AdditionalProperties: null, ImageUrl.Url: { } image }
                             when (agent37 || agentSky) && image.StartsWith("data:", StringComparison.OrdinalIgnoreCase):
@@ -134,12 +140,13 @@ internal static partial class ProtocolAdapters
                             history.Add("user", new() { Type = "image", Source = new() { Type = "url", Url = image } });
                             break;
                         case ChatMessageFilePart { PromptCacheBreakpoint: null, AdditionalProperties: null,
-                            File: { FileData: null, FileId: { Length: > 0 } id, AdditionalProperties: null } } when request.Model.StartsWith("agent/", StringComparison.OrdinalIgnoreCase) || request.Model.StartsWith("agents/", StringComparison.OrdinalIgnoreCase):
+                            File: { FileData: null, FileId: { Length: > 0 } id, AdditionalProperties: null } } when agentFiles
+                            && (request.Model.StartsWith("agent/", StringComparison.OrdinalIgnoreCase) || request.Model.StartsWith("agents/", StringComparison.OrdinalIgnoreCase)):
                             history.Add("user", new() { Type = "document", Source = new() { Type = "file", FileId = id } });
                             break;
                         case ChatMessageFilePart { PromptCacheBreakpoint: null, AdditionalProperties: null,
                             File: { FileId: null, FileData: { Length: > 0 } data, AdditionalProperties: null } file }
-                            when agent37 || agentSky || !string.IsNullOrEmpty(file.Filename):
+                            when agentFiles && (agent37 || agentSky || !string.IsNullOrEmpty(file.Filename)):
                             history.Add("user", new() { Type = "document", Title = file.Filename, Source = new() { Type = "base64", Data = data } });
                             break;
                         default: throw new ContractException("This application accepts text and supported file attachments.", 422);

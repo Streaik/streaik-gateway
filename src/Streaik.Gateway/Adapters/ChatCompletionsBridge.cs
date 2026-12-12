@@ -89,6 +89,9 @@ internal static class ChatCompletionsBridge
                         when googleInteractions && message.Role == "assistant" && GoogleMediaKind(block.Type) is { } kind:
                         replayMedia.Add(new { type = kind, mime_type = replayMime, data = replayData });
                         break;
+                    case { Type: "document", Source: { Type: "base64", MediaType: { } media, Data: { } data, AdditionalProperties: null } }
+                        when message.Role == "user" && ChatAttachments.ChatAudioFormat(media) is { } format:
+                        FlushText(); parts.Add(new ChatMessageInputAudioPart { InputAudio = new() { Data = data, Format = format } }); break;
                     case { Type: "document", Source: { Type: "base64", Data: { } data, AdditionalProperties: null } source }
                         when preserveDocuments && message.Role == "user":
                         FlushText(); parts.Add(new ChatMessageFilePart { File = new() { Filename = block.Title,

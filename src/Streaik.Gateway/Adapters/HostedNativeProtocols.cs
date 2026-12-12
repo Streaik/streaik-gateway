@@ -49,7 +49,7 @@ internal static partial class ProtocolAdapters
         ValidateHostedResponsesRoute(call, responses, tools);
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var extensions = TakeHostedBridgeOptions(request.AdditionalProperties, metadataProvider);
-        var bridged = ToResponses(HostedChatToMessages(request));
+        var bridged = ToResponses(HostedChatToMessages(request, viaResponses: true));
         bridged.AdditionalProperties = extensions;
         bridged.MaxOutputTokens = request.MaxCompletionTokens ?? request.MaxTokens;
         var round = await HostedResponsesRoundsAsync(call, bridged, tools);
@@ -218,9 +218,9 @@ internal static partial class ProtocolAdapters
         return round;
     }
 
-    private static MessagesRequest HostedChatToMessages(ChatCompletionOptions request)
+    private static MessagesRequest HostedChatToMessages(ChatCompletionOptions request, bool viaResponses = false)
     {
-        var native = ToMessages(request);
+        var native = ToMessages(request, viaResponses: viaResponses);
         // The normal bridge maps choice only when client tools remain. Hosted functions are appended later.
         if (native.ToolChoice is null && request.ToolChoiceOption is not null)
         {
