@@ -23,15 +23,18 @@ public sealed class HostedResourceTests
     private const string Token = "Bearer private-mcp-fixture";
 
     [Theory]
-    [InlineData(Api, "anthropic/test", Messages, null, true)]
-    [InlineData(Responses, "openai/test", Responses, null, true)]
-    [InlineData(Messages, "anthropic/test", Messages, null, true)]
-    [InlineData(Chat, "openai/test", Chat, null, true)]
-    [InlineData(Api, "anthropic/test", Messages, """{"enabled":false}""", false)]
-    [InlineData(Responses, "openai/test", Responses, """{"execution":"client"}""", false)]
-    [InlineData(Messages, "anthropic/test", Messages, """{"enabled":false,"execution":"server"}""", false)]
-    [InlineData(Chat, "openai/test", Chat, """{"execution":"client"}""", false)]
-    [InlineData(Responses, "openai/test", Responses, """{"execution":"server"}""", true)]
+    [InlineData(Api, "anthropic/test", Messages, null, false)]
+    [InlineData(Responses, "openai/test", Responses, null, false)]
+    [InlineData(Messages, "anthropic/test", Messages, null, false)]
+    [InlineData(Chat, "openai/test", Chat, null, false)]
+    [InlineData(Api, "anthropic/test", Messages, "{}", true)]
+    [InlineData(Responses, "openai/test", Responses, "{}", true)]
+    [InlineData(Messages, "anthropic/test", Messages, "{}", true)]
+    [InlineData(Chat, "openai/test", Chat, "{}", true)]
+    [InlineData(Api, "anthropic/test", Messages, """{"execution":"client"}""", true)]
+    [InlineData(Responses, "openai/test", Responses, """{"execution":"client"}""", true)]
+    [InlineData(Messages, "anthropic/test", Messages, """{"execution":"client"}""", true)]
+    [InlineData(Chat, "openai/test", Chat, """{"execution":"client"}""", true)]
     public async Task Hosted_resource_policy_controls_the_catalog_and_read_tool(string path, string model, string upstream, string? policy, bool allowed)
     {
         var reads = 0;
@@ -114,6 +117,39 @@ public sealed class HostedResourceTests
         Assert.Equal(allowed ? 1 : 0, reads);
         Assert.Equal(allowed ? 1 : 0, listCalls);
         Assert.Equal(allowed ? 1 : 0, templateCalls);
+    }
+
+    [Theory]
+    [InlineData(Api, "openai/test", false)]
+    [InlineData(Responses, "openai/test", true)]
+    [InlineData(Messages, "anthropic/test", false)]
+    [InlineData(Chat, "openai/test", true)]
+    public async Task Removed_enabled_option_is_rejected(string path, string model, bool enabled)
+    {
+        await using var gateway = await FixtureHost.StartAsync(configure: services => services.AddStreaikHostedTools(), compatibleChat: true);
+        var turn = Turn(path, model, new Uri("https://example.test/mcp"));
+        turn["tools"]!.AsArray().Add(Descriptor(path, "resource_read", new() { ["enabled"] = enabled }));
+        using var response = await gateway.PostAsync(path, turn.ToJsonString(),
+            [("X-OpenAI-Key", "openai-fixture"), ("X-Anthropic-Key", "anthropic-fixture"), ("Anthropic-Version", "2023-06-01")]);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(gateway.Requests);
+    }
+
+    [Theory]
+    [InlineData(Api, "openai/test")]
+    [InlineData(Responses, "openai/test")]
+    [InlineData(Messages, "anthropic/test")]
+    [InlineData(Chat, "openai/test")]
+    public async Task Provider_resource_execution_is_rejected_before_dispatch(string path, string model)
+    {
+        await using var gateway = await FixtureHost.StartAsync(configure: services => services.AddStreaikHostedTools(), compatibleChat: true);
+        var turn = Turn(path, model, new Uri("https://example.test/mcp"));
+        turn["tools"]!.AsArray().Add(Descriptor(path, "resource_read", new() { ["execution"] = "server" }));
+        using var response = await gateway.PostAsync(path, turn.ToJsonString(),
+            [("X-OpenAI-Key", "openai-fixture"), ("X-Anthropic-Key", "anthropic-fixture"), ("Anthropic-Version", "2023-06-01")]);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("resource_read does not support provider execution", await response.Content.ReadAsStringAsync());
+        Assert.Empty(gateway.Requests);
     }
 
     private static JsonObject Turn(string path, string model, Uri endpoint)

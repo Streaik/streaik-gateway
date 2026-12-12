@@ -152,8 +152,11 @@ internal static partial class GatewayHostedTools
 
     private static void Add(HostedToolDefinition tool, List<HostedToolDefinition> hosted, List<McpToolDefinition> provider)
     {
-        if (tool is ResourceReadDefinition && hosted.Any(item => item is ResourceReadDefinition))
-            throw new ContractException("Use a single resource_read descriptor per request.");
+        if (tool is ResourceReadDefinition read)
+        {
+            if (read.Execution == "server") throw new ContractException("resource_read does not support provider execution. Omit execution or use 'client'.");
+            if (hosted.Any(item => item is ResourceReadDefinition)) throw new ContractException("Use a single resource_read descriptor per request.");
+        }
         if (tool is McpToolDefinition { Execution: "server" } mcp) provider.Add(mcp);
         else hosted.Add(tool);
     }

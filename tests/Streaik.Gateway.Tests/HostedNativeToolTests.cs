@@ -89,7 +89,8 @@ public sealed class HostedNativeToolTests
         }, services => EnableMcp(services, () => Interlocked.Increment(ref invocations)), compatibleChat: true);
         var turn = Turn(path, model, stream, Mcp("never"), Tool(path, "mcp", new JsonObject { ["type"] = "object" }),
             Tool(path, "tool_search", new JsonObject { ["type"] = "object", ["tool_search"] = new JsonObject() }),
-            Tool(path, "resource_search", new JsonObject { ["type"] = "object", ["resource_search"] = new JsonObject() }));
+            Tool(path, "resource_search", new JsonObject { ["type"] = "object", ["resource_search"] = new JsonObject() }),
+            Tool(path, "resource_read", new JsonObject { ["type"] = "object", ["resource_read"] = new JsonObject() }));
         turn["tool_choice"] = path == Chat ? JsonValue.Create("required") : new JsonObject { ["type"] = "any" };
         using var response = await host.PostAsync(path, turn.ToJsonString(), Headers);
         var wire = await GatewayTests.Success(response);

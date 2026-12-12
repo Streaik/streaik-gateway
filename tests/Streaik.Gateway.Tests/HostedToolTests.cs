@@ -1014,7 +1014,8 @@ public sealed class HostedToolTests
                   "server_label":"github-restcountries","server_url":"https://mcp.aihappey.net/github-restcountries",
                   "defer_loading":false,"require_approval":"never"
                 }}},
-                {"name":"resource_search","inputSchema":{"type":"object","resource_search":{}}}
+                {"name":"resource_search","inputSchema":{"type":"object","resource_search":{}}},
+                {"name":"resource_read","inputSchema":{"type":"object","resource_read":{}}}
               ]
             }
             """, Key);
@@ -1676,9 +1677,9 @@ public sealed class HostedToolTests
     }
 
     [Theory]
-    [InlineData("""{"enabled":false}""")]
-    [InlineData("""{"execution":"client"}""")]
-    public async Task Resource_policy_preserves_completed_hosted_receipts_but_rejects_pending_approval(string settings)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Turning_off_resources_preserves_completed_hosted_receipts_but_rejects_pending_approval(bool explicitClient)
     {
         var reads = 0;
         const string output = "Signed resource contents";
@@ -1703,22 +1704,23 @@ public sealed class HostedToolTests
         var request = JsonNode.Parse("""
             {"model":"openai/test","id":"resource-replay","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"Read the reference"}]}],
              "tools":[{"name":"mcp","inputSchema":{"type":"object","mcp":{"server_label":"docs","server_url":"https://docs.example.test/mcp"}}},
-                      {"name":"resource_search","inputSchema":{"type":"object","resource_search":{}}}]}
+                      {"name":"resource_search","inputSchema":{"type":"object","resource_search":{}}},
+                      {"name":"resource_read","inputSchema":{"type":"object","resource_read":{}}}]}
             """)!;
+        var tools = request["tools"]!.AsArray();
+        var descriptor = tools[^1]!;
+        if (explicitClient) descriptor["inputSchema"]!["resource_read"]!["execution"] = "client";
         using var first = await host.PostAsync("/api/chat", request.ToJsonString(), Key);
         var wire = await GatewayTests.Success(first);
         var decision = HostedDecision(GatewayTests.Part(wire, "tool-input-available"), GatewayTests.Part(wire, "tool-approval-request"), true);
         var history = request["messages"]!.AsArray();
         history.Add(new JsonObject { ["id"] = "a", ["role"] = "assistant", ["parts"] = new JsonArray(decision) });
-        var tools = request["tools"]!.AsArray();
-        var policy = new JsonObject { ["name"] = "resource_read",
-            ["inputSchema"] = new JsonObject { ["type"] = "object", ["resource_read"] = JsonNode.Parse(settings) } };
-        tools.Add(policy);
+        tools.Remove(descriptor);
         using var blocked = await host.PostAsync("/api/chat", request.ToJsonString(), Key);
         Assert.False(blocked.IsSuccessStatusCode);
         Assert.Equal(0, reads);
 
-        tools.Remove(policy);
+        tools.Add(descriptor);
         using var approved = await host.PostAsync("/api/chat", request.ToJsonString(), Key);
         var completed = await GatewayTests.Success(approved);
         var receipt = GatewayTests.Part(completed, "tool-input-available");
@@ -1727,7 +1729,7 @@ public sealed class HostedToolTests
         receipt["state"] = "output-available";
         receipt["output"] = GatewayTests.Part(completed, "tool-output-available")["output"]!.DeepClone();
         decision.Parent!.AsArray().Add(receipt);
-        tools.Add(policy);
+        tools.Remove(descriptor);
         using var replayed = await host.PostAsync("/api/chat", request.ToJsonString(), Key);
         await GatewayTests.Success(replayed);
         var replay = host.Requests.Last().Body!;
