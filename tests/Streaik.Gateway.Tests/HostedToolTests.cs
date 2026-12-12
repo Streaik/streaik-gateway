@@ -1675,6 +1675,67 @@ public sealed class HostedToolTests
         Assert.Equal(2, host.Requests.Count);
     }
 
+    [Theory]
+    [InlineData("""{"enabled":false}""")]
+    [InlineData("""{"execution":"client"}""")]
+    public async Task Resource_policy_preserves_completed_hosted_receipts_but_rejects_pending_approval(string settings)
+    {
+        var reads = 0;
+        const string output = "Signed resource contents";
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            var input = request.Body!["input"]!.ToJsonString();
+            if (input.Contains(output, StringComparison.Ordinal)) return FixtureHost.Reply(request);
+            var result = Result(new { type = "function_call", call_id = "read-api-call", name = HostedToolTurn.ResourceRead,
+                arguments = """{"server_label":"docs","uri":"docs://reference"}""" });
+            return FixtureHost.Sse($$"""{"type":"response.completed","sequence_number":0,"response":{{result}}}""");
+        }, services =>
+        {
+            services.AddStreaikHostedTools();
+            services.AddSingleton(new Streaik.Vercel.Security.ToolApprovalSigner("local-test-signing-key"));
+            services.AddSingleton(new HostedToolAccess((_, _, _, _) => ValueTask.FromResult<McpEndpointAccess?>(new() { AllowResources = true }),
+                CreateMcpHandler: _ => new McpFixture(() => { }, readResource: () =>
+                {
+                    reads++;
+                    return $$"""{"contents":[{"uri":"docs://reference","text":"{{output}}"}]}""";
+                })));
+        });
+        var request = JsonNode.Parse("""
+            {"model":"openai/test","id":"resource-replay","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"Read the reference"}]}],
+             "tools":[{"name":"mcp","inputSchema":{"type":"object","mcp":{"server_label":"docs","server_url":"https://docs.example.test/mcp"}}},
+                      {"name":"resource_search","inputSchema":{"type":"object","resource_search":{}}}]}
+            """)!;
+        using var first = await host.PostAsync("/api/chat", request.ToJsonString(), Key);
+        var wire = await GatewayTests.Success(first);
+        var decision = HostedDecision(GatewayTests.Part(wire, "tool-input-available"), GatewayTests.Part(wire, "tool-approval-request"), true);
+        var history = request["messages"]!.AsArray();
+        history.Add(new JsonObject { ["id"] = "a", ["role"] = "assistant", ["parts"] = new JsonArray(decision) });
+        var tools = request["tools"]!.AsArray();
+        var policy = new JsonObject { ["name"] = "resource_read",
+            ["inputSchema"] = new JsonObject { ["type"] = "object", ["resource_read"] = JsonNode.Parse(settings) } };
+        tools.Add(policy);
+        using var blocked = await host.PostAsync("/api/chat", request.ToJsonString(), Key);
+        Assert.False(blocked.IsSuccessStatusCode);
+        Assert.Equal(0, reads);
+
+        tools.Remove(policy);
+        using var approved = await host.PostAsync("/api/chat", request.ToJsonString(), Key);
+        var completed = await GatewayTests.Success(approved);
+        var receipt = GatewayTests.Part(completed, "tool-input-available");
+        Assert.Equal("streaik_hosted_mcp_result", (string?)receipt["toolName"]);
+        receipt["type"] = "dynamic-tool";
+        receipt["state"] = "output-available";
+        receipt["output"] = GatewayTests.Part(completed, "tool-output-available")["output"]!.DeepClone();
+        decision.Parent!.AsArray().Add(receipt);
+        tools.Add(policy);
+        using var replayed = await host.PostAsync("/api/chat", request.ToJsonString(), Key);
+        await GatewayTests.Success(replayed);
+        var replay = host.Requests.Last().Body!;
+        Assert.Contains(output, replay["input"]!.ToJsonString());
+        Assert.DoesNotContain("read_resource", replay["tools"]?.ToJsonString() ?? "");
+        Assert.Equal(1, reads);
+    }
+
     private static JsonObject HostedDecision(JsonNode call, JsonNode approval, bool approved) => new()
     {
         ["type"] = "dynamic-tool", ["toolName"] = call["toolName"]!.DeepClone(), ["toolCallId"] = call["toolCallId"]!.DeepClone(),
@@ -1801,7 +1862,7 @@ public sealed class HostedToolTests
     private static string Result(object item) => JsonSerializer.Serialize(new { id = "resp_test", @object = "response", model = "test", status = "completed", output = new[] { item } });
 
     internal sealed class McpFixture(Action invoked, Func<CancellationToken, Task>? beforeResult = null, Action<HttpRequestMessage>? observe = null,
-        string? toolResult = null, Action<JsonElement>? observeCall = null, string? toolList = null) : HttpMessageHandler
+        string? toolResult = null, Action<JsonElement>? observeCall = null, string? toolList = null, Func<string>? readResource = null) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -1814,9 +1875,11 @@ public sealed class HostedToolTests
             if (method == "server/discover") return FixtureHost.Json($$$"""{"jsonrpc":"2.0","id":{{{id.GetRawText()}}},"error":{"code":-32601,"message":"Unknown method"}}""");
             var result = method switch
             {
+                "initialize" when readResource is not null => """{"protocolVersion":"2025-06-18","capabilities":{"tools":{},"resources":{}},"serverInfo":{"name":"fixture","version":"1"}}""",
                 "initialize" => """{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"fixture","version":"1"}}""",
                 "tools/list" => toolList ?? """{"tools":[{"name":"lookup","inputSchema":{"type":"object"}}]}""",
                 "tools/call" => toolResult ?? """{"content":[{"type":"text","text":"Found"}]}""",
+                "resources/read" when readResource is not null => readResource(),
                 _ => throw new InvalidOperationException("Unexpected MCP request.")
             };
             if (method == "tools/call")

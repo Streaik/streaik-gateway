@@ -30,7 +30,7 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
         if (chat.Id is not { Length: > 0 and <= 256 }) throw new ContractException("MCP execution approval requires a chat ID.");
         return scope ??= signer is null ? "" : NativeMcpApprovals.Hash(new { Route = "gateway-api-chat", Caller = GatewayReferences.CallerBinding(call),
             chat.Id, call.ProviderId, call.NativeModel, nativeTools,
-            hosted = (hosted ?? []).Select(tool => JsonSerializer.SerializeToElement(tool, HostedToolsJson.Options)).ToArray(),
+            hosted = (hosted ?? []).Where(tool => tool is not ResourceReadDefinition).Select(tool => JsonSerializer.SerializeToElement(tool, HostedToolsJson.Options)).ToArray(),
             provider = (providerMcp ?? []).Select(tool => JsonSerializer.SerializeToElement<HostedToolDefinition>(tool, HostedToolsJson.Options)).ToArray() });
     }
 
@@ -94,6 +94,8 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
                 }
             }
             var active = pending.Where(item => !historical.Contains(item.Id)).ToArray();
+            if (!ResourceReadDefinition.AllowsResources(hosted ?? []) && active.Any(item =>
+                item.Call.Kind == "builtin" && ResourceReadDefinition.IsResourceFunction(item.Call.Name))) throw Invalid();
             if (active.Any(item => item.Call.AsyncBatch is not null))
             {
                 if (signer is null || active.Any(item => item.Call.AsyncBatch is null || item.Call.Binding is null

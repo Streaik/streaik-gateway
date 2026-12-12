@@ -35,6 +35,7 @@ Add hosted tools to `tools`:
 - `mcp` - connect a remote MCP server.
 - `skills` - attach reusable instructions and files.
 - `tool_search` / `resource_search` - find tools or MCP resources on demand.
+- `resource_read` - optional Streaik MCP resource policy, not a model function. With no descriptor, resource handling is unchanged. Set `enabled: false` to skip new model-facing resource/template catalogs, searches, and reads. `execution: "client"` suppresses gateway resource handling; `"server"` allows it. Ordinary MCP tools and provider-native connectors are unaffected. Previously completed results retain their usual replay eligibility.
 - `skill_discovery` - find and activate skills in the caller's Skills v1 catalog without changing configured skills or plugins.
 - `select_model` - use a Decisions model to pick from two or more distinct `provider/model` IDs.
 

@@ -50,7 +50,8 @@ internal static partial class HostedMcpForms
             if (Get(call.Context)?.HasFrontier == true) throw Invalid();
             return;
         }
-        if (enabled.Any(tool => tool.AllowedCallers?.Contains(ToolCaller.Programmatic) == true) || definitions.Any(tool => tool is WaitToolDefinition or DeferredHostedToolDefinition { Async: true }))
+        if (enabled.Any(tool => tool.AllowedCallers?.Contains(ToolCaller.Programmatic) == true) ||
+            ResourceReadDefinition.ExecutableTools(definitions).Any(tool => tool is WaitToolDefinition or DeferredHostedToolDefinition { Async: true }))
             throw new ContractException("Hosted MCP form elicitation requires direct, interactive tools.", 422);
         _ = References(call, out _);
     }

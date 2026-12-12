@@ -23,14 +23,20 @@ public sealed class HostedResourceTests
     private const string Token = "Bearer private-mcp-fixture";
 
     [Theory]
-    [InlineData(Api, "anthropic/test", Messages)]
-    [InlineData(Responses, "openai/test", Responses)]
-    [InlineData(Messages, "anthropic/test", Messages)]
-    [InlineData(Chat, "openai/test", Chat)]
-    public async Task Hosted_turn_lists_metadata_and_reads_a_resource_without_a_search_descriptor(string path, string model, string upstream)
+    [InlineData(Api, "anthropic/test", Messages, null, true)]
+    [InlineData(Responses, "openai/test", Responses, null, true)]
+    [InlineData(Messages, "anthropic/test", Messages, null, true)]
+    [InlineData(Chat, "openai/test", Chat, null, true)]
+    [InlineData(Api, "anthropic/test", Messages, """{"enabled":false}""", false)]
+    [InlineData(Responses, "openai/test", Responses, """{"execution":"client"}""", false)]
+    [InlineData(Messages, "anthropic/test", Messages, """{"enabled":false,"execution":"server"}""", false)]
+    [InlineData(Chat, "openai/test", Chat, """{"execution":"client"}""", false)]
+    [InlineData(Responses, "openai/test", Responses, """{"execution":"server"}""", true)]
+    public async Task Hosted_resource_policy_controls_the_catalog_and_read_tool(string path, string model, string upstream, string? policy, bool allowed)
     {
         var reads = 0;
         var listCalls = 0;
+        var templateCalls = 0;
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddStreaikMcpTransport()
@@ -39,11 +45,13 @@ public sealed class HostedResourceTests
                 Interlocked.Increment(ref listCalls);
                 return ValueTask.FromResult(new ListResourcesResult { Resources = [] });
             })
-            .WithListResourceTemplatesHandler((_, _) => ValueTask.FromResult(new ListResourceTemplatesResult
+            .WithListResourceTemplatesHandler((_, _) =>
             {
-                ResourceTemplates = [new() { Name = "Calendar events", UriTemplate = Template },
+                Interlocked.Increment(ref templateCalls);
+                return ValueTask.FromResult(new ListResourceTemplatesResult { ResourceTemplates = [new() { Name = "Calendar events", UriTemplate = Template },
                     new() { Name = "User only", UriTemplate = "calendar://private/{date}", Annotations = new() { Audience = [Role.User] } }],
-            }))
+                });
+            })
             .WithReadResourceHandler((request, _) =>
             {
                 Interlocked.Increment(ref reads);
@@ -64,6 +72,15 @@ public sealed class HostedResourceTests
         {
             Assert.Equal(upstream, request.Path);
             var raw = Assert.IsType<string>(request.RawBody);
+            Assert.DoesNotContain("resource_read", raw);
+            if (!allowed)
+            {
+                Assert.DoesNotContain(Function, raw);
+                Assert.DoesNotContain("search_resources", raw);
+                Assert.DoesNotContain("mcpResourceCatalog", raw);
+                Assert.DoesNotContain(Template, raw);
+                return FixtureHost.Reply(request);
+            }
             Assert.Contains("mcpResourceCatalog", raw);
             Assert.Contains(Template, raw);
             Assert.DoesNotContain("calendar://private/", raw);
@@ -85,11 +102,18 @@ public sealed class HostedResourceTests
             services.AddSingleton(new HostedToolAccess((label, url, _, _) => ValueTask.FromResult<McpEndpointAccess?>(label == "calendar" && url == endpoint
                 ? new() { AllowResources = true, AllowHttp = true, AllowedRequestHeaders = new HashSet<string> { "Authorization" } } : null)));
         }, compatibleChat: true);
-        using var response = await gateway.PostAsync(path, Turn(path, model, endpoint).ToJsonString(),
+        var turn = Turn(path, model, endpoint);
+        if (policy is not null)
+            turn["tools"]!.AsArray().Add(Descriptor(path, "resource_read", JsonNode.Parse(policy)!.AsObject()));
+        if (!allowed)
+            turn["tools"]!.AsArray().Add(Descriptor(path, "resource_search", new()));
+        using var response = await gateway.PostAsync(path, turn.ToJsonString(),
             [("X-OpenAI-Key", "openai-fixture"), ("X-Anthropic-Key", "anthropic-fixture"), ("Anthropic-Version", "2023-06-01")]);
         Assert.Contains("hello", await GatewayTests.Success(response));
-        Assert.Equal(2, gateway.Requests.Count);
-        Assert.Equal(1, reads);
+        Assert.Equal(allowed ? 2 : 1, gateway.Requests.Count);
+        Assert.Equal(allowed ? 1 : 0, reads);
+        Assert.Equal(allowed ? 1 : 0, listCalls);
+        Assert.Equal(allowed ? 1 : 0, templateCalls);
     }
 
     private static JsonObject Turn(string path, string model, Uri endpoint)
@@ -99,26 +123,32 @@ public sealed class HostedResourceTests
             ["server_label"] = "calendar", ["server_url"] = endpoint.AbsoluteUri,
             ["headers"] = new JsonObject { ["Authorization"] = Token },
         };
-        var schema = new JsonObject { ["type"] = "object" };
         if (path == Responses)
-        {
-            descriptor["type"] = "mcp";
-            descriptor["name"] = "mcp";
-            return new() { ["model"] = model, ["input"] = "Read the calendar", ["stream"] = true, ["tools"] = new JsonArray(descriptor) };
-        }
-        schema["mcp"] = descriptor;
+            return new() { ["model"] = model, ["input"] = "Read the calendar", ["stream"] = true, ["tools"] = new JsonArray(Descriptor(path, "mcp", descriptor)) };
         var request = new JsonObject { ["model"] = model, [path == Api ? "maxOutputTokens" : "max_tokens"] = 128 };
         request["messages"] = JsonNode.Parse(path == Api
             ? """[{"id":"m1","role":"user","parts":[{"type":"text","text":"Read the calendar"}]}]"""
             : """[{"role":"user","content":"Read the calendar"}]""");
         if (path == Api) request["id"] = "hosted-resource-test";
-        request["tools"] = new JsonArray(path switch
-        {
-            Api => new JsonObject { ["name"] = "mcp", ["inputSchema"] = schema },
-            Messages => new JsonObject { ["name"] = "mcp", ["input_schema"] = schema },
-            _ => new JsonObject { ["type"] = "function", ["function"] = new JsonObject { ["name"] = "mcp", ["parameters"] = schema } },
-        });
+        request["tools"] = new JsonArray(Descriptor(path, "mcp", descriptor));
         return request;
+    }
+
+    private static JsonObject Descriptor(string path, string name, JsonObject options)
+    {
+        if (path == Responses)
+        {
+            options["type"] = name;
+            options["name"] = name;
+            return options;
+        }
+        var schema = new JsonObject { ["type"] = "object", [name] = options };
+        return path switch
+        {
+            Api => new() { ["name"] = name, ["inputSchema"] = schema },
+            Messages => new() { ["name"] = name, ["input_schema"] = schema },
+            _ => new() { ["type"] = "function", ["function"] = new JsonObject { ["name"] = name, ["parameters"] = schema } },
+        };
     }
 
     private static HttpResponseMessage Call(FixtureHost.UpstreamRequest request)

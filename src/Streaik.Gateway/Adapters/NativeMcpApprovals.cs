@@ -15,7 +15,9 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
     private const string HostedCallPrefix = "mcp_streaik_";
     private const int MaxHistoryProofLength = 4 * 1024 * 1024;
     private readonly string binding = Hash(new { call.NativeModel, request.Tools,
-        hosted = hosted.Select(tool => JsonSerializer.SerializeToElement(tool, HostedToolsJson.Options)).ToArray() });
+        hosted = hosted.Where(tool => tool is not ResourceReadDefinition).Select(tool => JsonSerializer.SerializeToElement(tool, HostedToolsJson.Options)).ToArray() });
+
+    private readonly bool resourcesAllowed = ResourceReadDefinition.AllowsResources(hosted);
 
     internal sealed record Pending(string Id, string Server, string Name, string ArgumentsHash, string Binding,
         string? Function = null, string? CallId = null, string? EndpointBinding = null, ResponseCaller? Caller = null,
@@ -92,6 +94,8 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
             catch (ContractException) { throw Invalid(); }
             if (pending.Binding != binding || pending.Id != original.Id || pending.Server != original.ServerLabel
                 || pending.Name != original.Name || pending.ArgumentsHash != Hash(original.Arguments)) throw Invalid();
+            if (!resourcesAllowed && HostedToolTurn.IsBuiltInApproval(pending.EndpointBinding)
+                && ResourceReadDefinition.IsResourceFunction(pending.Name)) throw Invalid();
             if (pending.Function is not null) local.Add(new(pending, original, approved));
         }
 

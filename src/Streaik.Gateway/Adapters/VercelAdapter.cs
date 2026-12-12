@@ -89,8 +89,8 @@ internal static partial class VercelAdapter
         var signingUnavailable = signer is null
             && services.GetService<IServiceProviderIsService>()?.IsService(typeof(ToolApprovalSigner)) == true;
         if (signingUnavailable && (request.Tools?.Count > 0 || reviews.Count != 0 || googleClientSearch || !useChatCompletions && HasNativeClientTools(call, request)
-            || hosted?.Any(tool => tool is McpToolDefinition { RequireApproval: not McpApprovalPolicy.Never }
-                or ApprovableHostedToolDefinition { RequireApproval: not McpApprovalPolicy.Never }) == true))
+            || ResourceReadDefinition.ExecutableTools(hosted ?? []).Any(tool => tool is McpToolDefinition { RequireApproval: not McpApprovalPolicy.Never }
+                or ApprovableHostedToolDefinition { RequireApproval: not McpApprovalPolicy.Never })))
             throw new ContractException("Tool approval signing is unavailable for this request.");
         try { signer?.ValidateIncoming(request.Messages.Select(message => new UIMessage { Id = message.Id, Role = message.Role,
             Parts = message.Parts.Where(part => part is not ToolInvocationPart tool || !HostedMcpChatApproval.IsContinuation(tool)).ToList() })); }
