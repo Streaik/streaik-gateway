@@ -487,6 +487,7 @@ public static partial class StreaikGateway
             if (ct.IsCancellationRequested) return;
             var diagnostic = error switch
             {
+                GatewayRetryException retry => GatewayCall.SafeProviderMessage(context, retry.Diagnostic),
                 UpstreamHttpException upstream => GatewayCall.SafeProviderMessage(context, upstream.Diagnostic),
                 UpstreamStreamException upstream => GatewayCall.SafeProviderMessage(context, upstream.Diagnostic),
                 ProviderRequestException => GatewayCall.SafeProviderMessage(context, error.Message),
@@ -509,7 +510,13 @@ public static partial class StreaikGateway
                     ((int)http.StatusCode!.Value, "The upstream provider rejected the request."),
                 _ => (502, "The upstream response could not be read.")
             };
-            await GatewayCall.ErrorAsync(context, protocol, status, diagnostic ?? fallback);
+            var retryHint = error switch
+            {
+                GatewayRetryException retry => retry.Retry,
+                UpstreamHttpException upstream => upstream.Retry,
+                _ => null
+            };
+            await GatewayCall.ErrorAsync(context, protocol, status, diagnostic ?? fallback, retryHint, (error as GatewayRetryException)?.Checkpoint);
         }
     }
 }

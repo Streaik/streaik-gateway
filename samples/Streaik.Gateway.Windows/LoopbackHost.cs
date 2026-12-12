@@ -1,3 +1,5 @@
+using Streaik.Gateway;
+
 namespace Streaik.Windows.Hosting;
 
 // Keep this policy in sync between the Gateway and Agents Windows samples; the repos build independently.
@@ -17,7 +19,9 @@ internal static class LoopbackHost
             options.ListenLocalhost(port);
         });
         builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
-            .WithOrigins(BrowserOrigin).AllowAnyHeader().AllowAnyMethod().WithExposedHeaders("WWW-Authenticate")));
+            .WithOrigins(BrowserOrigin).AllowAnyHeader().AllowAnyMethod()
+            .WithExposedHeaders("WWW-Authenticate", GatewayRetryHeaders.ShouldRetry, GatewayRetryHeaders.After,
+                GatewayRetryHeaders.AfterMilliseconds, GatewayRetryHeaders.Checkpoint)));
     }
 
     internal static void UseLoopbackHost(this WebApplication app)

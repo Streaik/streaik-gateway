@@ -306,71 +306,129 @@ public sealed class MoonshotAgentsTests
         using var reply = await host.PostAsync(Web, Request(Web, Agent, true).ToJsonString(), Key);
         var frames = Frames(await GatewayTests.Success(reply));
         Assert.Equal("answer", string.Concat(frames.Where(n => (string?)n["type"] == "text-delta").Select(n => (string?)n["delta"])));
-        Assert.Contains(frames, n => (bool?)n["preliminary"] == true && (string?)n["output"]?["structuredContent"]?["operation"] == "stream_events");
+        Assert.False(reply.Headers.Contains(GatewayRetryHeaders.ShouldRetry));
         Assert.Single(host.Requests, r => r.Path == Events);
         Assert.Equal(2, reopened);
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Retries_temporary_write_limits_with_same_bytes_and_never_retries_quota(bool quota)
+    [InlineData(Web)]
+    [InlineData(Chat)]
+    [InlineData(Responses)]
+    [InlineData(Messages)]
+    public async Task Retry_checkpoint_reuses_the_session_and_original_idempotency_key(string route)
     {
-        var fixture = SuccessTurn(true, false);
+        var fixture = SuccessTurn(true, true);
         var sends = 0;
-        await using var host = await FixtureHost.StartAsync(r => r.Path == Events && sends++ == 0 ? RateLimit(quota) : fixture(r),
+        await using var host = await FixtureHost.StartAsync(r => r.Path == Events && sends++ == 0 ? RateLimit(seconds: 3, milliseconds: "2500") : fixture(r),
             moonshotJinaBlackForestLabs: true);
-        using var reply = await host.PostAsync(Web, Request(Web, Agent, true).ToJsonString(), Key);
-        if (quota)
-        {
-            Assert.Equal(HttpStatusCode.TooManyRequests, reply.StatusCode);
-            Assert.Contains("quota", await reply.Content.ReadAsStringAsync());
-            Assert.Equal(1, sends);
-            return;
-        }
-        var frames = Frames(await GatewayTests.Success(reply));
-        var activity = Assert.Single(frames, n => (string?)n["toolName"] == "kimi_rate_limit_retry");
-        Assert.True((bool?)activity["providerExecuted"]);
-        Assert.Contains(frames, n => (bool?)n["preliminary"] == true && JsonNode.DeepEquals(n["toolCallId"], activity["toolCallId"]));
+        var payload = Request(route, Agent, true).ToJsonString();
+        using var reply = await host.PostAsync(route, payload, Key, (GatewayRetryHeaders.Checkpoint, "1"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, reply.StatusCode);
+        Assert.Equal("application/json", reply.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("true", Header(reply, GatewayRetryHeaders.ShouldRetry));
+        Assert.Equal("2500", Header(reply, GatewayRetryHeaders.AfterMilliseconds));
+        Assert.Equal("3", Header(reply, GatewayRetryHeaders.After));
+        var retry = Header(reply, GatewayRetryHeaders.Checkpoint);
+        Assert.NotNull(retry);
+        Assert.DoesNotContain("opaque-session", retry);
+        Assert.Equal(1, sends);
+
+        using var mismatch = await host.PostAsync(route, payload.Replace("hello", "another request"), Key, (GatewayRetryHeaders.Checkpoint, retry));
+        Assert.Equal(HttpStatusCode.Conflict, mismatch.StatusCode);
+        using var wrongKey = await host.PostAsync(route, payload, (Key.Item1, "wrong-key"), (GatewayRetryHeaders.Checkpoint, retry));
+        Assert.Equal(HttpStatusCode.NotFound, wrongKey.StatusCode);
+
+        using var success = await host.PostAsync(route, payload, Key, (GatewayRetryHeaders.Checkpoint, retry));
+        Assert.Contains("answer", await GatewayTests.Success(success));
+        Assert.Single(host.Requests, r => r.Path == Sessions);
         var posts = host.Requests.Where(r => r.Path == Events).ToArray();
         Assert.Equal(2, posts.Length);
         Assert.Equal(posts[0].RawBody, posts[1].RawBody);
         Assert.Equal(posts[0].Headers["Idempotency-Key"], posts[1].Headers["Idempotency-Key"]);
     }
 
-    [Fact]
-    public async Task Retry_progress_is_live_and_canceling_backoff_does_not_send_again()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Quota_and_fresh_write_without_checkpoint_do_not_opt_in_to_replay(bool quota)
     {
         var fixture = SuccessTurn(true, false);
-        await using var host = await FixtureHost.StartAsync(r => r.Path == Events ? RateLimit(seconds: 60) : fixture(r),
+        await using var host = await FixtureHost.StartAsync(r => r.Path == Events ? RateLimit(quota, seconds: 60) : fixture(r),
             moonshotJinaBlackForestLabs: true);
-        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        using var request = new HttpRequestMessage(HttpMethod.Post, Web) { Content = new StringContent(Request(Web, Agent, true).ToJsonString(), Encoding.UTF8, "application/json") };
-        request.Headers.Add(Key.Item1, Key.Item2);
-        using var reply = await host.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
-        await using var stream = await reply.Content.ReadAsStreamAsync(budget.Token);
-        using var reader = new StreamReader(stream);
-        while (await reader.ReadLineAsync(budget.Token) is { } line)
-        {
-            if (!line.Contains("retryAfterSeconds", StringComparison.Ordinal)) continue;
-            Assert.Contains("retrying in 60s", line);
-            Assert.Single(host.Requests, r => r.Path == Events);
-            reply.Dispose();
-            return;
-        }
-        Assert.Fail("The retry progress did not arrive before sleeping.");
+        using var reply = await host.PostAsync(Web, Request(Web, Agent, true).ToJsonString(), Key);
+        Assert.Equal(HttpStatusCode.TooManyRequests, reply.StatusCode);
+        Assert.Equal("false", Header(reply, GatewayRetryHeaders.ShouldRetry));
+        Assert.Null(Header(reply, GatewayRetryHeaders.After));
+        Assert.Null(Header(reply, GatewayRetryHeaders.Checkpoint));
+        Assert.Contains(quota ? "quota_exceeded" : "retry_requires_checkpoint", await reply.Content.ReadAsStringAsync());
+        Assert.Single(host.Requests, r => r.Path == Events);
     }
 
     [Theory]
-    [InlineData(0, 4)]
-    [InlineData(66, 1)]
-    public async Task The_retry_limit_and_delay_budget_are_bounded(int seconds, int expectedRequests)
+    [InlineData(429, 0)]
+    [InlineData(429, 66)]
+    [InlineData(503, 5)]
+    public async Task Preflight_limits_and_overload_return_immediately_without_gateway_backoff(int status, int seconds)
     {
-        await using var host = await FixtureHost.StartAsync(r => r.Path == Environments ? RateLimit(seconds: seconds)
-            : throw new InvalidOperationException(r.Path), moonshotJinaBlackForestLabs: true);
+        await using var host = await FixtureHost.StartAsync(r =>
+        {
+            Assert.Equal(Environments, r.Path);
+            if (status == 429) return RateLimit(seconds: seconds);
+            var response = FixtureHost.Json("{}", HttpStatusCode.ServiceUnavailable);
+            response.Headers.RetryAfter = new(TimeSpan.FromSeconds(seconds));
+            return response;
+        }, moonshotJinaBlackForestLabs: true);
         using var reply = await host.PostAsync(Responses, Request(Responses, Agent, false).ToJsonString(), Key);
+        Assert.Equal(status, (int)reply.StatusCode);
+        Assert.Equal("true", Header(reply, GatewayRetryHeaders.ShouldRetry));
+        Assert.Equal(seconds.ToString(), Header(reply, GatewayRetryHeaders.After));
+        Assert.Single(host.Requests);
+    }
+
+    [Fact]
+    public async Task Preflight_limit_uses_an_absolute_reset_and_echoes_checkpoint_opt_in()
+    {
+        await using var host = await FixtureHost.StartAsync(_ =>
+        {
+            var response = FixtureHost.Json("""{"error":{"code":"rate_limit_exceeded"}}""", HttpStatusCode.TooManyRequests);
+            response.Headers.Add("retry-after-ms", "invalid");
+            response.Headers.Add("X-RateLimit-Reset", DateTimeOffset.UtcNow.AddSeconds(20).ToUnixTimeSeconds().ToString());
+            return response;
+        }, moonshotJinaBlackForestLabs: true);
+        using var reply = await host.PostAsync(Web, Request(Web, Agent, true).ToJsonString(), Key, (GatewayRetryHeaders.Checkpoint, "1"));
         Assert.Equal(HttpStatusCode.TooManyRequests, reply.StatusCode);
-        Assert.Equal(expectedRequests, host.Requests.Count(r => r.Path == Environments));
+        Assert.Equal("true", Header(reply, GatewayRetryHeaders.ShouldRetry));
+        Assert.Equal("1", Header(reply, GatewayRetryHeaders.Checkpoint));
+        Assert.InRange(long.Parse(Header(reply, GatewayRetryHeaders.AfterMilliseconds)!), 15_000, 20_000);
+        Assert.Single(host.Requests);
+    }
+
+    [Fact]
+    public async Task Temporary_limit_without_a_delay_leaves_backoff_to_the_client()
+    {
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""{"error":{"type":"rate_limit_reached_error"}}""",
+            HttpStatusCode.TooManyRequests), moonshotJinaBlackForestLabs: true);
+        using var reply = await host.PostAsync(Web, Request(Web, Agent, true).ToJsonString(), Key);
+        Assert.Equal(HttpStatusCode.TooManyRequests, reply.StatusCode);
+        Assert.Equal("true", Header(reply, GatewayRetryHeaders.ShouldRetry));
+        Assert.Null(Header(reply, GatewayRetryHeaders.After));
+        Assert.Null(Header(reply, GatewayRetryHeaders.AfterMilliseconds));
+        Assert.Single(host.Requests);
+    }
+
+    [Fact]
+    public async Task Overload_during_write_does_not_claim_that_the_turn_can_be_replayed()
+    {
+        var fixture = SuccessTurn(true, false);
+        await using var host = await FixtureHost.StartAsync(r => r.Path == Events ? FixtureHost.Json("{}", HttpStatusCode.ServiceUnavailable) : fixture(r),
+            moonshotJinaBlackForestLabs: true);
+        using var reply = await host.PostAsync(Web, Request(Web, Agent, true).ToJsonString(), Key, (GatewayRetryHeaders.Checkpoint, "1"));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, reply.StatusCode);
+        Assert.Equal("false", Header(reply, GatewayRetryHeaders.ShouldRetry));
+        Assert.Null(Header(reply, GatewayRetryHeaders.Checkpoint));
+        Assert.Contains("write_outcome_unknown", await reply.Content.ReadAsStringAsync());
+        Assert.Single(host.Requests, r => r.Path == Events);
     }
 
     [Fact]
@@ -388,7 +446,7 @@ public sealed class MoonshotAgentsTests
         var finish = Assert.Single(frames, n => (string?)n["type"] == "finish");
         Assert.Equal("error", (string?)finish["finishReason"]);
         Assert.Equal("rate_limited", (string?)finish["messageMetadata"]?["providerMetadata"]?["moonshot"]?["execution_error_type"]);
-        Assert.DoesNotContain(frames, n => (string?)n["toolName"] == "kimi_rate_limit_retry");
+        Assert.False(reply.Headers.Contains(GatewayRetryHeaders.ShouldRetry));
         Assert.Single(host.Requests, r => r.Path == Events);
         Assert.Single(host.Requests, r => r.Stream);
         Assert.DoesNotContain(host.Requests, r => r.Path.EndsWith("/continue", StringComparison.Ordinal));
@@ -441,11 +499,15 @@ public sealed class MoonshotAgentsTests
         Assert.Single(host.Requests, r => r.Path == file);
     }
 
-    private static HttpResponseMessage RateLimit(bool quota = false, int seconds = 0)
+    private static string? Header(HttpResponseMessage response, string name) =>
+        response.Headers.TryGetValues(name, out var values) ? Assert.Single(values) : null;
+
+    private static HttpResponseMessage RateLimit(bool quota = false, int seconds = 0, string? milliseconds = null)
     {
         var error = quota ? "exceeded_current_quota_error" : "rate_limit_reached_error";
         var response = FixtureHost.Json($$$"""{"error":{"type":"{{{error}}}","message":"limited"}}""", HttpStatusCode.TooManyRequests);
         if (!quota) response.Headers.RetryAfter = new(TimeSpan.FromSeconds(seconds));
+        if (milliseconds is not null) response.Headers.Add("retry-after-ms", milliseconds);
         return response;
     }
 

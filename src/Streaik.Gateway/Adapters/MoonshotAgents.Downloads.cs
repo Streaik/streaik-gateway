@@ -6,7 +6,7 @@ namespace Streaik.Gateway;
 
 internal static partial class MoonshotAgents
 {
-    private sealed class Downloads(Prepared turn, CancellationToken ct, Func<MoonshotProvider.AgentRetry, Task>? retry)
+    private sealed class Downloads(Prepared turn, CancellationToken ct)
     {
         private readonly HashSet<(string Kind, string Id, string? Version)> seen = new();
         private readonly string prefix = $"kimi_download_{Guid.NewGuid():N}_";
@@ -33,7 +33,7 @@ internal static partial class MoonshotAgents
                 if (Size(descriptor) > remaining) return Failed("The Kimi output exceeds the inline download limit.");
                 if (artifact)
                 {
-                    var metadata = await turn.Provider.GetArtifactAsync(id, version!, ct, retry);
+                    var metadata = await turn.Provider.GetArtifactAsync(id, version!, ct);
                     if (Str(metadata, "session_id") != turn.Session.Id || Str(metadata, "id") != id || Str(metadata, "version") != version)
                         return Failed("The Kimi artifact did not match this session and version.");
                     if (Size(metadata) > remaining) return Failed("The Kimi output exceeds the inline download limit.");
@@ -43,8 +43,8 @@ internal static partial class MoonshotAgents
                     return Failed("The file was not available at that path in the Kimi session filesystem.");
 
                 var (bytes, media) = artifact
-                    ? await turn.Provider.ReadArtifactAsync(id, version!, ReadAsync, ct, retry)
-                    : await turn.Provider.ReadSessionFileAsync(turn.Session.Id, id, ReadAsync, ct, retry);
+                    ? await turn.Provider.ReadArtifactAsync(id, version!, ReadAsync, ct)
+                    : await turn.Provider.ReadSessionFileAsync(turn.Session.Id, id, ReadAsync, ct);
                 remaining -= bytes.Length;
                 var details = Json(new { filename, media_type = media, uri, bytes = bytes.Length, descriptor });
                 return new(callId, ToolName, input, default, Json(Result(MoonshotProvider.Id, bytes, media, uri, details)));
@@ -69,7 +69,7 @@ internal static partial class MoonshotAgents
         private async Task<bool> ListedFileAsync(string path)
         {
             var slash = path.LastIndexOf('/');
-            var listing = await turn.Provider.ListSessionFilesAsync(turn.Session.Id, slash < 0 ? "" : path[..slash], ct, retry);
+            var listing = await turn.Provider.ListSessionFilesAsync(turn.Session.Id, slash < 0 ? "" : path[..slash], ct);
             return Items(Get(listing, "items")).Any(entry => Str(entry, "path") == path && Get(entry, "is_dir").ValueKind == JsonValueKind.False);
         }
 

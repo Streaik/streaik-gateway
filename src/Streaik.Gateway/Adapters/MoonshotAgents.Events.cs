@@ -25,8 +25,7 @@ internal static partial class MoonshotAgents
 
     private sealed record Part(string? Kind = null, string? Text = null, bool End = false, Tool? Tool = null);
 
-    private sealed class Turn(Prepared turn, GatewayCall call, bool stream, CancellationToken ct,
-        Func<MoonshotProvider.AgentRetry, Task>? retry = null) : IAsyncDisposable
+    private sealed class Turn(Prepared turn, GatewayCall call, bool stream, CancellationToken ct) : IAsyncDisposable
     {
         private IAsyncEnumerator<MoonshotProvider.AgentFrame>? frames;
         private string? cursor, inputId;
@@ -39,7 +38,8 @@ internal static partial class MoonshotAgents
         private readonly Dictionary<(string?, string), Tool> remote = new();
         private readonly HashSet<string> replied = new(StringComparer.Ordinal);
         private readonly HashSet<string> seen = new(StringComparer.Ordinal);
-        private readonly Downloads downloads = new(turn, ct, retry);
+        private readonly Downloads downloads = new(turn, ct);
+        private UpstreamRetryHint? readRetry;
         private bool started, priorTurn = turn.PriorRunning;
 
         public GatewayCall Call => call;
@@ -59,33 +59,28 @@ internal static partial class MoonshotAgents
 
         public async Task OpenAsync()
         {
-            for (var attempt = 1; ; attempt++)
+            frames = turn.Provider.StreamEventsAsync(turn.Session.Id, "now", stream, ct).GetAsyncEnumerator(ct);
+            if (!await frames.MoveNextAsync()) throw new JsonException("Kimi closed its stream before the control frame.");
+            var first = frames.Current;
+            if (first.Name == "error")
             {
-                frames = turn.Provider.StreamEventsAsync(turn.Session.Id, "now", stream, ct, retry).GetAsyncEnumerator(ct);
-                if (!await frames.MoveNextAsync()) throw new JsonException("Kimi closed its stream before the control frame.");
-                var first = frames.Current;
-                if (first.Name == "error")
-                {
-                    var error = Get(first.Event, "error");
-                    if (!MoonshotProvider.IsTemporaryRateLimit(error) || attempt > 2) throw new ContractException(ErrorText(error), 502);
-                    await DisposeAsync();
-                    await WaitForStreamAsync(attempt);
-                    continue;
-                }
-                var tail = Str(first.Event, "cursor");
-                if (first.Name != "control" || Str(first.Event, "reason") != "tail" || string.IsNullOrEmpty(tail)
-                    || first.Cursor is not null && first.Cursor != tail)
-                    throw new JsonException("Missing Kimi stream tail cursor.");
-                cursor = tail;
-                return;
+                var error = Get(first.Event, "error");
+                var kind = MoonshotProvider.AgentErrorKind(error);
+                if (kind is "rate_limited" or "quota_exceeded") throw MoonshotProvider.AgentLimit(HttpStatusCode.TooManyRequests, kind);
+                throw new ContractException(ErrorText(error), 502);
             }
+            var tail = Str(first.Event, "cursor");
+            if (first.Name != "control" || Str(first.Event, "reason") != "tail" || string.IsNullOrEmpty(tail)
+                || first.Cursor is not null && first.Cursor != tail)
+                throw new JsonException("Missing Kimi stream tail cursor.");
+            cursor = tail;
         }
 
         public async Task SubmitAsync()
         {
             var body = turn.Actions.Count == 0 ? Json(new { type = "next_turn", events = new[] { turn.Message } })
                 : Json(new { events = turn.Actions.Select(reply => new { type = reply.Kind, data = reply.Data }) });
-            var accepted = await turn.Provider.SendEventsAsync(turn.Session.Id, body, ct, retry);
+            var accepted = await turn.Provider.SendEventsAsync(turn.Session.Id, body, ct, turn.SubmissionKey);
             if (turn.Actions.Count == 0)
                 inputId = Str(accepted, "event_id") is { Length: > 0 } id ? id : throw new ContractException(
                     "Kimi accepted input but did not return a queue event ID. Check the session before retrying.", 502);
@@ -94,24 +89,27 @@ internal static partial class MoonshotAgents
         public async IAsyncEnumerable<Part> ReadAsync()
         {
             var reconnects = 0;
+            var remainingWait = 65_000L;
             while (true)
             {
                 var received = await ReceiveAsync();
                 if (Failure is not null) yield break;
                 var frame = received ? frames!.Current : null;
                 var streamError = frame is { Name: "error" } ? Get(frame.Event, "error") : default;
-                var limited = MoonshotProvider.IsTemporaryRateLimit(streamError);
+                var limited = readRetry is not null || MoonshotProvider.AgentErrorKind(streamError) == "rate_limited";
                 if (frame is null || limited)
                 {
-                    if (++reconnects > 2)
+                    var delay = limited ? readRetry?.DelayMilliseconds ?? (1_000L << reconnects) : 0;
+                    if (++reconnects > 2 || delay > remainingWait)
                     {
-                        Failure = limited ? "Kimi kept rate-limiting the event stream. Check the session before retrying."
+                        Failure = limited ? "Kimi's event stream is temporarily unavailable. Check the session before retrying."
                             : "The Kimi event stream closed before the turn settled. Check the session before retrying.";
                         yield break;
                     }
                     await DisposeAsync();
-                    if (limited) await WaitForStreamAsync(reconnects);
-                    frames = turn.Provider.StreamEventsAsync(turn.Session.Id, cursor!, stream, ct, retry).GetAsyncEnumerator(ct);
+                    remainingWait -= delay;
+                    if (delay > 0) await Task.Delay(TimeSpan.FromMilliseconds(delay), ct);
+                    frames = turn.Provider.StreamEventsAsync(turn.Session.Id, cursor!, stream, ct).GetAsyncEnumerator(ct);
                     continue;
                 }
                 var item = frame.Event;
@@ -222,19 +220,16 @@ internal static partial class MoonshotAgents
                 }
             }
         }
-
-        private async Task WaitForStreamAsync(int attempt)
-        {
-            var delay = TimeSpan.FromSeconds(1 << (attempt - 1));
-            if (retry is not null) await retry(new("stream_events", attempt, delay));
-            await Task.Delay(delay, ct);
-        }
-
         private async Task<bool> ReceiveAsync()
         {
+            readRetry = null;
             try { return await frames!.MoveNextAsync(); }
-            catch (UpstreamHttpException e) when (e.StatusCode == HttpStatusCode.TooManyRequests)
-            { Failure = GatewayCall.SafeProviderMessage(call.Context, e.Diagnostic) ?? "Kimi rate-limited the event stream. Check the session before retrying."; return false; }
+            catch (UpstreamHttpException e) when (e.Retry is { } retry)
+            {
+                if (retry.ShouldRetry) readRetry = retry;
+                else Failure = GatewayCall.SafeProviderMessage(call.Context, e.Diagnostic) ?? "Kimi rejected the event stream. Check the session before retrying.";
+                return false;
+            }
             catch (Exception e) when (!ct.IsCancellationRequested && e is IOException or HttpRequestException { StatusCode: null }) { return false; }
         }
 

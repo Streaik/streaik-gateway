@@ -367,12 +367,15 @@ internal sealed class GatewayCall
         Context.Response.Headers.CacheControl = "no-cache";
     }
 
-    public static Task ErrorAsync(HttpContext context, Protocol protocol, int status, string message)
+    public static Task ErrorAsync(HttpContext context, Protocol protocol, int status, string message,
+        UpstreamRetryHint? retry = null, string? checkpoint = null)
     {
         context.Response.StatusCode = status;
         context.Response.Headers.Remove("x-vercel-ai-ui-message-stream");
         context.Response.Headers.Remove("Cache-Control");
-        var error = new { type = status >= 500 ? "api_error" : "invalid_request_error", message };
+        if (retry is not null) GatewayRetryHeaders.Write(context.Response, retry, checkpoint);
+        var type = status >= 500 ? "api_error" : "invalid_request_error";
+        object error = retry is null ? new { type, message } : new { type, message, code = retry.Code };
         return protocol == Protocol.Messages
             ? context.Response.WriteAsJsonAsync(new { type = "error", error }, context.RequestAborted)
             : context.Response.WriteAsJsonAsync(new { error }, context.RequestAborted);
