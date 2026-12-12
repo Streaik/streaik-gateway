@@ -9,6 +9,7 @@ internal static class ChatAttachments
 {
     public static bool PreserveDocuments(GatewayCall call) => call.ProviderId == DocsRouterProvider.Id && DocsRouterProvider.IsOcrModel(call.NativeModel)
         || call.ProviderId == CloudFerroProvider.Id && CloudFerroProvider.IsOcrModel(call.NativeModel)
+        || call.ProviderId == UpstageProvider.Id && UpstageProvider.IsDocumentParseModel(call.NativeModel)
         || call.ProviderId == ZaiProvider.Id && ZaiProvider.IsMultimodalGlm(call.NativeModel)
         || call.ProviderId == Streaik.Providers.RekaAI.RekaAIProvider.Id
         || call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id

@@ -35,6 +35,17 @@ public sealed class TetrateUpstageTypecastTests
         Assert.NotNull(tetrate["pricing"]!["input_cache_read"]);
         Assert.NotNull(tetrate["pricing"]!["input_cache_write"]);
         Assert.Equal("language", (string?)listed["upstage/solar-pro4"]!["type"]);
+        Assert.Equal("language", (string?)listed["upstage/solar-mini-4-5"]!["type"]);
+        Assert.Equal("language", (string?)listed["upstage/document-parse"]!["type"]);
+        Assert.Equal("decision", (string?)listed["upstage/solar-decide"]!["type"]);
+        Assert.Equal("decision", (string?)listed["upstage/solar-decide-flash"]!["type"]);
+        Assert.Equal("embedding", (string?)listed["upstage/solar-embedding-2-query"]!["type"]);
+        Assert.Equal("embedding", (string?)listed["upstage/solar-embedding-2-passage"]!["type"]);
+        Assert.DoesNotContain("upstage/solar-pro3-260323", listed.Keys);
+        Assert.DoesNotContain("upstage/solar-mini-250422", listed.Keys);
+        Assert.DoesNotContain("upstage/solar-mini-4-5-preview", listed.Keys);
+        Assert.DoesNotContain("upstage/solar-embedding-1-large-query", listed.Keys);
+        Assert.DoesNotContain("upstage/ocr", listed.Keys);
         Assert.Equal("speech", (string?)listed["typecast/ssfm-v30/v1"]!["type"]);
         Assert.Contains("young adult", (string)listed["typecast/ssfm-v21/v1"]!["name"]!);
         Assert.Equal(2, host.Requests.Count);
@@ -57,17 +68,14 @@ public sealed class TetrateUpstageTypecastTests
     [InlineData("tetrate", "/api/chat", "/v1/chat/completions", true)]
     [InlineData("upstage", "/v1/chat/completions", "/v1/chat/completions", false)]
     [InlineData("upstage", "/v1/chat/completions", "/v1/chat/completions", true)]
-    [InlineData("upstage", "/v1/responses", "/v2/responses", false)]
-    [InlineData("upstage", "/v1/responses", "/v2/responses", true)]
+    [InlineData("upstage", "/v1/responses", "/v1/responses", false)]
+    [InlineData("upstage", "/v1/responses", "/v1/responses", true)]
     [InlineData("upstage", "/v1/messages", "/v1/chat/completions", false)]
     [InlineData("upstage", "/v1/messages", "/v1/chat/completions", true)]
     [InlineData("upstage", "/api/chat", "/v1/chat/completions", true)]
     public async Task Text_protocols_preserve_native_json_and_use_the_expected_backend(string provider, string route, string path, bool stream)
     {
-        await using var host = await FixtureHost.StartAsync(request => FixtureHost.Reply(request with
-        {
-            Path = request.Path == "/v2/responses" ? "/v1/responses" : request.Path
-        }), tetrateUpstageTypecast: true);
+        await using var host = await FixtureHost.StartAsync(FixtureHost.Reply, tetrateUpstageTypecast: true);
         var payload = JsonNode.Parse(route switch
         {
             "/v1/responses" => """{"input":"Hi"}""",
@@ -128,7 +136,7 @@ public sealed class TetrateUpstageTypecastTests
         }, tetrateUpstageTypecast: true);
 
         var payload = native ? """
-            {"model":"upstage/solar-decide","input":"Evidence","questions":[
+            {"model":"upstage/solar-decide-flash","input":"Evidence","questions":[
              {"type":"predicate","name":"flag","instructions":"Flag?"},
              {"type":"choice","name":"pick","instructions":"Pick","choices":[{"value":"low"},{"value":true}]},
              {"type":"score","name":"score","instructions":"Rate","levels":[{"label":"low"},{"label":"mid"},{"label":"high"}]}]}
@@ -161,6 +169,7 @@ public sealed class TetrateUpstageTypecastTests
         var sent = Assert.Single(host.Requests);
         Assert.Equal("/v1/systemone", sent.Path);
         Assert.Equal("Bearer upstage-fixture", sent.Headers["Authorization"]);
+        Assert.Equal(native ? "solar-decide-flash" : "solar-decide", (string?)sent.Body!["model"]);
         Assert.Equal("Evidence", (string?)sent.Body!["state"]);
         Assert.Equal("noul", (string?)sent.Body["questions"]![native ? "question-0" : "flag"]!["type"]);
         if (!native) Assert.Equal("trace", sent.Headers["x-upstage-trace"]);

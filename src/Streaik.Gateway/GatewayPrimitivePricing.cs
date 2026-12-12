@@ -150,9 +150,13 @@ internal static partial class GatewayPricing
 
     public static GatewayPrice? EmbeddingCost(GatewayCall call, OpenAIEmbeddingResponse result)
     {
-        if (call.ProviderId != "openai" || result.Usage?.PromptTokens is not > 0) return null;
+        if (result.Usage?.PromptTokens is not > 0) return null;
         var model = string.IsNullOrEmpty(result.Model) ? call.NativeModel : result.Model;
-        if (model is not ("text-embedding-3-small" or "text-embedding-3-large")) return null;
-        return Scale(result.Usage.PromptTokens, CatalogInput(call.ProviderId, model));
+        return (call.ProviderId, model) switch
+        {
+            ("openai", "text-embedding-3-small" or "text-embedding-3-large") or
+            ("upstage", "solar-embedding-2-query" or "solar-embedding-2-passage") => Scale(result.Usage.PromptTokens, CatalogInput(call.ProviderId, model)),
+            _ => null
+        };
     }
 }
