@@ -221,6 +221,7 @@ public static partial class StreaikGateway
         {
             if (UseSpeechFileAdapter(call)) { await SpeechViaResponsesAsync(call, request); return; }
             if (UseTranscriptionFileAdapter(call)) { await TranscriptionViaResponsesAsync(call, request); return; }
+            if (ChatAttachments.IsMunitoOcr(call)) { await ProtocolAdapters.ResponsesViaChatAsync(call, request, call.Require<IChatCompletionsProvider>()); return; }
             if (await ImageRouteAsync(call) is { } image) { await ImageAdapters.ResponsesAsync(call, request, image); return; }
             if (VideoRoute(call) is { } video) { await VideoViaResponsesAsync(call, request, video); return; }
         }
@@ -279,6 +280,7 @@ public static partial class StreaikGateway
         }
         if (UseSpeechFileAdapter(call)) { await SpeechViaMessagesAsync(call, request); return; }
         if (UseTranscriptionFileAdapter(call)) { await TranscriptionViaMessagesAsync(call, request); return; }
+        if (ChatAttachments.IsMunitoOcr(call)) { await ProtocolAdapters.MessagesViaChatAsync(call, request, call.Require<IChatCompletionsProvider>()); return; }
         if (await ImageRouteAsync(call) is { } image) { await ImageAdapters.MessagesAsync(call, request, image); return; }
         if (VideoRoute(call) is not null) throw new ContractException("Use the video endpoint for video generation with Messages.", 422);
         if (call.Get<IMessagesProvider>() is not { } native || IsAppNZAgent(call))

@@ -40,7 +40,7 @@ internal static partial class ProtocolAdapters
     }
 
     private static MessagesRequest ToMessages(ResponseRequest request, McpToolDefinition[]? mcp = null, bool listings = false, bool anthropic = false,
-        bool preserveDocuments = false, bool googleInteractions = false)
+        bool preserveDocuments = false, bool googleInteractions = false, bool preserveImages = false)
     {
         if (request.Text is not null || request.Prompt is not null || request.Include?.Count > 0
             || request.ContextManagement?.Length > 0 || request.AdditionalProperties?.Keys.Any(key => !anthropic || key != "anthropic") == true || request.TopLogprobs is not null
@@ -66,7 +66,7 @@ internal static partial class ProtocolAdapters
                     {
                         if (part.AdditionalProperties?.Any(p => p.Key != "annotations" || p.Value.ValueKind != JsonValueKind.Array || p.Value.GetArrayLength() != 0) == true)
                             throw new ContractException("This Responses content has no Messages translation.");
-                        if (googleInteractions && role == "user" && part is InputImagePart { FileId: null, ImageUrl: { } url })
+                        if ((googleInteractions || preserveImages) && role == "user" && part is InputImagePart { FileId: null, ImageUrl: { } url })
                         {
                             if (ChatAttachments.IsLink(url)) history.Add(role, new() { Type = "image", Source = new() { Type = "url", Url = url } });
                             else

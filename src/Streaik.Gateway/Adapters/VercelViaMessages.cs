@@ -122,6 +122,9 @@ internal static partial class VercelAdapter
                     case ToolInvocationPart tool when googleInteractions && message.Role == Role.assistant && IsGoogleReplayMediaCard(tool):
                         if (googleMedia) history.Add("assistant", ReadGoogleMediaCard(tool));
                         break;
+                    case ToolInvocationPart tool when message.Role == Role.assistant && ChatAttachments.IsMunitoOcr(call) && IsMunitoOcrCard(tool):
+                        // OCR cards are completed presentation artifacts; the next job only reads new attachments.
+                        break;
                     case ToolInvocationPart { ProviderExecuted: true } tool when message.Role == Role.assistant:
                         var native = Replay<MessageContentBlock>(tool.CallProviderMetadata, call.ProviderId, NativeBlock, MessagesJson.Default);
                         if (native is { Type: "server_tool_use" or "mcp_tool_use" } && native.Id == tool.ToolCallId)
@@ -486,6 +489,15 @@ internal static partial class VercelAdapter
                             { ["google"] = new() { [GoogleGeminiProvider.InteractionReplayKey] = snapshot } } };
                     }
                     if (listings.Count != 0) yield return new MessageMetadataUIPart { MessageMetadata = new() { [McpListingsMetadata] = listings } };
+                    if ((call.ProviderId is "paxalabs" or "perceptron" || ChatAttachments.IsMunitoOcr(call))
+                        && part.Metadata?.ContainsKey(call.ProviderId) == true)
+                    {
+                        var scoped = metadata[call.ProviderId];
+                        metadata.Remove(call.ProviderId);
+                        metadata["providerMetadata"] = JsonSerializer.SerializeToElement(new Dictionary<string, JsonElement> { [call.ProviderId] = scoped }, Web);
+                        if (ChatAttachments.IsMunitoOcr(call))
+                            foreach (var card in MunitoOcrCards(call, scoped)) yield return card;
+                    }
                     var parseCost = ChatAttachments.IsCohereParse(call) ? GatewayPricing.Cost(part.Metadata) : null;
                     if (parseCost is not null) metadata.Remove("gateway");
                     yield return Finish(call, stop switch { "tool_use" => "tool-calls", "max_tokens" or "model_context_window_exceeded" => "length",

@@ -1,6 +1,8 @@
 using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Providers.DocsRouter;
+using Streaik.Providers.Munito;
+using Streaik.Providers.PaxaLabs;
 using Streaik.Vercel.Models;
 
 namespace Streaik.Gateway;
@@ -13,7 +15,10 @@ internal static class ChatAttachments
         || call.ProviderId == ZaiProvider.Id && ZaiProvider.IsMultimodalGlm(call.NativeModel)
         || call.ProviderId == Streaik.Providers.RekaAI.RekaAIProvider.Id
         || call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id
-        || IsCohereParse(call);
+        || IsCohereParse(call) || IsMunitoOcr(call)
+        || call.ProviderId == PaxaLabsProvider.Id && PaxaLabsProvider.IsOcr(call.NativeModel);
+
+    public static bool IsMunitoOcr(GatewayCall call) => call.ProviderId == MunitoProvider.Id && MunitoProvider.IsOcr(call.NativeModel);
 
     public static bool IsCohereParse(GatewayCall call) => call.ProviderId == CohereProvider.Id && CohereProvider.IsParseModel(call.NativeModel);
 

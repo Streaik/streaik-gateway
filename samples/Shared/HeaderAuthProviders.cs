@@ -88,6 +88,9 @@ using Streaik.Providers.SunoAPI;
 using Streaik.Providers.Tinfoil;
 using Streaik.Providers.Waslo;
 using Streaik.Providers.Haimaker;
+using Streaik.Providers.Munito;
+using Streaik.Providers.PaxaLabs;
+using Streaik.Providers.Perceptron;
 using Streaik.Providers.Infermatic;
 using Streaik.Providers.Vapi;
 using Streaik.Providers.WaveSpeed;
@@ -204,6 +207,7 @@ internal static class HeaderAuthProviders
             .AddTextSynth().AddYouCom().AddYutori()
             .AddMaritacaAI().AddGnani().AddGMICloud()
             .AddAlibaba().AddDevicAI().AddCursor()
+            .AddPerceptron().AddPaxaLabs().AddMunito()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();

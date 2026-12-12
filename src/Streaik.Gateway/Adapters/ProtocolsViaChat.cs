@@ -3,6 +3,9 @@ using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Providers.LectoAI;
+using Streaik.Providers.Munito;
+using Streaik.Providers.PaxaLabs;
+using Streaik.Providers.Perceptron;
 using Streaik.Responses;
 using Streaik.Vercel.Models;
 
@@ -15,7 +18,7 @@ internal static partial class ProtocolAdapters
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
         var native = ChatCompletionsBridge.Request(request, request.MaxTokens, preserveDocuments: ChatAttachments.PreserveDocuments(call),
-            preserveTextParts: provider is LectoAIProvider);
+            preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider);
         native.AdditionalProperties = options;
         if (request.Stream == true)
             await call.WriteMessagesStreamAsync(ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), metadataProvider is not null, metadataProvider));
@@ -28,8 +31,9 @@ internal static partial class ProtocolAdapters
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
         var preserveDocuments = ChatAttachments.PreserveDocuments(call);
-        var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments, googleInteractions: googleInteractions), request.MaxOutputTokens,
-            preserveDocuments: preserveDocuments, googleInteractions: googleInteractions, preserveTextParts: provider is LectoAIProvider);
+        var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments, googleInteractions: googleInteractions,
+                preserveImages: provider is PerceptronProvider), request.MaxOutputTokens,
+            preserveDocuments: preserveDocuments, googleInteractions: googleInteractions, preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider);
         if (call.ProviderId == "google" && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
             native.ToolChoice = "none";
         native.AdditionalProperties = options;
@@ -155,6 +159,24 @@ internal static partial class ProtocolAdapters
     {
         if (provider is Streaik.Providers.TextSynth.TextSynthProvider.Id or Streaik.Providers.Porten.PortenProvider.Id)
             return TakeAgentOptions(extensions, provider);
+        if (provider is PerceptronProvider.Id or PaxaLabsProvider.Id or MunitoProvider.Id && extensions is not null)
+        {
+            var scoped = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            foreach (var name in new[] { "providerMetadata", "providerOptions" })
+            {
+                if (!extensions.Remove(name, out var envelope)) continue;
+                if (envelope.ValueKind != JsonValueKind.Object) throw new ContractException($"{name} must be an object.");
+                if (envelope.TryGetProperty(provider, out var value)) Merge(value);
+            }
+            if (extensions.Remove(provider, out var explicitOptions)) Merge(explicitOptions);
+            return scoped.Count == 0 ? null : new() { [provider] = JsonSerializer.SerializeToElement(scoped) };
+
+            void Merge(JsonElement options)
+            {
+                if (options.ValueKind != JsonValueKind.Object) throw new ContractException("Provider-specific chat options must be an object.");
+                foreach (var field in options.EnumerateObject()) scoped[field.Name] = field.Value;
+            }
+        }
         if (provider is null || extensions?.Remove(provider, out var native) != true) return null;
         if (native.ValueKind != JsonValueKind.Object) throw new ContractException("Provider-specific chat options must be an object.");
         // Ainvented accepts native workflow selectors in tools, not just function definitions.

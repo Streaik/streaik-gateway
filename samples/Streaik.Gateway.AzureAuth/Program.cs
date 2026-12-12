@@ -91,6 +91,9 @@ using Streaik.Providers.SunoAPI;
 using Streaik.Providers.Tinfoil;
 using Streaik.Providers.Waslo;
 using Streaik.Providers.Haimaker;
+using Streaik.Providers.Munito;
+using Streaik.Providers.PaxaLabs;
+using Streaik.Providers.Perceptron;
 using Streaik.Providers.Infermatic;
 using Streaik.Providers.Vapi;
 using Streaik.Providers.WaveSpeed;
@@ -233,6 +236,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddWriter().AddSarvam().AddNLPCloud()
     .AddAgent37().AddSEALION().AddSUPA()
     .AddAlibaba().AddDevicAI().AddCursor()
+    .AddPerceptron().AddPaxaLabs().AddMunito()
     .AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 // CondenseChat receives the selected upstream provider credential as well as its own.
