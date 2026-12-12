@@ -16,6 +16,7 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
     internal sealed record Result(ResponseInputItem[] Items, bool Denied);
     internal List<UIMessagePart> CompletedParts { get; } = [];
     internal List<GatewayAsyncContinuation.Decision> AsyncDecisions { get; } = [];
+    internal (McpCallOutcome.InputRequired Outcome, ResponseFunctionCallItem Invocation)? PendingForm { get; private set; }
     internal HostedToolTurn? Turn { get; private set; }
     public ValueTask DisposeAsync() => Turn?.DisposeAsync() ?? ValueTask.CompletedTask;
     private readonly HostedToolContinuation wire = new(signer);
@@ -86,7 +87,7 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
                     historical.Add(part.ToolCallId[4..]);
                     results.Add(part.ToolCallId, Project(receipt.Call, input, receipt.Approved, receipt.Approved ? output : Denied));
                 }
-                else if (ReferenceEquals(message, chat.Messages.LastOrDefault()))
+                else if (HostedMcpForms.Get(call.Context)?.HasFrontier != true && ReferenceEquals(message, chat.Messages.LastOrDefault()))
                 {
                     var (proposal, input, approved) = wire.ReadDecision<Call>(message.Role, part, Scope());
                     pending.Add((part.ToolCallId, proposal, input, approved, await ContinuationDescriptorAsync(proposal)));
@@ -101,7 +102,11 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
                     new(item.Id, item.Call.CallId, item.Call.Server, item.Call.Binding!, item.Call.Name, ToolCaller.Direct, item.Input), item.Approved)));
             }
             else foreach (var item in active)
+            {
+                if (active.Length != 1 && item.Descriptor?.SupportsFormElicitation == true)
+                    throw new ContractException("A hosted MCP form approval must be submitted separately.", 422);
                 results.Add(item.Id, await ExecuteAsync(item.Id, item.Call, item.Input, item.Approved, item.Descriptor));
+            }
         }
         catch (Exception error) when (error is InvalidDataException or JsonException or UnauthorizedAccessException)
         { throw Invalid(); }
@@ -173,6 +178,12 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
                 var binding = McpToolSession.EndpointBinding(descriptor.ServerUrl);
                 outcome = await HostedToolFailure.RunAsync(() => session.ResumeApprovedAsync(
                     new(id, proposal.CallId, proposal.Server, binding, proposal.Name, ToolCaller.Direct, input), call.Ct), call.Ct);
+            }
+            if (outcome is McpCallOutcome.InputRequired pending && proposal.Kind == "local")
+            {
+                PendingForm = (pending, new() { CallId = proposal.CallId, Arguments = input.GetRawText(),
+                    Name = HostedToolTurn.McpFunctionName("", proposal.Server, proposal.Name) });
+                return new([], false);
             }
             if (outcome is not McpCallOutcome.Completed done) throw new ContractException("The approved hosted call did not complete.", 502);
             output = done.Output;

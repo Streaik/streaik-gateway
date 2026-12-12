@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Responses;
 using Streaik.Tools;
@@ -13,19 +15,24 @@ internal static class GatewayAsyncContinuation
     private const string Purpose = "hosted-async-pause";
 
     internal sealed record Decision(string Batch, string? Ticket, McpExecutionApproval Approval, bool Approved);
-    internal sealed record Frame(JsonElement Item, bool Messages = false);
+    internal sealed record Frame(JsonElement Item, bool Messages = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Chat = false);
     internal sealed record MessagesTurn(List<MessageContentBlock> Blocks, string? StopReason, MessagesContainer? Container);
     internal sealed record Invocation(ResponseFunctionCallItem Call, bool Async);
     internal sealed record Publication(ResponseMcpCallItem Item, string Function, JsonElement? Output, string? Error);
     internal sealed record Pause(string Id, string Model, string InputHash, Frame[] History,
         Invocation[] Pending, ResponseFunctionCallItem? Wait, bool Anthropic, Publication[] Publications);
 
-    internal static Frame[] Pack(IEnumerable<ResponseInputItem> items) => items.Select(item => item is ProtocolAdapters.NativeAssistantTurn turn
-        ? new Frame(JsonSerializer.SerializeToElement(new MessagesTurn(turn.Blocks, turn.StopReason, turn.Container), MessagesJson.Default), true)
-        : new Frame(JsonSerializer.SerializeToElement(item, ResponseJson.Default))).ToArray();
+    internal static Frame[] Pack(IEnumerable<ResponseInputItem> items) => items.Select(item => item switch
+    {
+        ProtocolAdapters.NativeAssistantTurn turn => new Frame(JsonSerializer.SerializeToElement(new MessagesTurn(turn.Blocks, turn.StopReason, turn.Container), MessagesJson.Default), true),
+        ProtocolAdapters.NativeChatTurn turn => new Frame(JsonSerializer.SerializeToElement(turn.Message, JsonSerializerOptions.Web), Chat: true),
+        _ => new Frame(JsonSerializer.SerializeToElement(item, ResponseJson.Default))
+    }).ToArray();
 
     internal static ResponseInputItem[] Unpack(IEnumerable<Frame> frames) => frames.Select(frame =>
     {
+        if (frame.Chat) return new ProtocolAdapters.NativeChatTurn(frame.Item.Deserialize<ChatMessage>(JsonSerializerOptions.Web)!);
         if (!frame.Messages) return frame.Item.Deserialize<ResponseInputItem>(ResponseJson.Default)!;
         var turn = frame.Item.Deserialize<MessagesTurn>(MessagesJson.Default)!;
         return new ProtocolAdapters.NativeAssistantTurn(turn.Blocks, turn.StopReason, turn.Container);

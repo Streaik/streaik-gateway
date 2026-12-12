@@ -25,6 +25,7 @@ public static class GatewayHostedToolHosting
     {
         services.AddDataProtection().SetApplicationName("Streaik.Gateway");
         services.TryAddSingleton(new HostedToolsEnabled());
+        services.TryAddSingleton<IMcpFormReplayStore, LocalMcpFormReplayStore>();
         return services;
     }
 
@@ -179,7 +180,7 @@ internal static partial class GatewayHostedTools
 
     internal sealed record Round(ResponseResult Result, IReadOnlyList<ResponseStreamPart> Events, IReadOnlyList<UIMessagePart>? Approval = null,
         ResponseInputItem? NativeAssistantTurn = null, IReadOnlySet<string>? HostedNames = null, bool HostedProgramRan = false,
-        AnthropicHandoff? Handoff = null, bool AsyncApprovalPause = false);
+        AnthropicHandoff? Handoff = null, bool AsyncApprovalPause = false, bool FormPause = false);
     internal sealed record AnthropicHandoff(List<MessageParam> Prefix, List<MessageContentBlock> Results);
     internal sealed record HostedMcpResult(ResponseMcpCallItem Item, string Receipt, JsonElement Output, string? Error);
 
@@ -208,6 +209,7 @@ internal static partial class GatewayHostedTools
     {
         var services = call.Context.RequestServices;
         if (services.GetService<HostedToolsEnabled>() is null) throw new ContractException("Streaik hosted tools are not enabled on this gateway.", 422);
+        HostedMcpForms.ValidateTools(call, definitions);
         if (call.ProviderId == OpenAIProvider.Id) await GatewayContainerArtifacts.PrepareAsync(call, request);
         var initial = InputItems(request.Input);
         bool Flat(ResponseFunctionCallItem function) => function.Namespace is null
@@ -264,6 +266,26 @@ internal static partial class GatewayHostedTools
             foreach (var function in turn.Functions()) CheckHostedName(function.Name);
             List<ResponseInputItem> history = nativeApprovals?.RestoreHistory(request, initial).Items?.ToList() ?? initial;
             var prefixLength = history.Count;
+            var formRound = 0;
+            Round FormPause(McpCallOutcome.InputRequired pending, GatewayAsyncContinuation.Frame[] frames)
+            {
+                var parts = HostedMcpForms.Issue(call, pending, frames, formRound);
+                if (HostedMcpForms.Get(call.Context) is not { Protocol: Protocol.Vercel })
+                    throw new HostedMcpFormPause(call, HostedMcpForms.Get(call.Context)!, parts);
+                var result = new ResponseResult { Status = "completed", Output = [] };
+                return new(result, [new ResponseCompleted { Response = result, SequenceNumber = 0 }], HostedMcpForms.VercelParts(parts), FormPause: true);
+            }
+            if (chatApproval?.PendingForm is { } approvedForm)
+                return FormPause(approvedForm.Outcome, GatewayAsyncContinuation.Pack([approvedForm.Invocation]));
+            if (await HostedMcpForms.ResumeAsync(call, turn) is { } resume)
+            {
+                formRound = resume.Pause.Round;
+                if (resume.Outcome is McpCallOutcome.InputRequired pending) return FormPause(pending, resume.Pause.History);
+                if (resume.Outcome is not McpCallOutcome.Completed done) throw HostedMcpForms.Invalid();
+                history.AddRange(GatewayAsyncContinuation.Unpack(resume.Pause.History));
+                history.Add(Output(resume.Pause.Operation.CallId, HostedToolOutput.Text(done.Output)));
+                RelaxToolChoice(request);
+            }
             var inputHash = asyncTools is null ? "" : NativeMcpApprovals.Hash(new { history = GatewayAsyncContinuation.Pack(history), anthropicHistory });
             List<ResponseMcpCallItem> completed = [];
             Dictionary<string, string> receipts = new(StringComparer.Ordinal);
@@ -280,6 +302,7 @@ internal static partial class GatewayHostedTools
                 throw GatewayAsyncContinuation.Invalid();
             foreach (var decision in (decisions ?? []).Where(decision => decision.Proof.AsyncBatch is null))
             {
+                if (formRound != 0) continue; // A form continuation cannot re-dispatch its earlier approval.
                 var proof = decision.Proof;
                 var item = decision.Item;
                 var arguments = item.Arguments!;
@@ -299,6 +322,12 @@ internal static partial class GatewayHostedTools
                     // The proof authenticates the exact call. The new turn still checks current access, including deferred tools.
                     var executed = await owner.ResumeApprovedAsync(new(item.Id!, proof.CallId!, proof.Server, proof.EndpointBinding!,
                         proof.Name, caller, input.RootElement), call.Ct);
+                    if (executed is McpCallOutcome.InputRequired pending)
+                    {
+                        history.Add(new ResponseFunctionCallItem { CallId = proof.CallId!, Name = name, Arguments = arguments,
+                            Id = proof.FunctionItemId, Namespace = proof.Namespace, Status = proof.Status, Caller = proof.Caller });
+                        return FormPause(pending, GatewayAsyncContinuation.Pack(history.Skip(prefixLength)));
+                    }
                     if (executed is not McpCallOutcome.Completed execution) throw new ContractException("The approved MCP call did not complete.", 502);
                     output = execution.Output;
                 }
@@ -741,6 +770,8 @@ internal static partial class GatewayHostedTools
                     history.AddRange(outputItems.Where(item => item is ResponseInputMessage or ResponseToolSearchCallItem
                         or ResponseToolSearchOutputItem || ReferenceEquals(item, function)));
                 }
+                if (outcome is McpCallOutcome.InputRequired form)
+                    return FormPause(form, GatewayAsyncContinuation.Pack(history.Skip(prefixLength)));
                 if (outcome is McpCallOutcome.Completed done)
                 {
                     var resultOutput = HostedToolOutput.Text(done.Output);

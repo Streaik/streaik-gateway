@@ -8,7 +8,7 @@ namespace Streaik.Gateway;
 
 internal static partial class ProtocolAdapters
 {
-    private sealed class NativeChatTurn(ChatMessage message) : ResponseInputItem
+    internal sealed class NativeChatTurn(ChatMessage message) : ResponseInputItem
     {
         internal ChatMessage Message { get; } = message;
     }
@@ -58,14 +58,18 @@ internal static partial class ProtocolAdapters
                 native.ParallelToolCalls = false;
                 if (native.ToolChoice == "required" && round.ToolChoice is "auto") native.ToolChoice = "auto";
             }
-            if (round.Input?.Items?.TakeLast(2).ToArray() is [NativeChatTurn assistant, ResponseFunctionCallOutputItem output])
+            var roundHistory = history.ToList();
+            var items = round.Input?.Items?.ToArray() ?? [];
+            for (var index = 0; index + 1 < items.Length; index++)
             {
-                history.Add(assistant.Message);
-                history.Add(new() { Role = "tool", ToolCallId = output.CallId, Content = output.Output });
+                if (items[index] is not NativeChatTurn assistant || items[index + 1] is not ResponseFunctionCallOutputItem output) continue;
+                roundHistory.Add(assistant.Message);
+                roundHistory.Add(new() { Role = "tool", ToolCallId = output.CallId, Content = output.Output });
+                index++;
             }
             native.Messages = round.Instructions is { } instructions
-                ? [new() { Role = "system", Content = instructions }, .. history]
-                : history.ToArray();
+                ? [new() { Role = "system", Content = instructions }, .. roundHistory]
+                : roundHistory.ToArray();
             if (native.Stream == true)
             {
                 events = [];

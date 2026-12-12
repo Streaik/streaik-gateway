@@ -204,7 +204,7 @@ internal static partial class ProtocolAdapters
     {
         if (tools.Length != 0)
         {
-            if (request.ToolChoice is null or "auto" or "required")
+            if (request.ToolChoice is null or "auto" or "required" || HostedMcpForms.Get(call.Context)?.HasFrontier == true)
                 return await GatewayHostedTools.RunAsync(call, request, tools, observe: observe, readRound: read, nativeProtocol: true,
                     clientFunctionNames: clientFunctionNames, clientHistoryNames: clientHistoryNames, anthropicProgrammatic: anthropicProgrammatic,
                     anthropicHistory: anthropicHistory, anthropicContainer: anthropicContainer);

@@ -99,13 +99,18 @@ public static partial class StreaikGateway
 
     private static async Task ChatAsync(HttpContext context)
     {
-        var request = await ReadAsync<ChatCompletionOptions>(context, JsonSerializerOptions.Web);
+        var request = await ReadAsync<ChatCompletionOptions>(context, JsonSerializerOptions.Web, Protocol.Chat);
         var call = new GatewayCall(context, request.Model);
         if (request.Messages is null) throw new ContractException("'messages' is required.");
         if (request.Store == true) throw new ContractException("Streaik does not store Chat Completions.");
         var hosted = GatewayHostedTools.Extract(request);
-        if (hosted.Selection is { } selection) call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
+        if (hosted.Selection is { } selection)
+        {
+            HostedMcpForms.RejectReselection(context);
+            call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
+        }
         var tools = hosted.Definitions;
+        HostedMcpForms.ValidateTools(call, tools.Local);
         if (tools.Any) ValidateHostedNativeRoute(call);
         if (tools.HasAsync) throw new ContractException("Chat Completions cannot represent async tool history. Use Responses or Messages.", 422);
         if (OpenAIManagedAgents.MatchesNative(call, request.AdditionalProperties))
@@ -142,13 +147,16 @@ public static partial class StreaikGateway
 
     private static async Task ResponsesAsync(HttpContext context)
     {
-        var request = await ReadAsync<ResponseRequest>(context, ResponseJson.Default);
+        var request = await ReadAsync<ResponseRequest>(context, ResponseJson.Default, Protocol.Responses);
         var call = new GatewayCall(context, request.Model);
         if (request.PreviousResponseId is not null || request.Conversation is not null || request.Store == true || request.Background == true
             || request.Input?.Items?.Any(item => item is ResponseItemReference) == true)
             throw new ContractException("Streaik Responses require inline history and do not support stored or background responses.");
         if (GatewayHostedTools.ExtractSelection(request) is { } selection)
+        {
+            HostedMcpForms.RejectReselection(context);
             call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
+        }
         if (OpenAIManagedAgents.MatchesNative(call, request.AdditionalProperties))
         {
             RejectManagedAgentHostedTools(GatewayHostedTools.Extract(request));
@@ -168,6 +176,7 @@ public static partial class StreaikGateway
         await call.ResolveCatalogModelAsync();
         var tools = GatewayHostedTools.Extract(request);
         var hosted = tools.Local;
+        HostedMcpForms.ValidateTools(call, hosted);
         if (call.ProviderId == CopilotProvider.Id && tools.Any)
             throw CopilotHostedToolsUnsupported();
         // These native Responses endpoints cannot execute remote MCP connectors themselves.
@@ -233,12 +242,21 @@ public static partial class StreaikGateway
     {
         var raw = await ReadAsync<JsonElement>(context, MessagesJson.Default);
         MessagesRequest request;
-        try { request = raw.Deserialize<MessagesRequest>(MessagesJson.Default) ?? throw new JsonException(); }
+        try
+        {
+            raw = HostedMcpForms.ReadRequest(context, raw, Protocol.Messages);
+            request = raw.Deserialize<MessagesRequest>(MessagesJson.Default) ?? throw new JsonException();
+        }
         catch (JsonException) { throw new ContractException("Invalid request for this protocol."); }
         var call = new GatewayCall(context, request.Model);
         var hosted = GatewayHostedTools.Extract(request, raw, out var retainedWireTools);
-        if (hosted.Selection is { } selection) call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
+        if (hosted.Selection is { } selection)
+        {
+            HostedMcpForms.RejectReselection(context);
+            call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
+        }
         var tools = hosted.Definitions;
+        HostedMcpForms.ValidateTools(call, tools.Local);
         if (tools.Any) ValidateHostedNativeRoute(call);
         if (OpenAIManagedAgents.MatchesNative(call, request.AdditionalProperties))
         {
@@ -340,12 +358,13 @@ public static partial class StreaikGateway
 
     private static async Task VercelAsync(HttpContext context)
     {
-        var request = await ReadAsync<ChatRequest>(context, JsonSerializerOptions.Web);
+        var request = await ReadAsync<ChatRequest>(context, JsonSerializerOptions.Web, Protocol.Vercel);
         if (request.Reasoning is not (null or "low" or "medium" or "high"))
             throw new ContractException("reasoning must be null, low, medium, or high.");
         var call = new GatewayCall(context, request.Model);
         if (GatewayHostedTools.ExtractSelection(request) is { } selection)
         {
+            HostedMcpForms.RejectReselection(context);
             call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
             request.Model = call.Model;
         }
@@ -366,6 +385,7 @@ public static partial class StreaikGateway
         }
         await call.ResolveCatalogModelAsync(vercel: true);
         var tools = GatewayHostedTools.Extract(request);
+        HostedMcpForms.ValidateTools(call, tools.Local);
         if (IsZaiAgent(call) && call.Get<IChatCompletionsProvider>() is ZaiProvider zai)
         {
             RejectStructuredOutput(request);
@@ -439,10 +459,16 @@ public static partial class StreaikGateway
             : call.CatalogModelType == "image" ? call.Get<IImageProvider>()
             : call.Get<IImageModelRoutingProvider>() is { } provider && await provider.IsImageModelAsync(call.NativeModel, call.Ct) ? provider : null;
 
-    private static async Task<T> ReadAsync<T>(HttpContext context, JsonSerializerOptions options)
+    private static async Task<T> ReadAsync<T>(HttpContext context, JsonSerializerOptions options, Protocol? conversation = null)
     {
         if (!context.Request.HasJsonContentType()) throw new ContractException("Expected application/json.", 415);
-        try { return await context.Request.ReadFromJsonAsync<T>(options, context.RequestAborted) ?? throw new JsonException(); }
+        try
+        {
+            if (conversation is not { } protocol)
+                return await context.Request.ReadFromJsonAsync<T>(options, context.RequestAborted) ?? throw new JsonException();
+            var body = await context.Request.ReadFromJsonAsync<JsonElement>(options, context.RequestAborted);
+            return HostedMcpForms.ReadRequest(context, body, protocol).Deserialize<T>(options) ?? throw new JsonException();
+        }
         catch (JsonException) { throw new ContractException("Invalid request for this protocol."); }
     }
 
@@ -451,6 +477,10 @@ public static partial class StreaikGateway
         var ct = context.RequestAborted;
         try { await run(context); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (HostedMcpFormPause pause) when (protocol != Protocol.Vercel)
+        {
+            if (!ct.IsCancellationRequested) await HostedMcpForms.WriteNativeAsync(pause);
+        }
         catch (Exception error) when (error is HttpRequestException or JsonException or IOException or OperationCanceledException
             or ContractException or ProviderCredentialException or ProviderRequestException or Streaik.Tools.HostedToolFailure or System.Net.WebSockets.WebSocketException)
         {

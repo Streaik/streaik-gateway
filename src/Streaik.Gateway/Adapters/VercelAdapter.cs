@@ -185,7 +185,7 @@ internal static partial class VercelAdapter
                         captureChat: parts => events = parts);
                 }, clientFunctionNames: (initial.Tools ?? []).Select(tool => tool.Name).Append(googleClientSearch ? googleSearch!.Name : null),
                     clientHistoryNames: clientHistoryNames);
-                return WithApprovals(HostedMessageParts(call, events, [], handled.Approval, started, hostedNames: handled.HostedNames));
+                return WithApprovals(HostedMessageParts(call, handled.FormPause ? [] : events, [], handled.Approval, started, hostedNames: handled.HostedNames));
             });
             return;
         }
@@ -236,7 +236,7 @@ internal static partial class VercelAdapter
                     anthropicProgrammatic: programmatic, anthropicHistory: history, anthropicContainer: originalContainer, anthropicClientTools: tools);
                 // The paused assistant turn is already in the protected ticket. Replaying its
                 // presentation as ordinary text would duplicate it or change the resume prefix.
-                var visible = handled.AsyncApprovalPause ? events.Where(part => part.Type is "message_start" or "message_delta" or "message_stop").ToArray() : events;
+                var visible = handled.FormPause ? [] : handled.AsyncApprovalPause ? events.Where(part => part.Type is "message_start" or "message_delta" or "message_stop").ToArray() : events;
                 return WithApprovals(HostedMessageParts(call, visible, earlierMcp, handled.Approval, started, artifacts, handled.HostedNames,
                     suppressProgramReplay: handled.HostedProgramRan, handoff: handled.Handoff));
             });
