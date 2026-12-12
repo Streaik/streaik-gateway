@@ -3,6 +3,9 @@ using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.Blink;
 using Streaik.Providers.CamelAI;
 using Streaik.Providers;
+using Streaik.Providers.Alibaba;
+using Streaik.Providers.Cursor;
+using Streaik.Providers.DevicAI;
 using Streaik.Providers.TextSynth;
 using Streaik.Providers.GMICloud;
 using Streaik.Providers.Gnani;
@@ -196,6 +199,7 @@ internal static class HeaderAuthProviders
             .AddOpenCodeGo().AddStepFun().AddHeyGen()
             .AddTextSynth().AddYouCom().AddYutori()
             .AddMaritacaAI().AddGnani().AddGMICloud()
+            .AddAlibaba().AddDevicAI().AddCursor()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();

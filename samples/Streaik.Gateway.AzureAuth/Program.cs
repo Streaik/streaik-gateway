@@ -6,6 +6,9 @@ using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.Blink;
 using Streaik.Providers.CamelAI;
 using Streaik.Providers;
+using Streaik.Providers.Alibaba;
+using Streaik.Providers.Cursor;
+using Streaik.Providers.DevicAI;
 using Streaik.Providers.TextSynth;
 using Streaik.Providers.GMICloud;
 using Streaik.Providers.Gnani;
@@ -225,6 +228,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddCommandCode().AddCortex().AddDecisionModels()
     .AddWriter().AddSarvam().AddNLPCloud()
     .AddAgent37().AddSEALION().AddSUPA()
+    .AddAlibaba().AddDevicAI().AddCursor()
     .AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 // CondenseChat receives the selected upstream provider credential as well as its own.

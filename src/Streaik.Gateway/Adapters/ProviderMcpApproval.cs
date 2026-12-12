@@ -21,8 +21,8 @@ internal static class ProviderMcpApproval
         ResponseMcpApprovalRequestItem item)
     {
         var server = servers?.SingleOrDefault(descriptor => descriptor.ServerLabel == item.ServerLabel);
-        var dust = IsDustApproval(call, item.ServerLabel, item.Id);
-        if (server is null && !dust) return null;
+        var native = IsNativeApproval(call, item.ServerLabel, item.Id, item.Name);
+        if (server is null && !native) return null;
         if (server?.RequireApproval is McpApprovalPolicy.Never)
             throw new ContractException("The provider requested approval for an MCP server with approval disabled.", 502);
         if (chat.Id is not { Length: > 0 and <= 256 } chatId || item.Id is not { Length: > 0 and <= 256 } id
@@ -34,7 +34,7 @@ internal static class ProviderMcpApproval
         catch (JsonException) { throw new ContractException("The provider returned invalid MCP approval arguments.", 502); }
         if (input.ValueKind != JsonValueKind.Object) throw new ContractException("The provider returned invalid MCP approval arguments.", 502);
         var proof = Prefix + new GatewayReferences(call, "vercel-mcp-execution").Protect(
-            new Receipt(chatId, call.NativeModel, dust ? DustRegistration.Id : Binding(server!), id, item.ServerLabel!, name, NativeMcpApprovals.Hash(arguments)));
+            new Receipt(chatId, call.NativeModel, native ? call.ProviderId : Binding(server!), id, item.ServerLabel!, name, NativeMcpApprovals.Hash(arguments)));
         return [new ToolCallPart { ToolCallId = id, ToolName = ToolName, Title = $"Run MCP tool: {name}",
                     Input = input, ProviderExecuted = true, Dynamic = true,
                     ToolMetadata = new() { [ArgumentsKey] = JsonSerializer.SerializeToElement(arguments) } },
@@ -53,9 +53,9 @@ internal static class ProviderMcpApproval
         try { receipt = new GatewayReferences(call, "vercel-mcp-execution").Read<Receipt>(part.Approval.Id[Prefix.Length..]); }
         catch (ContractException) { throw Invalid(); }
         var server = servers?.SingleOrDefault(descriptor => descriptor.ServerLabel == receipt.Server);
-        var dust = IsDustApproval(call, receipt.Server, receipt.Id);
-        if (server is null && !dust || receipt.Chat != chat.Id || receipt.Model != call.NativeModel || receipt.Id != part.ToolCallId
-            || receipt.Binding != (dust ? DustRegistration.Id : Binding(server!)) || part.ToolMetadata?.GetValueOrDefault(ArgumentsKey) is not { ValueKind: JsonValueKind.String } raw
+        var native = IsNativeApproval(call, receipt.Server, receipt.Id, receipt.Name);
+        if (server is null && !native || receipt.Chat != chat.Id || receipt.Model != call.NativeModel || receipt.Id != part.ToolCallId
+            || receipt.Binding != (native ? call.ProviderId : Binding(server!)) || part.ToolMetadata?.GetValueOrDefault(ArgumentsKey) is not { ValueKind: JsonValueKind.String } raw
             || raw.GetString() is not { Length: <= 65536 } arguments || receipt.ArgumentsHash != NativeMcpApprovals.Hash(arguments)
             || !JsonElement.DeepEquals(input, JsonSerializer.Deserialize<JsonElement>(arguments)))
             throw Invalid();
@@ -64,7 +64,12 @@ internal static class ProviderMcpApproval
     }
 
     private static string Binding(McpToolDefinition server) => NativeMcpApprovals.Hash(JsonSerializer.SerializeToElement<HostedToolDefinition>(server, HostedToolsJson.Options));
-    private static bool IsDustApproval(GatewayCall call, string? server, string? id) => call.ProviderId == DustRegistration.Id && server == DustRegistration.Id
-        && id?.StartsWith(DustRegistration.ApprovalPrefix, StringComparison.Ordinal) == true;
+    private static bool IsNativeApproval(GatewayCall call, string? server, string? id, string? name) => server == call.ProviderId && call.ProviderId switch
+    {
+        DustRegistration.Id => id?.StartsWith(DustRegistration.ApprovalPrefix, StringComparison.Ordinal) == true,
+        Streaik.Providers.DevicAI.DevicAIProvider.Id => name == Streaik.Providers.DevicAI.DevicAIProvider.ApprovalName
+            && id?.StartsWith(Streaik.Providers.DevicAI.DevicAIProvider.ApprovalPrefix, StringComparison.Ordinal) == true,
+        _ => false
+    };
     private static ContractException Invalid() => new("Missing, invalid, or expired provider MCP approval.", 403);
 }

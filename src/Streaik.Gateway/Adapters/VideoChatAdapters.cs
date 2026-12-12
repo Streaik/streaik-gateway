@@ -34,6 +34,7 @@ public static partial class StreaikGateway
             || call.ProviderId == "ltx" && LTXProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "byteplus" && BytePlusProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "azerion" && AzerionProvider.IsVideoModel(call.NativeModel)
+            || call.ProviderId == "alibaba" && Streaik.Providers.Alibaba.AlibabaProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == HeyGenProvider.Id && HeyGenProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "aihubmix" && AIHubMixProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "apiairforce" && ApiAirforceProvider.IsVideoModel(call.NativeModel)

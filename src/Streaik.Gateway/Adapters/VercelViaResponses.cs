@@ -288,6 +288,7 @@ internal static partial class VercelAdapter
         // These parameters belong to the agent rather than to the Responses wire schema.
         else if (call.ProviderId is Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
             or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id
+            or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
             or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id
             or Streaik.Providers.AgentDiscuss.AgentDiscussProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or HeyGenProvider.Id
@@ -755,6 +756,10 @@ internal static partial class VercelAdapter
             CodebaseProvider.Id => mcp.Name == CodebaseProvider.ReceiptTool && id.StartsWith(CodebaseProvider.ReceiptPrefix, StringComparison.Ordinal),
             AgenticWorkforceMERegistration.Id => mcp.Name == AgenticWorkforceMERegistration.ReceiptTool && id.StartsWith(AgenticWorkforceMERegistration.ReceiptPrefix, StringComparison.Ordinal),
             DustRegistration.Id => mcp.Name == DustRegistration.ReceiptTool && id.StartsWith(DustRegistration.ReceiptPrefix, StringComparison.Ordinal),
+            Streaik.Providers.Cursor.CursorProvider.Id => mcp.Name == Streaik.Providers.Cursor.CursorProvider.ReceiptName
+                && id.StartsWith(Streaik.Providers.Cursor.CursorProvider.ReceiptPrefix, StringComparison.Ordinal),
+            Streaik.Providers.DevicAI.DevicAIProvider.Id => mcp.Name is Streaik.Providers.DevicAI.DevicAIProvider.ThreadReceipt or Streaik.Providers.DevicAI.DevicAIProvider.ChatReceipt
+                && id.StartsWith(Streaik.Providers.DevicAI.DevicAIProvider.ReceiptPrefix, StringComparison.Ordinal),
             Streaik.Providers.AgentCommons.AgentCommonsProvider.Id => mcp.Name == Streaik.Providers.AgentCommons.AgentCommonsProvider.SessionTool
                 && id.StartsWith(Streaik.Providers.AgentCommons.AgentCommonsProvider.ReceiptPrefix, StringComparison.Ordinal),
             _ => false
