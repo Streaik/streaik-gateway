@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Streaik.Providers;
@@ -10,6 +12,7 @@ internal static partial class MoonshotAgents
     private const string ToolItem = "streaik_moonshot_tool";
     private const string ChatTools = "streaik_moonshot_tools";
     private const string ActionPrefix = "kimi_action_";
+    private const string SessionPurpose = "kimi-hosted-agent-session";
     private static readonly JsonSerializerOptions Web = JsonSerializerOptions.Web;
 
     private sealed record SessionReference(string Id, string Agent, string Environment);
@@ -23,25 +26,56 @@ internal static partial class MoonshotAgents
 
     internal static async Task RunAsync(GatewayCall call, Protocol protocol, JsonElement request, bool stream)
     {
+        if (await ManagedAgentSteering.TrySubmitAsync(call, Options(protocol, request), SubmitControlAsync)) return;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(call.Ct);
         deadline.CancelAfter(TimeSpan.FromMinutes(10));
         try
         {
+            if (protocol == Protocol.Vercel)
+            {
+                await call.WriteVercelStreamAsync(write => Task.FromResult(VercelTurnAsync(call, request, write, deadline.Token)));
+                return;
+            }
             var prepared = await PrepareAsync(call, protocol, request, deadline.Token);
             await using var frames = new Turn(prepared, call, stream, deadline.Token);
             await frames.OpenAsync(); // Open at the tail and consume the control frame before writing any input.
             await frames.SubmitAsync();
-            if (protocol == Protocol.Vercel) await call.WriteVercelStreamAsync(VercelParts(frames));
-            else await WriteNativeAsync(frames, protocol, stream, Get(Get(request, "stream_options"), "include_usage").ValueKind == JsonValueKind.True);
+            await WriteNativeAsync(frames, protocol, stream, Get(Get(request, "stream_options"), "include_usage").ValueKind == JsonValueKind.True);
         }
         catch (OperationCanceledException) when (!call.Ct.IsCancellationRequested && deadline.IsCancellationRequested)
         { throw new ContractException("Timed out waiting for the Kimi agent turn. Check the session before retrying.", 504); }
     }
 
     private sealed record Prepared(MoonshotProvider Provider, SessionReference Session, string Token, GatewayReferences ActionReferences,
-        JsonElement Message, IReadOnlyList<ActionReply> Actions, TokenUsage? Baseline);
+        JsonElement Message, IReadOnlyList<ActionReply> Actions, TokenUsage? Baseline, bool PriorRunning = false);
 
-    private static async Task<Prepared> PrepareAsync(GatewayCall call, Protocol protocol, JsonElement request, CancellationToken ct)
+    private static async Task<bool> SubmitControlAsync(GatewayCall call, string token, Guid submissionId, string? text)
+    {
+        var session = new GatewayReferences(call, SessionPurpose).Read<SessionReference>(token, historical: true);
+        if (session.Agent != call.NativeModel[MoonshotProvider.AgentPrefix.Length..])
+            throw new ContractException("The Kimi session reference does not match the requested agent.", 404);
+        var provider = call.Context.RequestServices.GetRequiredService<MoonshotProvider>();
+        // Never delay an active-turn control write past the state check. Unlike ordinary turn input,
+        // a delayed steer could land in another turn, and a delayed interrupt could stop it.
+        var existing = await provider.GetSessionAsync(session.Id, call.Ct, backoff: false);
+        CheckSession(existing, session);
+        if (Str(existing, "status") != "running" || Get(existing, "interrupted").ValueKind == JsonValueKind.True
+            || Get(existing, "stopping").ValueKind == JsonValueKind.True) return false;
+        var epoch = Str(existing, "control_epoch");
+        if (text is null && string.IsNullOrEmpty(epoch)) return false;
+        var body = text is null
+            ? Json(new { events = new[] { new { type = "user.interrupt", data = new { expected_control_epoch = epoch } } } })
+            : Json(new { type = "steer", events = new[] { TextMessage(text) } });
+        var target = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(session.Id)));
+        var key = $"streaik-{(text is null ? "interrupt" : "steer")}-{target}-{submissionId:N}";
+        await provider.SendEventsAsync(session.Id, body, call.Ct, submissionKey: key, backoff: false);
+        return true; // Accepted into Kimi's queue, not necessarily consumed by the running turn yet.
+    }
+
+    private static JsonElement TextMessage(string text) => Json(new { type = "user.message", data = new { content = new[] { new { type = "text", text } } } });
+
+    private static async Task<Prepared> PrepareAsync(GatewayCall call, Protocol protocol, JsonElement request, CancellationToken ct,
+        Func<MoonshotProvider.AgentRetry, Task>? retry = null)
     {
         var agent = call.NativeModel[MoonshotProvider.AgentPrefix.Length..];
         if (string.IsNullOrWhiteSpace(agent)) throw new ContractException("Select a Kimi agent model from the model list.");
@@ -55,7 +89,7 @@ internal static partial class MoonshotAgents
         if (explicitToken is not null && replayed is not null && explicitToken != replayed)
             throw new ContractException("Conflicting Kimi session references.");
         var provider = call.Context.RequestServices.GetRequiredService<MoonshotProvider>();
-        var references = new GatewayReferences(call, "kimi-hosted-agent-session");
+        var references = new GatewayReferences(call, SessionPurpose);
         var actionReferences = new GatewayReferences(call, "kimi-hosted-agent-action");
         var token = explicitToken ?? replayed;
         var session = token is null ? null : references.Read<SessionReference>(token, historical: true);
@@ -74,35 +108,40 @@ internal static partial class MoonshotAgents
         var message = actions.Count == 0 ? Input(protocol, history, boundary) : default;
         if (session is not null)
         {
-            var existing = await provider.GetSessionAsync(session.Id, ct);
+            var existing = await provider.GetSessionAsync(session.Id, ct, retry);
             CheckSession(existing, session);
-            if (Str(existing, "status") != "idle") throw new ContractException("The Kimi session is not idle; wait for it to settle before sending another turn.", 409);
-            return new(provider, session, token!, actionReferences, message, actions, Usage(Get(existing, "usage")));
+            var status = Str(existing, "status");
+            if (status != "idle" && (actions.Count > 0 || status != "running"))
+                throw new ContractException("The Kimi session cannot accept this turn in its current state.", 409);
+            // Kimi can queue a normal follow-up even if the previous stream went away.
+            // Do not surface other output while waiting for our own input to be consumed.
+            return new(provider, session, token!, actionReferences, message, actions, Usage(Get(existing, "usage")), status == "running");
         }
 
-        environment = await ChooseEnvironmentAsync(provider, environment, ct);
+        environment = await ChooseEnvironmentAsync(provider, environment, ct, retry);
         var body = new Dictionary<string, object> { ["agent_id"] = agent, ["environment_id"] = environment };
         foreach (var field in new[] { "agent_version", "title", "metadata" })
             if (Get(options, field) is { ValueKind: not JsonValueKind.Undefined } value) body[field] = value;
-        var created = await provider.CreateSessionAsync(Json(body), ct);
+        var created = await provider.CreateSessionAsync(Json(body), ct, retry);
         session = new(Str(created, "id") ?? "", agent, environment);
         CheckSession(created, session);
         return new(provider, session, references.Protect(session, historical: true), actionReferences, message, actions, new(0, 0, 0, 0, 0));
     }
 
-    private static async Task<string> ChooseEnvironmentAsync(MoonshotProvider provider, string? requested, CancellationToken ct)
+    private static async Task<string> ChooseEnvironmentAsync(MoonshotProvider provider, string? requested, CancellationToken ct,
+        Func<MoonshotProvider.AgentRetry, Task>? retry)
     {
         if (requested is not null)
         {
             if (requested is "." or "..") throw new ContractException("Invalid Kimi environment_id.");
-            var target = await provider.GetEnvironmentAsync(requested, ct);
+            var target = await provider.GetEnvironmentAsync(requested, ct, retry);
             if (Str(target, "id") != requested || Str(Get(target, "config"), "type") != "cloud" || Str(target, "archived_at") is not null)
                 throw new ContractException("The Kimi environment override must identify a visible, active cloud environment.", 422);
             // Kimi pins the newest ready version; a newer build may still be in progress.
             return requested;
         }
         var ready = new HashSet<string>(StringComparer.Ordinal);
-        await foreach (var candidate in provider.OfficialEnvironmentsAsync(ct))
+        await foreach (var candidate in provider.OfficialEnvironmentsAsync(ct, retry))
         {
             if (Str(candidate, "scope") == "official" && Str(candidate, "archived_at") is null
                 && Str(candidate, "build_status") == "ready" && Str(Get(candidate, "config"), "type") == "cloud"

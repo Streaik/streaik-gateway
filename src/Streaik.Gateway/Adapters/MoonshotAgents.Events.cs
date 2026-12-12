@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Net;
 using Streaik.Providers;
 
 namespace Streaik.Gateway;
@@ -24,7 +25,8 @@ internal static partial class MoonshotAgents
 
     private sealed record Part(string? Kind = null, string? Text = null, bool End = false, Tool? Tool = null);
 
-    private sealed class Turn(Prepared turn, GatewayCall call, bool stream, CancellationToken ct) : IAsyncDisposable
+    private sealed class Turn(Prepared turn, GatewayCall call, bool stream, CancellationToken ct,
+        Func<MoonshotProvider.AgentRetry, Task>? retry = null) : IAsyncDisposable
     {
         private IAsyncEnumerator<MoonshotProvider.AgentFrame>? frames;
         private string? cursor, inputId;
@@ -32,11 +34,13 @@ internal static partial class MoonshotAgents
         private JsonElement usage;
         private TokenUsage? baseline = turn.Baseline;
         private string? diagnostic;
+        private JsonElement executionError;
         private readonly Dictionary<string, Tool> pending = new(StringComparer.Ordinal);
         private readonly Dictionary<(string?, string), Tool> remote = new();
         private readonly HashSet<string> replied = new(StringComparer.Ordinal);
         private readonly HashSet<string> seen = new(StringComparer.Ordinal);
-        private bool started, priorTurn;
+        private readonly Downloads downloads = new(turn, ct, retry);
+        private bool started, priorTurn = turn.PriorRunning;
 
         public GatewayCall Call => call;
         public string Id { get; } = Guid.NewGuid().ToString("N");
@@ -49,27 +53,39 @@ internal static partial class MoonshotAgents
         public Dictionary<string, JsonElement> Metadata => new()
         {
             [MoonshotProvider.Id] = Json(new { session_reference = turn.Token, environment_id = turn.Session.Environment,
-                stop_reason = Stop, session_usage = usage.ValueKind == JsonValueKind.Object ? (JsonElement?)usage : null })
+                stop_reason = Stop, session_usage = usage.ValueKind == JsonValueKind.Object ? (JsonElement?)usage : null,
+                execution_error_type = Str(executionError, "error_type") })
         };
 
         public async Task OpenAsync()
         {
-            frames = turn.Provider.StreamEventsAsync(turn.Session.Id, "now", stream, ct).GetAsyncEnumerator(ct);
-            if (!await frames.MoveNextAsync()) throw new JsonException("Kimi closed its stream before the control frame.");
-            var first = frames.Current;
-            if (first.Name == "error") throw new ContractException(ErrorText(Get(first.Event, "error")), 502);
-            var tail = Str(first.Event, "cursor");
-            if (first.Name != "control" || Str(first.Event, "reason") != "tail" || string.IsNullOrEmpty(tail)
-                || first.Cursor is not null && first.Cursor != tail)
-                throw new JsonException("Missing Kimi stream tail cursor.");
-            cursor = tail;
+            for (var attempt = 1; ; attempt++)
+            {
+                frames = turn.Provider.StreamEventsAsync(turn.Session.Id, "now", stream, ct, retry).GetAsyncEnumerator(ct);
+                if (!await frames.MoveNextAsync()) throw new JsonException("Kimi closed its stream before the control frame.");
+                var first = frames.Current;
+                if (first.Name == "error")
+                {
+                    var error = Get(first.Event, "error");
+                    if (!MoonshotProvider.IsTemporaryRateLimit(error) || attempt > 2) throw new ContractException(ErrorText(error), 502);
+                    await DisposeAsync();
+                    await WaitForStreamAsync(attempt);
+                    continue;
+                }
+                var tail = Str(first.Event, "cursor");
+                if (first.Name != "control" || Str(first.Event, "reason") != "tail" || string.IsNullOrEmpty(tail)
+                    || first.Cursor is not null && first.Cursor != tail)
+                    throw new JsonException("Missing Kimi stream tail cursor.");
+                cursor = tail;
+                return;
+            }
         }
 
         public async Task SubmitAsync()
         {
             var body = turn.Actions.Count == 0 ? Json(new { type = "next_turn", events = new[] { turn.Message } })
                 : Json(new { events = turn.Actions.Select(reply => new { type = reply.Kind, data = reply.Data }) });
-            var accepted = await turn.Provider.SendEventsAsync(turn.Session.Id, body, ct);
+            var accepted = await turn.Provider.SendEventsAsync(turn.Session.Id, body, ct, retry);
             if (turn.Actions.Count == 0)
                 inputId = Str(accepted, "event_id") is { Length: > 0 } id ? id : throw new ContractException(
                     "Kimi accepted input but did not return a queue event ID. Check the session before retrying.", 502);
@@ -80,21 +96,27 @@ internal static partial class MoonshotAgents
             var reconnects = 0;
             while (true)
             {
-                if (!await ReceiveAsync())
+                var received = await ReceiveAsync();
+                if (Failure is not null) yield break;
+                var frame = received ? frames!.Current : null;
+                var streamError = frame is { Name: "error" } ? Get(frame.Event, "error") : default;
+                var limited = MoonshotProvider.IsTemporaryRateLimit(streamError);
+                if (frame is null || limited)
                 {
                     if (++reconnects > 2)
                     {
-                        Failure = "The Kimi event stream closed before the turn settled. Check the session before retrying.";
+                        Failure = limited ? "Kimi kept rate-limiting the event stream. Check the session before retrying."
+                            : "The Kimi event stream closed before the turn settled. Check the session before retrying.";
                         yield break;
                     }
                     await DisposeAsync();
-                    frames = turn.Provider.StreamEventsAsync(turn.Session.Id, cursor!, stream, ct).GetAsyncEnumerator(ct);
+                    if (limited) await WaitForStreamAsync(reconnects);
+                    frames = turn.Provider.StreamEventsAsync(turn.Session.Id, cursor!, stream, ct, retry).GetAsyncEnumerator(ct);
                     continue;
                 }
-                var frame = frames!.Current;
                 var item = frame.Event;
                 if (frame.Name == "control") continue;
-                if (frame.Name == "error") { Failure = ErrorText(Get(item, "error")); yield break; }
+                if (frame.Name == "error") { Failure = ErrorText(streamError); yield break; }
                 if (string.IsNullOrEmpty(frame.Cursor) || Str(item, "id") is not { Length: > 0 } id || Str(item, "type") is not { } type
                     || frame.Name is { Length: > 0 } && frame.Name != type)
                     throw new JsonException("Invalid Kimi session event.");
@@ -107,7 +129,9 @@ internal static partial class MoonshotAgents
                 { Failure = "The Kimi session was terminated before the turn completed."; yield break; }
                 if (type == "user.message" && thread is null)
                 {
-                    if (started) { Failure = "A different Kimi turn began before the current turn settled."; yield break; }
+                    // Once our input is consumed, the coordinator can echo steer messages at step
+                    // boundaries. A normal next-turn input is consumed after the idle boundary.
+                    if (started) continue;
                     started = inputId == id;
                     priorTurn = !started;
                     continue;
@@ -163,9 +187,15 @@ internal static partial class MoonshotAgents
                         var structured = Get(result, "structured_content");
                         var rendered = structured.ValueKind == JsonValueKind.Array && structured.GetArrayLength() > 0 ? structured
                             : Get(result, "content") is { ValueKind: JsonValueKind.Array } modelContent ? modelContent : Json(Array.Empty<object>());
-                        yield return new(Tool: tool with { Event = item, Output = Json(new { content = rendered, is_error = Get(result, "is_error").ValueKind == JsonValueKind.True }) });
+                        var failed = Get(result, "is_error").ValueKind == JsonValueKind.True;
+                        yield return new(Tool: tool with { Event = item, Output = Json(new { content = rendered, is_error = failed }) });
+                        if (!failed && structured.ValueKind == JsonValueKind.Array)
+                            foreach (var descriptor in structured.EnumerateArray())
+                                if (await downloads.TryReadAsync(descriptor) is { } download)
+                                    yield return new(Tool: download);
                         break;
                     case "session.error" when thread is null:
+                        executionError = data;
                         diagnostic = ErrorText(data); // e.g. an MCP connection failure may not stop a turn.
                         break;
                     case "session.usage" when thread is null: usage = Get(data, "usage"); break;
@@ -182,15 +212,29 @@ internal static partial class MoonshotAgents
                             }
                         }
                         else if (Stop != "end_turn")
-                            Failure = diagnostic ?? (Stop == "canceled" ? "The Kimi agent turn was canceled." : "The Kimi agent did not complete this turn.");
+                            Failure = Str(executionError, "error_type") switch
+                            {
+                                "rate_limited" => "Kimi rate-limited the agent during execution. Wait before continuing; the gateway did not replay the turn.",
+                                "quota_exceeded" => "Kimi’s model quota is exhausted. Check the provider account before continuing.",
+                                _ => diagnostic ?? (Stop == "canceled" ? "The Kimi agent turn was canceled." : "The Kimi agent did not complete this turn.")
+                            };
                         yield break;
                 }
             }
         }
 
+        private async Task WaitForStreamAsync(int attempt)
+        {
+            var delay = TimeSpan.FromSeconds(1 << (attempt - 1));
+            if (retry is not null) await retry(new("stream_events", attempt, delay));
+            await Task.Delay(delay, ct);
+        }
+
         private async Task<bool> ReceiveAsync()
         {
             try { return await frames!.MoveNextAsync(); }
+            catch (UpstreamHttpException e) when (e.StatusCode == HttpStatusCode.TooManyRequests)
+            { Failure = GatewayCall.SafeProviderMessage(call.Context, e.Diagnostic) ?? "Kimi rate-limited the event stream. Check the session before retrying."; return false; }
             catch (Exception e) when (!ct.IsCancellationRequested && e is IOException or HttpRequestException { StatusCode: null }) { return false; }
         }
 

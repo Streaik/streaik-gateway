@@ -59,7 +59,9 @@ public sealed class MoonshotAgentsTests
         }, moonshotJinaBlackForestLabs: true);
         using var first = await host.GetAsync("/v1/models", Key);
         var models = (JsonNode.Parse(await GatewayTests.Success(first))!["data"]!.AsArray());
-        Assert.Equal("Desk", (string?)Assert.Single(models, m => (string?)m?["id"] == Agent)!["name"]);
+        var desk = Assert.Single(models, m => (string?)m?["id"] == Agent)!;
+        Assert.Equal("Desk", (string?)desk["name"]);
+        Assert.Contains(desk["tags"]!.AsArray(), tag => (string?)tag == "steering");
         Assert.Contains(models, m => (string?)m?["id"] == "moonshot/agent/other");
         Assert.DoesNotContain(models, m => (string?)m?["id"] == "moonshot/agent/archived");
         using var second = await host.GetAsync("/v1/models", (Key.Item1, "restricted"));
@@ -243,6 +245,208 @@ public sealed class MoonshotAgentsTests
         Assert.Contains(frames, n => (string?)n["type"] == "error" && (string?)n["errorText"] == "provider stream failed");
         Assert.Contains(frames, n => (string?)n["type"] == "finish" && (string?)n["finishReason"] == "error");
         Assert.Single(host.Requests, r => r.Path.StartsWith(Events + "/stream"));
+    }
+
+    [Theory]
+    [InlineData(Web)]
+    [InlineData(Chat)]
+    [InlineData(Responses)]
+    [InlineData(Messages)]
+    public async Task Steering_uses_the_existing_route_and_leaves_an_idle_session_untouched(string route)
+    {
+        var fixture = SuccessTurn(true, false);
+        var running = false;
+        await using var host = await FixtureHost.StartAsync(r => r.Path switch
+        {
+            Session when running => FixtureHost.Json("""{"id":"opaque-session","agent_id":"project/desk","environment_id":"cloud","status":"running"}"""),
+            Session => SessionJson(),
+            Events when (string?)r.Body?["type"] == "steer" => Versioned(r, FixtureHost.Json("""{"event_id":"steered"}""", HttpStatusCode.Accepted)),
+            _ => fixture(r)
+        }, moonshotJinaBlackForestLabs: true);
+        using var first = await host.PostAsync(Web, Request(Web, Agent, true).ToJsonString(), Key);
+        var session = GatewayTests.Part(await GatewayTests.Success(first), "tool-output-available")["output"]!["session_reference"]!.GetValue<string>();
+        var payload = Request(route, Agent, false);
+        payload[route == Responses ? "input" : "messages"] = new JsonArray();
+        var options = Options(payload, route);
+        options["session_reference"] = session;
+        options["session_input"] = new JsonObject { ["submission_id"] = Guid.NewGuid().ToString(), ["text"] = "Keep it short" };
+        using var idle = await host.PostAsync(route, payload.ToJsonString(), Key);
+        Assert.False((bool?)JsonNode.Parse(await GatewayTests.Success(idle))!["accepted"]);
+        Assert.Single(host.Requests, r => r.Path == Events);
+        running = true;
+        for (var i = 0; i < 2; i++)
+        {
+            using var accepted = await host.PostAsync(route, payload.ToJsonString(), Key);
+            Assert.True((bool?)JsonNode.Parse(await GatewayTests.Success(accepted))!["accepted"]);
+        }
+        var steer = host.Requests.Where(r => (string?)r.Body?["type"] == "steer").ToArray();
+        Assert.Equal(2, steer.Length);
+        Assert.Equal(steer[0].Headers["Idempotency-Key"], steer[1].Headers["Idempotency-Key"]);
+        Assert.Equal(steer[0].RawBody, steer[1].RawBody);
+        Assert.Equal("Keep it short", (string?)steer[0].Body!["events"]![0]!["data"]!["content"]![0]!["text"]);
+        Assert.Single(host.Requests, r => r.Stream);
+        using var wrongKey = await host.PostAsync(route, payload.ToJsonString(), (Key.Item1, "wrong-key"));
+        Assert.Equal(HttpStatusCode.NotFound, wrongKey.StatusCode);
+        Assert.Equal(3, host.Requests.Count(r => r.Path == Events));
+    }
+
+    [Fact]
+    public async Task Steered_echo_and_throttled_reconnect_preserve_the_active_turn_without_resubmitting()
+    {
+        var fixture = SuccessTurn(true, false);
+        var reopened = 0;
+        await using var host = await FixtureHost.StartAsync(r => r.Path switch
+        {
+            Tail + "&include_deltas=true" => Sse(Control(), Echo(), Event("5", "steered", "user.message", """{"content":[]}"""),
+                Event("6", "part", "agent.delta", """{"kind":"text","delta":"ans"}""")),
+            Events + "/stream?cursor=6&include_deltas=true" when reopened++ == 0 => RateLimit(),
+            Events + "/stream?cursor=6&include_deltas=true" => Sse(Event("7", "final", "agent.message", """{"content":[{"type":"text","text":"answer"}]}"""), End()),
+            _ => fixture(r)
+        }, moonshotJinaBlackForestLabs: true);
+        using var reply = await host.PostAsync(Web, Request(Web, Agent, true).ToJsonString(), Key);
+        var frames = Frames(await GatewayTests.Success(reply));
+        Assert.Equal("answer", string.Concat(frames.Where(n => (string?)n["type"] == "text-delta").Select(n => (string?)n["delta"])));
+        Assert.Contains(frames, n => (bool?)n["preliminary"] == true && (string?)n["output"]?["structuredContent"]?["operation"] == "stream_events");
+        Assert.Single(host.Requests, r => r.Path == Events);
+        Assert.Equal(2, reopened);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Retries_temporary_write_limits_with_same_bytes_and_never_retries_quota(bool quota)
+    {
+        var fixture = SuccessTurn(true, false);
+        var sends = 0;
+        await using var host = await FixtureHost.StartAsync(r => r.Path == Events && sends++ == 0 ? RateLimit(quota) : fixture(r),
+            moonshotJinaBlackForestLabs: true);
+        using var reply = await host.PostAsync(Web, Request(Web, Agent, true).ToJsonString(), Key);
+        if (quota)
+        {
+            Assert.Equal(HttpStatusCode.TooManyRequests, reply.StatusCode);
+            Assert.Contains("quota", await reply.Content.ReadAsStringAsync());
+            Assert.Equal(1, sends);
+            return;
+        }
+        var frames = Frames(await GatewayTests.Success(reply));
+        var activity = Assert.Single(frames, n => (string?)n["toolName"] == "kimi_rate_limit_retry");
+        Assert.True((bool?)activity["providerExecuted"]);
+        Assert.Contains(frames, n => (bool?)n["preliminary"] == true && JsonNode.DeepEquals(n["toolCallId"], activity["toolCallId"]));
+        var posts = host.Requests.Where(r => r.Path == Events).ToArray();
+        Assert.Equal(2, posts.Length);
+        Assert.Equal(posts[0].RawBody, posts[1].RawBody);
+        Assert.Equal(posts[0].Headers["Idempotency-Key"], posts[1].Headers["Idempotency-Key"]);
+    }
+
+    [Fact]
+    public async Task Retry_progress_is_live_and_canceling_backoff_does_not_send_again()
+    {
+        var fixture = SuccessTurn(true, false);
+        await using var host = await FixtureHost.StartAsync(r => r.Path == Events ? RateLimit(seconds: 60) : fixture(r),
+            moonshotJinaBlackForestLabs: true);
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var request = new HttpRequestMessage(HttpMethod.Post, Web) { Content = new StringContent(Request(Web, Agent, true).ToJsonString(), Encoding.UTF8, "application/json") };
+        request.Headers.Add(Key.Item1, Key.Item2);
+        using var reply = await host.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
+        await using var stream = await reply.Content.ReadAsStreamAsync(budget.Token);
+        using var reader = new StreamReader(stream);
+        while (await reader.ReadLineAsync(budget.Token) is { } line)
+        {
+            if (!line.Contains("retryAfterSeconds", StringComparison.Ordinal)) continue;
+            Assert.Contains("retrying in 60s", line);
+            Assert.Single(host.Requests, r => r.Path == Events);
+            reply.Dispose();
+            return;
+        }
+        Assert.Fail("The retry progress did not arrive before sleeping.");
+    }
+
+    [Theory]
+    [InlineData(0, 4)]
+    [InlineData(66, 1)]
+    public async Task The_retry_limit_and_delay_budget_are_bounded(int seconds, int expectedRequests)
+    {
+        await using var host = await FixtureHost.StartAsync(r => r.Path == Environments ? RateLimit(seconds: seconds)
+            : throw new InvalidOperationException(r.Path), moonshotJinaBlackForestLabs: true);
+        using var reply = await host.PostAsync(Responses, Request(Responses, Agent, false).ToJsonString(), Key);
+        Assert.Equal(HttpStatusCode.TooManyRequests, reply.StatusCode);
+        Assert.Equal(expectedRequests, host.Requests.Count(r => r.Path == Environments));
+    }
+
+    [Fact]
+    public async Task Execution_rate_limits_keep_partial_output_without_replaying_or_continuing_the_turn()
+    {
+        var fixture = SuccessTurn(true, false);
+        await using var host = await FixtureHost.StartAsync(r => r.Path == Tail + "&include_deltas=true" ? Sse(Control(), Echo(),
+            Event("5", "partial", "agent.message", """{"content":[{"type":"text","text":"partial result"}]}"""),
+            Event("6", "limit", "session.error", """{"error_type":"rate_limited","message":"model limit"}"""),
+            Event("7", "stop", "session.status", """{"status":"idle","stop_reason":{"type":"error"}}""")) : fixture(r),
+            moonshotJinaBlackForestLabs: true);
+        using var reply = await host.PostAsync(Web, Request(Web, Agent, true).ToJsonString(), Key);
+        var frames = Frames(await GatewayTests.Success(reply));
+        Assert.Contains(frames, n => (string?)n["delta"] == "partial result");
+        var finish = Assert.Single(frames, n => (string?)n["type"] == "finish");
+        Assert.Equal("error", (string?)finish["finishReason"]);
+        Assert.Equal("rate_limited", (string?)finish["messageMetadata"]?["providerMetadata"]?["moonshot"]?["execution_error_type"]);
+        Assert.DoesNotContain(frames, n => (string?)n["toolName"] == "kimi_rate_limit_retry");
+        Assert.Single(host.Requests, r => r.Path == Events);
+        Assert.Single(host.Requests, r => r.Stream);
+        Assert.DoesNotContain(host.Requests, r => r.Path.EndsWith("/continue", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(Web, true)]
+    [InlineData(Chat, true)]
+    [InlineData(Chat, false)]
+    [InlineData(Responses, true)]
+    [InlineData(Responses, false)]
+    [InlineData(Messages, true)]
+    [InlineData(Messages, false)]
+    public async Task Exact_version_artifacts_and_session_files_are_provider_executed_mcp_output(string route, bool stream)
+    {
+        var fixture = SuccessTurn(stream, false);
+        const string artifact = "/v1/artifacts/opaque%2Fid/content?version=2";
+        const string file = Session + "/filesystem/raw?path=reports%2Fcopy.bin";
+        await using var host = await FixtureHost.StartAsync(r => r.Path switch
+        {
+            var p when p == Tail + (stream ? "&include_deltas=true" : "") => Sse(Control(), Echo(),
+                Event("5", "use", "agent.tool_use", """{"tool_use":{"id":"save","name":"save_artifact","input":{}}}"""),
+                Event("6", "result", "agent.tool_result", """
+                    {"tool_result":{"tool_use_id":"save","is_error":false,"structured_content":[
+                    {"type":"artifact","id":"opaque/id","version":"2","name":"report.xlsx","path":"/mnt/reports/report.xlsx"},
+                    {"type":"artifact","id":"missing","version":"1","name":"missing.txt"},
+                    {"type":"artifact","id":"other-session","version":"1","name":"private.txt"},
+                    {"type":"artifact","id":"opaque/id","version":"2","name":"report.xlsx"},
+                    {"type":"file","path":"reports/copy.bin","title":"copy.bin","file_id":"native"},
+                    {"type":"file","path":"../unexpected","title":"unsafe"}],"content":[]}}
+                    """), Event("7", "final", "agent.message", """{"content":[{"type":"text","text":"result ready"}]}"""), End()),
+            "/v1/artifacts/opaque%2Fid?version=2" => Versioned(r, FixtureHost.Json("""{"id":"opaque/id","version":"2","session_id":"opaque-session","size_bytes":4}""")),
+            artifact => Versioned(r, new(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3, 4]) }),
+            "/v1/artifacts/missing?version=1" => FixtureHost.Json("{}", HttpStatusCode.NotFound),
+            "/v1/artifacts/other-session?version=1" => FixtureHost.Json("""{"id":"other-session","version":"1","session_id":"another-session"}"""),
+            Session + "/filesystem?prefix=reports" => FixtureHost.Json("""{"items":[{"path":"reports/copy.bin","is_dir":false}]}"""),
+            file => Versioned(r, new(HttpStatusCode.OK) { Content = new ByteArrayContent([254, 128, 0]) }),
+            _ => fixture(r)
+        }, moonshotJinaBlackForestLabs: true);
+        using var response = await host.PostAsync(route, Request(route, Agent, stream).ToJsonString(), Key);
+        var wire = await GatewayTests.Success(response);
+        Assert.Contains("download_file", wire);
+        Assert.Contains("\"type\":\"resource\"", wire);
+        Assert.Contains("AQIDBA==", wire);
+        Assert.Contains("/oAA", wire);
+        Assert.Contains("Could not download this Kimi output.", wire);
+        Assert.Contains("The Kimi artifact did not match this session and version.", wire);
+        Assert.Contains("result ready", wire);
+        Assert.Single(host.Requests, r => r.Path == artifact);
+        Assert.Single(host.Requests, r => r.Path == file);
+    }
+
+    private static HttpResponseMessage RateLimit(bool quota = false, int seconds = 0)
+    {
+        var error = quota ? "exceeded_current_quota_error" : "rate_limit_reached_error";
+        var response = FixtureHost.Json($$$"""{"error":{"type":"{{{error}}}","message":"limited"}}""", HttpStatusCode.TooManyRequests);
+        if (!quota) response.Headers.RetryAfter = new(TimeSpan.FromSeconds(seconds));
+        return response;
     }
 
     private static Func<FixtureHost.UpstreamRequest, HttpResponseMessage> SuccessTurn(bool stream, bool reuse) => r => Versioned(r, r.Path switch

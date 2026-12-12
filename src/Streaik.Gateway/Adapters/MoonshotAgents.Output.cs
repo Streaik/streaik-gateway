@@ -1,15 +1,69 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
+using Streaik.Providers;
+using Streaik.Tools;
 using Streaik.Vercel.Models;
 
 namespace Streaik.Gateway;
 
 internal static partial class MoonshotAgents
 {
-    private static async IAsyncEnumerable<UIMessagePart> VercelParts(Turn turn)
+    private static async IAsyncEnumerable<UIMessagePart> VercelTurnAsync(GatewayCall call, JsonElement request,
+        Func<UIMessagePart, Task> write, [EnumeratorCancellation] CancellationToken ct)
+    {
+        var progress = new RetryProgress(write);
+        Prepared prepared;
+        try { prepared = await PrepareAsync(call, Protocol.Vercel, request, ct, progress.ReportAsync); }
+        catch when (progress.Started && !call.Ct.IsCancellationRequested)
+        {
+            await write(progress.Finish(failed: true));
+            throw;
+        }
+        await using var turn = new Turn(prepared, call, true, ct, progress.ReportAsync);
+        try
+        {
+            await turn.OpenAsync();
+            await turn.SubmitAsync();
+        }
+        catch when (progress.Started && !call.Ct.IsCancellationRequested)
+        {
+            await write(progress.Finish(failed: true));
+            throw;
+        }
+        await foreach (var part in VercelParts(turn, progress)) yield return part;
+    }
+
+    private sealed class RetryProgress(Func<UIMessagePart, Task> write)
+    {
+        private readonly string id = $"kimi_retry_{Guid.NewGuid():N}";
+        private int attempts;
+        public bool Started => attempts > 0;
+
+        public async Task ReportAsync(MoonshotProvider.AgentRetry retry)
+        {
+            if (attempts++ == 0)
+                await write(new ToolCallPart { ToolCallId = id, ToolName = "kimi_rate_limit_retry", Title = "Retry Kimi request",
+                    Input = new { }, ProviderExecuted = true, Dynamic = true,
+                    ToolMetadata = new() { [HostedToolActivity.UiMetadataKey] = Json(true) } });
+            await write(new ToolOutputAvailablePart { ToolCallId = id, ProviderExecuted = true, Dynamic = true, Preliminary = true,
+                Output = Result($"Kimi is rate-limited; retrying in {Math.Ceiling(retry.Delay.TotalSeconds)}s.", new
+                    { status = "retrying", operation = retry.Operation, attempt = retry.Attempt, retryAfterSeconds = retry.Delay.TotalSeconds }) });
+        }
+
+        public ToolOutputAvailablePart Finish(bool failed) => new() { ToolCallId = id, ProviderExecuted = true, Dynamic = true,
+            Output = Result(failed ? "The Kimi request did not complete." : "Kimi retry wait ended.",
+                new { status = failed ? "failed" : "finished", attempts }, failed) };
+
+        private static object Result(string text, object structuredContent, bool isError = false)
+            => new { content = new[] { new { type = "text", text } }, structuredContent, isError };
+    }
+
+    private static async IAsyncEnumerable<UIMessagePart> VercelParts(Turn turn, RetryProgress progress)
     {
         yield return new StartStepUIPart();
+        yield return new MessageMetadataUIPart { MessageMetadata = new() { ["model"] = Json(turn.Call.Model) } };
         yield return VercelTool(turn.Session);
         yield return VercelResult(turn.Session);
         var open = new Dictionary<string, string>();
@@ -48,6 +102,7 @@ internal static partial class MoonshotAgents
         foreach (var (kind, id) in open) yield return kind == "thinking" ? new ReasoningEndUIPart { Id = id } : new TextEndUIMessageStreamPart { Id = id };
         var metadata = new Dictionary<string, object> { ["model"] = turn.Call.Model, ["providerMetadata"] = turn.Metadata };
         if (turn.TurnUsage is { } usage) metadata["usage"] = Json(new { promptTokens = usage.Input, completionTokens = usage.Output, totalTokens = usage.Total });
+        if (progress.Started) yield return progress.Finish(turn.Failure is not null);
         if (turn.Failure is { } error) yield return new ErrorUIPart { ErrorText = error };
         yield return new FinishUIPart { FinishReason = turn.Failure is not null ? "error" : turn.Stop == "requires_action" ? "tool-calls" : "stop",
             MessageMetadata = FinishMessageMetadata.FromDictionary(metadata) };
@@ -56,6 +111,7 @@ internal static partial class MoonshotAgents
     private static ToolCallPart VercelTool(Tool tool) => new()
     {
         ToolCallId = tool.Id, ToolName = tool.Name, Input = tool.Input, Dynamic = true, ProviderExecuted = !tool.Client,
+        ToolMetadata = tool.Id.StartsWith("kimi_download_", StringComparison.Ordinal) ? new() { [HostedToolActivity.UiMetadataKey] = Json(true) } : null,
         ProviderMetadata = tool.Event.ValueKind == JsonValueKind.Object || tool.Action is not null
             ? new() { ["moonshot"] = new() { ["event"] = tool.Event, ["action_reference"] = tool.Action ?? "" } } : null
     };
