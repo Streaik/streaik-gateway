@@ -295,6 +295,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id
             or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id
             or Streaik.Providers.AgentDiscuss.AgentDiscussProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or HeyGenProvider.Id
+            or Streaik.Providers.WrenAI.WrenAIProvider.Id
             or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or JigsawStackProvider.Id or "agentcontainer" or "ellipsis"
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
@@ -456,6 +457,14 @@ internal static partial class VercelAdapter
                     yield return camel.TryGetProperty("event", out var camelEvent)
                         ? new DataUIPart { Type = "data-camelai-event", Data = camelEvent }
                         : new DataUIPart { Type = "data-camelai-request", Data = camel };
+                    break;
+                case ResponseInProgress progress when call.ProviderId == Streaik.Providers.WrenAI.WrenAIProvider.Id
+                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } wrenProgress
+                    && wrenProgress.TryGetProperty(call.ProviderId, out var wren):
+                    if (wren.TryGetProperty("event", out var wrenEvent))
+                        yield return new DataUIPart { Type = "data-wrenai-event", Data = wrenEvent };
+                    else if (wren.TryGetProperty("result", out var wrenResult))
+                        yield return new DataUIPart { Type = "data-wrenai-result", Data = wrenResult };
                     break;
                 case ResponseInProgress progress when call.ProviderId is AmpersandProvider.Id or AgentSkyProvider.Id or Streaik.Providers.SippulseAI.SippulseAIProvider.Id
                     && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } nativeProgress

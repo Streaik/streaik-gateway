@@ -9,6 +9,7 @@ using Streaik.Providers.DeepInfra;
 using Streaik.Providers.EvoLinkAI;
 using Streaik.Providers.OVHcloud;
 using Streaik.Providers.Synexa;
+using Streaik.Providers.XVoice;
 using Streaik.Responses;
 using Streaik.Responses.Output;
 using Streaik.Responses.Streaming;
@@ -67,6 +68,11 @@ internal sealed class GatewayCall
         if (ProviderId == Streaik.Providers.GMICloud.GMICloudProvider.Id && Get<IModelListingProvider>() is Streaik.Providers.GMICloud.GMICloudProvider gmiCloud)
         {
             CatalogModelType = await gmiCloud.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
+        if (ProviderId == XVoiceProvider.Id && Get<IModelListingProvider>() is XVoiceProvider xvoice)
+        {
+            CatalogModelType = await xvoice.ResolveModelTypeAsync(NativeModel, Ct);
             return;
         }
         var evoLinkMedia = vercel && ProviderId == EvoLinkAIProvider.Id;

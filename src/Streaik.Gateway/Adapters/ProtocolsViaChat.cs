@@ -6,6 +6,7 @@ using Streaik.Providers.LectoAI;
 using Streaik.Providers.Munito;
 using Streaik.Providers.PaxaLabs;
 using Streaik.Providers.Perceptron;
+using Streaik.Providers.ZyloAPI;
 using Streaik.Responses;
 using Streaik.Vercel.Models;
 
@@ -159,7 +160,7 @@ internal static partial class ProtocolAdapters
     {
         if (provider is Streaik.Providers.TextSynth.TextSynthProvider.Id or Streaik.Providers.Porten.PortenProvider.Id)
             return TakeAgentOptions(extensions, provider);
-        if (provider is PerceptronProvider.Id or PaxaLabsProvider.Id or MunitoProvider.Id && extensions is not null)
+        if (provider is PerceptronProvider.Id or PaxaLabsProvider.Id or MunitoProvider.Id or ZyloAPIProvider.Id && extensions is not null)
         {
             var scoped = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
             foreach (var name in new[] { "providerMetadata", "providerOptions" })

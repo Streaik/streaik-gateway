@@ -90,6 +90,9 @@ using Streaik.Providers.RekaAI;
 using Streaik.Providers.SunoAPI;
 using Streaik.Providers.Tinfoil;
 using Streaik.Providers.Waslo;
+using Streaik.Providers.WrenAI;
+using Streaik.Providers.XVoice;
+using Streaik.Providers.ZyloAPI;
 using Streaik.Providers.Haimaker;
 using Streaik.Providers.Munito;
 using Streaik.Providers.PaxaLabs;
@@ -217,6 +220,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddMaritacaAI().AddGnani().AddGMICloud()
     .AddAllternit().AddAmnt().AddApertis()
     .AddConway().AddCoze().AddEliza()
+    .AddZyloAPI().AddXVoice().AddWrenAI()
     .AddAgDev().AddBlockRun()
     .AddAuriko().AddBeastLabAI().AddEdenAI()
     .AddAmazonBedrock().AddAgentContainer().AddEllipsis()

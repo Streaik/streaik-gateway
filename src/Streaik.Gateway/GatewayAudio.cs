@@ -6,6 +6,7 @@ using Streaik.OpenAI.Models;
 using Streaik.Providers;
 using Streaik.Providers.OVHcloud;
 using Streaik.Providers.WavenAI;
+using Streaik.Providers.XVoice;
 using Streaik.Vercel.Models;
 
 namespace Streaik.Gateway;
@@ -18,7 +19,7 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         CheckStructuredSpeech(call, structured);
         request.Model = call.NativeModel;
-        if (request.StreamFormat == "sse" && call.Get<IStreamingSpeechEventsProvider>() is { } events)
+        if (request.StreamFormat == "sse" && call.ProviderId != XVoiceProvider.Id && call.Get<IStreamingSpeechEventsProvider>() is { } events)
         {
             await foreach (var part in events.StreamSpeechAsync(request, call.Headers, call.Ct).WithCancellation(call.Ct))
             {
@@ -56,10 +57,14 @@ public static partial class StreaikGateway
             await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(new AudioSpeechStreamDone(), Web), null, call.Ct);
             return;
         }
-        using var upstream = call.Get<ISpeechProvider>() is WavenAIProvider waven
-            ? await waven.SpeakOpenAIAsync(request, call.Headers, call.Ct)
-            : await SpeakAsync(call, request);
+        using var upstream = call.Get<ISpeechProvider>() switch
+        {
+            WavenAIProvider waven => await waven.SpeakOpenAIAsync(request, call.Headers, call.Ct),
+            XVoiceProvider xvoice => await xvoice.SpeakNativeAsync(request, call.Headers, call.Ct),
+            _ => await SpeakAsync(call, request)
+        };
         var type = upstream.Content.Headers.ContentType?.MediaType;
+        if (type == "text/event-stream" && call.ProviderId == XVoiceProvider.Id) StartMediaStream(call);
         context.Response.ContentType = type == "text/event-stream" ? type : AudioType(upstream, allowZip: call.ProviderId == "edgespeak");
         context.Response.Headers["X-Content-Type-Options"] = "nosniff";
         await upstream.Content.CopyToAsync(context.Response.Body, call.Ct);
@@ -227,7 +232,8 @@ public static partial class StreaikGateway
     }
 
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
-        => call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" or WavenAIProvider.Id or TTSReaderProvider.Id or EverypixelLabsProvider.Id or CrazyrouterProvider.Id || call.Get<IStreamingSpeechProvider>() is not null
+        => call.ProviderId == XVoiceProvider.Id ? SelectedOptions(call, options, "model", "input")
+            : call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" or WavenAIProvider.Id or TTSReaderProvider.Id or EverypixelLabsProvider.Id or CrazyrouterProvider.Id || call.Get<IStreamingSpeechProvider>() is not null
             ? SelectedOptions(call, options, "model", "input", "response_format", "stream_format", "stream")
             : SelectedOptions(call, options, "model", "input", "voice", "response_format", "stream_format");
 

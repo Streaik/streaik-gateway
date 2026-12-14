@@ -5,6 +5,7 @@ using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.CamelAI;
 using Streaik.Providers.YouCom;
 using Streaik.Providers.Yutori;
+using Streaik.Providers.WrenAI;
 using Streaik.Responses;
 using Streaik.Responses.Streaming;
 
@@ -54,7 +55,7 @@ internal static partial class ProtocolAdapters
         or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
-        or Streaik.Providers.SippulseAI.SippulseAIProvider.Id;
+        or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or WrenAIProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
@@ -84,6 +85,12 @@ internal static partial class ProtocolAdapters
     private static Dictionary<string, JsonElement>? TakeAgentOptions(Dictionary<string, JsonElement>? properties, string provider)
     {
         var selected = TakeScopedOptions(properties, provider);
+        if (provider == WrenAIProvider.Id && properties?.Remove("providerMetadata", out var replay) == true)
+        {
+            if (replay.ValueKind != JsonValueKind.Object) throw new ContractException("providerMetadata must be an object.");
+            if (replay.TryGetProperty(provider, out var nativeReplay))
+                (selected ??= new())["providerMetadata"] = JsonSerializer.SerializeToElement(new Dictionary<string, JsonElement> { [provider] = nativeReplay });
+        }
         if (properties?.Remove("providerOptions", out var envelope) == true)
         {
             if (envelope.ValueKind != JsonValueKind.Object) throw new ContractException("providerOptions must be an object.");
@@ -259,10 +266,13 @@ internal static partial class ProtocolAdapters
             Metadata = GatewayPricing.CostMetadata(GatewayPricing.Cost(result)) };
     }
 
+    private static bool AwaitingInput(JsonElement metadata, string provider)
+        => metadata.TryGetProperty(provider, out var native) && native.ValueKind == JsonValueKind.Object
+            && native.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String && status.GetString() == "input_required";
+
     private static string MessageStop(ResponseResult result, bool tools)
         => result.Status == "incomplete" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
-            && metadata.TryGetProperty(CamelAIProvider.Id, out var camel) && camel.ValueKind == JsonValueKind.Object
-            && camel.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String && status.GetString() == "input_required" ? "pause_turn"
+            && (AwaitingInput(metadata, CamelAIProvider.Id) || AwaitingInput(metadata, WrenAIProvider.Id)) ? "pause_turn"
             : result.Status == "incomplete" ? (result.IncompleteDetails is { ValueKind: JsonValueKind.Object } details
             && details.TryGetProperty("reason", out var reason) && reason.GetString() == "content_filter" ? "refusal" : "max_tokens")
             : tools ? "tool_use" : "end_turn";
