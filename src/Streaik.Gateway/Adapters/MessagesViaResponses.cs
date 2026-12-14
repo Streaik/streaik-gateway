@@ -15,7 +15,7 @@ internal static partial class ProtocolAdapters
 {
     public static async Task MessagesViaResponsesAsync(GatewayCall call, MessagesRequest request, IResponsesProvider provider)
     {
-        var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or EuGPTProvider.Id or SubQProvider.Id or ClankieProvider.Id
+        var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or SpaceXSIProvider.Id or EuGPTProvider.Id or SubQProvider.Id or ClankieProvider.Id
             or CondenseChatProvider.Id or AgDevProvider.Id or Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id
             or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id || PortedAgent(call.ProviderId) ? call.ProviderId : null;
         var nativeOptions = providerId == BrowserUseProvider.Id ? TakeBrowserUseOptions(request.AdditionalProperties)
@@ -280,12 +280,14 @@ internal static partial class ProtocolAdapters
     private static MessagesUsage MessageUsage(ResponseUsage? usage) => new()
     { InputTokens = usage?.InputTokens is { } input ? input - (usage.InputTokensDetails?.CachedTokens ?? 0) - (usage.InputTokensDetails?.CacheWriteTokens ?? 0) : null,
       OutputTokens = usage?.OutputTokens, CacheReadInputTokens = usage?.InputTokensDetails?.CachedTokens,
-      CacheCreationInputTokens = usage?.InputTokensDetails?.CacheWriteTokens };
+      CacheCreationInputTokens = usage?.InputTokensDetails?.CacheWriteTokens,
+      OutputTokensDetails = usage?.OutputTokensDetails?.ReasoningTokens is { } reasoning ? new() { ThinkingTokens = reasoning } : null };
 
     private static Dictionary<string, JsonElement>? ResponseBridgeMetadata(ResponseResult response, string? provider)
     {
-        var carouter = provider == "carouter";
-        var metadata = GatewayPricing.CostMetadata(GatewayPricing.Cost(response) ?? (carouter ? GatewayPricing.Reported(provider!, response.Usage) : null));
+        // Messages has no total_tokens field; keep the upstream total in the provider-scoped usage.
+        var includeUsage = provider is "carouter" or SpaceXSIProvider.Id;
+        var metadata = GatewayPricing.CostMetadata(GatewayPricing.Cost(response) ?? (includeUsage ? GatewayPricing.Reported(provider!, response.Usage) : null));
         if ((HostedAgentResponse(provider) || provider == Streaik.Providers.Synexa.SynexaProvider.Id)
             && response.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } scoped
             && scoped.TryGetProperty(provider!, out var raw))
@@ -293,8 +295,8 @@ internal static partial class ProtocolAdapters
             (metadata ??= [])[provider!] = raw;
             return metadata;
         }
-        if (provider is not null && (response.AdditionalProperties?.Count > 0 || response.Metadata?.Count > 0 || carouter && response.Usage is not null))
-            (metadata ??= [])[provider] = carouter
+        if (provider is not null && (response.AdditionalProperties?.Count > 0 || response.Metadata?.Count > 0 || includeUsage && response.Usage is not null))
+            (metadata ??= [])[provider] = includeUsage
                 ? JsonSerializer.SerializeToElement(new { extensions = response.AdditionalProperties, metadata = response.Metadata, usage = response.Usage })
                 : JsonSerializer.SerializeToElement(new { extensions = response.AdditionalProperties, metadata = response.Metadata });
         return metadata;

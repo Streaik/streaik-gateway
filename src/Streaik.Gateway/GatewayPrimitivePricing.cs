@@ -138,7 +138,7 @@ internal static partial class GatewayPricing
         return result;
     }
 
-    public static Dictionary<string, JsonElement>? OpenRouterUsage(string provider, Dictionary<string, JsonElement>? metadata)
+    public static Dictionary<string, JsonElement>? AttachReportedUsage(string provider, Dictionary<string, JsonElement>? metadata)
         => Attach(metadata, Reported(provider, Property(Native(metadata, provider), "usage")));
 
     public static Dictionary<string, JsonElement>? Speech(GatewayCall call, Dictionary<string, JsonElement>? metadata, int? characters)

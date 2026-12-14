@@ -518,7 +518,7 @@ internal static partial class VercelAdapter
 
     private static FinishUIPart Finish(GatewayCall call, string reason, int? input, int? output,
         string provider, object? nativeUsage, Dictionary<string, JsonElement>? additional, long? timestamp = null, GatewayPrice? cost = null,
-        object? nativeMetadata = null)
+        object? nativeMetadata = null, int? total = null)
     {
         var metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         if (additional?.TryGetValue("providerMetadata", out var supplied) == true && supplied.ValueKind == JsonValueKind.Object)
@@ -542,7 +542,7 @@ internal static partial class VercelAdapter
         {
             Model = call.Model, Timestamp = timestamp is > 0 ? DateTimeOffset.FromUnixTimeSeconds(timestamp.Value) : DateTimeOffset.UtcNow,
             Usage = new Usage { PromptTokens = input, CompletionTokens = output,
-                TotalTokens = input.HasValue && output.HasValue ? input.Value + output.Value : null },
+                TotalTokens = total ?? (input.HasValue && output.HasValue ? input.Value + output.Value : null) },
             ProviderMetadata = GatewayPricing.Attach(metadata.Count == 0 ? null : metadata, cost)
         } };
     }

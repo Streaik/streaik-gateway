@@ -330,8 +330,8 @@ public static partial class StreaikGateway
         var reference = new GatewayReferences(call, "video").Read<VideoReference>((string)context.Request.RouteValues["operation"]!);
         var result = await provider.GetVideoAsync(reference.Operation, call.Headers, call.Ct);
         result.Response.ModelId = reference.Model;
-        if (result is VideoOperationCompletedResult)
-            result.ProviderMetadata = GatewayPricing.OpenRouterUsage(call.ProviderId, result.ProviderMetadata);
+        if (result is VideoOperationCompletedResult || call.ProviderId == SpaceXSIProvider.Id && result is not VideoOperationPendingResult)
+            result.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, result.ProviderMetadata);
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
     }
 
@@ -388,7 +388,7 @@ public static partial class StreaikGateway
         request.Model = call.NativeModel;
         var result = await call.Require<IRerankingProvider>().RerankAsync(request, call.Headers, call.Ct);
         result.Response.ModelId = call.Model;
-        result.ProviderMetadata = GatewayPricing.OpenRouterUsage(call.ProviderId, result.ProviderMetadata);
+        result.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, result.ProviderMetadata);
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
     }
 

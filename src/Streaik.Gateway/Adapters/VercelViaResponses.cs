@@ -711,7 +711,8 @@ internal static partial class VercelAdapter
                 GatewayPricing.Cost(result) ?? await GatewayPricing.EstimateAsync(call, result.Model, result.Usage),
                 nativeMetadata: call.ProviderId is "carouter" or "edenai" or BazaarLinkProvider.Id or ClankieProvider.Id
                     or Streaik.Providers.Haimaker.HaimakerProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id
-                    && result.Metadata?.Count > 0 ? result.Metadata : null);
+                    && result.Metadata?.Count > 0 ? result.Metadata : null,
+                total: usage?.TotalTokens);
             yield break;
         }
         throw new IOException("Responses ended without a terminal event.");

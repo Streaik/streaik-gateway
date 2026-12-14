@@ -106,9 +106,19 @@ internal static partial class GatewayPricing
 
     public static GatewayPrice? Reported(string provider, object? usage)
     {
-        var field = provider switch { "openrouter" or "carouter" or "cortecs" or "eurouter" => "cost", "deepinfra" => "estimated_cost", _ => null };
-        if (field is null) return null;
-        var amount = usage switch
+        var amount = provider switch
+        {
+            // Prefer the more precise unit when both are present, including a reported zero.
+            SpaceXSIProvider.Id => UsageAmount("cost_in_usd_ticks") / 10_000_000_000m
+                ?? UsageAmount("cost_in_nano_usd") / 1_000_000_000m,
+            "cortecs" => UsageAmount("cost") / 1_000_000m,
+            "openrouter" or "carouter" or "eurouter" => UsageAmount("cost"),
+            "deepinfra" => UsageAmount("estimated_cost"),
+            _ => null
+        };
+        return amount is { } value ? new GatewayPrice(value) : null;
+
+        decimal? UsageAmount(string field) => usage switch
         {
             ChatCompletionUsage chat => Amount(chat.AdditionalProperties?.GetValueOrDefault(field) ?? default),
             ResponseUsage response => Amount(response.AdditionalProperties?.GetValueOrDefault(field) ?? default),
@@ -116,7 +126,6 @@ internal static partial class GatewayPricing
             JsonElement { ValueKind: JsonValueKind.Object } element when element.TryGetProperty(field, out var cost) => Amount(cost),
             _ => null
         };
-        return amount is { } value ? new GatewayPrice(provider == "cortecs" ? value / 1_000_000m : value) : null;
     }
 
     internal static bool IsAurikoRoutingSummary(ChatCompletionUpdate part, ChatCompletionUsage? previous)

@@ -76,6 +76,13 @@ public sealed class SpaceXSITogetherVideoTests
         Assert.DoesNotContain("signature=secret", completed.ToJsonString());
         var metadata = completed["providerMetadata"]![provider]!;
         Assert.Equal(spaceX ? 420 : 42, (int?)(spaceX ? metadata["usage"]!["cost_in_usd_ticks"] : metadata["outputs"]!["cost"]));
+        if (spaceX)
+        {
+            Assert.Null(waiting["providerMetadata"]?["gateway"]);
+            var cost = Assert.Single(completed["providerMetadata"]!["gateway"]!.AsObject());
+            Assert.Equal("cost", cost.Key);
+            Assert.Equal(0.000000042m, cost.Value!.GetValue<decimal>());
+        }
         Assert.Equal(2, polls);
     }
 
@@ -186,7 +193,7 @@ public sealed class SpaceXSITogetherVideoTests
         {
             ("api.x.ai", "/v1/videos/edits") => FixtureHost.Json("""{"request_id":"job"}"""),
             ("api.x.ai", "/v1/videos/job") => FixtureHost.Json("""
-                {"status":"done","video":{"respect_moderation":true,"file_output":{"file_id":"file-stored","filename":"clip.mp4"}}}
+                {"status":"done","video":{"respect_moderation":true,"file_output":{"file_id":"file-stored","filename":"clip.mp4"}},"usage":{"cost_in_nano_usd":250000000}}
                 """),
             ("api.x.ai", "/v1/files/file-stored/content") when request.Headers["Authorization"] == "Bearer spacex-fixture"
                 => new(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) },
@@ -200,6 +207,10 @@ public sealed class SpaceXSITogetherVideoTests
         var stream = await GatewayTests.Success(response);
         Assert.Contains("\"blob\":\"AQID\"", stream);
         Assert.Contains("file-stored", stream);
+        var finish = GatewayTests.Part(stream, "finish")["messageMetadata"]!;
+        Assert.Equal(0.25m, finish["providerMetadata"]!["gateway"]!["cost"]!.GetValue<decimal>());
+        Assert.Null(finish["providerMetadata"]!["gateway"]!["currency"]);
+        Assert.Null(finish["usage"]?["totalTokens"]);
         var create = Assert.Single(host.Requests, request => request.Method == "POST");
         Assert.Equal("data:video/mp4;base64,AQID", (string?)create.Body!["video"]!["url"]);
         Assert.Equal("clip.mp4", (string?)create.Body["storage_options"]!["filename"]);
