@@ -189,6 +189,7 @@ internal static class HeaderAuthProviders
             .AddVerda().AddVocalStack().AddZebracat()
             .AddCircuitNotion().AddTwelveLabs().AddAIML()
             .AddCreeksideCompute().AddEuqai().AddLOVO()
+            .AddTierUp().AddToAPIs().AddVolink()
             .AddBlackbox().AddElectronHub().AddHostYourAI()
             .AddBoundless().AddEUrouter().AddEmpirioLabsAI()
             .AddLongCat().AddSubQ().AddTTSReader()

@@ -76,14 +76,16 @@ internal sealed class GatewayCall
             return;
         }
         var evoLinkMedia = vercel && ProviderId == EvoLinkAIProvider.Id;
-        if (!evoLinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml" or GetimgProvider.Id or SynexaProvider.Id
+        var volinkMedia = vercel && ProviderId == VolinkProvider.Id;
+        if (!evoLinkMedia && !volinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml" or GetimgProvider.Id or SynexaProvider.Id
             or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id)) return;
         if (string.IsNullOrWhiteSpace(Context.RequestServices.GetService<IProviderCredentials>()?.GetApiKey(ProviderId)))
             throw new ProviderCredentialException(ProviderId);
         await foreach (var model in Require<IModelListingProvider>().ListModelsAsync(Ct).WithCancellation(Ct))
         {
             if (!string.Equals(model.Id, NativeModel, StringComparison.Ordinal)) continue;
-            CatalogModelType = model.Type;
+            if (volinkMedia) GatewayModelMetadata.Normalize(model, ProviderId);
+            CatalogModelType = volinkMedia && model.Type is not ("image" or "speech") ? null : model.Type;
             return;
         }
         if (ProviderId == "deapi") throw new ContractException("Unknown DeAPI model.", 404);
