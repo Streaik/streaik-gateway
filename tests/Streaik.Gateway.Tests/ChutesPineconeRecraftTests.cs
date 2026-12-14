@@ -29,8 +29,8 @@ public sealed class ChutesPineconeRecraftTests
         Assert.Contains(models, m => Id(m) == "pinecone/example-embed" && (string?)m?["type"] == "embedding");
         Assert.Contains(models, m => Id(m) == "pinecone/example-rerank" && (string?)m?["type"] == "reranking");
         Assert.DoesNotContain(models, m => Id(m) == "pinecone/pinecone-sparse-english-v0");
-        Assert.Equal(13, models.Count(m => Id(m)?.StartsWith("recraft/", StringComparison.Ordinal) == true));
-        Assert.Contains(models, m => Id(m) == "recraft/generateBackground" && (string?)m?["type"] == "image");
+        foreach (var id in new[] { "recraft/recraftv3", "recraft/recraftv4_1_flash_v2", "recraft/generateBackground", "recraft/enhance" })
+            Assert.Single(models, m => Id(m) == id && (string?)m?["type"] == "image");
         Assert.Equal(2, host.Requests.Count);
 
         static string? Id(JsonNode? model) => (string?)model?["id"];
@@ -125,6 +125,26 @@ public sealed class ChutesPineconeRecraftTests
     }
 
     [Fact]
+    public async Task Pinecone_forwards_positive_embedding_dimensions_as_native_dimension()
+    {
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            Assert.Equal("/embed", request.Path);
+            Assert.Equal(3, (int?)request.Body!["parameters"]!["dimension"]);
+            Assert.Null(request.Body["dimensions"]);
+            return Pinecone(request, """
+                {"model":"embed-model","vector_type":"dense","data":[{"values":[0.1,0.2,0.3]}],"usage":{"total_tokens":3}}
+                """);
+        }, chutesPineconeRecraft: true);
+        using var response = await host.PostAsync("/v1/embeddings", """
+            {"model":"pinecone/embed-model","input":"one","dimensions":3}
+            """, PineconeKey);
+        var result = await Body(response);
+        Assert.Equal(3, result["data"]![0]!["embedding"]!.AsArray().Count);
+        Assert.Single(host.Requests);
+    }
+
+    [Fact]
     public async Task Pinecone_rerank_preserves_rank_order_document_objects_and_diagnostics()
     {
         await using var host = await FixtureHost.StartAsync(request =>
@@ -157,7 +177,8 @@ public sealed class ChutesPineconeRecraftTests
     [Theory]
     [InlineData("{\"model\":\"pinecone/m\",\"input\":[1,2]}")]
     [InlineData("{\"model\":\"pinecone/m\",\"input\":\"a\",\"encoding_format\":\"base64\"}")]
-    [InlineData("{\"model\":\"pinecone/m\",\"input\":\"a\",\"dimensions\":3}")]
+    [InlineData("{\"model\":\"pinecone/m\",\"input\":\"a\",\"dimensions\":0}")]
+    [InlineData("{\"model\":\"pinecone/m\",\"input\":\"a\",\"dimensions\":-1}")]
     [InlineData("{\"model\":\"pinecone/pinecone-sparse-english-v0\",\"input\":\"a\"}")]
     [InlineData("{\"model\":\"pinecone/m\",\"input\":\"a\",\"parameters\":[]}")]
     public async Task Pinecone_rejects_embedding_inputs_incompatible_with_dense_contract(string payload)
@@ -184,6 +205,7 @@ public sealed class ChutesPineconeRecraftTests
             Assert.Equal("draw", (string?)request.Body["prompt"]);
             Assert.Equal("1024x1024", (string?)request.Body["size"]);
             Assert.Equal(2, (int?)request.Body["n"]);
+            Assert.Equal("url", (string?)request.Body["response_format"]);
             Assert.Equal(1, (int?)request.Body["controls"]!["colors"]![0]!["r"]);
             return FixtureHost.Json("""
                 {"created":123,"data":[{"url":"https://img.recraft.ai/render.png?sig=fixture-private","diagnostics":{"steps":[9]}},{"b64_json":"BAUG"}],"billing":{"costs":[1.5]},"debug":{"api_key":"fixture-exposed","delivery":"https://img.recraft.ai/render.png?sig=fixture-private"}}
@@ -209,6 +231,7 @@ public sealed class ChutesPineconeRecraftTests
     [InlineData("removeBackground", "file", false, false, false, "png")]
     [InlineData("crispUpscale", "file", false, false, false, "png")]
     [InlineData("creativeUpscale", "file", false, false, false, "png")]
+    [InlineData("enhance", "file", false, false, false, "png")]
     [InlineData("eraseRegion", "image", true, false, false, "png")]
     [InlineData("variateImage", "image", false, false, true, "png")]
     public async Task Recraft_routes_each_image_operation_with_native_multipart_fields(string operation, string fileField, bool masked, bool prompt, bool size, string format)
@@ -335,7 +358,7 @@ public sealed class ChutesPineconeRecraftTests
     {
         Assert.Equal("api.pinecone.io", request.Host);
         Assert.Equal("fixture-pinecone", request.Headers["Api-Key"]);
-        Assert.Equal("2026-04", request.Headers["X-Pinecone-Api-Version"]);
+        Assert.Equal("2025-10", request.Headers["X-Pinecone-Api-Version"]);
         Assert.False(request.Headers.ContainsKey("Authorization"));
         var response = FixtureHost.Json(json);
         response.Headers.Add("X-Pinecone-Request-Id", "fixture-request");
