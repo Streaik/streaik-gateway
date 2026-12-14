@@ -28,6 +28,8 @@ public static partial class StreaikGateway
         => call.CatalogModelType == "video" || call.ProviderId == "astria" || (call.ProviderId, call.NativeModel) is ("lumaai", "ray-3.2") or ("json2video", "json2video")
             || call.ProviderId == "agnesai" && call.NativeModel.Contains("video", StringComparison.OrdinalIgnoreCase)
             || call.ProviderId == "runway" && (RunwayVideoModels.Value.Contains(call.Model) || call.NativeModel.StartsWith("avatar/", StringComparison.OrdinalIgnoreCase))
+            || call.ProviderId == SpaceXSIProvider.Id && SpaceXSIProvider.IsVideoModel(call.NativeModel)
+            || call.ProviderId == TogetherProvider.Id && call.Get<IVideoProvider>() is TogetherProvider together && together.IsVideoModel(call.NativeModel)
             || call.ProviderId == "vanceai" && VanceAIVideoModels.Value.Contains(call.Model)
             || call.ProviderId == "vidu" && ViduVideoModels.Value.Contains(call.Model)
             || call.ProviderId == "aicc" && AICCProvider.IsVideoModel(call.NativeModel)
@@ -184,9 +186,14 @@ public static partial class StreaikGateway
     {
         var input = parts.ToArray();
         var prompt = string.Join('\n', input.Select(item => item.Text).Prepend(text).Where(value => !string.IsNullOrWhiteSpace(value)));
-        if (call.ProviderId is not ("json2video" or "ltx" or "runway" or "vanceai" or "vidu")) Need(prompt, "prompt");
+        if (call.ProviderId is not ("json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu")) Need(prompt, "prompt");
+        // Native chat protocols can carry the same provider-scoped options inside an extension field.
+        if (call.ProviderId is "spacexsi" or "together" && options?.GetValueOrDefault("providerOptions") is { ValueKind: JsonValueKind.Object } envelope
+            && envelope.TryGetProperty(call.ProviderId, out var scoped))
+            options = new(options) { [call.ProviderId] = scoped };
         var files = input.Select(item => item.File).OfType<VideoFile>().ToArray();
-        if (call.ProviderId == "vidu" && files.Length > 1)
+        if (files.Length > 1 && (call.ProviderId == "vidu" || call.ProviderId == "spacexsi" && files.All(file =>
+            file.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true || file.MediaType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true)))
             return new() { Model = call.NativeModel, Prompt = prompt, InputReferences = files, ProviderOptions = options };
         var image = files.FirstOrDefault(file => file.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true);
         return new() { Model = call.NativeModel, Prompt = prompt, Image = image, InputReferences = files.Where(file => file != image), ProviderOptions = options };
