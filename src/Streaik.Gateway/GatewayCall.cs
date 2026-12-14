@@ -49,6 +49,8 @@ internal sealed class GatewayCall
     // These providers publish model modalities; their slugs are not a routing convention.
     internal async Task ResolveCatalogModelAsync(bool vercel = false)
     {
+        if (ProviderId == Streaik.Providers.PrunaAI.PrunaAIProvider.Id && Streaik.Providers.PrunaAI.PrunaAIProvider.IsVideoModel(NativeModel))
+            throw new ContractException("Use the video endpoint for PrunaAI video models.", 422);
         if (CatalogModelType is not null) return;
         if (vercel && ProviderId == "apiairforce" && Get<IModelListingProvider>() is ApiAirforceProvider airforce)
         {

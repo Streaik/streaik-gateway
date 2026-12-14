@@ -15,6 +15,7 @@ internal static class ChatAttachments
         || call.ProviderId == ZaiProvider.Id && ZaiProvider.IsMultimodalGlm(call.NativeModel)
         || call.ProviderId == Streaik.Providers.RekaAI.RekaAIProvider.Id
         || call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id
+        || call.ProviderId == Streaik.Providers.Interfaze.InterfazeProvider.Id
         || IsCohereParse(call) || IsMunitoOcr(call)
         || call.ProviderId == PaxaLabsProvider.Id && PaxaLabsProvider.IsOcr(call.NativeModel);
 

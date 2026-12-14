@@ -3,6 +3,8 @@ using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.Blink;
 using Streaik.Providers.CamelAI;
 using Streaik.Providers;
+using Streaik.Providers.Interfaze;
+using Streaik.Providers.PrunaAI;
 using Streaik.Providers.Alibaba;
 using Streaik.Providers.Cursor;
 using Streaik.Providers.DevicAI;
@@ -107,6 +109,7 @@ internal static class HeaderAuthProviders
     {
         services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
             .AddDeepSeek().AddGroq().AddTogether().AddCerebras().AddGoogle().AddSpaceXSI().AddAssemblyAI()
+            .AddPlamo().AddInterfaze().AddPrunaAI()
             .AddAgentPhone().AddDeepL().AddInworld().AddNapster().AddNiaVoice().AddOpperAI().AddPalabraAI().AddSpeakAI().AddXpectrum()
             .AddCanopyWave().AddDaglo().AddVoyageAI().AddSluis().AddZyphra().AddZeroEntropy()
             .AddAI21().AddRekaAI().AddSunoAPI()

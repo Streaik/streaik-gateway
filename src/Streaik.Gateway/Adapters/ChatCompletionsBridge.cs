@@ -176,9 +176,27 @@ internal static class ChatCompletionsBridge
             || choice.Message is not { } message || message.FunctionCall is not null || message.Audio is not null)
             throw new IOException("Invalid Chat Completions result.");
         List<MessageContentBlock> blocks = [];
+        var interfaze = metadataProvider == Streaik.Providers.Interfaze.InterfazeProvider.Id;
+        List<JsonElement>? tasks = interfaze ? [] : null;
+        if (tasks is not null)
+        {
+            tasks.AddRange(InterfazePrecontext.Tasks(result.AdditionalProperties?.GetValueOrDefault("precontext") ?? default));
+            tasks.AddRange(InterfazePrecontext.Tasks(message.AdditionalProperties?.GetValueOrDefault("precontext") ?? default));
+            foreach (var task in tasks) blocks.AddRange(InterfazePrecontext.Blocks(task));
+        }
         if (ReasoningBridge.ChatText(message.AdditionalProperties) is { } thought)
             blocks.Add(new() { Type = "thinking", Thinking = thought, Signature = "" });
-        if (message.Content is { Length: > 0 } text) blocks.Add(new() { Type = "text", Text = text });
+        if (message.Content is { Length: > 0 } text)
+        {
+            if (tasks is null) blocks.Add(new() { Type = "text", Text = text });
+            else
+            {
+                var parser = new InterfazePrecontext.Parser();
+                foreach (var piece in parser.Push(text).Concat(parser.Finish()))
+                    if (piece.Task is { } task) { tasks.Add(task); blocks.AddRange(InterfazePrecontext.Blocks(task)); }
+                    else blocks.Add(new() { Type = "text", Text = piece.Text });
+            }
+        }
         if (googleInteractions) blocks.AddRange(GoogleImages(message.AdditionalProperties));
         foreach (var tool in message.ToolCalls ?? [])
         {
@@ -202,6 +220,7 @@ internal static class ChatCompletionsBridge
             AddRaw(raw, "choice_extensions", choice.AdditionalProperties);
             AddRaw(raw, "message_extensions", message.AdditionalProperties);
             AddRaw(raw, "annotations", message.Annotations?.ToArray());
+            if (tasks is { Count: > 0 }) AddRaw(raw, "precontext_tasks", tasks);
             metadata = ProviderMetadata(metadataProvider, raw, result.Usage, metadata);
         }
         return new MessagesResponse { Id = result.Id, Model = result.Model, Role = "assistant", Type = "message", Content = blocks,
@@ -225,6 +244,9 @@ internal static class ChatCompletionsBridge
         var ids = new HashSet<string>(StringComparer.Ordinal);
         Dictionary<string, JsonElement>? nativeFields = preserveNativeFields ? new(StringComparer.Ordinal) : null;
         List<object>? nativeDeltas = preserveNativeFields ? [] : null;
+        var precontext = metadataProvider == Streaik.Providers.Interfaze.InterfazeProvider.Id ? new InterfazePrecontext.Parser() : null;
+        List<JsonElement> tasks = [];
+        HashSet<int> closed = [];
         JsonElement? interactionReplay = null;
         await foreach (var part in source)
         {
@@ -254,8 +276,11 @@ internal static class ChatCompletionsBridge
             }
             else usage = part.Usage ?? usage;
             cost = GatewayPricing.Cost(GatewayPricing.ChatMetadata(part.AdditionalProperties)) ?? cost;
-            if (part.Choices?.FirstOrDefault(choice => choice.Index == 0) is not { } choice) continue;
-            if (nativeDeltas is not null && (choice.AdditionalProperties?.Count > 0 || choice.Delta?.AdditionalProperties?.Count > 0))
+            var choice = part.Choices?.FirstOrDefault(choice => choice.Index == 0);
+            var structured = precontext is null ? [] : InterfazePrecontext.Tasks(part.AdditionalProperties?.GetValueOrDefault("precontext") ?? default)
+                .Concat(InterfazePrecontext.Tasks(choice?.Delta?.AdditionalProperties?.GetValueOrDefault("precontext") ?? default)).ToArray();
+            if (choice is null && structured.Length == 0) continue;
+            if (nativeDeltas is not null && choice is not null && (choice.AdditionalProperties?.Count > 0 || choice.Delta?.AdditionalProperties?.Count > 0))
                 nativeDeltas.Add(new { choice = choice.AdditionalProperties, delta = choice.Delta?.AdditionalProperties });
             if (!started)
             {
@@ -263,8 +288,10 @@ internal static class ChatCompletionsBridge
                 yield return new MessageStreamPart { Type = "message_start", Message = new MessagesResponse
                     { Id = part.Id ?? $"chatcmpl_{Guid.NewGuid():N}", Model = part.Model, Role = "assistant", Type = "message", Content = [] } };
             }
-            finish = choice.FinishReason ?? finish;
-            if (choice.Delta is not { } delta) continue;
+            foreach (var task in structured)
+                foreach (var frame in PrecontextPart(new(Task: task))) yield return frame;
+            finish = choice?.FinishReason ?? finish;
+            if (choice?.Delta is not { } delta) continue;
             if (delta.FunctionCall is not null || delta.Audio is not null) throw new IOException("Unsupported Chat Completions delta.");
             refusal |= delta.Refusal is { Length: > 0 };
             if (ReasoningBridge.ChatText(delta.AdditionalProperties) is { } reasoning)
@@ -285,12 +312,8 @@ internal static class ChatCompletionsBridge
             }
             if (delta.Content is { Length: > 0 } text)
             {
-                if (!textIndex.HasValue)
-                {
-                    textIndex = next++;
-                    yield return Start(textIndex.Value, new() { Type = "text", Text = "" });
-                }
-                yield return Delta(textIndex.Value, new() { Type = "text_delta", Text = text });
+                foreach (var piece in precontext?.Push(text) ?? [new(Text: text)])
+                    foreach (var frame in PrecontextPart(piece)) yield return frame;
             }
             if (googleInteractions)
                 foreach (var image in GoogleImages(delta.AdditionalProperties)) yield return Start(next++, image);
@@ -357,9 +380,14 @@ internal static class ChatCompletionsBridge
             if (!tool.Index.HasValue) throw new IOException("Incomplete Chat Completions tool call.");
             _ = Arguments(tool.Arguments.ToString());
         }
-        for (var index = 0; index < next; index++) yield return new MessageStreamPart { Type = "content_block_stop", Index = index };
+        if (precontext is not null)
+            foreach (var piece in precontext.Finish())
+                foreach (var frame in PrecontextPart(piece)) yield return frame;
+        for (var index = 0; index < next; index++)
+            if (!closed.Contains(index)) yield return new MessageStreamPart { Type = "content_block_stop", Index = index };
         yield return new MessageStreamPart { Type = "message_delta", Delta = new() { StopReason = StopReason(finish, tools.Count != 0, refusal) }, Usage = Usage(usage) };
         if (nativeFields is not null && nativeDeltas is { Count: > 0 }) AddRaw(nativeFields, "choice_deltas", nativeDeltas);
+        if (nativeFields is not null && tasks.Count > 0) AddRaw(nativeFields, "precontext_tasks", tasks);
         var metadata = GatewayPricing.CostMetadata(cost);
         if (metadataProvider is not null && nativeFields is not null)
             metadata = ProviderMetadata(metadataProvider, nativeFields, usage, metadata);
@@ -368,6 +396,34 @@ internal static class ChatCompletionsBridge
         if (interactionReplay is { } snapshot)
             (nativeFields ??= new(StringComparer.Ordinal))[GoogleGeminiProvider.InteractionReplayKey] = snapshot;
         yield return new MessageStreamPart { Type = "message_stop", Metadata = metadata, AdditionalProperties = metadataProvider is null ? nativeFields : null };
+
+        IEnumerable<MessageStreamPart> PrecontextPart(InterfazePrecontext.Piece piece)
+        {
+            if (piece.Task is { } task)
+            {
+                tasks.Add(task);
+                if (textIndex is { } prior)
+                {
+                    closed.Add(prior);
+                    textIndex = null;
+                    yield return new() { Type = "content_block_stop", Index = prior };
+                }
+                foreach (var block in InterfazePrecontext.Blocks(task))
+                {
+                    var index = next++;
+                    yield return Start(index, block);
+                    closed.Add(index);
+                    yield return new() { Type = "content_block_stop", Index = index };
+                }
+                yield break;
+            }
+            if (!textIndex.HasValue)
+            {
+                textIndex = next++;
+                yield return Start(textIndex.Value, new() { Type = "text", Text = "" });
+            }
+            yield return Delta(textIndex.Value, new() { Type = "text_delta", Text = piece.Text });
+        }
     }
 
     private static IEnumerable<MessageContentBlock> GoogleImages(Dictionary<string, JsonElement>? fields)

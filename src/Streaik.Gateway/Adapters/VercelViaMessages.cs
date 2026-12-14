@@ -489,7 +489,7 @@ internal static partial class VercelAdapter
                             { ["google"] = new() { [GoogleGeminiProvider.InteractionReplayKey] = snapshot } } };
                     }
                     if (listings.Count != 0) yield return new MessageMetadataUIPart { MessageMetadata = new() { [McpListingsMetadata] = listings } };
-                    if ((call.ProviderId is "paxalabs" or "perceptron" || ChatAttachments.IsMunitoOcr(call))
+                    if ((call.ProviderId is "paxalabs" or "perceptron" or "plamo" or Streaik.Providers.Interfaze.InterfazeProvider.Id || ChatAttachments.IsMunitoOcr(call))
                         && part.Metadata?.ContainsKey(call.ProviderId) == true)
                     {
                         var scoped = metadata[call.ProviderId];

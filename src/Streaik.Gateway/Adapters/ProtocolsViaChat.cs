@@ -2,6 +2,7 @@ using System.Text.Json;
 using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Providers;
+using Streaik.Providers.Interfaze;
 using Streaik.Providers.LectoAI;
 using Streaik.Providers.Munito;
 using Streaik.Providers.PaxaLabs;
@@ -18,6 +19,10 @@ internal static partial class ProtocolAdapters
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
+        if (metadataProvider == InterfazeProvider.Id)
+            request.Messages.RemoveAll(message => message.Role == "assistant" && message.Content.Blocks is { } blocks
+                && blocks.RemoveAll(block => (block.Type == "mcp_tool_use" && block.ServerName == InterfazeProvider.Id && InterfazePrecontext.IsActivity(block.Id))
+                    || (block.Type == "mcp_tool_result" && InterfazePrecontext.IsActivity(block.ToolUseId))) > 0 && blocks.Count == 0);
         var native = ChatCompletionsBridge.Request(request, request.MaxTokens, preserveDocuments: ChatAttachments.PreserveDocuments(call),
             preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider);
         native.AdditionalProperties = options;
@@ -31,6 +36,9 @@ internal static partial class ProtocolAdapters
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
+        if (metadataProvider == InterfazeProvider.Id && request.Input?.Items is { } history)
+            request.Input = new ResponseInput(history.Where(item => item is not ResponseMcpCallItem { ServerLabel: InterfazeProvider.Id } activity
+                || !InterfazePrecontext.IsActivity(activity.Id)).ToList());
         var preserveDocuments = ChatAttachments.PreserveDocuments(call);
         var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments, googleInteractions: googleInteractions,
                 preserveImages: provider is PerceptronProvider), request.MaxOutputTokens,
@@ -40,7 +48,8 @@ internal static partial class ProtocolAdapters
         native.AdditionalProperties = options;
         if (request.Stream == true)
             await call.WriteResponsesStreamAsync(ResponseUpdates(ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct),
-                metadataProvider is not null, metadataProvider, googleInteractions: googleInteractions), metadataProvider));
+                metadataProvider is not null, metadataProvider, googleInteractions: googleInteractions), metadataProvider,
+                nativeMcp: metadataProvider == InterfazeProvider.Id));
         else
         {
             var completion = await provider.CompleteChatAsync(native, call.Headers, call.Ct);
@@ -148,8 +157,15 @@ internal static partial class ProtocolAdapters
 
     private static ResponseResult MessageAsResponse(GatewayCall call, MessagesResponse message, long created, string? metadataProvider)
     {
+        var mcp = metadataProvider == InterfazeProvider.Id ? McpItems(message.Content).ToDictionary(item => item.Id!) : null;
+        var items = message.Content.Select((block, index) => mcp is null ? OutputItem(message.Id!, index, block) : block.Type switch
+        {
+            "mcp_tool_use" => mcp.GetValueOrDefault(block.Id!),
+            "mcp_tool_result" => null,
+            _ => OutputItem(message.Id!, index, block)
+        }).OfType<object>().ToList();
         var result = ResponseResultFrom(message.Id!, created > 0 ? created : DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-            message.Content.Select((block, index) => OutputItem(message.Id!, index, block)).ToList(), message.Usage, message.StopReason);
+            items, message.Usage, message.StopReason);
         result.Model = message.Model ?? call.NativeModel;
         AttachProviderMetadata(result, message.Metadata, metadataProvider);
         GatewayPricing.Attach(result, GatewayPricing.Cost(message.Metadata));
@@ -160,7 +176,7 @@ internal static partial class ProtocolAdapters
     {
         if (provider is Streaik.Providers.TextSynth.TextSynthProvider.Id or Streaik.Providers.Porten.PortenProvider.Id)
             return TakeAgentOptions(extensions, provider);
-        if (provider is PerceptronProvider.Id or PaxaLabsProvider.Id or MunitoProvider.Id or ZyloAPIProvider.Id && extensions is not null)
+        if (provider is PerceptronProvider.Id or PaxaLabsProvider.Id or MunitoProvider.Id or ZyloAPIProvider.Id or "plamo" or InterfazeProvider.Id && extensions is not null)
         {
             var scoped = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
             foreach (var name in new[] { "providerMetadata", "providerOptions" })

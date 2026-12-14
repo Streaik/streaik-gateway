@@ -310,6 +310,10 @@ internal static partial class VercelAdapter
         }
         else if (call.GetChatBridge() is { } chat)
         {
+            if (call.ProviderId == Streaik.Providers.Interfaze.InterfazeProvider.Id)
+                request.Messages.RemoveAll(message => message.Role == Role.assistant && message.Parts.RemoveAll(part =>
+                    part is ToolInvocationPart { ProviderExecuted: true } tool && InterfazePrecontext.IsActivity(tool.ToolCallId)) > 0
+                    && message.Parts.All(part => part is StartStepUIPart or StepStartUIPart));
             var nativeOptions = call.Get<INativeChatOptionsProvider>() is not null;
             if ((!nativeOptions && google is null && request.ProviderMetadata?.ContainsKey(call.ProviderId) == true)
                 || request.Messages.SelectMany(message => message.Parts).OfType<ToolInvocationPart>()
@@ -332,6 +336,7 @@ internal static partial class VercelAdapter
                     or Streaik.Providers.Tinfoil.TinfoilProvider.Id or Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id
                     or Streaik.Providers.JassieAI.JassieAIProvider.Id or Streaik.Providers.Krutrim.KrutrimProvider.Id or Streaik.Providers.FrontiereAI.FrontiereAIProvider.Id
                     or OpenCodeGoProvider.Id or StepFunProvider.Id or PaxaLabsProvider.Id or PerceptronProvider.Id or TierUpProvider.Id or ToAPIsProvider.Id
+                    or "plamo" or Streaik.Providers.Interfaze.InterfazeProvider.Id
                     || ChatAttachments.IsMunitoOcr(call) ? call.ProviderId : null,
                 translatePresentation: translatePresentation, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
                 includeBraveActivity: call.ProviderId == "brave", includeAinventedActivity: call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id,
