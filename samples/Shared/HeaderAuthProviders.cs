@@ -87,6 +87,9 @@ using Streaik.Providers.Zyphra;
 using Streaik.Providers.AI21;
 using Streaik.Providers.RekaAI;
 using Streaik.Providers.SunoAPI;
+using Streaik.Providers.NEARAI;
+using Streaik.Providers.Noiz;
+using Streaik.Providers.NousResearch;
 using Streaik.Providers.Tinfoil;
 using Streaik.Providers.Waslo;
 using Streaik.Providers.WrenAI;
@@ -204,6 +207,7 @@ internal static class HeaderAuthProviders
             .AddPorten().AddSippulseAI().AddSynexa()
             .AddTEAI().AddWavenAI().AddOVHcloud()
             .AddGWDG().AddInfercom().AddSunbirdAI()
+            .AddNEARAI().AddNoiz().AddNousResearch()
             .AddFriendli().AddFeatherless().AddGetimg()
             .AddCommandCode().AddCortex().AddDecisionModels()
             .AddWriter().AddSarvam().AddNLPCloud()
