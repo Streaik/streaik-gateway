@@ -776,7 +776,7 @@ internal static partial class GatewayHostedTools
                     priorNativeOutput.AddRange(outputItems.Where(item => item is ResponseCompactionItem or ResponseConfigurationUpdateItem
                         || !nativeProtocol && (NativeActivity(item) || replayId is not null
                             && item is ResponseReasoningItem { Id: { Length: > 0 }, EncryptedContent.Length: > 0 })));
-                    history.AddRange(outputItems.Where(item => NativeActivity(item) || item is ResponseInputMessage or ResponseCompactionItem or ResponseConfigurationUpdateItem
+                    history.AddRange(outputItems.Where(item => NativeActivity(item) || item is ResponseInputMessage
                         or ResponseReasoningItem { EncryptedContent.Length: > 0 } || ReferenceEquals(item, function)));
                 }
                 else if (nativeProtocol)
@@ -838,7 +838,7 @@ internal static partial class GatewayHostedTools
     }
 
     private static bool IsNativeActivity(ResponseInputItem item) => item is
-        ResponseProgramItem or ResponseProgramOutputItem or
+        ResponseProgramItem or ResponseProgramOutputItem or ResponseCompactionItem or ResponseConfigurationUpdateItem or
         ResponseToolSearchCallItem { Execution: "server", Status: "completed" } or
         ResponseToolSearchOutputItem { Execution: "server", Status: "completed" } ||
         item is ResponseMcpListToolsItem { ServerLabel: { Length: > 0 } server } && server != "streaik" ||
@@ -849,6 +849,7 @@ internal static partial class GatewayHostedTools
     {
         ResponseToolSearchCallItem value => value.Id, ResponseToolSearchOutputItem value => value.Id,
         ResponseProgramItem value => value.Id, ResponseProgramOutputItem value => value.Id,
+        ResponseCompactionItem value => value.Id, ResponseConfigurationUpdateItem value => value.Id,
         ResponseCodeInterpreterCallItem value => value.Id, ResponseShellCallItem value => value.Id, ResponseShellCallOutputItem value => value.Id,
         ResponseMcpListToolsItem value => value.Id, ResponseMcpCallItem value => value.Id, ResponseReasoningItem value => value.Id,
         ResponseInputMessage value => value.Id, _ => null
