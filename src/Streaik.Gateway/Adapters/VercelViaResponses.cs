@@ -303,7 +303,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
             or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id
-            or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id
+            or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id or Streaik.Providers.Softref.SoftrefProvider.Id
             or Streaik.Providers.AgentDiscuss.AgentDiscussProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or HeyGenProvider.Id
             or Streaik.Providers.WrenAI.WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
             or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or JigsawStackProvider.Id or "agentcontainer" or "ellipsis"
@@ -505,6 +505,11 @@ internal static partial class VercelAdapter
                     var nativeEvent = StringField(jenova, "event");
                     yield return new DataUIPart { Type = nativeEvent is "accepted" or "ping" or "message_completed" or "stream_started" or "stream_progress"
                         or "mcp_connection" or "mcp_connection_resolved" or "warning" ? $"data-jenova-{nativeEvent}" : "data-jenova-event", Data = jenovaRaw };
+                    break;
+                case ResponseInProgress progress when call.ProviderId == Streaik.Providers.Softref.SoftrefProvider.Id
+                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } softrefMetadata
+                    && softrefMetadata.TryGetProperty(call.ProviderId, out var softrefEvent):
+                    yield return new DataUIPart { Type = "data-softref-event", Data = softrefEvent };
                     break;
                 case ResponseInProgress progress when call.ProviderId is AgDevProvider.Id or Connect0Provider.Id or EphoProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id
                     && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
@@ -809,6 +814,8 @@ internal static partial class VercelAdapter
                 && id.StartsWith(Streaik.Providers.AgentCommons.AgentCommonsProvider.ReceiptPrefix, StringComparison.Ordinal),
             Streaik.Providers.SippulseAI.SippulseAIProvider.Id => mcp.Name == Streaik.Providers.SippulseAI.SippulseAIProvider.SessionTool
                 && id.StartsWith(Streaik.Providers.SippulseAI.SippulseAIProvider.ReceiptPrefix, StringComparison.Ordinal),
+            Streaik.Providers.Softref.SoftrefProvider.Id => mcp.Name == Streaik.Providers.Softref.SoftrefProvider.SessionTool
+                && id.StartsWith(Streaik.Providers.Softref.SoftrefProvider.ReceiptPrefix, StringComparison.Ordinal),
             _ => false
         };
 
