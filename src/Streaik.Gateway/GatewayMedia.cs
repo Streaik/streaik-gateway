@@ -79,6 +79,7 @@ public static partial class StreaikGateway
             var electronHub = form["model"].ToString().StartsWith("electronhub/", StringComparison.OrdinalIgnoreCase);
             var synexa = form["model"].ToString().StartsWith("synexa/", StringComparison.OrdinalIgnoreCase);
             var onlyPixAI = form["model"].ToString().StartsWith(Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
+            var piapi = form["model"].ToString().StartsWith(PiAPIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var flux31 = form["model"].ToString().Trim().Equals($"{BlackForestLabsProvider.Id}/{BlackForestLabsProvider.Flux31Image}", StringComparison.OrdinalIgnoreCase);
             try
             {
@@ -98,6 +99,7 @@ public static partial class StreaikGateway
                         "electronhub" or "providerOptions" when electronHub => JsonNode.Parse(value.ToString()),
                         "synexa" or "providerOptions" when synexa => JsonNode.Parse(value.ToString()),
                         "onlypixai" or "providerOptions" when onlyPixAI => JsonNode.Parse(value.ToString()),
+                        PiAPIProvider.Id or "providerOptions" or "input" or "config" when piapi => JsonNode.Parse(value.ToString()),
                         _ => JsonValue.Create(value.ToString())
                     };
                 request = BindImageSettings<OpenAIImageEditRequest>(json);
@@ -136,7 +138,7 @@ public static partial class StreaikGateway
                     call.ObserveUsage(usage, GatewayPricing.ImageEventCost(call, usage, type == "image_edit.completed"));
                 if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion" or "ecoia" or "cheaperinference" or "callmissed" or EuqaiProvider.Id or "electronhub" or "modelscope" or AppNZProvider.Id
                     or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id or "porten" or "synexa"
-                    or Streaik.Providers.ZyloAPI.ZyloAPIProvider.Id)) return;
+                    or Streaik.Providers.ZyloAPI.ZyloAPIProvider.Id or PiAPIProvider.Id)) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }

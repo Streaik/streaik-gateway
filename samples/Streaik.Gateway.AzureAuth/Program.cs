@@ -233,6 +233,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddOpenCodeGo().AddStepFun().AddHeyGen()
     .AddTextSynth().AddYouCom().AddYutori()
     .AddMaritacaAI().AddGnani().AddGMICloud()
+    .AddVikasit().AddPuter().AddPiAPI()
     .AddAllternit().AddAmnt().AddApertis()
     .AddConway().AddCoze().AddEliza()
     .AddZyloAPI().AddXVoice().AddWrenAI()
