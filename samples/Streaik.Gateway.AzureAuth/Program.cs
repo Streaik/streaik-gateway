@@ -102,6 +102,8 @@ using Streaik.Providers.Perceptron;
 using Streaik.Providers.Infermatic;
 using Streaik.Providers.Vapi;
 using Streaik.Providers.WaveSpeed;
+using Streaik.Providers.ZeroG;
+using Streaik.Providers.SandAI;
 using Streaik.Telemetry;
 using Streaik.Telemetry.SqlServer;
 using Streaik.Vercel.Security;
@@ -218,6 +220,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse()
     .AddAgentDiscuss().AddCamelAI().AddBlink()
     .AddTinfoil().AddWaveSpeed().AddWaslo()
+    .AddZeroG().AddSandAI()
     .AddHaimaker().AddInfermatic().AddVapi()
     .AddOpenCodeGo().AddStepFun().AddHeyGen()
     .AddTextSynth().AddYouCom().AddYutori()

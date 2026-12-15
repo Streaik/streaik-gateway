@@ -297,7 +297,9 @@ public static partial class StreaikGateway
         if (file.Length == 0 || form.Files.Count != 1) throw new ContractException("Expected one nonempty audio file.");
         if (call.Get<INativeAudioTranscriptionProvider>() is { } native)
         {
-            using var upstream = await native.TranscribeNativeAsync(call.NativeModel, form, call.Headers, call.Ct);
+            using var upstream = await (native is Streaik.Providers.ZeroG.ZeroGProvider zeroG
+                ? zeroG.TranscribeNativeAsync(call.NativeModel, form, call.Headers, call.Ct, context.Request.Query["verify_tee"].FirstOrDefault())
+                : native.TranscribeNativeAsync(call.NativeModel, form, call.Headers, call.Ct));
             var type = upstream.Content.Headers.ContentType?.MediaType;
             context.Response.ContentType = type is "application/json" or "text/event-stream" or "text/plain" or "text/vtt"
                 ? type : "application/octet-stream";

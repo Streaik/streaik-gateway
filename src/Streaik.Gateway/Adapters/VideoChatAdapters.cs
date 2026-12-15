@@ -25,7 +25,7 @@ public static partial class StreaikGateway
             .Where(model => model.Type == "video").Select(model => model.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private static IVideoProvider? VideoRoute(GatewayCall call)
-        => call.CatalogModelType == "video" || call.ProviderId == "astria" || (call.ProviderId, call.NativeModel) is ("lumaai", "ray-3.2") or ("json2video", "json2video")
+        => call.CatalogModelType == "video" || call.ProviderId is "astria" or Streaik.Providers.SandAI.SandAIProvider.Id || (call.ProviderId, call.NativeModel) is ("lumaai", "ray-3.2") or ("json2video", "json2video")
             || call.ProviderId == "agnesai" && call.NativeModel.Contains("video", StringComparison.OrdinalIgnoreCase)
             || call.ProviderId == "runway" && (RunwayVideoModels.Value.Contains(call.Model) || call.NativeModel.StartsWith("avatar/", StringComparison.OrdinalIgnoreCase))
             || call.ProviderId == SpaceXSIProvider.Id && SpaceXSIProvider.IsVideoModel(call.NativeModel)
@@ -186,13 +186,13 @@ public static partial class StreaikGateway
     {
         var input = parts.ToArray();
         var prompt = string.Join('\n', input.Select(item => item.Text).Prepend(text).Where(value => !string.IsNullOrWhiteSpace(value)));
-        if (call.ProviderId is not ("json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu")) Need(prompt, "prompt");
+        if (call.ProviderId is not ("json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id)) Need(prompt, "prompt");
         // Native chat protocols can carry the same provider-scoped options inside an extension field.
-        if (call.ProviderId is "spacexsi" or "together" && options?.GetValueOrDefault("providerOptions") is { ValueKind: JsonValueKind.Object } envelope
+        if (call.ProviderId is "spacexsi" or "together" or Streaik.Providers.SandAI.SandAIProvider.Id && options?.GetValueOrDefault("providerOptions") is { ValueKind: JsonValueKind.Object } envelope
             && envelope.TryGetProperty(call.ProviderId, out var scoped))
             options = new(options) { [call.ProviderId] = scoped };
         var files = input.Select(item => item.File).OfType<VideoFile>().ToArray();
-        if (files.Length > 1 && (call.ProviderId == "vidu" || call.ProviderId == "spacexsi" && files.All(file =>
+        if (call.ProviderId == Streaik.Providers.SandAI.SandAIProvider.Id || files.Length > 1 && (call.ProviderId == "vidu" || call.ProviderId == "spacexsi" && files.All(file =>
             file.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true || file.MediaType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true)))
             return new() { Model = call.NativeModel, Prompt = prompt, InputReferences = files, ProviderOptions = options };
         var image = files.FirstOrDefault(file => file.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true);
@@ -214,6 +214,9 @@ public static partial class StreaikGateway
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(10));
+        var sand = provider is Streaik.Providers.SandAI.SandAIProvider;
+        var interval = TimeSpan.FromSeconds(sand ? Streaik.Providers.SandAI.SandAIProvider.PollSeconds : 2);
+        if (sand) await Task.Delay(interval, timeout.Token);
         while (true)
         {
             var status = await provider.GetVideoAsync(operation, call.Headers, timeout.Token);
@@ -221,7 +224,7 @@ public static partial class StreaikGateway
                 status.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, status.ProviderMetadata);
             yield return status;
             if (status is not VideoOperationPendingResult) yield break;
-            await Task.Delay(TimeSpan.FromSeconds(2), timeout.Token);
+            await Task.Delay(interval, timeout.Token);
         }
     }
 

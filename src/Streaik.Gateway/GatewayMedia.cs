@@ -317,7 +317,7 @@ public static partial class StreaikGateway
         var request = await ReadAsync<VideoRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
         // Some workflows do not need a prompt, e.g. JSON2Video scenes/templates and LTX video editing.
-        if (call.ProviderId is not ("atlascloud" or "bria" or "decart" or "json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu") && (call.ProviderId != "blackforestlabs"
+        if (call.ProviderId is not ("atlascloud" or "bria" or "decart" or "json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id) && (call.ProviderId != "blackforestlabs"
             || call.NativeModel.ToLowerInvariant() is not ("flux-3-video-draft-enhance" or "flux-tools/video-upscale-v1")))
             Need(request.Prompt, "prompt");
         var provider = call.Require<IVideoProvider>();
@@ -326,6 +326,8 @@ public static partial class StreaikGateway
         var result = await provider.StartVideoAsync(request, call.Headers, call.Ct);
         result.Operation = ProtectVideo(call, references, result.Operation);
         result.Response.ModelId = call.Model;
+        if (provider is Streaik.Providers.SandAI.SandAIProvider)
+            context.Response.Headers.RetryAfter = Streaik.Providers.SandAI.SandAIProvider.PollSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
     }
 
@@ -336,6 +338,8 @@ public static partial class StreaikGateway
         var reference = new GatewayReferences(call, "video").Read<VideoReference>((string)context.Request.RouteValues["operation"]!);
         var result = await provider.GetVideoAsync(reference.Operation, call.Headers, call.Ct);
         result.Response.ModelId = reference.Model;
+        if (provider is Streaik.Providers.SandAI.SandAIProvider && result is VideoOperationPendingResult)
+            context.Response.Headers.RetryAfter = Streaik.Providers.SandAI.SandAIProvider.PollSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (result is VideoOperationCompletedResult || call.ProviderId == SpaceXSIProvider.Id && result is not VideoOperationPendingResult)
             result.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, result.ProviderMetadata);
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);

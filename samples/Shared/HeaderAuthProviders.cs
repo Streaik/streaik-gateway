@@ -99,6 +99,8 @@ using Streaik.Providers.Perceptron;
 using Streaik.Providers.Infermatic;
 using Streaik.Providers.Vapi;
 using Streaik.Providers.WaveSpeed;
+using Streaik.Providers.ZeroG;
+using Streaik.Providers.SandAI;
 using Streaik.Vercel.Security;
 
 namespace Streaik.Gateway.Sample;
@@ -211,6 +213,7 @@ internal static class HeaderAuthProviders
             .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse()
             .AddAgentDiscuss().AddCamelAI().AddBlink()
             .AddTinfoil().AddWaveSpeed().AddWaslo()
+            .AddZeroG().AddSandAI()
             .AddHaimaker().AddInfermatic().AddVapi()
             .AddOpenCodeGo().AddStepFun().AddHeyGen()
             .AddTextSynth().AddYouCom().AddYutori()
