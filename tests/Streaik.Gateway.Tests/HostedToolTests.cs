@@ -14,6 +14,42 @@ namespace Streaik.Gateway.Tests;
 public sealed class HostedToolTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Hosted_Responses_prunes_an_internal_round_only_if_the_tool_call_survives(bool callAfterCompaction)
+    {
+        var rounds = 0;
+        var checkpoint = new { type = "compaction", id = "cmp_hosted", encrypted_content = "opaque" };
+        var update = new { type = "configuration_update", reasoning = new { effort = "high" } };
+        var clock = new { type = "function_call", id = "fc_clock", call_id = "call_clock", name = HostedToolTurn.CurrentDateTime, arguments = "{}" };
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            var input = request.Body!["input"]!.AsArray();
+            if (++rounds == 1)
+            {
+                Assert.Single(input);
+                object[] output = callAfterCompaction ? [checkpoint, update, clock] : [clock, checkpoint, update];
+                return FixtureHost.Json(JsonSerializer.Serialize(new { id = "resp_hosted_compaction", model = "test", status = "completed", output }));
+            }
+            Assert.Equal(callAfterCompaction ? 4 : 5, input.Count);
+            Assert.Equal(callAfterCompaction ? "compaction" : "user", (string?)input[0]![callAfterCompaction ? "type" : "role"]);
+            Assert.Equal(clock.call_id, (string?)input[^1]!["call_id"]);
+            Assert.Contains("utcNow", (string?)input[^1]!["output"]);
+            return FixtureHost.Reply(request);
+        }, services => services.AddStreaikHostedTools());
+
+        using var response = await host.PostAsync("/v1/responses", """
+            {"model":"openai/test","input":[{"role":"user","content":"What time is it?"}],
+             "context_management":[{"type":"compaction","compact_threshold":1000}],
+             "tools":[{"type":"date_time","name":"date_time","require_approval":"never"}]}
+            """, Key);
+        var output = JsonNode.Parse(await GatewayTests.Success(response))!["output"]!.AsArray();
+        Assert.Equal("cmp_hosted", (string?)output[0]!["id"]);
+        Assert.Equal("configuration_update", (string?)output[1]!["type"]);
+        Assert.Equal(2, rounds);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Native_Responses_program_resumes_a_gateway_tool_and_replays_the_signed_result(bool stream)

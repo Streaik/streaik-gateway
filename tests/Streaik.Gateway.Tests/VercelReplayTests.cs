@@ -290,6 +290,84 @@ public sealed class VercelReplayTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OpenAI_compaction_is_a_saved_provider_activity_and_only_automatic_replay_is_pruned(bool automatic)
+    {
+        const string older = """{"type":"compaction","id":"cmp_old","encrypted_content":"old-checkpoint"}""";
+        const string newest = """{"type":"compaction","id":"cmp_new","encrypted_content":"new-checkpoint","future_marker":true}""";
+        const string config = """{"type":"configuration_update","reasoning":{"effort":"high"},"text":{"format":{"type":"text"}},"future_update":0}""";
+        const string terminal = $$$"""{"type":"response.completed","response":{"id":"resp_compaction","model":"test","status":"completed","output":[{{{older}}},{{{newest}}},{{{config}}}]}}""";
+        var key = ("X-OpenAI-Key", "fixture-key");
+        var request = GatewayTests.Request(Route, "openai/test", true);
+        if (automatic) request["providerMetadata"] = JsonNode.Parse("""{"openai":{"context_management":[{"type":"compaction","compact_threshold":1000}],"include":[]}}""");
+        var messages = request["messages"]!.AsArray();
+        messages.Insert(0, JsonNode.Parse("""{"id":"instructions","role":"system","parts":[{"type":"text","text":"Current instructions"}]}"""));
+
+        await using var first = await FixtureHost.StartAsync(_ => FixtureHost.Sse(
+            $$$"""{"type":"response.output_item.added","output_index":0,"item":{{{older}}}}""",
+            $$$"""{"type":"response.output_item.done","output_index":0,"item":{{{older}}}}""", terminal));
+        using var response = await first.PostAsync(Route, request.ToJsonString(), key);
+        var wire = await GatewayTests.Success(response);
+        var calls = GatewayTests.StreamParts(wire).Where(part => (string?)part["type"] == "tool-input-available").ToArray();
+        var results = GatewayTests.StreamParts(wire).Where(part => (string?)part["type"] == "tool-output-available").ToArray();
+        Assert.Equal(new[] { "openai-compaction:cmp_old", "openai-compaction:cmp_new" }, calls.Select(part => (string?)part["toolCallId"]));
+        Assert.Equal(calls.Select(part => (string?)part["toolCallId"]), results.Select(part => (string?)part["toolCallId"]));
+        Assert.All(calls, part => { Assert.True((bool?)part["providerExecuted"]); Assert.Equal("openai_compaction", (string?)part["toolName"]); });
+        Assert.All(results, part => { Assert.True((bool?)part["providerExecuted"]); Assert.Equal("completed", (string?)part["output"]?["status"]); });
+        var snapshot = results[0]["providerMetadata"]!["openai"]!["responsesReplay"]!;
+        Assert.Equal(automatic, (bool?)snapshot["automaticCompaction"] == true);
+        Assert.Equal(3, snapshot["items"]!.AsArray().Count);
+        Assert.False(wire.Contains("tool-approval-request", StringComparison.Ordinal));
+
+        var storedParts = new JsonArray(calls.Select((call, index) => (JsonNode)new JsonObject
+        {
+            ["type"] = "dynamic-tool", ["state"] = "output-available", ["providerExecuted"] = true,
+            ["toolCallId"] = call["toolCallId"]!.DeepClone(), ["toolName"] = call["toolName"]!.DeepClone(),
+            ["input"] = call["input"]!.DeepClone(), ["callProviderMetadata"] = call["providerMetadata"]!.DeepClone(),
+            ["output"] = results[index]["output"]!.DeepClone(), ["resultProviderMetadata"] = results[index]["providerMetadata"]?.DeepClone()
+        }).ToArray());
+        messages.Add(new JsonObject { ["id"] = "saved", ["role"] = "assistant", ["parts"] = storedParts });
+        messages.Add(JsonNode.Parse("""{"id":"next","role":"user","parts":[{"type":"text","text":"Continue"}]}"""));
+        // Turning automatic compaction off does not invalidate a previously generated checkpoint.
+        request.Remove("providerMetadata");
+        await using var fresh = await FixtureHost.StartAsync();
+        using var followup = await fresh.PostAsync(Route, request.ToJsonString(), key);
+        await GatewayTests.Success(followup);
+        var input = Assert.Single(fresh.Requests).Body!["input"]!.AsArray();
+        Assert.Equal(automatic ? 4 : 6, input.Count);
+        Assert.Equal("system", (string?)input[0]!["role"]);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(newest), input[^3]));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(config), input[^2]));
+        Assert.Equal("Continue", (string?)input[^1]!["content"]![0]!["text"]);
+        Assert.DoesNotContain("function_call", input.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Raw_Responses_preserves_the_native_compaction_contract_and_caller_window(bool stream)
+    {
+        const string checkpoint = """{"type":"compaction","id":"cmp_native","encrypted_content":"native-checkpoint"}""";
+        const string config = """{"type":"configuration_update","reasoning":{"effort":"high"},"future_update":false}""";
+        const string output = $$$"""{"id":"resp_compact","model":"test","status":"completed","output":[{{{checkpoint}}},{{{config}}}]}""";
+        await using var host = await FixtureHost.StartAsync(_ => stream ? FixtureHost.Sse(
+            $$$"""{"type":"response.output_item.done","output_index":0,"item":{{{checkpoint}}}}""",
+            $$$"""{"type":"response.completed","response":{{{output}}}}""") : FixtureHost.Json(output));
+        using var response = await host.PostAsync("/v1/responses",
+            $$$"""{"model":"openai/test","stream":{{{(stream ? "true" : "false")}}},"input":[{"role":"user","content":"retain me"},{{{checkpoint}}},{{{config}}}]}""",
+            ("X-OpenAI-Key", "fixture-key"));
+        var wire = await GatewayTests.Success(response);
+        var result = stream ? GatewayTests.Part(wire, "response.completed")["response"]! : JsonNode.Parse(wire)!;
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(checkpoint), result["output"]![0]));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(config), result["output"]![1]));
+        Assert.DoesNotContain("tool-input-available", wire);
+        var upstream = Assert.Single(host.Requests).Body!["input"]!.AsArray();
+        Assert.Equal(3, upstream.Count);
+        Assert.Equal("retain me", (string?)upstream[0]!["content"]);
+    }
+
+    [Theory]
     [InlineData("anthropic", "server_tool_use", "srv_1")]
     [InlineData("openai", "file_search_call", "fs_1")]
     public async Task Provider_executed_handles_survive_fresh_host_without_becoming_client_calls(string provider, string type, string id)

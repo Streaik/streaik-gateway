@@ -259,10 +259,12 @@ internal static partial class VercelAdapter
                     await write(HostedActivityPart(activity));
                 }
                 started = await WriteApprovedActivity(write);
+                var automaticCompaction = OpenAICompaction.IsAutomatic(native);
                 var handled = await GatewayHostedTools.RunAsync(call, native, hosted, hostedApproval, Observe,
                     clientHistoryNames: clientHistoryNames, reportMcpResult: result => write(HostedMcpResultPart(call, result)));
                 return WithApprovals(ResponseParts(call, GatewayHostedTools.Events(handled.Events, call.Ct), new GatewayContainerArtifacts.Turn(call),
-                    native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), handled.Approval, started, multiAgent));
+                    native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), handled.Approval, started, multiAgent,
+                    automaticCompaction: automaticCompaction));
             });
             return;
         }
@@ -280,13 +282,14 @@ internal static partial class VercelAdapter
                 {
                     await WriteApprovedActivity(write);
                     return WithApprovals(ResponseParts(call, NativeEvents(), artifacts,
-                        native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), stepStarted: true, multiAgent: multiAgent));
+                        native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), stepStarted: true, multiAgent: multiAgent,
+                        automaticCompaction: OpenAICompaction.IsAutomatic(native)));
                 });
                 return;
             }
             stream = ResponseParts(call, NativeEvents(), artifacts,
                 native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), multiAgent: multiAgent,
-                clientAsync: clientWait);
+                clientAsync: clientWait, automaticCompaction: OpenAICompaction.IsAutomatic(native));
         }
         else if (!useChatCompletions && !call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages)
         {

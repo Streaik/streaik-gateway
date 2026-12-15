@@ -33,6 +33,7 @@ internal static partial class VercelAdapter
         if (providerMcp is { Length: > 0 }) GatewayHostedTools.AddProviderTools(tools, providerMcp);
         var clientSearch = call.ProviderId == "openai" && tools.Any(tool => tool.Type == "tool_search" && ToolField(tool, "execution") == "client");
         var input = new List<ResponseInputItem>();
+        var checkpoints = new HashSet<ResponseInputItem>(ReferenceEqualityComparer.Instance);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         HashSet<ResponseContentPart>? nativeAttachments = null;
         var protectedContainers = GatewayContainerArtifacts.Enabled(call);
@@ -65,14 +66,14 @@ internal static partial class VercelAdapter
         foreach (var step in call.ProviderId == "openai" && message.Role == Role.assistant ? ResponseSteps(message.Parts) : new[] { message.Parts })
         {
             if (asyncReplay?.TryAppend(message, input) == true) continue;
-            var snapshot = call.ProviderId == "openai" && message.Role == Role.assistant ? ReadOpenAIHistory(step, call.Model) : [];
+            var (snapshot, automaticCompaction) = call.ProviderId == "openai" && message.Role == Role.assistant ? ReadOpenAIHistory(step, call.Model) : ([], false);
             if (!multiAgent && snapshot.Any(NeedsOpenAIMultiAgent)) snapshot = [];
             var replayedFunctions = AppendOpenAIHistory(call, snapshot, step, input, seen, tools, includeEncryptedReasoning, tool =>
             {
                 if ((Replay<ResponseInputItem>(tool.ResultProviderMetadata, call.ProviderId, NativeItem, ResponseJson.Default)
                     ?? Replay<ResponseInputItem>(tool.CallProviderMetadata, call.ProviderId, NativeItem, ResponseJson.Default)) is ResponseCodeInterpreterCallItem interpreter)
                     ReplayInterpreter(tool, interpreter);
-            });
+            }, automaticCompaction ? checkpoints : null);
             var replayedText = snapshot.Any(item => StringField(item, "type") == "message" && StringField(item, "role") == "assistant"
                 && !IsSubagent(item) && ReplayOpenAIMessage(item));
             var results = new List<ResponseInputItem>();
@@ -314,6 +315,11 @@ internal static partial class VercelAdapter
         if (request.Reasoning is { } effort && (rawReasoning is null || (rawReasoning is { ValueKind: JsonValueKind.Object } config
             && !config.EnumerateObject().Any(property => property.Name.Equals("effort", StringComparison.OrdinalIgnoreCase)))))
             (upstream.Reasoning ??= new Reasoning()).Effort = effort;
+        if (checkpoints.Count > 0)
+        {
+            if (hosted is { Length: > 0 }) (upstream.ExecutionMetadata ??= [])[OpenAICompaction.CheckpointsKey] = checkpoints;
+            else upstream.Input = new ResponseInput(OpenAICompaction.Prune(input, checkpoints));
+        }
         return upstream;
     }
 
@@ -387,12 +393,12 @@ internal static partial class VercelAdapter
     private static async IAsyncEnumerable<UIMessagePart> ResponseParts(GatewayCall call,
         IAsyncEnumerable<ResponseStreamPart> source, GatewayContainerArtifacts.Turn artifacts, bool includeEncryptedReasoning,
         Func<ResponseMcpApprovalRequestItem, Task<IReadOnlyList<UIMessagePart>>>? convertReview = null,
-         IReadOnlyList<UIMessagePart>? hostedApproval = null, bool stepStarted = false, bool multiAgent = false, bool clientAsync = false)
+         IReadOnlyList<UIMessagePart>? hostedApproval = null, bool stepStarted = false, bool multiAgent = false, bool clientAsync = false, bool automaticCompaction = false)
     {
         var text = new HashSet<(string Item, int Index)>();
         var reasoning = new HashSet<string>(StringComparer.Ordinal);
         var subagents = new HashSet<string>(StringComparer.Ordinal);
-        var agentOutput = call.ProviderId == "openai" ? new OpenAIAgentOutput(call.Model, multiAgent, includeEncryptedReasoning) : null;
+        var agentOutput = call.ProviderId == "openai" ? new OpenAIAgentOutput(call.Model, multiAgent, includeEncryptedReasoning, automaticCompaction) : null;
         var shellOutput = call.ProviderId == "openai" ? new OpenAIShellOutput() : null;
         var interpreterOutput = new CodeInterpreterOutput(call);
         var calls = new Dictionary<string, string>(StringComparer.Ordinal);

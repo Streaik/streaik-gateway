@@ -449,6 +449,9 @@ internal static partial class GatewayHostedTools
             var codeParents = ProtocolAdapters.ResumingCodeParents(anthropicHistory, anthropicContainer);
             var codeContainer = codeParents.Count > 0 ? anthropicContainer!.Value.GetString() : null;
             var replay = !nativeProtocol && (nativeSearch || programmatic && programTurn is not null) ? NativeMcpApprovals.HistoryProtection(call) : null;
+            var automaticCompaction = call.ProviderId == OpenAIProvider.Id && readRound is null && OpenAICompaction.IsAutomatic(request);
+            var checkpoints = request.ExecutionMetadata?.GetValueOrDefault(OpenAICompaction.CheckpointsKey) as HashSet<ResponseInputItem>
+                ?? new HashSet<ResponseInputItem>(ReferenceEqualityComparer.Instance);
             for (var round = 0; round <= MaxRounds; round++)
             {
                 var programFunctions = (programTurn?.Functions() ?? []).ToDictionary(f => f.Name, StringComparer.Ordinal);
@@ -465,12 +468,17 @@ internal static partial class GatewayHostedTools
                     if (asyncTools is not null && !anthropic && f.Async && !programFunctions.ContainsKey(f.Name)) GatewayAsyncTools.EnableOpenAI(tool);
                     return tool;
                 }), .. asyncTools is null ? [] : new[] { asyncTools.WaitDeclaration() }];
-                request.Input = new ResponseInput(history);
+                // Keep the validated transcript for tool dispatch, receipt hashes and protected continuations.
+                // Only shorten the upstream window, never a caller's initial native input.
+                request.Input = new ResponseInput(asyncTools is null ? OpenAICompaction.Prune(history, checkpoints) : history);
                 var result = await (readRound is null ? ReadRoundAsync(call, request) : readRound(request));
                 // A native approval response is a single upstream decision, not part of later internal tool rounds.
                 if (history.RemoveAll(item => item is ResponseMcpApprovalResponseItem or ResponseMcpApprovalRequestItem) > 0)
                     history.AddRange(result.Result.OutputItems.OfType<ResponseMcpCallItem>());
                 var outputItems = result.Result.OutputItems.ToArray();
+                if (automaticCompaction)
+                    foreach (var checkpoint in outputItems.OfType<ResponseCompactionItem>().Where(item => !string.IsNullOrEmpty(item.EncryptedContent)))
+                        checkpoints.Add(checkpoint);
                 if (nativeProtocol) RejectApproval(result);
                 var calls = outputItems.OfType<ResponseFunctionCallItem>().ToArray();
                 if (nativeProtocol && calls.Any(f => f.Namespace is not null && IsReserved(f.Name)))
@@ -765,9 +773,10 @@ internal static partial class GatewayHostedTools
                     bool NativeActivity(ResponseInputItem item) => IsNativeActivity(item) || programmatic && (item is
                         ResponseCodeInterpreterCallItem { Caller.Type: "program" } || item is ResponseShellCallItem shell && hostedShell.Contains(shell.CallId)
                         || item is ResponseShellCallOutputItem shellOutput && hostedShell.Contains(shellOutput.CallId));
-                    if (!nativeProtocol) priorNativeOutput.AddRange(outputItems.Where(item => NativeActivity(item) || replayId is not null
-                        && item is ResponseReasoningItem { Id: { Length: > 0 }, EncryptedContent.Length: > 0 }));
-                    history.AddRange(outputItems.Where(item => NativeActivity(item) || item is ResponseInputMessage
+                    priorNativeOutput.AddRange(outputItems.Where(item => item is ResponseCompactionItem or ResponseConfigurationUpdateItem
+                        || !nativeProtocol && (NativeActivity(item) || replayId is not null
+                            && item is ResponseReasoningItem { Id: { Length: > 0 }, EncryptedContent.Length: > 0 })));
+                    history.AddRange(outputItems.Where(item => NativeActivity(item) || item is ResponseInputMessage or ResponseCompactionItem or ResponseConfigurationUpdateItem
                         or ResponseReasoningItem { EncryptedContent.Length: > 0 } || ReferenceEquals(item, function)));
                 }
                 else if (nativeProtocol)
