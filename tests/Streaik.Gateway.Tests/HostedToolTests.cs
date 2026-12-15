@@ -373,7 +373,8 @@ public sealed class HostedToolTests
             Assert.Equal(web, request.Stream);
             Assert.Equal("Bearer inference-fixture-key", request.Headers["Authorization"]);
             Assert.False(request.Headers.ContainsKey("X-Region"));
-            Assert.DoesNotContain(Endpoint.AbsoluteUri, request.RawBody!);
+            Assert.Contains(Endpoint.AbsoluteUri, request.RawBody!);
+            Assert.Contains("modelContextProtocolServer", request.RawBody!);
             Assert.DoesNotContain("mcp-only", request.RawBody!);
             var body = request.Body!;
             Assert.Equal(model, (string?)body["model"]);
@@ -636,7 +637,8 @@ public sealed class HostedToolTests
             var body = upstream.Body!;
             Assert.Equal(512, (int?)body["max_tokens"]);
             Assert.Equal("2026-10-21", upstream.Headers["anthropic-version"]);
-            Assert.DoesNotContain(Endpoint.AbsoluteUri, upstream.RawBody!);
+            Assert.Contains(Endpoint.AbsoluteUri, upstream.RawBody!);
+            Assert.Contains("modelContextProtocolServer", upstream.RawBody!);
             Assert.DoesNotContain("mcp-only", upstream.RawBody!);
             Assert.DoesNotContain("X-Region", upstream.RawBody!);
             Assert.Null(body["include"]);

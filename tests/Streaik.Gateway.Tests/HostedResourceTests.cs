@@ -67,7 +67,7 @@ public sealed class HostedResourceTests
             Assert.Equal(Token, context.Request.Headers.Authorization.ToString());
             await next();
         });
-        mcp.MapStreaikMcpTransport("/calendar", null, _ => { });
+        mcp.MapStreaikMcpTransport("/calendar", null, session => session.ServerInstructions = "Check the calendar before answering.");
         await mcp.StartAsync();
         var endpoint = new Uri(mcp.Urls.Single() + "/calendar");
 
@@ -84,11 +84,12 @@ public sealed class HostedResourceTests
                 Assert.DoesNotContain(Template, raw);
                 return FixtureHost.Reply(request);
             }
-            Assert.Contains("mcpResourceCatalog", raw);
+            Assert.Contains("modelContextProtocolServer", raw);
+            Assert.Contains("Check the calendar before answering.", raw);
             Assert.Contains(Template, raw);
             Assert.DoesNotContain("calendar://private/", raw);
             Assert.DoesNotContain(Token, raw);
-            Assert.DoesNotContain(endpoint.AbsoluteUri, raw);
+            Assert.Contains(endpoint.AbsoluteUri, raw);
             var tool = Assert.Single(request.Body!["tools"]!.AsArray())!;
             Assert.Equal(Function, (string?)(upstream == Chat ? tool["function"]!["name"] : tool["name"]));
             Assert.Equal(1, Volatile.Read(ref listCalls));
@@ -111,8 +112,17 @@ public sealed class HostedResourceTests
         if (!allowed)
             turn["tools"]!.AsArray().Add(Descriptor(path, "resource_search", new()));
         using var response = await gateway.PostAsync(path, turn.ToJsonString(),
-            [("X-OpenAI-Key", "openai-fixture"), ("X-Anthropic-Key", "anthropic-fixture"), ("Anthropic-Version", "2023-06-01")]);
-        Assert.Contains("hello", await GatewayTests.Success(response));
+            [("X-OpenAI-Key", "openai-fixture"), ("X-Anthropic-Key", "anthropic-fixture"), ("Anthropic-Version", "2023-06-01"),
+                (McpContextBlock.RequestHeader, "1")]);
+        var result = await GatewayTests.Success(response);
+        Assert.Contains("hello", result);
+        if (allowed && response.Content.Headers.ContentType?.MediaType == "text/event-stream")
+        {
+            Assert.Contains(path == Api ? McpContextBlock.UiPartType : McpContextBlock.StreamType, result);
+            Assert.Contains("Check the calendar before answering.", result);
+            Assert.DoesNotContain(Token, result);
+            Assert.DoesNotContain("calendar://private/", result);
+        }
         Assert.Equal(allowed ? 2 : 1, gateway.Requests.Count);
         Assert.Equal(allowed ? 1 : 0, reads);
         Assert.Equal(allowed ? 1 : 0, listCalls);

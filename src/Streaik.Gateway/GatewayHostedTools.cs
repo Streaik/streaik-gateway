@@ -348,6 +348,12 @@ internal static partial class GatewayHostedTools
             }
             if (turn.Instructions is { } instructions)
                 request.Instructions = string.IsNullOrWhiteSpace(request.Instructions) ? instructions : $"{request.Instructions}\n\n{instructions}";
+            var programOnly = programTurn?.McpContext.Where(block => !turn.McpContext.Any(direct =>
+                direct.ModelContextProtocolServer.ServerLabel == block.ModelContextProtocolServer.ServerLabel)).ToArray() ?? [];
+            if (programOnly.Length != 0)
+                request.Instructions = string.Join("\n\n", new[] { request.Instructions, turn.McpContext.Count == 0 ? McpContextBlock.Guidance : null }
+                    .Where(text => !string.IsNullOrWhiteSpace(text)).Concat(programOnly.Select(block => block.ToText())));
+            call.CaptureMcpContext([.. turn.McpContext, .. programOnly]);
             // Only the host dispatches its functions. Keep client and hosted batches separate.
             request.ParallelToolCalls = false;
             List<ResponseInputItem> priorNativeOutput = [];

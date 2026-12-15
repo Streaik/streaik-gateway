@@ -197,6 +197,7 @@ internal sealed class GatewayCall
     public async Task WriteChatStreamAsync(IAsyncEnumerable<ChatCompletionUpdate> source, bool? includeUsage = null)
     {
         BeginStream();
+        await WriteMcpContextAsync();
         var performance = Measure();
         string? upstreamModel = null;
         ChatCompletionUsage? authoritativeUsage = null;
@@ -232,6 +233,7 @@ internal sealed class GatewayCall
     public async Task WriteResponsesStreamAsync(IAsyncEnumerable<ResponseStreamPart> source, GatewayContainerArtifacts.Turn? artifacts = null)
     {
         if (!Context.Response.HasStarted) BeginStream();
+        await WriteMcpContextAsync();
         var performance = Measure();
         await foreach (var part in source.WithCancellation(Ct))
         {
@@ -309,6 +311,7 @@ internal sealed class GatewayCall
     public async Task WriteMessagesStreamAsync(IAsyncEnumerable<MessageStreamPart> source)
     {
         if (!Context.Response.HasStarted) BeginStream();
+        await WriteMcpContextAsync();
         var performance = Measure();
         var usage = new MessagesUsage();
         string? upstreamModel = null;
@@ -364,6 +367,20 @@ internal sealed class GatewayCall
         return WriteFrameAsync(Context.Response, JsonSerializer.Serialize(new { type, activity }, JsonSerializerOptions.Web), type, Ct);
     }
 
+    private IReadOnlyList<Streaik.Tools.McpContextBlock>? _mcpContext;
+    internal void CaptureMcpContext(IReadOnlyList<Streaik.Tools.McpContextBlock> blocks)
+    {
+        if (blocks.Count != 0 && Context.Request.Headers[Streaik.Tools.McpContextBlock.RequestHeader] == "1") _mcpContext = blocks;
+    }
+
+    private Task WriteMcpContextAsync()
+    {
+        if (_mcpContext is not { } blocks) return Task.CompletedTask;
+        _mcpContext = null;
+        const string type = Streaik.Tools.McpContextBlock.StreamType;
+        return WriteFrameAsync(Context.Response, JsonSerializer.Serialize(new { type, blocks }, Streaik.Tools.McpContextBlock.Json), type, Ct);
+    }
+
     public Task WriteVercelStreamAsync(IAsyncEnumerable<UIMessagePart> source) => WriteVercelStreamAsync(_ => Task.FromResult(source));
 
     internal async Task WriteVercelStreamAsync(Func<Func<UIMessagePart, Task>, Task<IAsyncEnumerable<UIMessagePart>>> prepare)
@@ -379,6 +396,12 @@ internal sealed class GatewayCall
                 ObserveUsage(metadata.Usage, GatewayPricing.Cost(metadata.ProviderMetadata));
         }
         var source = await prepare(Write);
+        if (_mcpContext is { } blocks)
+        {
+            _mcpContext = null;
+            await Write(new DataUIPart { Type = Streaik.Tools.McpContextBlock.UiPartType, Transient = true,
+                Data = JsonSerializer.SerializeToElement(new { location = "gateway", blocks }, Streaik.Tools.McpContextBlock.Json) });
+        }
         await foreach (var part in source.WithCancellation(Ct)) await Write(part);
         await WriteFrameAsync(Context.Response, "[DONE]", null, Ct);
     }
