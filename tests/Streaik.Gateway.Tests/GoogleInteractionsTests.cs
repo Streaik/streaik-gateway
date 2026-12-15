@@ -1041,7 +1041,7 @@ public sealed class GoogleInteractionsTests
             var tools = request.Body!["tools"]!.AsArray();
             Assert.Equal(search, tools.Any(tool => (string?)tool?["type"] == "tool_search"));
             Assert.DoesNotContain(tools, tool => (string?)tool?["name"] == "client_tool_search");
-            Assert.True((bool?)Assert.Single(tools, tool => ((string?)tool?["name"])?.StartsWith("mcp_lookup_", StringComparison.Ordinal) == true)!["defer_loading"]);
+            Assert.True((bool?)Assert.Single(tools, tool => ((string?)tool?["name"]) == "lookup")!["defer_loading"]);
             return FixtureHost.Sse(Completed(Answer));
         }, services =>
         {

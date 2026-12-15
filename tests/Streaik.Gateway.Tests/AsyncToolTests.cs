@@ -152,7 +152,7 @@ public sealed class AsyncToolTests
         {
             var body = upstream.Body!;
             var tools = body["tools"]!.AsArray();
-            var lookup = Assert.Single(tools, tool => ((string?)tool?["name"])?.StartsWith("mcp_lookup_", StringComparison.Ordinal) == true)!;
+            var lookup = Assert.Single(tools, tool => ((string?)tool?["name"]) == "lookup")!;
             Assert.True((bool?)lookup["async"]);
             Assert.Null(body["streaik_mcp_approvals"]);
             var round = ++rounds;
@@ -259,7 +259,7 @@ public sealed class AsyncToolTests
         await using var host = await FixtureHost.StartAsync(upstream =>
         {
             var body = upstream.Body!;
-            var name = body["tools"]!.AsArray().Select(tool => (string?)tool?["name"]).Single(name => name!.StartsWith("mcp_lookup_"));
+            var name = body["tools"]!.AsArray().Select(tool => (string?)tool?["name"]).Single(name => name == "lookup");
             if (++rounds == 1)
                 return Complete(new { type = "function_call", id = "fc_lookup", call_id = "call_lookup", name,
                     arguments = "{\"country\":\"PL\",\"task_handle\":\"lookup\"}", @async = true },
@@ -349,7 +349,7 @@ public sealed class AsyncToolTests
         {
             var body = upstream.Body!;
             var tools = body["tools"]!.AsArray();
-            var lookup = tools.Select(tool => (string?)tool?["name"]).Single(name => name!.StartsWith("mcp_lookup_"));
+            var lookup = tools.Select(tool => (string?)tool?["name"]).Single(name => name == "lookup");
             Assert.Contains(tools, tool => (string?)tool?["type"] == "wait_20261101");
             var messages = body["messages"]!.AsArray();
             if (++rounds == 1)

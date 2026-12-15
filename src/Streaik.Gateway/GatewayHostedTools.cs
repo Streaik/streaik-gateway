@@ -256,7 +256,7 @@ internal static partial class GatewayHostedTools
             var turn = ownedTurn ?? chatApproval!.Turn!;
             await using var asyncTools = wait is null ? null : new GatewayAsyncTools(anthropic, wait.MaxWaitSeconds ?? 600, call.Ct);
             if (asyncTools is not null && (clientNames.Contains(asyncTools.WaitName) || clientHistory.Contains(asyncTools.WaitName)
-                || providerTools.Any(tool => FunctionName(tool) == asyncTools.WaitName) || turn.Owns(asyncTools.WaitName)))
+                || providerTools.Any(tool => FunctionName(tool) == asyncTools.WaitName)))
                 throw new ContractException("The hosted Wait name conflicts with an existing tool.", 422);
             var programDefinitions = programmatic || anthropicProgrammatic
                 ? definitions.Where(tool => tool.AllowedCallers?.Contains(ToolCaller.Programmatic) == true
@@ -265,6 +265,8 @@ internal static partial class GatewayHostedTools
                 programDefinitions = [.. programDefinitions, .. definitions.OfType<ResourceReadDefinition>()];
             await using var programTurn = programDefinitions.Length == 0 ? null :
                 await OpenTurnAsync(call, programDefinitions, ToolCaller.Programmatic, !nativeProtocol);
+            turn.ConfigureMcpNames(clientNames.Concat(providerTools.Select(FunctionName).OfType<string>())
+                .Concat(asyncTools is null ? [] : [asyncTools.WaitName]), programTurn is null ? [] : [programTurn]);
             void CheckHostedName(string name)
             {
                 if (clientNames.Contains(name)) throw new ContractException($"Client function '{name}' conflicts with a hosted function.");
@@ -314,7 +316,7 @@ internal static partial class GatewayHostedTools
                 var item = decision.Item;
                 var arguments = item.Arguments!;
                 var builtIn = HostedToolTurn.IsBuiltInApproval(proof.EndpointBinding);
-                var name = builtIn ? proof.Name : HostedToolTurn.McpFunctionName("", proof.Server, proof.Name);
+                var name = builtIn ? proof.Name : proof.Function ?? HostedToolTurn.McpFunctionName("", proof.Server, proof.Name);
                 if (builtIn && (name != proof.Function || proof.Server != HostedToolTurn.BuiltInServerLabel))
                     throw new ContractException("Invalid hosted built-in approval.", 403);
                 CheckHostedName(name);

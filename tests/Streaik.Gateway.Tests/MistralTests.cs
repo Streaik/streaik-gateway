@@ -221,7 +221,7 @@ public sealed class MistralTests
         {
             Assert.Equal("/v1/chat/completions", request.Path);
             var functions = request.Body!["tools"]!.AsArray().Select(tool => tool!["function"]).ToArray();
-            var lookup = Assert.Single(functions, function => ((string?)function?["name"])?.StartsWith("mcp_lookup_", StringComparison.Ordinal) == true);
+            var lookup = Assert.Single(functions, function => ((string?)function?["name"]) == "lookup");
             Assert.True((bool?)lookup?["defer_loading"]);
             Assert.DoesNotContain(functions, function => (string?)function?["name"] == "client_tool_search");
             return FixtureHost.Reply(request);
@@ -257,7 +257,7 @@ public sealed class MistralTests
             var tool = Assert.Single(body["tools"]!.AsArray())!;
             Assert.Equal("function", (string?)tool["type"]);
             var name = (string?)tool["function"]!["name"];
-            Assert.StartsWith("mcp_lookup_", name);
+            Assert.Equal("lookup", name);
             switch (Interlocked.Increment(ref rounds))
             {
                 case 1:

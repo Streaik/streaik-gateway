@@ -18,7 +18,7 @@ public sealed class AnthropicProgrammaticTests
     private const string Container = "container_fixture";
     private const string Mcp = """{"name":"mcp","input_schema":{"type":"object","mcp":{"server_label":"countries","server_url":"https://mcp.example/countries","allowed_callers":["programmatic"],"require_approval":"never","allowed_tools":{"read_only":true,"tool_names":["lookup"]}}}}""";
     private const string Completion = """{"type":"code_execution_tool_result","tool_use_id":"srvtoolu_run","content":{"type":"code_execution_result","stdout":"done","stderr":"","return_code":0,"content":[]}}""";
-    private static readonly string HostedLookup = HostedToolTurn.McpFunctionName("", "countries", "lookup");
+    private const string HostedLookup = "lookup_countries";
     private static readonly (string, string)[] Headers = [("x-anthropic-key", "fixture-key"), ("anthropic-version", "2026-10-21")];
 
     [Theory]

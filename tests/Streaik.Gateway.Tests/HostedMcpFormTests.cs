@@ -22,7 +22,7 @@ public sealed class HostedMcpFormTests
     [InlineData(Responses, true)]
     public async Task Multiple_forms_and_rounds_resume_before_inference(string path, bool stream)
     {
-        var function = HostedToolTurn.McpFunctionName("", "inventory", "lookup");
+        var function = "lookup";
         var mcpCalls = 0;
         var providerCalls = 0;
         await using var host = await FixtureHost.StartAsync(request =>

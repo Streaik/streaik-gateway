@@ -11,7 +11,10 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
     McpToolDefinition[]? providerMcp, JsonElement? nativeTools, ToolApprovalSigner? signer, bool enabled) : IAsyncDisposable
 {
     internal sealed record Call(string Kind, string Server, string Name, string CallId, string? Arguments = null, string? Binding = null,
-        string? AsyncBatch = null, string? AsyncTicket = null);
+        string? AsyncBatch = null, string? AsyncTicket = null, string? AdvertisedName = null)
+    {
+        internal string LocalFunction => Kind == "builtin" ? Name : AdvertisedName ?? HostedToolTurn.McpFunctionName("", Server, Name);
+    }
     internal sealed record Receipt(Call Call, bool Approved);
     internal sealed record Result(ResponseInputItem[] Items, bool Denied);
     internal List<UIMessagePart> CompletedParts { get; } = [];
@@ -37,7 +40,7 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
     internal IReadOnlyList<UIMessagePart> Issue(McpExecutionApproval approval) =>
         Issue(HostedToolTurn.IsBuiltInApproval(approval.EndpointBinding)
             ? new("builtin", approval.ServerLabel, approval.ToolName, approval.CallId, Binding: approval.EndpointBinding)
-            : new("local", approval.ServerLabel, approval.ToolName, approval.CallId), approval.Input);
+            : new("local", approval.ServerLabel, approval.ToolName, approval.CallId, AdvertisedName: approval.AdvertisedName), approval.Input);
 
     internal IReadOnlyList<UIMessagePart> IssueAsyncBatch(McpExecutionApproval approval, string batch, string? ticket)
     {
@@ -184,7 +187,7 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
             if (outcome is McpCallOutcome.InputRequired pending && proposal.Kind == "local")
             {
                 PendingForm = (pending, new() { CallId = proposal.CallId, Arguments = input.GetRawText(),
-                    Name = HostedToolTurn.McpFunctionName("", proposal.Server, proposal.Name) });
+                    Name = proposal.LocalFunction });
                 return new([], false);
             }
             if (outcome is not McpCallOutcome.Completed done) throw new ContractException("The approved hosted call did not complete.", 502);
@@ -200,7 +203,7 @@ internal sealed class HostedMcpChatApproval(GatewayCall call, ChatRequest chat, 
         var arguments = input.GetRawText();
         var text = HostedToolOutput.Text(output);
         if (proposal.Kind is "local" or "builtin")
-            return new([new ResponseFunctionCallItem { Name = proposal.Kind == "builtin" ? proposal.Name : HostedToolTurn.McpFunctionName("", proposal.Server, proposal.Name),
+            return new([new ResponseFunctionCallItem { Name = proposal.LocalFunction,
                             CallId = proposal.CallId, Arguments = arguments },
                         new ResponseFunctionCallOutputItem { CallId = proposal.CallId, Output = text }], !approved);
         return new([new ResponseMcpCallItem { Id = $"mcp_{proposal.CallId}", ServerLabel = proposal.Server, Name = proposal.Name,

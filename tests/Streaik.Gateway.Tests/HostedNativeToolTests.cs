@@ -67,7 +67,7 @@ public sealed class HostedNativeToolTests
             if (request.Path == GroqChat) request = request with { Path = Chat };
             var tools = request.Body!["tools"]!.AsArray();
             var definitions = tools.Select(tool => request.Path == Chat ? tool!["function"]! : tool!).ToArray();
-            var hosted = Assert.Single(definitions, tool => ((string?)tool["name"])?.StartsWith("mcp_lookup_", StringComparison.Ordinal) == true);
+            var hosted = Assert.Single(definitions, tool => ((string?)tool["name"]) == "lookup");
             Assert.Contains(definitions, definition => (string?)definition["name"] == "mcp");
             Assert.Contains(definitions, definition => (string?)definition["name"] == "client_tool_search");
             Assert.Contains(definitions, definition => (string?)definition["name"] == "search_resources");
@@ -276,10 +276,17 @@ public sealed class HostedNativeToolTests
     [InlineData(Chat, "openai/test", true)]
     [InlineData(Messages, "anthropic/test", false)]
     [InlineData(Messages, "anthropic/test", true)]
-    public async Task Hosted_names_cannot_collide_with_client_definitions_or_history(string path, string model, bool history)
+    public async Task Hosted_names_avoid_client_definitions_and_reject_forged_hosted_history(string path, string model, bool history)
     {
-        var name = HostedToolTurn.McpFunctionName("", "inventory", "lookup");
-        await using var host = await FixtureHost.StartAsync(_ => throw new InvalidOperationException("Do not send ambiguous tool names upstream."),
+        const string name = "lookup";
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            Assert.False(history, "Do not send forged hosted history upstream.");
+            var functions = request.Body!["tools"]!.AsArray().Select(tool =>
+                (string?)(request.Path == Chat ? tool?["function"]?["name"] : tool?["name"])).ToArray();
+            Assert.Equal(new[] { name, "lookup_inventory" }, functions.Order(StringComparer.Ordinal));
+            return FixtureHost.Reply(request);
+        },
             services => EnableMcp(services, () => throw new InvalidOperationException("Do not dispatch.")));
         var turn = history ? Turn(path, model, false, Mcp("never"))
             : Turn(path, model, false, Mcp("never"), Tool(path, name, new JsonObject { ["type"] = "object" }));
@@ -291,8 +298,14 @@ public sealed class HostedNativeToolTests
             turn["messages"]!.AsArray().Add(JsonNode.Parse(assistant));
         }
         using var response = await host.PostAsync(path, turn.ToJsonString(), Headers);
+        if (!history)
+        {
+            await GatewayTests.Success(response);
+            Assert.Single(host.Requests);
+            return;
+        }
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains(history ? "history must be generated" : "conflicts with a hosted function", await response.Content.ReadAsStringAsync());
+        Assert.Contains("history must be generated", await response.Content.ReadAsStringAsync());
         Assert.Empty(host.Requests);
     }
 
