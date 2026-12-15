@@ -25,7 +25,7 @@ public sealed class NousResearchNearAiNoizTests
             (Noiz, "/v1/voices?voice_type=custom&skip=0&limit=100") => FixtureHost.Json("""
                 {"code":0,"data":{"total_count":101,"voices":[{"voice_id":"custom-a","display_name":"Custom A","labels":"en, narration"}]}}
                 """),
-            (Noiz, "/v1/voices?voice_type=custom&skip=100&limit=100") => FixtureHost.Json("""
+            (Noiz, "/v1/voices?voice_type=custom&skip=1&limit=100") => FixtureHost.Json("""
                 {"data":{"total_count":101,"voices":[{"voice_id":"custom-b"}]}}
                 """),
             (Noiz, "/v1/voices?voice_type=built-in&skip=0&limit=100") => FixtureHost.Json("""

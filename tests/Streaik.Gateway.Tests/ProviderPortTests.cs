@@ -229,13 +229,20 @@ public sealed class ProviderPortTests
         await using var host = await FixtureHost.StartAsync(request =>
         {
             Assert.Equal("/v1/contextualizedembeddings", request.Path);
-            Assert.Equal("document", (string?)request.Body!["input_type"]);
-            Assert.Equal("ch1", (string?)request.Body["inputs"]![0]![0]);
-            Assert.Equal("ch2", (string?)request.Body["inputs"]![0]![1]);
+            var fields = request.Body!;
+            Assert.Equal("document", (string?)fields["input_type"]);
+            Assert.Equal(256, (int?)fields["output_dimension"]);
+            Assert.Equal("float", (string?)fields["output_dtype"]);
+            Assert.Equal(false, (bool?)fields["truncation"]);
+            Assert.Equal(false, (bool?)fields["enable_auto_chunking"]);
+            Assert.Equal("ch1", (string?)fields["inputs"]![0]![0]);
+            Assert.Equal("ch2", (string?)fields["inputs"]![0]![1]);
             return FixtureHost.Json("""{"data":[{"data":[{"embedding":[1]},{"embedding":[2]}]}],"usage":{"total_tokens":7}}""");
         }, portedProviders: true);
         using var response = await host.PostAsync("/api/embeddings", """
-            {"model":"voyageai/voyage-context-3","values":["ch1","ch2"],"providerOptions":{"voyageai":{"input_type":"document","inputs":[["ch1","ch2"]]}}}
+            {"model":"voyageai/voyage-context-3","values":["ch1","ch2"],"dimensions":512,"providerOptions":{"voyageai":{
+                "input_type":"document","inputs":[["ch1","ch2"]],"output_dimension":256,"output_dtype":"float","truncation":false,"enable_auto_chunking":false
+            }}}
             """, VoyageKey);
         var result = JsonNode.Parse(await GatewayTests.Success(response))!;
         Assert.Equal(2, (int?)result["embeddings"]![1]![0]);
