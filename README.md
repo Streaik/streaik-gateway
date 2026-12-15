@@ -36,7 +36,7 @@ Add hosted tools to `tools`:
 - `skills` - attach reusable instructions and files.
 - `resource_read` - attach MCP resources.
 - `tool_search` / `resource_search` - find tools or MCP resources on demand.
-- `skill_discovery` - find and activate skills in the caller's Skills v1 catalog without changing configured skills or plugins.
+- `skill_discovery` - find and activate skills from the catalog.
 - `select_model` - use a Decisions model to pick from two or more distinct `provider/model` IDs.
 
 **Responses: look up a country with MCP.**

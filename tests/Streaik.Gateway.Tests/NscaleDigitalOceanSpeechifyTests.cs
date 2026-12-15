@@ -1,11 +1,15 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Text.Json.Nodes;
 
 namespace Streaik.Gateway.Tests;
 
 public sealed class NscaleDigitalOceanSpeechifyTests
 {
+    private const string SpeechifyHost = "api.speechify.ai";
+    private const string SpeechifyEventsPath = "/v1/audio/stream/with-timestamps";
+    private const string SpeechifyAudioEvent = """
+        {"type":"speech.chunk","audio":"AQID","speech_marks":[{"type":"word","value":"Hello","start":0,"end":150}]}
+        """;
     private static readonly (string, string) Nscale = ("x-nscale-key", "nscale-fixture");
     private static readonly (string, string) DigitalOcean = ("x-digitalocean-key", "digitalocean-fixture");
     private static readonly (string, string) Speechify = ("x-speechify-key", "speechify-fixture");
@@ -20,12 +24,12 @@ public sealed class NscaleDigitalOceanSpeechifyTests
                  {"id":"stabilityai/sdxl"},{"id":"vendor/embedding"}]
                 """),
             ("inference.do-ai.run", "/v1/models") => FixtureHost.Json("""{"data":[{"id":"vendor/chat"},{"id":"flux-schnell"},{"id":"vendor/embedding"}]}"""),
-            ("api.sws.speechify.com", "/v1/audio/models") => FixtureHost.Json("""{"models":[{"id":"simba-english","name":"Simba","default":true}]}"""),
-            ("api.sws.speechify.com", "/v1/voices?limit=200") => FixtureHost.Json("""
+            (SpeechifyHost, "/v1/audio/models") => FixtureHost.Json("""{"models":[{"id":"simba-english","name":"Simba","default":true}]}"""),
+            (SpeechifyHost, "/v1/voices?limit=200") => FixtureHost.Json("""
                 {"voices":[{"id":"ava","display_name":"Ava","models":[{"name":"simba-english","languages":[{"locale":"en-US"}]}]}],
                  "has_more":true,"next_cursor":"next page"}
                 """),
-            ("api.sws.speechify.com", "/v1/voices?limit=200&cursor=next%20page") => FixtureHost.Json("""
+            (SpeechifyHost, "/v1/voices?limit=200&cursor=next%20page") => FixtureHost.Json("""
                 {"data":[{"voice_id":"leo","models":[{"name":"simba-english"}]}],"has_more":true,"next_cursor":"next page"}
                 """),
             _ => new(HttpStatusCode.NotFound)
@@ -246,7 +250,7 @@ public sealed class NscaleDigitalOceanSpeechifyTests
     {
         await using var host = await StartAsync(request =>
         {
-            Assert.Equal("api.sws.speechify.com", request.Host);
+            Assert.Equal(SpeechifyHost, request.Host);
             Assert.Equal("/v1/audio/speech", request.Path);
             Assert.Equal("Bearer speechify-fixture", request.Headers["Authorization"]);
             Assert.Equal("simba-english", (string?)request.Body!["model"]);
@@ -275,9 +279,12 @@ public sealed class NscaleDigitalOceanSpeechifyTests
     [Fact]
     public async Task Speechify_stream_supports_sdk_config_raw_chunks_and_native_wav_fallback()
     {
-        await using var host = await StartAsync(request => request.Path == "/v1/audio/speech"
-            ? FixtureHost.Json("""{"audio_data":"AQID","audio_format":"wav"}""")
-            : WithHeaders(new(HttpStatusCode.OK) { Content = Audio() }));
+        await using var host = await StartAsync(request => (request.Host, request.Path) switch
+        {
+            (SpeechifyHost, "/v1/audio/speech") => FixtureHost.Json("""{"audio_data":"AQID","audio_format":"wav"}"""),
+            (SpeechifyHost, SpeechifyEventsPath) => WithHeaders(SpeechifyEvents("audio/mpeg")),
+            _ => new(HttpStatusCode.NotFound)
+        });
         using var stream = await host.PostAsync("/api/speech/stream", """
             {"model":"speechify/simba-english","voice":"ava","text":[{"text":"Hel","providerOptions":{"speechify":{"native":true}}},{"text":"lo"}],
              "providerOptions":{"speechify":{"native":true}},"outputFormat":{"type":"mp3","rate":24000},"includeRawChunks":true}
@@ -285,12 +292,21 @@ public sealed class NscaleDigitalOceanSpeechifyTests
         var wire = await GatewayTests.Success(stream);
         Assert.Contains("request-42", wire);
         Assert.DoesNotContain("secret-cookie", wire);
-        Assert.Contains("\"type\":\"raw\"", wire);
-        Assert.Contains("AQID", wire);
-        Assert.Contains("\"type\":\"finish\"", wire);
+        var frames = wire.Split('\n').Where(line => line.StartsWith("data: {", StringComparison.Ordinal))
+            .Select(line => JsonNode.Parse(line[6..])!).ToArray();
+        var upstreamAudio = JsonNode.Parse(SpeechifyAudioEvent)!;
+        Assert.Contains(frames, frame => (string?)frame["type"] == "raw" && JsonNode.DeepEquals(upstreamAudio, frame["rawValue"]));
+        var audio = Assert.Single(frames, frame => (string?)frame["type"] == "audio");
+        Assert.Equal("AQID", (string?)audio["audio"]);
+        Assert.Equal("audio/mpeg", (string?)audio["audioFormat"]!["type"]);
+        Assert.Equal(24000, (int?)audio["audioFormat"]!["rate"]);
+        var finish = Assert.Single(frames, frame => (string?)frame["type"] == "finish");
+        var metadata = finish["providerMetadata"]!["speechify"]!;
+        Assert.Equal("speech.done", (string?)metadata["done"]!["type"]);
+        Assert.True(JsonNode.DeepEquals(upstreamAudio["speech_marks"], metadata["speech_marks"]));
         var sdk = Assert.Single(host.Requests);
-        Assert.Equal("api.speechify.ai", sdk.Host);
-        Assert.Equal("/v1/audio/stream", sdk.Path);
+        Assert.Equal(SpeechifyHost, sdk.Host);
+        Assert.Equal(SpeechifyEventsPath, sdk.Path);
         Assert.Equal("Hello", (string?)sdk.Body!["input"]);
         Assert.Equal("mp3_24000_128", (string?)sdk.Body["output_format"]);
         Assert.True((bool?)sdk.Body["native"]);
@@ -301,7 +317,7 @@ public sealed class NscaleDigitalOceanSpeechifyTests
         var nativeWire = await GatewayTests.Success(native);
         Assert.Contains("AQID", nativeWire);
         Assert.Contains("speech.audio.done", nativeWire);
-        Assert.Equal("/v1/audio/speech", host.Requests.Last().Path);
+        Assert.Equal("wav", (string?)Assert.Single(host.Requests, request => request.Path == "/v1/audio/speech").Body!["audio_format"]);
     }
 
     [Fact]
@@ -309,18 +325,18 @@ public sealed class NscaleDigitalOceanSpeechifyTests
     {
         await using var host = await StartAsync(request =>
         {
-            Assert.Equal("api.sws.speechify.com", request.Host);
-            Assert.Equal("/v1/audio/stream", request.Path);
+            Assert.Equal(SpeechifyHost, request.Host);
+            Assert.Equal(SpeechifyEventsPath, request.Path);
             Assert.Equal("pcm_24000", (string?)request.Body!["output_format"]);
             Assert.Equal("ava", (string?)request.Body["voice_id"]);
-            var audio = Audio();
-            audio.Headers.ContentType = new("audio/L16");
-            return new(HttpStatusCode.OK) { Content = audio };
+            return SpeechifyEvents("audio/L16");
         });
         using var response = await host.PostAsync("/v1/chat/completions", """
             {"model":"speechify/simba-english/ava","messages":[{"role":"user","content":"Say hello"}],"stream":true,"audio":{"voice":"ignored","format":"pcm16"}}
             """, Speechify);
-        Assert.Contains("AQID", await GatewayTests.Success(response));
+        var wire = await GatewayTests.Success(response);
+        Assert.Contains("AQID", wire);
+        Assert.Contains("\"finish_reason\":\"stop\"", wire);
         using var conflict = await host.PostAsync("/api/speech/stream", """
             {"model":"speechify/simba-english","text":[{"text":"Hi","voice":"ava"},{"text":" there","voice":"leo"}]}
             """, Speechify);
@@ -333,11 +349,11 @@ public sealed class NscaleDigitalOceanSpeechifyTests
 
     private static async Task<JsonNode> Json(HttpResponseMessage response) => JsonNode.Parse(await GatewayTests.Success(response))!;
 
-    private static ByteArrayContent Audio()
+    private static HttpResponseMessage SpeechifyEvents(string audioType)
     {
-        var content = new ByteArrayContent([1, 2, 3]);
-        content.Headers.ContentType = new MediaTypeHeaderValue("audio/mpeg");
-        return content;
+        var response = FixtureHost.Sse(SpeechifyAudioEvent, """{"type":"speech.done"}""");
+        response.Headers.Add("Speechify-Audio-Content-Type", audioType);
+        return response;
     }
 
     private static HttpResponseMessage WithHeaders(HttpResponseMessage response)

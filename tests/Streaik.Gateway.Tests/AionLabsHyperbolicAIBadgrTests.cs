@@ -12,6 +12,9 @@ public sealed class AionLabsHyperbolicAIBadgrTests
     private const string Images = "/v1/images/generations";
     private const string Speech = "/v1/audio/speech";
     private const string Transcriptions = "/v1/audio/transcriptions";
+    private const string HyperbolicHost = "api.hyperbolic.ai";
+    private const string HyperbolicModelsPath = "/inference/v1/models";
+    private const string HyperbolicChatPath = "/inference/v1/chat/completions";
     private const string AionModels = """
         {"models":[{"id":"vendor/Model","name":"Aion Model","date":"2026-01-01","context_length":32768,
          "max_completion_tokens":4096,"pricing":{"prompt":"0.000002","completion":0.000004,"input_cache_read":"0.0000005"}}]}
@@ -33,7 +36,7 @@ public sealed class AionLabsHyperbolicAIBadgrTests
         await using var host = await FixtureHost.StartAsync(request => (request.Host, request.Path) switch
         {
             ("api.aionlabs.ai", "/v1/models") => FixtureHost.Json(AionModels),
-            ("api.hyperbolic.xyz", "/v1/models") => FixtureHost.Json(HyperbolicModels),
+            (HyperbolicHost, HyperbolicModelsPath) => FixtureHost.Json(HyperbolicModels),
             ("aibadgr.com", "/v1/models") => FixtureHost.Json("""
                 {"data":[{"id":"vendor/Model","owned_by":"fixture"},{"id":"stt"}]}
                 """),
@@ -58,7 +61,7 @@ public sealed class AionLabsHyperbolicAIBadgrTests
         Assert.Equal("image", (string?)models["aibadgr/image"]!["type"]);
         Assert.True(models.ContainsKey("aibadgr/vendor/Model"));
         Assert.False(Assert.Single(host.Requests, r => r.Host == "api.aionlabs.ai").Headers.ContainsKey("Authorization"));
-        Assert.Equal("Bearer hyperbolic-fixture", Assert.Single(host.Requests, r => r.Host == "api.hyperbolic.xyz").Headers["Authorization"]);
+        Assert.Equal("Bearer hyperbolic-fixture", Assert.Single(host.Requests, r => r.Host == HyperbolicHost).Headers["Authorization"]);
         Assert.Equal("Bearer badgr-fixture", Assert.Single(host.Requests, r => r.Host == "aibadgr.com").Headers["Authorization"]);
     }
 
@@ -66,9 +69,9 @@ public sealed class AionLabsHyperbolicAIBadgrTests
     [InlineData("aionlabs", "api.aionlabs.ai", Chat, Chat, false)]
     [InlineData("aionlabs", "api.aionlabs.ai", Responses, Responses, true)]
     [InlineData("aionlabs", "api.aionlabs.ai", Messages, Chat, false)]
-    [InlineData("hyperbolic", "api.hyperbolic.xyz", Chat, Chat, true)]
-    [InlineData("hyperbolic", "api.hyperbolic.xyz", Responses, Chat, false)]
-    [InlineData("hyperbolic", "api.hyperbolic.xyz", Messages, Chat, true)]
+    [InlineData("hyperbolic", HyperbolicHost, Chat, HyperbolicChatPath, true)]
+    [InlineData("hyperbolic", HyperbolicHost, Responses, HyperbolicChatPath, false)]
+    [InlineData("hyperbolic", HyperbolicHost, Messages, HyperbolicChatPath, true)]
     [InlineData("aibadgr", "aibadgr.com", Chat, Chat, false)]
     [InlineData("aibadgr", "aibadgr.com", Responses, Chat, true)]
     [InlineData("aibadgr", "aibadgr.com", Messages, Messages, false)]
@@ -76,7 +79,7 @@ public sealed class AionLabsHyperbolicAIBadgrTests
     public async Task Text_routes_native_or_bridged_protocols_without_losing_unknown_fields(
         string provider, string upstreamHost, string route, string upstreamRoute, bool stream)
     {
-        await using var host = await FixtureHost.StartAsync(r => r.Path == "/v1/models" ? FixtureHost.Json(AionModels) : FixtureHost.Reply(r),
+        await using var host = await FixtureHost.StartAsync(r => r.Path == "/v1/models" ? FixtureHost.Json(AionModels) : ReplyToText(r),
             aionLabsHyperbolicAIBadgr: true);
         var input = route switch
         {
@@ -95,8 +98,9 @@ public sealed class AionLabsHyperbolicAIBadgrTests
             """, key, ("anthropic-version", "2025-01-01"));
         var wire = await GatewayTests.Success(response);
         Assert.Contains("hello", wire);
-        if (route == upstreamRoute) Assert.Contains(stream && route == Messages ? "future_content" : "future_response", wire);
-        var sent = Assert.Single(host.Requests, x => x.Path != "/v1/models");
+        if (upstreamRoute.EndsWith(route, StringComparison.Ordinal))
+            Assert.Contains(stream && route == Messages ? "future_content" : "future_response", wire);
+        var sent = Assert.Single(host.Requests, x => x.Path is not ("/v1/models" or HyperbolicModelsPath));
         Assert.Equal(upstreamHost, sent.Host);
         Assert.Equal(upstreamRoute, sent.Path);
         Assert.Equal($"Bearer {key.Item2}", sent.Headers["Authorization"]);
@@ -113,7 +117,7 @@ public sealed class AionLabsHyperbolicAIBadgrTests
     [InlineData("aibadgr")]
     public async Task Vercel_uses_chat_bridge_and_keeps_only_selected_provider_options(string provider)
     {
-        await using var host = await FixtureHost.StartAsync(aionLabsHyperbolicAIBadgr: true);
+        await using var host = await FixtureHost.StartAsync(ReplyToText, aionLabsHyperbolicAIBadgr: true);
         using var response = await host.PostAsync("/api/chat", $$"""
             {"model":"{{provider}}/vendor/Model","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"hello"}]}],
              "providerMetadata":{"{{provider}}":{"native_config":{{Unknown}},"model":"wrong"},"other":{"do_not_send":true} } }
@@ -122,7 +126,8 @@ public sealed class AionLabsHyperbolicAIBadgrTests
         Assert.Contains("text-delta", stream);
         Assert.Contains("future_response", stream);
         var sent = Assert.Single(host.Requests);
-        Assert.Equal(Chat, sent.Path);
+        Assert.Equal(provider == "hyperbolic" ? HyperbolicChatPath : Chat, sent.Path);
+        if (provider == "hyperbolic") Assert.Equal(HyperbolicHost, sent.Host);
         Assert.Equal("vendor/Model", (string?)sent.Body!["model"]);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Unknown), sent.Body["native_config"]));
         Assert.False(sent.Body.AsObject().ContainsKey("other"));
@@ -270,6 +275,13 @@ public sealed class AionLabsHyperbolicAIBadgrTests
         Assert.Contains("name=native_config\r\n\r\n" + Unknown, sent.RawBody);
         Assert.DoesNotContain("leak", sent.RawBody);
     }
+
+    private static HttpResponseMessage ReplyToText(FixtureHost.UpstreamRequest request) => (request.Host, request.Path) switch
+    {
+        (HyperbolicHost, HyperbolicModelsPath) => FixtureHost.Json(HyperbolicModels),
+        (HyperbolicHost, HyperbolicChatPath) => FixtureHost.Reply(request with { Path = Chat }),
+        _ => FixtureHost.Reply(request)
+    };
 
     private static (string, string) Key(string provider) => provider switch { "aionlabs" => AionLabs, "hyperbolic" => Hyperbolic, _ => AIBadgr };
     private static async Task<JsonNode> Body(HttpResponseMessage response) => JsonNode.Parse(await GatewayTests.Success(response))!;
