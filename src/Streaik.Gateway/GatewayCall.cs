@@ -5,6 +5,7 @@ using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Providers.Ainvented;
+using Streaik.Providers.BlackForestLabs;
 using Streaik.Providers.DeepInfra;
 using Streaik.Providers.EvoLinkAI;
 using Streaik.Providers.OVHcloud;
@@ -51,6 +52,8 @@ internal sealed class GatewayCall
     {
         if (ProviderId == Streaik.Providers.PrunaAI.PrunaAIProvider.Id && Streaik.Providers.PrunaAI.PrunaAIProvider.IsVideoModel(NativeModel))
             throw new ContractException("Use the video endpoint for PrunaAI video models.", 422);
+        if (ProviderId == BlackForestLabsProvider.Id && NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Video, StringComparison.OrdinalIgnoreCase))
+            throw new ContractException("Use the video endpoint for FLUX 3.1 Video.", 422);
         if (CatalogModelType is not null) return;
         if (vercel && ProviderId == "apiairforce" && Get<IModelListingProvider>() is ApiAirforceProvider airforce)
         {

@@ -31,6 +31,8 @@ public sealed class MoonshotJinaBlackForestLabsTests
         Assert.Equal(256000, (int?)moonshot["context_window"]);
         Assert.Equal("0.000001", moonshot["pricing"]!["input"]!.ToString());
         Assert.Contains(models, model => (string?)model?["id"] == "jina/jina-embeddings-v4" && (string?)model?["type"] == "embedding");
+        Assert.Contains(models, model => (string?)model?["id"] == "blackforestlabs/flux-3.1-image" && (string?)model?["type"] == "image");
+        Assert.Contains(models, model => (string?)model?["id"] == "blackforestlabs/flux-3.1-video" && (string?)model?["type"] == "video");
         Assert.Contains(models, model => (string?)model?["id"] == "blackforestlabs/flux-tools/video-edit-v1" && (string?)model?["type"] == "video");
         Assert.Equal(["/v1/models", "/v1/agents"], host.Requests.Select(r => r.Path));
     }

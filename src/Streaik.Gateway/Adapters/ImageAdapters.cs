@@ -4,6 +4,7 @@ using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
+using Streaik.Providers.BlackForestLabs;
 using Streaik.Providers.DeepInfra;
 using Streaik.Responses;
 using Streaik.Responses.Output;
@@ -156,6 +157,12 @@ internal static class ImageAdapters
     {
         if (call.ProviderId is not ("ideogram" or "vanceai") && string.IsNullOrWhiteSpace(prompt)
             && !(provider is DeepInfraProvider && DeepInfraProvider.AllowsEmptyImagePrompt(call.NativeModel))) throw MissingPrompt();
+        if (provider is BlackForestLabsProvider && call.NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Image, StringComparison.OrdinalIgnoreCase)
+            && options["mask"] is { } mask)
+        {
+            if (files.Length == 0) throw new ContractException("A FLUX 3.1 mask requires an input image.");
+            if (mask is JsonValue maskValue && maskValue.TryGetValue<string>(out var url)) options["mask"] = new JsonObject { ["image_url"] = url };
+        }
         var action = options["action"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
         if (action is not (null or "auto" or "edit" or "generate") || action == "edit" && files.Length == 0 || action == "generate" && files.Length > 0)
             throw new ContractException("Image action does not match the input images.", 422);

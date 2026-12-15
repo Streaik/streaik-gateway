@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Streaik.OpenAI.Model.Providers.OpenAI.Live;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
+using Streaik.Providers.BlackForestLabs;
 using Streaik.Providers.DeepInfra;
 using Streaik.Providers.ElectronHub;
 using Streaik.Vercel.Models;
@@ -77,6 +78,7 @@ public static partial class StreaikGateway
             var cheaperInference = form["model"].ToString().StartsWith("cheaperinference/", StringComparison.OrdinalIgnoreCase);
             var electronHub = form["model"].ToString().StartsWith("electronhub/", StringComparison.OrdinalIgnoreCase);
             var synexa = form["model"].ToString().StartsWith("synexa/", StringComparison.OrdinalIgnoreCase);
+            var flux31 = form["model"].ToString().Trim().Equals($"{BlackForestLabsProvider.Id}/{BlackForestLabsProvider.Flux31Image}", StringComparison.OrdinalIgnoreCase);
             try
             {
                 foreach (var (key, value) in form)
@@ -86,6 +88,8 @@ public static partial class StreaikGateway
                         "n" or "seed" or "partial_images" or "output_compression" or "frame_count" or "frame_duration_ms"
                             when int.TryParse(value, out var number) => JsonValue.Create(number),
                         "svg" or "markup" => JsonNode.Parse(value.ToString()),
+                        "width" or "height" or "safety_tolerance" when flux31 && int.TryParse(value, out var fluxNumber) => JsonValue.Create(fluxNumber),
+                        "bounding_boxes" when flux31 => JsonNode.Parse(value.ToString()),
                         "replicate" or "providerOptions" or "inputOverrides" when replicate => JsonNode.Parse(value.ToString()),
                         "clauddy" or "providerOptions" when clauddy => JsonNode.Parse(value.ToString()),
                         "ecoia" or "providerOptions" or "settings" when ecoia => JsonNode.Parse(value.ToString()),
@@ -194,11 +198,13 @@ public static partial class StreaikGateway
         body["prompt"] = request.Prompt;
         if (request.Size is not null) body["size"] = request.Size;
         if (request.N is { } n) body["n"] = n;
-        // Segmind's native fields take precedence over the Vercel convenience defaults.
+        // These providers' native aspect ratios take precedence over the Vercel convenience default.
         var clarifai = call.ProviderId == "clarifai";
         var aisa = call.ProviderId == "aisa";
+        var nativeImageAspect = call.ProviderId == "segmind" || call.ProviderId == BlackForestLabsProvider.Id
+            && call.NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Image, StringComparison.OrdinalIgnoreCase);
         if (aisa && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("AIsa image editing requires at least one image.");
-        if (!clarifai && !aisa && !electronHub && call.ProviderId != "porten" && request.AspectRatio is not null && (call.ProviderId != "segmind" || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
+        if (!clarifai && !aisa && !electronHub && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
         if (!clarifai && !aisa && !electronHub && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
         OpenAIImagesResponse result;
         var editImage = quiver ? vectorize : !warnOnUnusedFiles && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
