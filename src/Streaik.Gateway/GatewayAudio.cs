@@ -33,7 +33,8 @@ public static partial class StreaikGateway
                 else if (part is SpeechFinishPart finish)
                 {
                     var done = new AudioSpeechStreamDone();
-                    if (call.ProviderId is "edgespeak" or "aihubmix" or "hostyourai" && finish.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
+                    if (call.ProviderId == XiaomiMIMOProvider.Id) done.Usage = XiaomiMIMOProvider.OpenAISpeechUsage(finish.Usage);
+                    else if (call.ProviderId is "edgespeak" or "aihubmix" or "hostyourai" && finish.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
                         && native.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                         done.Usage = usage.Deserialize<AudioSpeechUsage>(Web);
                     await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(done, Web), null, call.Ct);
@@ -103,6 +104,11 @@ public static partial class StreaikGateway
             && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         var warnings = new List<object>();
+        if (call.ProviderId == XiaomiMIMOProvider.Id)
+        {
+            if (request.Speed is not null) warnings.Add(new { type = "unsupported", feature = "speed" });
+            if (!string.IsNullOrWhiteSpace(request.Language)) warnings.Add(new { type = "unsupported", feature = "language" });
+        }
         if (call.ProviderId == OVHcloudProvider.Id)
         {
             format = "wav";
@@ -233,6 +239,7 @@ public static partial class StreaikGateway
 
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
         => call.ProviderId == XVoiceProvider.Id ? SelectedOptions(call, options, "model", "input")
+            : call.ProviderId == XiaomiMIMOProvider.Id ? SelectedOptions(call, options, "model", "input", "stream_format", "stream")
             : call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" or WavenAIProvider.Id or TTSReaderProvider.Id or EverypixelLabsProvider.Id or CrazyrouterProvider.Id || call.Get<IStreamingSpeechProvider>() is not null
             ? SelectedOptions(call, options, "model", "input", "response_format", "stream_format", "stream")
             : SelectedOptions(call, options, "model", "input", "voice", "response_format", "stream_format");
@@ -311,7 +318,7 @@ public static partial class StreaikGateway
         var format = form["response_format"].ToString();
         if (format is not ("" or "json" or "text" or "verbose_json")) throw new ContractException("Unsupported transcription response format.");
         var stream = form["stream"] == "true";
-        if (stream && call.ProviderId is not ("bineric" or "cambai" or "addisai" or "resembleai" or "soniox" or "aether" or "aicredits" or "smallestai" or "casedev" or "apiairforce" or "synexa" or StepFunProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id)) throw new ContractException("Use the streaming transcription route.");
+        if (stream && call.ProviderId is not ("bineric" or "cambai" or "addisai" or "resembleai" or "soniox" or "aether" or "aicredits" or "smallestai" or "casedev" or "apiairforce" or "synexa" or StepFunProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id or XiaomiMIMOProvider.Id)) throw new ContractException("Use the streaming transcription route.");
         if (stream && format is not ("" or "json")) throw new ContractException("Streaming transcription requires JSON response format.");
         var options = form.Where(k => k.Key is not ("model" or "file" or "language" or "response_format" or "stream"))
             .ToDictionary(k => k.Key, k => JsonSerializer.SerializeToElement(k.Value.ToString()));
@@ -327,25 +334,34 @@ public static partial class StreaikGateway
                     catch (JsonException) { throw new ContractException($"'{key}' must be valid JSON."); }
                 }
         }
-        else if (call.ProviderId is "soniox" or "aether" or "depaza" or "smallestai" or "casedev" or "apiairforce" or "synexa"
+        else if (call.ProviderId is "soniox" or "aether" or "depaza" or "smallestai" or "casedev" or "apiairforce" or "synexa" or XiaomiMIMOProvider.Id
             or Streaik.Providers.TextSynth.TextSynthProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id)
         {
             // Multipart uses text fields. Decode the structured native options without changing other providers' handling.
             foreach (var key in options.Keys.ToArray())
             {
-                if (key != "providerOptions" && key != call.ProviderId && !(call.ProviderId == "synexa" && key is "temperature" or "translate") && (call.ProviderId != "soniox"
+                if (key != "providerOptions" && key != call.ProviderId && !(call.ProviderId == XiaomiMIMOProvider.Id && key is "asr_options" or "providerMetadata")
+                    && !(call.ProviderId == "synexa" && key is "temperature" or "translate") && (call.ProviderId != "soniox"
                     || key is not ("context" or "language_hints" or "language_hints_strict" or "enable_speaker_diarization" or "enable_language_identification"))) continue;
                 try { options[key] = JsonSerializer.Deserialize<JsonElement>(options[key].GetString()!); }
                 catch (JsonException) { throw new ContractException($"'{key}' must be valid JSON."); }
             }
         }
         await using var audio = file.OpenReadStream();
-        if (stream && call.Get<ITranscriptionProvider>() is StepFunProvider stepFun)
+        var provider = call.Require<ITranscriptionProvider>();
+        if (stream && provider is StepFunProvider or XiaomiMIMOProvider)
         {
-            using var bytes = new MemoryStream();
-            await audio.CopyToAsync(bytes, call.Ct);
-            await foreach (var part in stepFun.StreamUploadAsync(call.NativeModel, Convert.ToBase64String(bytes.GetBuffer(), 0, (int)bytes.Length),
-                file.ContentType, form["language"], options, call.Headers, call.Ct))
+            IAsyncEnumerable<StreamingTranscriptionPart> parts;
+            if (provider is XiaomiMIMOProvider mimo)
+                parts = mimo.StreamUploadAsync(call.NativeModel, audio, file.ContentType, form["language"], options, call.Headers, call.Ct);
+            else
+            {
+                using var bytes = new MemoryStream();
+                await audio.CopyToAsync(bytes, call.Ct);
+                parts = ((StepFunProvider)provider).StreamUploadAsync(call.NativeModel, Convert.ToBase64String(bytes.GetBuffer(), 0, (int)bytes.Length),
+                    file.ContentType, form["language"], options, call.Headers, call.Ct);
+            }
+            await foreach (var part in parts)
             {
                 if (part is TranscriptionStreamStartPart) StartMediaStream(call);
                 else if (part is TranscriptionDeltaPart delta) await GatewayCall.WriteFrameAsync(context.Response,
@@ -355,7 +371,7 @@ public static partial class StreaikGateway
             }
             return;
         }
-        var result = await call.Require<ITranscriptionProvider>().TranscribeAsync(call.NativeModel, audio, file.ContentType, file.FileName,
+        var result = await provider.TranscribeAsync(call.NativeModel, audio, file.ContentType, file.FileName,
             form["language"], options, call.Headers, call.Ct);
         if (stream)
         {
