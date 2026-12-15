@@ -60,6 +60,21 @@ public sealed class StreamMetricsTests
         Check(gateway, 0.00000195m);
     }
 
+    [Fact]
+    public async Task Groq_prefers_standard_usage_and_preserves_the_native_extension()
+    {
+        const string route = "/v1/chat/completions";
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Sse(Role, First, Last, Finish, """
+            {"id":"completion","choices":[],"usage":{"prompt_tokens":2,"completion_tokens":6,"total_tokens":8},"x_groq":{"id":"req_fixture","usage":{"prompt_tokens":3,"completion_tokens":7,"total_tokens":10}}}
+            """, "[DONE]"), compatibleChat: true);
+        using var response = await host.PostAsync(route, GatewayTests.Request(route, "groq/openai/gpt-oss-20b", true).ToJsonString(),
+            ("X-Groq-Key", "fixture"));
+        var frame = Assert.Single(Frames(await GatewayTests.Success(response)), frame => frame["x_groq"] is not null);
+        Assert.Equal(8, (int?)frame["usage"]?["total_tokens"]);
+        Assert.Equal("req_fixture", (string?)frame["x_groq"]?["id"]);
+        Assert.Equal(10, (int?)frame["x_groq"]?["usage"]?["total_tokens"]);
+    }
+
     [Theory]
     [InlineData("/v1/responses")]
     [InlineData("/api/chat")]

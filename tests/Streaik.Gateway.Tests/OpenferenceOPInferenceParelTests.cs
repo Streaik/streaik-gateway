@@ -132,7 +132,19 @@ public sealed class OpenferenceOPInferenceParelTests
         await using var host = await Start(request => request.Host switch
         {
             "api.openference.com" => FixtureHost.Json("""{"data":[{"id":"vendor/Model","context_length":262144,"max_output_tokens":4096,"pricing":{"prompt":"0.000002","completion":"0.000004","cache_read":"0.000001"}}]}"""),
-            "api.opinference.com" => FixtureHost.Json("""{"data":[{"id":"vendor/Model","name":"Model Name","owned_by":"vendor","description":"Native model","created":32}]}"""),
+            "api.opinference.com" => FixtureHost.Json("""
+                {"data":[
+                  {"id":"vendor/Model","modality":"text","active":true,"name":"Model Name","owned_by":"vendor","description":"Native model","created":32,
+                   "context_length":32768,"max_output_tokens":4096,"pricing":{"rules":[
+                     {"unit":"input_tokens","usd":"2","per":1000000},
+                     {"unit":"output_tokens","usd":"4","per":1000000},
+                     {"unit":"cached_input_tokens","usd":"0.5","per":1000000}
+                   ]}},
+                  {"id":"vendor/vector","modality":"embeddings","active":true},
+                  {"id":"vendor/retired","modality":"text","active":false},
+                  {"id":"vendor/image","modality":"image","active":true}
+                ]}
+                """),
             "api.parel.sh" => FixtureHost.Json("""[{"name":"helper","description":"Native agent"}]"""),
             _ => throw new InvalidOperationException()
         });
@@ -145,8 +157,20 @@ public sealed class OpenferenceOPInferenceParelTests
         Assert.Equal(262144, (int?)openference["context_window"]);
         Assert.Contains("4096", openference.ToJsonString());
         Assert.NotNull(openference["pricing"]);
-        Assert.Equal("language", (string?)models["opinference/vendor/Model"]!["type"]);
-        Assert.Equal(32, (int?)models["opinference/vendor/Model"]!["created"]);
+        var opinference = models["opinference/vendor/Model"]!;
+        Assert.Equal("language", (string?)opinference["type"]);
+        Assert.Equal("Model Name", (string?)opinference["name"]);
+        Assert.Equal("vendor", (string?)opinference["owned_by"]);
+        Assert.Equal("Native model", (string?)opinference["description"]);
+        Assert.Equal(32, (int?)opinference["created"]);
+        Assert.Equal(32768, (int?)opinference["context_window"]);
+        Assert.Equal(4096, (int?)opinference["max_tokens"]);
+        Assert.Equal(0.000002m, (decimal?)opinference["pricing"]?["input"]);
+        Assert.Equal(0.000004m, (decimal?)opinference["pricing"]?["output"]);
+        Assert.Equal(0.0000005m, (decimal?)opinference["pricing"]?["input_cache_read"]);
+        Assert.Equal("embedding", (string?)models["opinference/vendor/vector"]!["type"]);
+        Assert.DoesNotContain("opinference/vendor/retired", models.Keys);
+        Assert.DoesNotContain("opinference/vendor/image", models.Keys);
         Assert.Equal("Native agent", (string?)models["parel/helper"]!["description"]);
         var requests = host.Requests.ToArray();
         Assert.Equal(3, requests.Length);
