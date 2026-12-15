@@ -183,6 +183,7 @@ internal static class HeaderAuthProviders
             .AddBotVerse().AddByteIT().AddEvoLinkAI()
             .AddAIRouter().AddDocsRouter().AddModelScope()
             .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
+            .AddFoureverland().AddGetGoAPI().AddFreedomGPT()
             .AddAgentAIGateway().AddClankie().AddCallMissed()
             .AddAgentics().AddAgenticWorkforceME().AddDust()
             .AddAllternit().AddAmnt().AddApertis()

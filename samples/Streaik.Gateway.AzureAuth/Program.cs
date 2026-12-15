@@ -213,6 +213,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddBotVerse().AddByteIT().AddEvoLinkAI()
     .AddAIRouter().AddDocsRouter().AddModelScope()
     .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
+    .AddFoureverland().AddGetGoAPI().AddFreedomGPT()
     .AddAgentAIGateway().AddClankie().AddCallMissed()
     .AddAgencyOSX()
     .AddClawLite().AddAinvented().AddBaguetteBot()

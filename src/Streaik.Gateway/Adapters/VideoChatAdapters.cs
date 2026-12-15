@@ -42,6 +42,7 @@ public static partial class StreaikGateway
             || call.ProviderId == "apiairforce" && ApiAirforceProvider.IsVideoModel(call.NativeModel)
             || call.Get<IVideoProvider>() is BlinkProvider blink && blink.IsVideoModel(call.NativeModel)
             || call.ProviderId == ElizaProvider.Id && call.NativeModel.Equals(ElizaProvider.DefaultVideoModel, StringComparison.OrdinalIgnoreCase)
+            || call.ProviderId == FreedomGPTProvider.Id && FreedomGPTProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == ZebracatProvider.Id && ZebracatProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == ZaiProvider.Id && ZaiProvider.IsVideoModel(call.NativeModel)
             ? call.Get<IVideoProvider>() : null;
