@@ -232,6 +232,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAllternit().AddAmnt().AddApertis()
     .AddConway().AddCoze().AddEliza()
     .AddZyloAPI().AddXVoice().AddWrenAI()
+    .AddZeabur().AddZenMux().AddZenlayer()
     .AddAgDev().AddBlockRun()
     .AddAuriko().AddBeastLabAI().AddEdenAI()
     .AddAmazonBedrock().AddAgentContainer().AddEllipsis()
