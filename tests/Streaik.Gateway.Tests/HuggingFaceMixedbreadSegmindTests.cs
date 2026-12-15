@@ -19,7 +19,9 @@ public sealed class HuggingFaceMixedbreadSegmindTests
             return FixtureHost.Json("""{"data":[{"id":"vendor/Model","owned_by":"vendor"},{"id":"vendor/old","active":false}]}""");
         });
         using var unkeyed = await host.GetAsync("/v1/models");
-        Assert.DoesNotContain("segmind/", await GatewayTests.Success(unkeyed));
+        var unkeyedCatalog = await GatewayTests.Success(unkeyed);
+        Assert.DoesNotContain("mixedbread/", unkeyedCatalog);
+        Assert.DoesNotContain("segmind/", unkeyedCatalog);
         Assert.Empty(host.Requests);
 
         using var response = await host.GetAsync("/v1/models", HuggingFace, Mixedbread, Segmind);
@@ -27,6 +29,9 @@ public sealed class HuggingFaceMixedbreadSegmindTests
         Assert.Equal("language", (string?)models["huggingface/vendor/Model"]!["type"]);
         Assert.DoesNotContain("huggingface/vendor/old", models.Keys);
         Assert.Equal(131_072, (int?)models["mixedbread/toast-1"]!["context_window"]);
+        Assert.Equal(4096, (int?)models["mixedbread/toast-1"]!["max_tokens"]);
+        Assert.Equal("embedding", (string?)models["mixedbread/mixedbread-ai/mxbai-embed-large-v1"]!["type"]);
+        Assert.Equal("reranking", (string?)models["mixedbread/mixedbread-ai/mxbai-rerank-v4"]!["type"]);
         Assert.Equal("image", (string?)models["segmind/fast-flux-schnell"]!["type"]);
         Assert.Contains("segmind/background-removal", models.Keys);
         Assert.Single(host.Requests);
