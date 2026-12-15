@@ -106,6 +106,7 @@ internal sealed class GatewayCall
     public bool PreferChatBridge => ProviderId == VerdaProvider.Id
         || ProviderId == AppNZProvider.Id
         || ProviderId == OVHcloudProvider.Id
+        || ProviderId == CloudflareProvider.Id
         || ProviderId == CommandCodeProvider.Id
         || ProviderId == Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id
         || ProviderId is "groq" or "nebius" or "mixedbread" or "tetrate" or "upstage" or "akashml" or "coralbricks" or "doubleword" or "clarifai" or "tensorblock" or "aichixia" or "edgespeak" or "cognitivessai" or "baseapi" or "agnesai" or "aether" or "anyrouter" or "ambient" or "mistral" or "wafer" or "darkbloom" or "aicredits" or "aionlabs" or "aibadgr" or "aisa" or "depaza" or "byteplus" or "apipass" or "edgee"
@@ -126,6 +127,9 @@ internal sealed class GatewayCall
         return Context.RequestServices.GetKeyedService<T>(ProviderId);
     }
     public IChatCompletionsProvider? GetChatBridge() => Get<IChatBridgeProvider>()?.ChatBridge ?? Get<IChatCompletionsProvider>();
+    public IResponsesProvider? GetNativeResponses(bool stream)
+        => ProviderId == CloudflareProvider.Id && (stream || !CloudflareProvider.SupportsResponses(NativeModel))
+            ? null : Get<IResponsesProvider>();
     public T Require<T>() where T : class => Get<T>() ?? throw new ContractException("Provider does not support this protocol.");
     private GatewayPerformance Measure() => new(Context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System);
     internal void ObserveUsage(object? usage, GatewayPrice? cost = null, JsonSerializerOptions? options = null)

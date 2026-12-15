@@ -18,7 +18,7 @@ internal static partial class ProtocolAdapters
         ValidateChatHistory(request);
         var includeUsage = request.StreamOptions?.IncludeUsage == true;
         var messages = call.Get<IMessagesProvider>();
-        var responses = call.Get<IResponsesProvider>();
+        var responses = call.ProviderId == CloudflareProvider.Id ? null : call.Get<IResponsesProvider>();
         var chat = call.Get<IChatCompletionsProvider>();
         var google = tools.Provider.Length != 0 ? GoogleMcp.Provider(call) : null;
         if (google is not null) chat = google.InteractionChat(null, GoogleMcp.Tools(tools.Provider));
@@ -84,7 +84,7 @@ internal static partial class ProtocolAdapters
             return;
         }
 
-        var responses = call.Get<IResponsesProvider>();
+        var responses = call.ProviderId == CloudflareProvider.Id ? null : call.Get<IResponsesProvider>();
         var google = tools.Provider.Length != 0 ? GoogleMcp.Provider(call) : null;
         if (google is null && (tools.Provider.Length != 0 || !call.PreferChatBridge && responses is not null))
         {

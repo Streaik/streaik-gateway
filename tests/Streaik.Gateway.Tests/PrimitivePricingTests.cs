@@ -83,17 +83,18 @@ public sealed class PrimitivePricingTests
     }
 
     [Fact]
-    public async Task Catalog_speech_cost_is_only_on_the_sdk_response_and_finish_part()
+    public async Task Speech_without_a_catalog_rate_omits_cost_and_keeps_the_native_binary_contract()
     {
         await using var host = await FixtureHost.StartAsync(_ => Binary("audio/mpeg"));
         using var batch = await host.PostAsync("/api/speech", """{"model":"openai/tts-1","text":"hello","voice":"alloy"}""", OpenAiKey);
-        Assert.Equal(0.000075m, Cost(await Read(batch)));
+        var result = await Read(batch);
+        Assert.Null(Cost(result));
+        Assert.Equal("AQID", (string?)result["audio"]!["base64"]);
         using var stream = await host.PostAsync("/api/speech/stream", """{"model":"openai/tts-1","text":[{"text":"hello"}],"voice":"alloy"}""", OpenAiKey);
         var frames = (await GatewayTests.Success(stream)).Split('\n').Where(line => line.StartsWith("data: {", StringComparison.Ordinal))
             .Select(line => JsonNode.Parse(line[6..])!).ToList();
-        var finish = Assert.Single(frames, part => Cost(part).HasValue);
-        Assert.Equal("finish", (string?)finish["type"]);
-        Assert.Equal(0.000075m, Cost(finish));
+        Assert.Single(frames, part => (string?)part["type"] == "finish");
+        Assert.All(frames, part => Assert.Null(Cost(part)));
         using var native = await host.PostAsync("/v1/audio/speech", """{"model":"openai/tts-1","input":"hello","voice":"alloy"}""", OpenAiKey);
         Assert.Equal(HttpStatusCode.OK, native.StatusCode);
         Assert.Equal("audio/mpeg", native.Content.Headers.ContentType!.MediaType);

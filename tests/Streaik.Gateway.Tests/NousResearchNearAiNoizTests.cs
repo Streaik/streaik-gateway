@@ -47,7 +47,7 @@ public sealed class NousResearchNearAiNoizTests
         Assert.Equal("image", (string?)models["nearai/vendor/flux"]!["type"]);
         Assert.Equal("transcription", (string?)models["nearai/vendor/whisper"]!["type"]);
         Assert.Equal("reranking", (string?)models["nearai/vendor/reranker"]!["type"]);
-        Assert.DoesNotContain("nearai/vendor/embed", models.Keys);
+        Assert.Equal("embedding", (string?)models["nearai/vendor/embed"]!["type"]);
         Assert.Equal("speech", (string?)models["noiz/text-to-sound"]!["type"]);
         Assert.Equal("transcription", (string?)models["noiz/speech-to-text"]!["type"]);
         var custom = models["noiz/text-to-speech/custom-a"]!;
@@ -156,6 +156,25 @@ public sealed class NousResearchNearAiNoizTests
     }
 
     [Fact]
+    public async Task Near_ai_embeddings_use_the_native_embeddings_endpoint()
+    {
+        await using var host = await Start(_ => FixtureHost.Json("""
+            {"object":"list","model":"vendor/embed","data":[{"object":"embedding","index":0,"embedding":[0.25,0.5]}],
+             "usage":{"prompt_tokens":2,"total_tokens":2}}
+            """));
+        using var response = await host.PostAsync("/api/embeddings", """
+            {"model":"nearai/vendor/embed","values":["hello"]}
+            """, Key("nearai"));
+        var body = await Body(response);
+        Assert.Equal("[[0.25,0.5]]", body["embeddings"]!.ToJsonString());
+        Assert.Equal(2, (int?)body["usage"]!["tokens"]);
+        var sent = Assert.Single(host.Requests);
+        Assert.Equal((Near, "/v1/embeddings", "Bearer nearai-fixture"), (sent.Host, sent.Path, sent.Headers["Authorization"]));
+        Assert.Equal("vendor/embed", (string?)sent.Body!["model"]);
+        Assert.Equal("[\"hello\"]", sent.Body["input"]!.ToJsonString());
+    }
+
+    [Fact]
     public async Task Noiz_speech_selects_voice_and_keeps_guest_calls_keyless_and_sound_cleanup_scoped()
     {
         await using var host = await Start(request => request.Path switch
@@ -185,11 +204,17 @@ public sealed class NousResearchNearAiNoizTests
             Assert.Contains("custom-a", tts.RawBody);
             Assert.DoesNotContain("wrong", tts.RawBody);
             Assert.Contains(Future, tts.RawBody);
+            Assert.Contains("name=target_lang\r\n\r\nen\r\n", tts.RawBody);
         }, free =>
         {
             Assert.False(free.Headers.ContainsKey("Authorization"));
-            Assert.Contains("radio", free.RawBody);
-        }, generated => Assert.Contains("soft rain", generated.RawBody), deleted =>
+            Assert.Contains("name=target_lang\r\n\r\nen\r\n", free.RawBody);
+            Assert.Contains("name=filter_type\r\n\r\nradio\r\n", free.RawBody);
+        }, generated =>
+        {
+            Assert.Contains("soft rain", generated.RawBody);
+            Assert.Contains("name=duration\r\n\r\n2\r\n", generated.RawBody);
+        }, deleted =>
         {
             Assert.Equal("DELETE", deleted.Method);
             Assert.Equal("noiz-fixture", deleted.Headers["Authorization"]);
@@ -242,6 +267,10 @@ public sealed class NousResearchNearAiNoizTests
             {"model":"noiz/guest-text-to-speech","text":"hi","language":"ja","voice":"95814add"}
             """);
         Assert.Equal(HttpStatusCode.BadRequest, guest.StatusCode);
+        using var sound = await host.PostAsync("/api/speech", """
+            {"model":"noiz/text-to-sound","text":"hi","providerOptions":{"noiz":{"duration":31}}}
+            """, Key("noiz"));
+        Assert.Equal(HttpStatusCode.BadRequest, sound.StatusCode);
         using var rank = await host.PostAsync("/api/rerank", """
             {"model":"nearai/vendor/rerank","query":"needle","documents":{"type":"text","values":[2]}}
             """, Key("nearai"));

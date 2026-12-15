@@ -98,6 +98,41 @@ public sealed class AgencyOSXCloudflareWatsonXTests
     }
 
     [Theory]
+    [InlineData("@cf/openai/gpt-oss-120b", false, "responses")]
+    [InlineData("@cf/openai/gpt-oss-20b", false, "responses")]
+    [InlineData("@cf/openai/gpt-oss-120b", true, "chat/completions")]
+    public async Task Cloudflare_Responses_uses_the_native_endpoint_only_for_supported_batch_requests(string model, bool stream, string endpoint)
+    {
+        await using var host = await Start(upstream => FixtureHost.Reply(upstream with { Path = $"/v1/{endpoint}" }));
+        var request = GatewayTests.Request(Responses, $"cloudflare/{model}", stream);
+        request["cloudflare"] = JsonNode.Parse("""{"future_option":[false,null,0],"model":"ignored","authorization":"ignored"}""");
+        using var response = await host.PostAsync(Responses, request.ToJsonString(), CloudKey);
+        var wire = await GatewayTests.Success(response);
+        Assert.Contains("hello", wire);
+        Assert.Contains("future_response", wire);
+        if (stream) Assert.Contains("response.completed", wire);
+        var sent = Assert.Single(host.Requests);
+        Assert.Equal(("api.cloudflare.com", CloudPrefix + endpoint, "Bearer cloud-fixture"),
+            (sent.Host, sent.Path, sent.Headers["Authorization"]));
+        Assert.Equal(stream, sent.Stream);
+        Assert.Equal(model, (string?)sent.Body!["model"]);
+        Assert.Equal("[false,null,0]", sent.Body["future_option"]!.ToJsonString());
+        Assert.Null(sent.Body["authorization"]);
+        Assert.Null(sent.Body["cloudflare"]);
+        Assert.NotNull(sent.Body[stream ? "messages" : "input"]);
+    }
+
+    [Fact]
+    public async Task Cloudflare_does_not_fall_back_after_a_native_Responses_error()
+    {
+        await using var host = await Start(_ => FixtureHost.Json("""{"error":{"message":"Request quota exceeded"}}""", HttpStatusCode.TooManyRequests));
+        var request = GatewayTests.Request(Responses, "cloudflare/@cf/openai/gpt-oss-20b", false);
+        using var response = await host.PostAsync(Responses, request.ToJsonString(), CloudKey);
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal(CloudPrefix + "responses", Assert.Single(host.Requests).Path);
+    }
+
+    [Theory]
     [InlineData(Chat, false)]
     [InlineData(Chat, true)]
     [InlineData(Messages, false)]

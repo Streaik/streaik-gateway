@@ -93,28 +93,42 @@ public sealed class HuggingFaceMixedbreadSegmindTests
     {
         await using var host = await Start(request =>
         {
-            Check(request, "router.huggingface.co", "/hf-inference/models/vendor/model/pipeline/feature-extraction", "hf-fixture");
+            Check(request, "router.huggingface.co", "/v1/embeddings", "hf-fixture");
+            Assert.Equal("vendor/model", (string?)request.Body!["model"]);
             Assert.Equal("a", (string?)request.Body!["parameters"]!["prompt_name"]);
             Assert.True(request.Body["parameters"]!.AsObject().ContainsKey("future"));
-            Assert.Null(request.Body["model"]);
-            Assert.Null(request.Body["encoding_format"]);
-            var input = request.Body["inputs"]!;
-            Assert.Equal("a", input is JsonArray batch ? (string?)batch[0] : (string?)input);
-            return Metadata(FixtureHost.Json(input is JsonArray ? "[[1,-2.5],[3,4]]" : "[1,-2.5]"));
+            Assert.Null(request.Body["huggingface"]);
+            Assert.Null(request.Body["authorization"]);
+            if (request.Body["input"] is JsonArray batch)
+            {
+                Assert.Equal("[\"a\",\"b\"]", batch.ToJsonString());
+                Assert.Equal("float", (string?)request.Body["encoding_format"]);
+                return Metadata(FixtureHost.Json("""
+                    {"object":"list","model":"vendor/model","data":[{"object":"embedding","index":1,"embedding":[3,4]},
+                    {"object":"embedding","index":0,"embedding":[1,-2.5]}],"future_response":{"version":4}}
+                    """));
+            }
+            Assert.Equal("a", (string?)request.Body["input"]);
+            Assert.Equal("base64", (string?)request.Body["encoding_format"]);
+            return Metadata(FixtureHost.Json("""
+                {"object":"list","model":"vendor/model","data":[{"object":"embedding","index":0,"embedding":"AACAPwAAIMA="}]}
+                """));
         });
         using var native = await host.PostAsync("/v1/embeddings", """
-            {"model":"huggingface/vendor/model","input":"a","inputs":"ignored","encoding_format":"base64","parameters":{"prompt_name":"a","future":null}}
+            {"model":"huggingface/vendor/model","input":"a","encoding_format":"base64","parameters":{"prompt_name":"a","future":null}}
             """, HuggingFace);
         var embedding = await Json(native);
         Assert.Equal("huggingface/vendor/model", (string?)embedding["model"]);
         Assert.Equal(new byte[] { 0, 0, 128, 63, 0, 0, 32, 192 }, Convert.FromBase64String((string)embedding["data"]![0]!["embedding"]!));
 
         using var vercel = await host.PostAsync("/api/embeddings", """
-            {"model":"huggingface/vendor/model","values":["a","b"],"providerOptions":{"huggingface":{"inputs":["ignored"],"parameters":{"prompt_name":"a","future":null}},"other":{"unused":true}}}
+            {"model":"huggingface/vendor/model","values":["a","b"],"providerOptions":{"huggingface":{"input":["ignored"],"encoding_format":"base64","authorization":"ignored",
+             "parameters":{"prompt_name":"a","future":null}},"other":{"unused":true}}}
             """, HuggingFace);
         var result = await Json(vercel);
         Assert.Equal("[[1,-2.5],[3,4]]", result["embeddings"]!.ToJsonString());
-        Assert.Equal("[[1,-2.5],[3,4]]", result["response"]!["body"]!.ToJsonString());
+        Assert.Equal(1, (int?)result["response"]!["body"]!["data"]![0]!["index"]);
+        Assert.Equal(4, (int?)result["response"]!["body"]!["future_response"]!["version"]);
         Assert.Contains("fixture-id", result["response"]!["headers"]!.ToJsonString());
         Assert.DoesNotContain("never-forward-this", result.ToJsonString());
     }
@@ -123,12 +137,16 @@ public sealed class HuggingFaceMixedbreadSegmindTests
     [InlineData("[]", HttpStatusCode.UnprocessableEntity)]
     [InlineData("[42]", HttpStatusCode.UnprocessableEntity)]
     [InlineData("\"test\"", HttpStatusCode.BadGateway)]
-    public async Task Hugging_Face_rejects_invalid_inputs_or_malformed_vectors(string input, HttpStatusCode expected)
+    public async Task Hugging_Face_preserves_upstream_validation_and_rejects_malformed_responses(string input, HttpStatusCode expected)
     {
-        await using var host = await Start(_ => FixtureHost.Json("[[1,\"broken\"]]"));
+        await using var host = await Start(request => request.Body!["input"] is JsonArray
+            ? FixtureHost.Json("""{"error":{"message":"Invalid embedding input"}}""", HttpStatusCode.UnprocessableEntity)
+            : FixtureHost.Json("""{"object":"list","model":"vendor/model","data":"not an array"}"""));
         using var response = await host.PostAsync("/v1/embeddings", $$"""{"model":"huggingface/vendor/model","input":{{input}} }""", HuggingFace);
         Assert.Equal(expected, response.StatusCode);
-        Assert.Equal(expected == HttpStatusCode.BadGateway ? 1 : 0, host.Requests.Count);
+        var sent = Assert.Single(host.Requests);
+        Assert.Equal("/v1/embeddings", sent.Path);
+        Assert.Equal(input, sent.Body!["input"]!.ToJsonString());
     }
 
     [Fact]

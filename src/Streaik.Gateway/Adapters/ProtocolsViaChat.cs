@@ -78,7 +78,7 @@ internal static partial class ProtocolAdapters
 
     internal static async Task<ResponseResult> HostedResponseRoundAsync(GatewayCall call, ResponseRequest request)
     {
-        if (call.Get<IResponsesProvider>() is { } responses)
+        if (call.GetNativeResponses(stream: false) is { } responses)
             return await responses.CreateResponseAsync(request, call.Headers, call.Ct);
         if (!call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages)
         {
@@ -106,7 +106,7 @@ internal static partial class ProtocolAdapters
 
     internal static IAsyncEnumerable<Streaik.Responses.Streaming.ResponseStreamPart> HostedResponseStreamAsync(GatewayCall call, ResponseRequest request)
     {
-        if (call.Get<IResponsesProvider>() is { } responses) return responses.StreamResponseAsync(request, call.Headers, call.Ct);
+        if (call.GetNativeResponses(stream: true) is { } responses) return responses.StreamResponseAsync(request, call.Headers, call.Ct);
         if (!call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages)
         {
             StreaikGateway.ValidateAnthropicMessageInputs(call, request.MaxOutputTokens);

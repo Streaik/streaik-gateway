@@ -183,7 +183,8 @@ public static partial class StreaikGateway
         if (call.ProviderId is "groq" or "deepseek" or "together"
             && (tools.Provider.Length != 0 || request.Tools?.Any(tool => tool.Type == "mcp") == true))
             throw new ContractException("The selected provider route cannot forward provider-executed MCP.", 422);
-        if (call.Get<IResponsesProvider>() is null && request.Tools?.Any(tool => tool.Type == "mcp"
+        var native = call.GetNativeResponses(request.Stream == true);
+        if (native is null && request.Tools?.Any(tool => tool.Type == "mcp"
             && tool.Extra?.GetValueOrDefault("allowed_tools") is { ValueKind: JsonValueKind.Object } filter
             && filter.TryGetProperty("read_only", out var readOnly) && readOnly.ValueKind is JsonValueKind.True or JsonValueKind.False) == true)
             throw new ContractException("The selected provider route cannot forward a native MCP read-only filter.", 422);
@@ -191,7 +192,7 @@ public static partial class StreaikGateway
         var googleMcp = GoogleMcp.ResponsesBridge(call, request, tools.Provider);
         if (tools.Provider.Length != 0)
         {
-            if (call.Get<IResponsesProvider>() is not null)
+            if (native is not null)
                 GatewayHostedTools.AddProviderTools(request.Tools ??= [], tools.Provider);
             else if (call.ProviderId == "anthropic" && call.Get<IMessagesProvider>() is { } messages) messagesMcp = messages;
             else if (googleMcp is null)
@@ -203,7 +204,7 @@ public static partial class StreaikGateway
         {
             var reportActivity = request.Stream == true && context.Request.Headers[Streaik.Tools.HostedToolActivity.ResponsesHeader] == "1";
             // The approval proof lives on the public Responses envelope, not in native Messages options.
-            var readRound = call.ProviderId == "anthropic" && !call.PreferChatBridge && call.Get<IResponsesProvider>() is null
+            var readRound = call.ProviderId == "anthropic" && !call.PreferChatBridge && native is null
                 && call.Get<IMessagesProvider>() is { } anthropic
                 ? ProtocolAdapters.HostedMessagesReader(call, anthropic, request, tools.Provider) : null;
             if (googleMcp is not null) readRound = next => ProtocolAdapters.ReadGoogleHostedResponsesAsync(call, next, googleMcp);
@@ -225,7 +226,7 @@ public static partial class StreaikGateway
             if (await ImageRouteAsync(call) is { } image) { await ImageAdapters.ResponsesAsync(call, request, image); return; }
             if (VideoRoute(call) is { } video) { await VideoViaResponsesAsync(call, request, video); return; }
         }
-        if (call.Get<IResponsesProvider>() is not { } native)
+        if (native is null)
         {
             if (!call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages) await ProtocolAdapters.ResponsesViaMessagesAsync(call, request, messages);
             else if (call.GetChatBridge() is { } chat) await ProtocolAdapters.ResponsesViaChatAsync(call, request, chat, googleInteractions: call.ProviderId == "google");
