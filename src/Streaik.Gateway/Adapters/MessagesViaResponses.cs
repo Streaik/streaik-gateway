@@ -26,6 +26,8 @@ internal static partial class ProtocolAdapters
             agentFiles: providerId is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
                 or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
                 || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel));
+        // Messages has a required max_tokens field; a PAREL deployment owns that setting upstream.
+        if (providerId == ParelProvider.Id) native.MaxOutputTokens = null;
         native.AdditionalProperties = nativeOptions;
         if (request.Stream == true)
             await call.WriteMessagesStreamAsync(MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), providerId, showAgentTools: true));
@@ -55,7 +57,7 @@ internal static partial class ProtocolAdapters
         or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
-        or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or WrenAIProvider.Id;
+        or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or WrenAIProvider.Id or ParelProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
@@ -71,6 +73,7 @@ internal static partial class ProtocolAdapters
         Streaik.Providers.Ainvented.AinventedProvider.Id => Streaik.Providers.Ainvented.AinventedProvider.ReceiptPrefix,
         AmpersandProvider.Id => AmpersandProvider.ReceiptPrefix,
         AgentSkyProvider.Id => AgentSkyProvider.ReceiptPrefix,
+        ParelProvider.Id => ParelProvider.ReceiptPrefix,
         HeyGenProvider.Id => HeyGenProvider.ReceiptPrefix,
         BrowserUseProvider.Id => BrowserUseProvider.ReceiptPrefix,
         CodebaseProvider.Id => CodebaseProvider.ReceiptPrefix,
@@ -85,7 +88,7 @@ internal static partial class ProtocolAdapters
     private static Dictionary<string, JsonElement>? TakeAgentOptions(Dictionary<string, JsonElement>? properties, string provider)
     {
         var selected = TakeScopedOptions(properties, provider);
-        if (provider == WrenAIProvider.Id && properties?.Remove("providerMetadata", out var replay) == true)
+        if (provider is WrenAIProvider.Id or ParelProvider.Id && properties?.Remove("providerMetadata", out var replay) == true)
         {
             if (replay.ValueKind != JsonValueKind.Object) throw new ContractException("providerMetadata must be an object.");
             if (replay.TryGetProperty(provider, out var nativeReplay))
@@ -139,7 +142,7 @@ internal static partial class ProtocolAdapters
                     input.Add(new ResponseInputMessage { Role = role, Content = new ResponseMessageContent(parts) });
                     continue;
                 }
-                if (receiptPrefix is (AgencyOSXProvider.ReceiptPrefix or EphoProvider.ReceiptPrefix or AgenProvider.ReceiptPrefix) && role == ResponseRole.User
+                if (receiptPrefix is (AgencyOSXProvider.ReceiptPrefix or EphoProvider.ReceiptPrefix or AgenProvider.ReceiptPrefix or ParelProvider.ReceiptPrefix) && role == ResponseRole.User
                     && blocks.Count > 0 && blocks.All(b => b is { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } }))
                 {
                     input.Add(ResponseTextMessage(role, string.Join('\n', blocks.Select(b => b.Text))));

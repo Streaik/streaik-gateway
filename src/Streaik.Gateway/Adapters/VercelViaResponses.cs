@@ -116,6 +116,15 @@ internal static partial class VercelAdapter
                         input.AddRange(UpstreamMcpReview.Resolve(call, request, tools, tool, hosted));
                         break;
                     case ToolInvocationPart { ProviderExecuted: true } tool when message.Role == Role.assistant:
+                        if (call.ProviderId == ParelProvider.Id && ToolName(tool) == ParelProvider.SessionTool
+                            && tool.ToolCallId.StartsWith(ParelProvider.ReceiptPrefix, StringComparison.Ordinal))
+                        {
+                            if (tool is { State: "output-available", Approval: null, Preliminary: not true } && seen.Add(tool.ToolCallId))
+                                input.Add(new ResponseMcpCallItem { Id = tool.ToolCallId, Name = ParelProvider.SessionTool,
+                                    ServerLabel = call.ProviderId, Status = "completed", Arguments = "{}",
+                                    Output = JsonSerializer.SerializeToElement(tool.Output, ResponseJson.Default) });
+                            break;
+                        }
                         if ((call.ProviderId == BrowserUseProvider.Id && ToolName(tool) == BrowserUseProvider.SessionTool
                                 && tool.ToolCallId.StartsWith(BrowserUseProvider.ReceiptPrefix, StringComparison.Ordinal)
                             || call.ProviderId == CodebaseProvider.Id && ToolName(tool) == CodebaseProvider.ReceiptTool
@@ -295,7 +304,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id
             or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id
             or Streaik.Providers.AgentDiscuss.AgentDiscussProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or HeyGenProvider.Id
-            or Streaik.Providers.WrenAI.WrenAIProvider.Id
+            or Streaik.Providers.WrenAI.WrenAIProvider.Id or ParelProvider.Id
             or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or JigsawStackProvider.Id or "agentcontainer" or "ellipsis"
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
@@ -389,6 +398,7 @@ internal static partial class VercelAdapter
         var calls = new Dictionary<string, string>(StringComparer.Ordinal);
         var sentCalls = new HashSet<string>(StringComparer.Ordinal);
         var completedAgentTools = new HashSet<string>(StringComparer.Ordinal);
+        string? pendingParelReceipt = null;
         var hostedAgent = ProtocolAdapters.HostedAgentResponse(call.ProviderId);
         var searchItems = new HashSet<string>(StringComparer.Ordinal);
         var refusal = false;
@@ -410,8 +420,9 @@ internal static partial class VercelAdapter
             var metadata = ToolMetadata(call.ProviderId, NativeItem, raw);
             if (tool.AdditionalProperties?.GetValueOrDefault(call.ProviderId) is { ValueKind: JsonValueKind.Object } native)
                 foreach (var field in native.EnumerateObject()) metadata[call.ProviderId]!.TryAdd(field.Name, field.Value);
-            yield return new ToolCallPart { ToolCallId = handle, ToolName = tool.Name!, ProviderExecuted = true, Dynamic = true,
-                Input = MessagesHistory.ParseArguments(tool.Arguments ?? "{}"), ProviderMetadata = metadata };
+            if (handle != pendingParelReceipt)
+                yield return new ToolCallPart { ToolCallId = handle, ToolName = tool.Name!, ProviderExecuted = true, Dynamic = true,
+                    Input = MessagesHistory.ParseArguments(tool.Arguments ?? "{}"), ProviderMetadata = metadata };
             if (tool.Error is { } error)
                 yield return new ToolOutputErrorPart { ToolCallId = handle, ErrorText = error.ValueKind == JsonValueKind.String
                     ? error.GetString()! : "Provider tool failed.", ProviderExecuted = true, Dynamic = true,
@@ -465,6 +476,14 @@ internal static partial class VercelAdapter
                         yield return new DataUIPart { Type = "data-wrenai-event", Data = wrenEvent };
                     else if (wren.TryGetProperty("result", out var wrenResult))
                         yield return new DataUIPart { Type = "data-wrenai-result", Data = wrenResult };
+                    break;
+                case ResponseInProgress progress when call.ProviderId == ParelProvider.Id && pendingParelReceipt is null
+                    && progress.Response?.OutputItems.OfType<ResponseMcpCallItem>().FirstOrDefault() is { Id: { } handle, Name: ParelProvider.SessionTool }
+                    && progress.Response.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } parelProgress
+                    && parelProgress.TryGetProperty(ParelProvider.Id, out var parel):
+                    pendingParelReceipt = handle;
+                    yield return new ToolCallPart { ToolCallId = handle, ToolName = ParelProvider.SessionTool, Input = parel, ProviderExecuted = true, Dynamic = true };
+                    yield return new ToolOutputAvailablePart { ToolCallId = handle, Output = parel, ProviderExecuted = true, Dynamic = true, Preliminary = true };
                     break;
                 case ResponseInProgress progress when call.ProviderId is AmpersandProvider.Id or AgentSkyProvider.Id or Streaik.Providers.SippulseAI.SippulseAIProvider.Id
                     && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } nativeProgress
