@@ -8,6 +8,7 @@ using Streaik.Providers.Ainvented;
 using Streaik.Providers.BlackForestLabs;
 using Streaik.Providers.DeepInfra;
 using Streaik.Providers.EvoLinkAI;
+using Streaik.Providers.Nexusify;
 using Streaik.Providers.OVHcloud;
 using Streaik.Providers.Synexa;
 using Streaik.Providers.XVoice;
@@ -111,6 +112,7 @@ internal sealed class GatewayCall
         || ProviderId == Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id
         || ProviderId == Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id
         || ProviderId == PuterProvider.Id
+        || ProviderId == NexusifyProvider.Id
         || ProviderId is "groq" or "nebius" or "mixedbread" or "tetrate" or "upstage" or "akashml" or "coralbricks" or "doubleword" or "clarifai" or "tensorblock" or "aichixia" or "edgespeak" or "cognitivessai" or "baseapi" or "agnesai" or "aether" or "anyrouter" or "ambient" or "mistral" or "wafer" or "darkbloom" or "aicredits" or "aionlabs" or "aibadgr" or "aisa" or "depaza" or "byteplus" or "apipass" or "edgee"
             or "chainhub" or "aki" or "ai302" or "cheaperinference" or "antbase" or "hostyourai" or "callmissed" or LongCatProvider.Id or EvoLinkAIProvider.Id;
     public T? Get<T>() where T : class

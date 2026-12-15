@@ -87,7 +87,10 @@ using Streaik.Providers.Zyphra;
 using Streaik.Providers.AI21;
 using Streaik.Providers.RekaAI;
 using Streaik.Providers.SunoAPI;
+using Streaik.Providers.Nabrah;
+using Streaik.Providers.Nataris;
 using Streaik.Providers.NEARAI;
+using Streaik.Providers.Nexusify;
 using Streaik.Providers.Noiz;
 using Streaik.Providers.NousResearch;
 using Streaik.Providers.Tinfoil;
@@ -230,6 +233,7 @@ internal static class HeaderAuthProviders
             .AddMaritacaAI().AddGnani().AddGMICloud()
             .AddAlibaba().AddDevicAI().AddCursor()
             .AddPerceptron().AddPaxaLabs().AddMunito()
+            .AddNabrah().AddNataris().AddNexusify()
             .AddWiseRouter().AddXpersona().AddXiaomiMIMO()
             .AddVikasit().AddPuter().AddPiAPI()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();

@@ -90,7 +90,10 @@ using Streaik.Providers.Zyphra;
 using Streaik.Providers.AI21;
 using Streaik.Providers.RekaAI;
 using Streaik.Providers.SunoAPI;
+using Streaik.Providers.Nabrah;
+using Streaik.Providers.Nataris;
 using Streaik.Providers.NEARAI;
+using Streaik.Providers.Nexusify;
 using Streaik.Providers.Noiz;
 using Streaik.Providers.NousResearch;
 using Streaik.Providers.Tinfoil;
@@ -260,6 +263,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAgent37().AddSEALION().AddSUPA()
     .AddAlibaba().AddDevicAI().AddCursor()
     .AddPerceptron().AddPaxaLabs().AddMunito()
+    .AddNabrah().AddNataris().AddNexusify()
     .AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 // CondenseChat receives the selected upstream provider credential as well as its own.
