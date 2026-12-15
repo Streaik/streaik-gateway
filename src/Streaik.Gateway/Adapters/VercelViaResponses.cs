@@ -305,7 +305,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id
             or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id
             or Streaik.Providers.AgentDiscuss.AgentDiscussProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or HeyGenProvider.Id
-            or Streaik.Providers.WrenAI.WrenAIProvider.Id or ParelProvider.Id
+            or Streaik.Providers.WrenAI.WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
             or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or JigsawStackProvider.Id or "agentcontainer" or "ellipsis"
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
@@ -498,6 +498,13 @@ internal static partial class VercelAdapter
                     var kind = call.ProviderId == AgentSkyProvider.Id ? StringField(rawEvent, "type") switch
                     { "agent.status" => "data-agentsky-status", "session.deleted" => "data-agentsky-session-deleted", _ => "data-agentsky-event" } : $"data-{call.ProviderId}-event";
                     yield return new DataUIPart { Type = kind, Data = rawEvent };
+                    break;
+                case ResponseInProgress progress when call.ProviderId == Streaik.Providers.Jenova.JenovaProvider.Id
+                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } jenovaMetadata
+                    && jenovaMetadata.TryGetProperty(call.ProviderId, out var jenova) && jenova.TryGetProperty("raw", out var jenovaRaw):
+                    var nativeEvent = StringField(jenova, "event");
+                    yield return new DataUIPart { Type = nativeEvent is "accepted" or "ping" or "message_completed" or "stream_started" or "stream_progress"
+                        or "mcp_connection" or "mcp_connection_resolved" or "warning" ? $"data-jenova-{nativeEvent}" : "data-jenova-event", Data = jenovaRaw };
                     break;
                 case ResponseInProgress progress when call.ProviderId is AgDevProvider.Id or Connect0Provider.Id or EphoProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id
                     && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
@@ -702,7 +709,7 @@ internal static partial class VercelAdapter
                 && ellipsisMetadata.TryGetProperty("ellipsis", out var ellipsis) && ellipsis.TryGetProperty("structured_output", out var structured)
                 && structured.ValueKind != JsonValueKind.Null)
                 yield return new DataUIPart { Type = "data-ellipsis.structured-output", Data = structured };
-            if (call.ProviderId is (EphoProvider.Id or AgenProvider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or BrowserUseProvider.Id or HeyGenProvider.Id)
+            if (call.ProviderId is (EphoProvider.Id or AgenProvider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or BrowserUseProvider.Id or HeyGenProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id)
                 && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } agentMetadata
                 && agentMetadata.TryGetProperty(call.ProviderId, out var agentData))
             {
@@ -710,7 +717,7 @@ internal static partial class VercelAdapter
                     foreach (var file in files.EnumerateArray())
                         if (StringField(file, "url") is { } url && (StringField(file, "media_type") ?? StringField(file, "mediaType")) is { } mediaType)
                             yield return new FileUIPart { Url = url, MediaType = mediaType, Filename = StringField(file, "name"),
-                                ProviderMetadata = call.ProviderId == HeyGenProvider.Id && file.TryGetProperty("raw", out var rawFile)
+                                ProviderMetadata = call.ProviderId is HeyGenProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id && file.TryGetProperty("raw", out var rawFile)
                                     ? new() { [call.ProviderId] = new() { ["raw"] = rawFile } } : null };
                 if (agentData.TryGetProperty("sources", out var sources) && sources.ValueKind == JsonValueKind.Array)
                     foreach (var link in sources.EnumerateArray())

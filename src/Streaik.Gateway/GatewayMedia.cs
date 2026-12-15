@@ -78,6 +78,7 @@ public static partial class StreaikGateway
             var cheaperInference = form["model"].ToString().StartsWith("cheaperinference/", StringComparison.OrdinalIgnoreCase);
             var electronHub = form["model"].ToString().StartsWith("electronhub/", StringComparison.OrdinalIgnoreCase);
             var synexa = form["model"].ToString().StartsWith("synexa/", StringComparison.OrdinalIgnoreCase);
+            var onlyPixAI = form["model"].ToString().StartsWith(Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var flux31 = form["model"].ToString().Trim().Equals($"{BlackForestLabsProvider.Id}/{BlackForestLabsProvider.Flux31Image}", StringComparison.OrdinalIgnoreCase);
             try
             {
@@ -96,6 +97,7 @@ public static partial class StreaikGateway
                         "cheaperinference" or "providerOptions" when cheaperInference => JsonNode.Parse(value.ToString()),
                         "electronhub" or "providerOptions" when electronHub => JsonNode.Parse(value.ToString()),
                         "synexa" or "providerOptions" when synexa => JsonNode.Parse(value.ToString()),
+                        "onlypixai" or "providerOptions" when onlyPixAI => JsonNode.Parse(value.ToString()),
                         _ => JsonValue.Create(value.ToString())
                     };
                 request = BindImageSettings<OpenAIImageEditRequest>(json);
@@ -317,7 +319,7 @@ public static partial class StreaikGateway
         var request = await ReadAsync<VideoRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
         // Some workflows do not need a prompt, e.g. JSON2Video scenes/templates and LTX video editing.
-        if (call.ProviderId is not ("atlascloud" or "bria" or "decart" or "json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id) && (call.ProviderId != "blackforestlabs"
+        if (call.ProviderId is not ("atlascloud" or "bria" or "decart" or "json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id) && (call.ProviderId != "blackforestlabs"
             || call.NativeModel.ToLowerInvariant() is not ("flux-3-video-draft-enhance" or "flux-tools/video-upscale-v1")))
             Need(request.Prompt, "prompt");
         var provider = call.Require<IVideoProvider>();
