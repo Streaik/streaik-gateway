@@ -19,6 +19,7 @@ public sealed class AskArcAgnesSonioxTests
             ("apihub.agnes-ai.com", "/v1/models") => FixtureHost.Json("""{"data":[{"id":"general-chat"},{"id":"text-to-image"},{"id":"image-to-video","owned_by":"vendor"}]}"""),
             ("api.soniox.com", "/v1/models") => FixtureHost.Json("""{"models":[{"id":"stt-async-v4","transcription_mode":"async"},{"id":"stt-rt-v6","transcription_mode":"real_time","languages":[{"code":"en"}]}]}"""),
             ("api.soniox.com", "/v1/tts-models") => FixtureHost.Json("""{"models":[{"id":"tts-rt-v1","voices":[{"id":"demo","gender":"female"}]}]}"""),
+            ("api.soniox.com", "/v1/interaction-models") => FixtureHost.Json("""{"models":[{"id":"omnio-v1","name":"Omnio v1","voices":[{"id":"Emma"}],"languages":[{"code":"nl"}]}]}"""),
             ("api.soniox.com", "/v1/voices?limit=100") => FixtureHost.Json("""{"voices":[],"next_page_cursor":"next+page"}"""),
             ("api.soniox.com", "/v1/voices?limit=100&cursor=next%2Bpage") => FixtureHost.Json("""{"voices":[{"id":"clone","models":[{"model":"tts-rt-v1","status":"ready"}]},{"id":"pending","models":[{"model":"tts-rt-v1","status":"pending"}]}]}"""),
             _ => throw new InvalidOperationException(request.Host + request.Path)
@@ -34,6 +35,8 @@ public sealed class AskArcAgnesSonioxTests
         Assert.Equal("image", (string?)models["agnesai/text-to-image"]!["type"]);
         Assert.Equal("video", (string?)models["agnesai/image-to-video"]!["type"]);
         Assert.Equal("[\"realtime\"]", models["soniox/stt-rt-v6"]!["tags"]!.ToJsonString());
+        Assert.Equal("audio", (string?)models["soniox/omnio-v1"]!["type"]);
+        Assert.Contains(models["soniox/omnio-v1"]!["tags"]!.AsArray(), tag => (string?)tag == "realtime");
         Assert.Contains("soniox/tts-rt-v1/demo", models.Keys);
         Assert.Contains("soniox/tts-rt-v1/clone", models.Keys);
         Assert.DoesNotContain("soniox/tts-rt-v1/pending", models.Keys);
@@ -298,6 +301,64 @@ public sealed class AskArcAgnesSonioxTests
         Assert.False(live.IsSuccessStatusCode);
         Assert.DoesNotContain(Soniox.Item2, await live.Content.ReadAsStringAsync());
     }
+
+    private const string OmnioId = "3f9d1c2e-7b0a-4f7e-9a51-2c64d0b8e1aa";
+    private const string OmnioSocket = "wss://interactions-rt.soniox.com/v1/interactions-websocket?interaction_id=" + OmnioId;
+
+    [Theory]
+    [InlineData("/api/realtime/token/soniox/omnio-v1", "token", "expiresAt", false)]
+    [InlineData("/v1/realtime/client_secrets", "value", "expires_at", true)]
+    public async Task Omnio_mints_existing_gateway_credential_from_native_interaction(string path, string secret, string expiry, bool native)
+    {
+        await using var host = await FixtureHost.StartAsync(_ => OmnioCredential(), askArcAgnesSoniox: true);
+        var options = JsonNode.Parse("""
+            {"soniox":{"model":"other-model","transport":"webrtc","voice":"Emma","api_key":"not-a-key",
+              "history":[{"type":"user_input","text":"earlier","typed":true}],
+              "tools":[{"type":"function","name":"lookup","description":"Lookup","parameters":{"type":"object"}}],
+              "initial_state":{"page":"chat"}},"other":{"unused":true}}
+            """);
+        var payload = native ? new JsonObject { ["session"] = new JsonObject { ["model"] = "soniox/omnio-v1" }, ["providerOptions"] = options }
+            : new JsonObject { ["sessionConfig"] = new JsonObject { ["providerOptions"] = options } };
+        using var response = await host.PostAsync(path, payload.ToJsonString(), Soniox, Arc);
+        var wire = await GatewayTests.Success(response);
+        var credential = JsonNode.Parse(wire)!;
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Equal("omnio-single-use", (string?)credential[secret]);
+        Assert.Equal(2208988800L, (long?)credential[expiry]);
+        Assert.Equal(OmnioSocket, (string?)credential["url"]);
+        Assert.DoesNotContain(Soniox.Item2, wire);
+        var create = Assert.Single(host.Requests);
+        Assert.Equal("POST", create.Method);
+        Assert.Equal("api.soniox.com", create.Host);
+        Assert.Equal("/v1/interactions", create.Path);
+        Assert.Equal("Bearer soniox-fixture", create.Headers["Authorization"]);
+        Assert.Equal("omnio-v1", (string?)create.Body!["model"]);
+        Assert.Equal("websocket", (string?)create.Body["transport"]);
+        Assert.Equal(true, (bool?)create.Body["typing_enabled"]);
+        Assert.Equal("earlier", (string?)create.Body["history"]![0]!["text"]);
+        Assert.Equal("lookup", (string?)create.Body["tools"]![0]!["name"]);
+        Assert.Equal("chat", (string?)create.Body["initial_state"]!["page"]);
+        Assert.Null(create.Body["api_key"]);
+        Assert.Null(create.Body["other"]);
+    }
+
+    [Theory]
+    [InlineData("soniox-fixture", OmnioSocket)]
+    [InlineData("temporary", "wss://example.test/v1/interactions-websocket?interaction_id=" + OmnioId)]
+    [InlineData("temporary", OmnioSocket + "&token=wrong")]
+    public async Task Omnio_rejects_unusable_or_unsafe_join_responses(string token, string url)
+    {
+        await using var host = await FixtureHost.StartAsync(_ => OmnioCredential(token, url), askArcAgnesSoniox: true);
+        using var response = await host.PostAsync("/api/realtime/token/soniox/omnio-v1", "{}", Soniox);
+        Assert.False(response.IsSuccessStatusCode);
+        Assert.DoesNotContain(Soniox.Item2, await response.Content.ReadAsStringAsync());
+    }
+
+    private static HttpResponseMessage OmnioCredential(string token = "omnio-single-use", string url = OmnioSocket) =>
+        FixtureHost.Json($$"""
+            {"interaction_id":"{{OmnioId}}","model":"omnio-v1","ws_url":"{{url}}","temp_api_key":"{{token}}",
+             "expires_at":"2040-01-01T00:00:00Z","max_duration_ms":3600000}
+            """);
 
     private static HttpResponseMessage SonioxTranscript(FixtureHost.UpstreamRequest request) => (request.Method, request.Path) switch
     {
