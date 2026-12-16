@@ -27,6 +27,7 @@ using Streaik.Providers.Buildprint;
 using Streaik.Providers.Renderful;
 using Streaik.Providers.Runtimo;
 using Streaik.Providers.Ainvented;
+using Streaik.Providers.Octen;
 using Streaik.Providers.BaguetteBot;
 using Streaik.Providers.ClawLite;
 using Streaik.Providers.AIRouter;
@@ -236,7 +237,7 @@ internal static class HeaderAuthProviders
             .AddWriter().AddSarvam().AddNLPCloud()
             .AddAgent37().AddSEALION().AddSUPA()
             .AddAgencyOSX()
-            .AddClawLite().AddAinvented().AddBaguetteBot()
+            .AddClawLite().AddAinvented().AddBaguetteBot().AddOcten()
             .AddBlade().AddAgentCommons().AddClawHub()
             .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse()
             .AddAgentDiscuss().AddCamelAI().AddBlink()

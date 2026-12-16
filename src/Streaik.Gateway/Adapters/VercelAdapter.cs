@@ -295,7 +295,7 @@ internal static partial class VercelAdapter
         else if (!useChatCompletions && !call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages)
         {
             var native = MessagesRequestFrom(call, request);
-            if (call.ProviderId is CondenseChatProvider.Id or OpenCodeGoProvider.Id)
+            if (call.ProviderId is CondenseChatProvider.Id or OpenCodeGoProvider.Id or Streaik.Providers.Octen.OctenProvider.Id)
                 native.AdditionalProperties = ApplyNativeOptions(call, request, native, MessagesJson.Default);
             if (StructuredFormat(request.ResponseFormat) is { } format) ApplyStructuredMessages(native, format, request.Reasoning);
             var headers = MessagesHeaders(call, request);

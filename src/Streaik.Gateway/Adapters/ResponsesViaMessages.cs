@@ -16,9 +16,10 @@ internal static partial class ProtocolAdapters
     {
         StreaikGateway.ValidateAnthropicMessageInputs(call, request.MaxOutputTokens);
         var anthropic = call.ProviderId == "anthropic";
-        var proxy = call.ProviderId == CondenseChatProvider.Id;
+        var octen = call.ProviderId == Streaik.Providers.Octen.OctenProvider.Id;
+        var proxy = call.ProviderId == CondenseChatProvider.Id || octen;
         var options = proxy ? TakeScopedOptions(request.AdditionalProperties, call.ProviderId) : null;
-        var native = ToMessages(request, mcp, MessagesMcp.CanReplayListings(call.Headers), anthropic);
+        var native = ToMessages(request, mcp, MessagesMcp.CanReplayListings(call.Headers), anthropic, preserveImages: octen);
         if (options is not null) native.AdditionalProperties = options;
         var headers = mcp is { Length: > 0 } ? MessagesMcp.Add(mcp, native, call.Headers) : call.Headers;
         if (anthropic) headers = AnthropicToolSearch.Headers(headers, request.Tools);

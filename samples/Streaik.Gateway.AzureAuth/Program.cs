@@ -30,6 +30,7 @@ using Streaik.Providers.Buildprint;
 using Streaik.Providers.Renderful;
 using Streaik.Providers.Runtimo;
 using Streaik.Providers.Ainvented;
+using Streaik.Providers.Octen;
 using Streaik.Providers.BaguetteBot;
 using Streaik.Providers.ClawLite;
 using Streaik.Providers.AIRouter;
@@ -237,7 +238,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddFoureverland().AddGetGoAPI().AddFreedomGPT()
     .AddAgentAIGateway().AddClankie().AddCallMissed()
     .AddAgencyOSX()
-    .AddClawLite().AddAinvented().AddBaguetteBot()
+    .AddClawLite().AddAinvented().AddBaguetteBot().AddOcten()
     .AddBlade().AddAgentCommons().AddClawHub()
     .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse()
     .AddAgentDiscuss().AddCamelAI().AddBlink()

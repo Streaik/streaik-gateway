@@ -353,7 +353,9 @@ public static partial class StreaikGateway
     {
         var request = await ReadAsync<OpenAIEmbeddingRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
-        if (request.Input.ValueKind is not (JsonValueKind.Array or JsonValueKind.String)) throw new ContractException("'input' is required.");
+        var octenVlContents = request.Input.ValueKind == JsonValueKind.Object && call.ProviderId == Streaik.Providers.Octen.OctenProvider.Id
+            && Streaik.Providers.Octen.OctenProvider.IsVlEmbedding(call.NativeModel);
+        if (!octenVlContents && request.Input.ValueKind is not (JsonValueKind.Array or JsonValueKind.String)) throw new ContractException("'input' is required.");
         request.Model = call.NativeModel;
         var result = await call.Require<IEmbeddingsProvider>().EmbedAsync(request, call.Headers, call.Ct);
         var cost = GatewayPricing.EmbeddingCost(call, result);

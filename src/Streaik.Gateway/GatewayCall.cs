@@ -5,6 +5,7 @@ using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Providers.Ainvented;
+using Streaik.Providers.Octen;
 using Streaik.Providers.BlackForestLabs;
 using Streaik.Providers.DeepInfra;
 using Streaik.Providers.EvoLinkAI;
@@ -127,6 +128,9 @@ internal sealed class GatewayCall
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == AinventedProvider.Id && (AinventedProvider.IsOperation(NativeModel)
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
+        if (ProviderId == OctenProvider.Id && (OctenProvider.IsOperation(NativeModel)
+            ? typeof(T) == typeof(IChatCompletionsProvider) || typeof(T) == typeof(IMessagesProvider)
+            : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == Streaik.Providers.AI21.AI21Provider.Id && (Streaik.Providers.AI21.AI21Provider.IsMaestro(NativeModel)
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == CondenseChatProvider.Id && (CondenseChatProvider.IsAnthropicModel(NativeModel)
