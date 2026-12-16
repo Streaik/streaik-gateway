@@ -75,6 +75,9 @@ using Streaik.Providers.BlackForestLabs;
 using Streaik.Providers.Quantanova;
 using Streaik.Providers.Softref;
 using Streaik.Providers.Tilde;
+using Streaik.Providers.JuiceFactory;
+using Streaik.Providers.PaperInstruments;
+using Streaik.Providers.Upivia;
 using Streaik.Providers.CanopyWave;
 using Streaik.Providers.Daglo;
 using Streaik.Providers.Deepdub;
@@ -248,6 +251,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAuriko().AddBeastLabAI().AddEdenAI()
     .AddAmazonBedrock().AddAgentContainer().AddEllipsis()
     .AddQuantanova().AddTilde().AddSoftref()
+    .AddJuiceFactory().AddPaperInstruments().AddUpivia()
     .AddEmberCloud().AddEuGPT().AddAIgateway()
     .AddVerda().AddVocalStack().AddZebracat()
     .AddCircuitNotion().AddTwelveLabs().AddAIML()

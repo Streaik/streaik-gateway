@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Streaik.Providers;
 using Streaik.Providers.OpenAI;
+using Streaik.Providers.Upivia;
 using Streaik.Responses;
 using Streaik.Responses.Streaming;
 using Streaik.Tools;
@@ -129,7 +130,9 @@ internal static partial class VercelAdapter
                         if ((call.ProviderId == BrowserUseProvider.Id && ToolName(tool) == BrowserUseProvider.SessionTool
                                 && tool.ToolCallId.StartsWith(BrowserUseProvider.ReceiptPrefix, StringComparison.Ordinal)
                             || call.ProviderId == CodebaseProvider.Id && ToolName(tool) == CodebaseProvider.ReceiptTool
-                                && tool.ToolCallId.StartsWith(CodebaseProvider.ReceiptPrefix, StringComparison.Ordinal))
+                                && tool.ToolCallId.StartsWith(CodebaseProvider.ReceiptPrefix, StringComparison.Ordinal)
+                            || call.ProviderId == UpiviaProvider.Id && ToolName(tool) == UpiviaProvider.SessionTool
+                                && tool.ToolCallId.StartsWith(UpiviaProvider.ReceiptPrefix, StringComparison.Ordinal))
                             && tool is { State: "output-available", Approval: null, Preliminary: not true }
                             && seen.Add(tool.ToolCallId))
                         {
@@ -305,7 +308,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id
             or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id or Streaik.Providers.Softref.SoftrefProvider.Id
             or Streaik.Providers.AgentDiscuss.AgentDiscussProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or HeyGenProvider.Id
-            or Streaik.Providers.WrenAI.WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
+            or Streaik.Providers.WrenAI.WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id
             or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or JigsawStackProvider.Id or "agentcontainer" or "ellipsis"
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
@@ -482,6 +485,12 @@ internal static partial class VercelAdapter
                         yield return new DataUIPart { Type = "data-wrenai-event", Data = wrenEvent };
                     else if (wren.TryGetProperty("result", out var wrenResult))
                         yield return new DataUIPart { Type = "data-wrenai-result", Data = wrenResult };
+                    break;
+                case ResponseInProgress progress when call.ProviderId == UpiviaProvider.Id
+                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } upiviaMetadata
+                    && upiviaMetadata.TryGetProperty(UpiviaProvider.Id, out var upivia)
+                    && upivia.TryGetProperty("event", out var upiviaEvent):
+                    yield return new DataUIPart { Type = "data-upivia-event", Data = upiviaEvent };
                     break;
                 case ResponseInProgress progress when call.ProviderId == ParelProvider.Id && pendingParelReceipt is null
                     && progress.Response?.OutputItems.OfType<ResponseMcpCallItem>().FirstOrDefault() is { Id: { } handle, Name: ParelProvider.SessionTool }
@@ -742,7 +751,8 @@ internal static partial class VercelAdapter
             var usage = result.NormalizedUsage;
             var filtered = result.IncompleteDetails is { ValueKind: JsonValueKind.Object } details
                 && details.TryGetProperty("reason", out var reason) && reason.GetString() == "content_filter";
-            yield return Finish(call, refusal || filtered ? "content-filter" : result.Status == "incomplete" ? "length"
+            yield return Finish(call, refusal || filtered ? "content-filter" : call.ProviderId == UpiviaProvider.Id && ProtocolAdapters.UpiviaAwaitingInput(result) ? "tool-calls"
+                : result.Status == "incomplete" ? "length"
                 : sentCalls.Count > 0 || hostedApproval is not null ? "tool-calls" : "stop", usage?.InputTokens, usage?.OutputTokens, call.ProviderId,
                 result.Usage, result.AdditionalProperties, result.CreatedAt,
                 GatewayPricing.Cost(result) ?? await GatewayPricing.EstimateAsync(call, result.Model, result.Usage),

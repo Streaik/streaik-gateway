@@ -3,6 +3,8 @@ using System.Runtime.CompilerServices;
 using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Providers;
+using Streaik.Providers.Upivia;
+using Streaik.Responses;
 
 namespace Streaik.Gateway;
 
@@ -73,10 +75,14 @@ internal static partial class ProtocolAdapters
             or Streaik.Providers.Jenova.JenovaProvider.Id
             || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var ampersand = metadataProvider == AmpersandProvider.Id;
+        var upivia = metadataProvider == UpiviaProvider.Id;
+        var receipts = upivia ? TakeUpiviaChatReceipts(request) : [];
         var native = ToResponses(ToMessages(request, structuredAgent, agentFiles,
             metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis",
             metadataProvider is AgentSkyProvider.Id or "agentcontainer", ampersand, viaResponses: true), agent: HostedAgentResponse(metadataProvider),
             receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles);
+        if (receipts.Count != 0)
+            native.Input = new ResponseInput([.. receipts, .. native.Input!.Items!]);
         if (ampersand && (request.ResponseFormat is not null || request.Verbosity is not null))
         {
             var text = new Dictionary<string, object>();
@@ -96,8 +102,32 @@ internal static partial class ProtocolAdapters
             var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
             var result = ChatResult(ToMessages(response, agent: HostedAgentResponse(metadataProvider)));
             if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider);
+            if (upivia && result.Choices?.FirstOrDefault() is { } choice)
+            {
+                if (UpiviaAwaitingInput(response)) choice.FinishReason = "tool_calls";
+                if (choice.Message is { } message && response.OutputItems.OfType<ResponseMcpCallItem>().FirstOrDefault(item =>
+                        item.ServerLabel == UpiviaProvider.Id && item.Name == UpiviaProvider.SessionTool && item.Output is not null) is { } receipt)
+                    (message.AdditionalProperties ??= [])[UpiviaProvider.Id] = JsonSerializer.SerializeToElement<ResponseInputItem>(receipt, ResponseJson.Default);
+            }
             await call.WriteAsync(result);
         }
+    }
+
+    private static List<ResponseInputItem> TakeUpiviaChatReceipts(ChatCompletionOptions request)
+    {
+        List<ResponseInputItem> receipts = [];
+        foreach (var message in request.Messages)
+        {
+            if (message.Role != "assistant" || message.AdditionalProperties?.Remove(UpiviaProvider.Id, out var raw) != true) continue;
+            if (raw.ValueKind != JsonValueKind.Object || raw.Deserialize<ResponseInputItem>(ResponseJson.Default) is not ResponseMcpCallItem receipt
+                || receipt.ServerLabel != UpiviaProvider.Id || receipt.Name != UpiviaProvider.SessionTool || receipt.Status != "completed"
+                || receipt.Id?.StartsWith(UpiviaProvider.ReceiptPrefix, StringComparison.Ordinal) != true)
+                throw new ContractException("Invalid Upivia session receipt.");
+            // The provider already owns this turn, including the reasoning echoed by Chat Completions.
+            message.AdditionalProperties.Remove("reasoning_content");
+            receipts.Add(receipt);
+        }
+        return receipts;
     }
 
     private static MessagesRequest ToMessages(ChatCompletionOptions request, bool maestro = false, bool agentFiles = false, bool agent37 = false,
@@ -257,7 +287,8 @@ internal static partial class ProtocolAdapters
                     MessagesHistory.MergeUsage(usage, part.Usage); break;
                 case { Type: "message_stop" }:
                     var finish = new BridgeChatFinish { Id = id, Model = model!, Created = created, OutputTokens = usage.OutputTokens,
-                        Choices = [new ChatCompletionStreamChoice { FinishReason = ChatStop(stop) }] };
+                        Choices = [new ChatCompletionStreamChoice { FinishReason = metadataProvider == UpiviaProvider.Id && stop == "pause_turn"
+                            ? "tool_calls" : ChatStop(stop) }] };
                     cost = GatewayPricing.Cost(part.Metadata) ?? cost;
                     if (metadataProvider is not null && part.Metadata?.TryGetValue(metadataProvider, out var raw) == true)
                         finish.AdditionalProperties = new() { ["metadata"] = JsonSerializer.SerializeToElement(new Dictionary<string, JsonElement> { [metadataProvider] = raw }) };

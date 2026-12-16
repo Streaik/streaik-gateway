@@ -3,6 +3,7 @@ using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.CamelAI;
+using Streaik.Providers.Upivia;
 using Streaik.Providers.YouCom;
 using Streaik.Providers.Yutori;
 using Streaik.Providers.WrenAI;
@@ -58,7 +59,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
-        or Streaik.Providers.Softref.SoftrefProvider.Id;
+        or Streaik.Providers.Softref.SoftrefProvider.Id or UpiviaProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
@@ -76,6 +77,7 @@ internal static partial class ProtocolAdapters
         AmpersandProvider.Id => AmpersandProvider.ReceiptPrefix,
         AgentSkyProvider.Id => AgentSkyProvider.ReceiptPrefix,
         ParelProvider.Id => ParelProvider.ReceiptPrefix,
+        UpiviaProvider.Id => UpiviaProvider.ReceiptPrefix,
         HeyGenProvider.Id => HeyGenProvider.ReceiptPrefix,
         BrowserUseProvider.Id => BrowserUseProvider.ReceiptPrefix,
         CodebaseProvider.Id => CodebaseProvider.ReceiptPrefix,
@@ -90,7 +92,7 @@ internal static partial class ProtocolAdapters
     private static Dictionary<string, JsonElement>? TakeAgentOptions(Dictionary<string, JsonElement>? properties, string provider)
     {
         var selected = TakeScopedOptions(properties, provider);
-        if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id && properties?.Remove("providerMetadata", out var replay) == true)
+        if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id && properties?.Remove("providerMetadata", out var replay) == true)
         {
             if (replay.ValueKind != JsonValueKind.Object) throw new ContractException("providerMetadata must be an object.");
             if (replay.TryGetProperty(provider, out var nativeReplay))
@@ -145,7 +147,7 @@ internal static partial class ProtocolAdapters
                     continue;
                 }
                 if (receiptPrefix is (AgencyOSXProvider.ReceiptPrefix or EphoProvider.ReceiptPrefix or AgenProvider.ReceiptPrefix or ParelProvider.ReceiptPrefix
-                    or Streaik.Providers.Softref.SoftrefProvider.ReceiptPrefix) && role == ResponseRole.User
+                    or Streaik.Providers.Softref.SoftrefProvider.ReceiptPrefix or UpiviaProvider.ReceiptPrefix) && role == ResponseRole.User
                     && blocks.Count > 0 && blocks.All(b => b is { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } }))
                 {
                     input.Add(ResponseTextMessage(role, string.Join('\n', blocks.Select(b => b.Text))));
@@ -278,10 +280,14 @@ internal static partial class ProtocolAdapters
 
     private static string MessageStop(ResponseResult result, bool tools)
         => result.Status == "incomplete" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
-            && (AwaitingInput(metadata, CamelAIProvider.Id) || AwaitingInput(metadata, WrenAIProvider.Id)) ? "pause_turn"
+            && (AwaitingInput(metadata, CamelAIProvider.Id) || AwaitingInput(metadata, WrenAIProvider.Id) || AwaitingInput(metadata, UpiviaProvider.Id)) ? "pause_turn"
             : result.Status == "incomplete" ? (result.IncompleteDetails is { ValueKind: JsonValueKind.Object } details
             && details.TryGetProperty("reason", out var reason) && reason.GetString() == "content_filter" ? "refusal" : "max_tokens")
             : tools ? "tool_use" : "end_turn";
+
+    internal static bool UpiviaAwaitingInput(ResponseResult result) => result.Status == "incomplete"
+        && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
+        && AwaitingInput(metadata, UpiviaProvider.Id);
 
     private static MessagesUsage MessageUsage(ResponseUsage? usage) => new()
     { InputTokens = usage?.InputTokens is { } input ? input - (usage.InputTokensDetails?.CachedTokens ?? 0) - (usage.InputTokensDetails?.CacheWriteTokens ?? 0) : null,
