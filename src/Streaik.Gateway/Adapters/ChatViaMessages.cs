@@ -78,6 +78,7 @@ internal static partial class ProtocolAdapters
         var ampersand = metadataProvider == AmpersandProvider.Id;
         var upivia = metadataProvider == UpiviaProvider.Id;
         var sessionProvider = metadataProvider is UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
+            or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id
             ? metadataProvider : null;
         var receipts = sessionProvider is not null ? TakeChatSessionReceipts(request, sessionProvider) : [];
         var native = ToResponses(ToMessages(request, structuredAgent, agentFiles,

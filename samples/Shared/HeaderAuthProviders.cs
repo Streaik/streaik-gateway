@@ -14,6 +14,7 @@ using Streaik.Providers.Gnani;
 using Streaik.Providers.MaritacaAI;
 using Streaik.Providers.YouCom;
 using Streaik.Providers.Yutori;
+using Streaik.Providers.Hyperresearch;
 using Streaik.Providers.FrontiereAI;
 using Streaik.Providers.Porten;
 using Streaik.Providers.SippulseAI;
@@ -246,7 +247,7 @@ internal static class HeaderAuthProviders
             .AddJenova().AddModelSync().AddOnlyPixAI()
             .AddHaimaker().AddInfermatic().AddVapi()
             .AddOpenCodeGo().AddStepFun().AddHeyGen()
-            .AddTextSynth().AddYouCom().AddYutori()
+            .AddTextSynth().AddYouCom().AddYutori().AddHyperresearch()
             .AddMaritacaAI().AddGnani().AddGMICloud()
             .AddAlibaba().AddDevicAI().AddCursor()
             .AddPerceptron().AddPaxaLabs().AddMunito()

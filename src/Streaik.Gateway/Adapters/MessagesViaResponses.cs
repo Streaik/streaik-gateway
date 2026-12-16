@@ -3,6 +3,7 @@ using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.CamelAI;
+using Streaik.Providers.Hyperresearch;
 using Streaik.Providers.Octagon;
 using Streaik.Providers.Upivia;
 using Streaik.Providers.YouCom;
@@ -65,7 +66,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
         or Streaik.Providers.Softref.SoftrefProvider.Id or UpiviaProvider.Id or TeamDayProvider.Id or WAYSCloudProvider.Id
-        or Streaik.Providers.Octen.OctenProvider.Id;
+        or Streaik.Providers.Octen.OctenProvider.Id or HyperresearchProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
@@ -86,6 +87,7 @@ internal static partial class ProtocolAdapters
         UpiviaProvider.Id => UpiviaProvider.ReceiptPrefix,
         TeamDayProvider.Id => TeamDayProvider.ReceiptPrefix,
         WAYSCloudProvider.Id => WAYSCloudProvider.ReceiptPrefix,
+        HyperresearchProvider.Id => HyperresearchProvider.ReceiptPrefix,
         HeyGenProvider.Id => HeyGenProvider.ReceiptPrefix,
         BrowserUseProvider.Id => BrowserUseProvider.ReceiptPrefix,
         CodebaseProvider.Id => CodebaseProvider.ReceiptPrefix,
@@ -103,6 +105,7 @@ internal static partial class ProtocolAdapters
         {
             TeamDayProvider.Id => name == TeamDayProvider.SessionTool && id.StartsWith(TeamDayProvider.ReceiptPrefix, StringComparison.Ordinal),
             WAYSCloudProvider.Id => name == WAYSCloudProvider.SessionTool && id.StartsWith(WAYSCloudProvider.ReceiptPrefix, StringComparison.Ordinal),
+            HyperresearchProvider.Id => name == HyperresearchProvider.RunTool && id.StartsWith(HyperresearchProvider.ReceiptPrefix, StringComparison.Ordinal),
             Streaik.Providers.Octen.OctenProvider.Id => name == Streaik.Providers.Octen.OctenProvider.AgentReceipt
                 && id.StartsWith(Streaik.Providers.Octen.OctenProvider.AgentReceiptPrefix, StringComparison.Ordinal),
             _ => false
@@ -167,7 +170,7 @@ internal static partial class ProtocolAdapters
                     continue;
                 }
                 if (receiptPrefix is (AgencyOSXProvider.ReceiptPrefix or EphoProvider.ReceiptPrefix or AgenProvider.ReceiptPrefix or ParelProvider.ReceiptPrefix
-                    or Streaik.Providers.Softref.SoftrefProvider.ReceiptPrefix or UpiviaProvider.ReceiptPrefix) && role == ResponseRole.User
+                    or Streaik.Providers.Softref.SoftrefProvider.ReceiptPrefix or UpiviaProvider.ReceiptPrefix or HyperresearchProvider.ReceiptPrefix) && role == ResponseRole.User
                     && blocks.Count > 0 && blocks.All(b => b is { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } }))
                 {
                     input.Add(ResponseTextMessage(role, string.Join('\n', blocks.Select(b => b.Text))));
