@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Streaik.Providers;
 using Streaik.Providers.OpenAI;
+using Streaik.Providers.SproutsData;
 using Streaik.Providers.Upivia;
 using Streaik.Responses;
 using Streaik.Responses.Streaming;
@@ -315,7 +316,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.WrenAI.WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id
             or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or JigsawStackProvider.Id or "agentcontainer" or "ellipsis" or Streaik.Providers.Nolgia.NolgiaProvider.Id
             or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
-            or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id
+            or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if (nativeOptions)
@@ -712,7 +713,7 @@ internal static partial class VercelAdapter
     private static bool StreamsProviderProgress(string provider) => provider is
         AgDevProvider.Id or AgentSkyProvider.Id or AmpersandProvider.Id or Connect0Provider.Id or EphoProvider.Id or UpiviaProvider.Id or WriterProvider.Id
         or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
-        or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
+        or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Softref.SoftrefProvider.Id or Streaik.Providers.WrenAI.WrenAIProvider.Id
         or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id;
 

@@ -9,11 +9,11 @@ internal sealed class MessagesHistory
     private readonly List<MessageParam> _messages = [];
     private readonly List<MessageContentBlock> _instructions = [];
 
-    public void Add(string role, MessageContentBlock block)
+    public void Add(string role, MessageContentBlock block, bool newTurn = false)
     {
         if (role is "system" or "developer") { _instructions.Add(block); return; }
         if (role is not ("assistant" or "user")) throw new ContractException($"Unsupported message role: '{role}'.");
-        if (_messages.LastOrDefault() is not { } last || last.Role != role)
+        if (_messages.LastOrDefault() is not { } last || last.Role != role || newTurn)
         {
             last = new MessageParam { Role = role, Content = new MessagesContent(new List<MessageContentBlock>()) };
             _messages.Add(last);

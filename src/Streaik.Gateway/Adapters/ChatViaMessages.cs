@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Providers;
+using Streaik.Providers.SproutsData;
 using Streaik.Providers.Upivia;
 using Streaik.Responses;
 
@@ -78,12 +79,13 @@ internal static partial class ProtocolAdapters
         var ampersand = metadataProvider == AmpersandProvider.Id;
         var upivia = metadataProvider == UpiviaProvider.Id;
         var sessionProvider = metadataProvider is UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
-            or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
+            or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
             ? metadataProvider : null;
         var receipts = sessionProvider is not null ? TakeChatSessionReceipts(request, sessionProvider) : [];
         var native = ToResponses(ToMessages(request, structuredAgent, agentFiles,
             metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis",
-            metadataProvider is AgentSkyProvider.Id or "agentcontainer", ampersand, viaResponses: true), agent: HostedAgentResponse(metadataProvider),
+            metadataProvider is AgentSkyProvider.Id or "agentcontainer", ampersand, viaResponses: true, preserveTurns: metadataProvider == SproutsDataProvider.Id),
+            agent: HostedAgentResponse(metadataProvider),
             receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles);
         if (receipts.Count != 0)
             native.Input = new ResponseInput([.. receipts, .. native.Input!.Items!]);
@@ -139,7 +141,7 @@ internal static partial class ProtocolAdapters
             : IsPortedSessionReceipt(provider, item.Name, item.Id);
 
     private static MessagesRequest ToMessages(ChatCompletionOptions request, bool maestro = false, bool agentFiles = false, bool agent37 = false,
-        bool agentSky = false, bool ampersand = false, bool viaResponses = false)
+        bool agentSky = false, bool ampersand = false, bool viaResponses = false, bool preserveTurns = false)
     {
         if (request.NumberOfChoices is not (null or 1) || request.Functions is not null
             || request.ResponseFormat is not null && !ampersand && !(maestro && request.ResponseFormat is ChatCompletionResponseFormatText or ChatCompletionResponseFormatJsonSchema)
@@ -198,7 +200,10 @@ internal static partial class ProtocolAdapters
             if (message.Role == "tool") history.Result(message.ToolCallId ?? throw new ContractException("Missing tool_call_id."), text);
             else
             {
-                history.Text(message.Role, text);
+                // A new query and a replay of an empty assistant turn with a run receipt have different semantics.
+                if (preserveTurns && message.Role is "user" or "assistant")
+                    history.Add(message.Role, new MessageContentBlock { Type = "text", Text = text }, newTurn: true);
+                else history.Text(message.Role, text);
                 foreach (var tool in message.ToolCalls ?? [])
                     if (message.Role == "assistant" && tool is ChatCompletionMessageToolCall function)
                         history.Tool(function.Id, function.Function.Name, MessagesHistory.ParseArguments(function.Function.Arguments));
