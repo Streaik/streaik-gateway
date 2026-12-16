@@ -188,7 +188,10 @@ public sealed class TextSynthYouComYutoriTests
         });
         using var response = await host.PostAsync(Web, GatewayTests.Request(Web, "youcom/research-frontier", true).ToJsonString(), YouCom);
         var output = await GatewayTests.Success(response);
-        Assert.Contains("data-youcom-progress", output);
+        Assert.Contains(GatewayTests.ProviderProgress(output, "youcom"), part => (string?)part["progress"]?["current_step"] == "read");
+        var structured = GatewayTests.Part(output, "finish")["messageMetadata"]?["providerMetadata"]?["youcom"]?["structured_output"];
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"answer":"frontier result"}"""), structured));
+        Assert.DoesNotContain(GatewayTests.StreamParts(output), part => ((string?)part["type"])?.StartsWith("tool-", StringComparison.Ordinal) == true);
         Assert.Contains("frontier result", output);
         Assert.Contains("source-url", output);
         Assert.Single(host.Requests, request => request.Method == "POST");
@@ -217,7 +220,9 @@ public sealed class TextSynthYouComYutoriTests
         SetOptions(body, Web, "yutori", $$"""{"start_url":"https://example.test/","future_option":{{Opaque}}}""");
         using var response = await host.PostAsync(Web, body.ToJsonString(), Yutori);
         var output = await GatewayTests.Success(response);
-        Assert.Contains("data-yutori-task", output);
+        Assert.Contains(GatewayTests.ProviderProgress(output, "yutori"), part => (string?)part["task"]?["status"] == "queued");
+        var structured = GatewayTests.Part(output, "finish")["messageMetadata"]?["providerMetadata"]?["yutori"]?["structured_result"];
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"found":true}"""), structured));
         Assert.Contains("tool-output-available", output);
         Assert.Contains("source-url", output);
         Assert.Contains("data:image/webp;base64,AQID", output);

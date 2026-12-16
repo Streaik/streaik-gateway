@@ -382,6 +382,16 @@ public sealed class GatewayTests
     internal static IEnumerable<JsonNode> StreamParts(string sse)
         => sse.Split('\n').Where(line => line.StartsWith("data: {", StringComparison.Ordinal)).Select(line => JsonNode.Parse(line[6..])!);
 
+    internal static void AssertNoCustomDataParts(string sse)
+        => Assert.DoesNotContain(StreamParts(sse), part => ((string?)part["type"])?.StartsWith("data-", StringComparison.Ordinal) == true);
+
+    internal static IEnumerable<JsonNode> ProviderProgress(string sse, string provider)
+    {
+        AssertNoCustomDataParts(sse);
+        return StreamParts(sse).Where(part => (string?)part["type"] == "message-metadata")
+            .Select(part => part["messageMetadata"]?["providerMetadata"]?[provider]).OfType<JsonObject>();
+    }
+
     internal static JsonNode Part(string sse, string type)
         => StreamParts(sse).FirstOrDefault(item => (string?)item["type"] == type)
             ?? throw new InvalidOperationException($"No {type} in stream: {sse}");

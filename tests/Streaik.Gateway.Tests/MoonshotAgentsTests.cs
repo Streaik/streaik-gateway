@@ -168,9 +168,26 @@ public sealed class MoonshotAgentsTests
             _ => setup(r)
         }, moonshotJinaBlackForestLabs: true);
         using var first = await host.PostAsync(Web, Request(Web, Agent, true).ToJsonString(), Key);
-        var frames = Frames(await GatewayTests.Success(first));
+        var wire = await GatewayTests.Success(first);
+        GatewayTests.AssertNoCustomDataParts(wire);
+        var frames = Frames(wire);
         var session = Assert.Single(frames, n => (string?)n["type"] == "tool-output-available")["output"]!["session_reference"]!.GetValue<string>();
-        var action = Assert.Single(frames, n => (string?)n["type"] == "data-kimi-action")["data"]!["action_reference"]!.GetValue<string>();
+        const string actionPrefix = "kimi_action_";
+        var tool = Assert.Single(frames, n => (string?)n["type"] == "tool-input-available" && (string?)n["toolName"] == "lookup");
+        string action;
+        if (custom)
+        {
+            action = tool["providerMetadata"]!["moonshot"]!["action_reference"]!.GetValue<string>();
+            Assert.Equal(actionPrefix + action, (string?)tool["toolCallId"]);
+        }
+        else
+        {
+            var approval = Assert.Single(frames, n => (string?)n["type"] == "tool-approval-request");
+            Assert.Equal((string?)tool["toolCallId"], (string?)approval["toolCallId"]);
+            var approvalId = approval["approvalId"]!.GetValue<string>();
+            Assert.StartsWith(actionPrefix, approvalId);
+            action = approvalId[actionPrefix.Length..];
+        }
         Assert.Equal(1, sent);
         var body = Request(Web, Agent, true);
         body["messages"] = new JsonArray();

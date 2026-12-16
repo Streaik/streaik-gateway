@@ -155,12 +155,11 @@ public sealed class PortenSippulseSynexaTests
         });
         using var first = await host.PostAsync(Web, GatewayTests.Request(Web, "sippulseai/agent_1", true).ToJsonString(), Sippulse);
         var wire = await GatewayTests.Success(first);
-        Assert.Contains("data-sippulseai-event", wire);
-        Assert.Contains("future_event", wire);
+        Assert.Contains(GatewayTests.ProviderProgress(wire, "sippulseai"),
+            part => part["event"]?.ToJsonString().Contains("future_event", StringComparison.Ordinal) == true);
         Assert.Contains(" turn", wire);
         Assert.DoesNotContain(Sippulse.Item2, wire);
-        var receipt = wire.Split('\n').Where(line => line.StartsWith("data: {", StringComparison.Ordinal))
-            .Select(line => JsonNode.Parse(line[6..])!).Single(part => (string?)part["type"] == "tool-output-available");
+        var receipt = GatewayTests.Part(wire, "tool-output-available");
         var id = (string)receipt["toolCallId"]!;
         var continuation = continuationRoute == Responses ? $$$"""
             {"model":"sippulseai/agent_1","input":[{"role":"user","content":"old turn"},
@@ -171,7 +170,7 @@ public sealed class PortenSippulseSynexaTests
               {"id":"m1","role":"user","parts":[{"type":"text","text":"old turn"}]},
               {"id":"m2","role":"assistant","parts":[{"type":"dynamic-tool","toolName":"sippulseai_session","toolCallId":"{{{id}}}",
                "state":"output-available","providerExecuted":true,"input":{},"output":{{{receipt["output"]!.ToJsonString()}}},
-               "callProviderMetadata":{{{receipt["providerMetadata"]!.ToJsonString()}}}}]},
+               "resultProviderMetadata":{{{receipt["providerMetadata"]!.ToJsonString()}}}}]},
               {"id":"m3","role":"user","parts":[{"type":"text","text":"new turn"}]}]}
             """;
         using var second = await host.PostAsync(continuationRoute, continuation, Sippulse);

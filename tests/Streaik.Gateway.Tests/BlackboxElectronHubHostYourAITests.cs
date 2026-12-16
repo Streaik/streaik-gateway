@@ -101,7 +101,15 @@ public class BlackboxElectronHubHostYourAITests
         Assert.DoesNotContain(BlackboxKey.Item2, wire);
         Assert.DoesNotContain("private-secret", wire);
         if (stream) Assert.Contains("futureProgress", wire);
-        if (route == Vercel) Assert.Contains("data-blackbox-log", wire);
+        if (route == Vercel)
+        {
+            var progress = GatewayTests.ProviderProgress(wire, "blackbox");
+            Assert.Contains(progress, part => (string?)part["type"] == "status"
+                && (long?)part["data"]?["futureProgress"]?["number"] == 9007199254740993L);
+            Assert.Contains(progress, part => (string?)part["type"] == "log"
+                && (string?)part["data"]?["log"]?["message"] == answer);
+            Assert.NotNull(GatewayTests.Part(wire, "finish")["messageMetadata"]?["providerMetadata"]?["blackbox"]);
+        }
         if (route == Responses && stream) Assert.Contains("response.completed", wire);
         var create = Assert.Single(host.Requests, request => request.Method == "POST");
         Assert.Equal("codex", (string?)create.Body!["selectedAgent"]);

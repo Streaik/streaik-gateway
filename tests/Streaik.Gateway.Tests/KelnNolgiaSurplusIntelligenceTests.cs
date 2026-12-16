@@ -191,7 +191,8 @@ public sealed class KelnNolgiaSurplusIntelligenceTests
             {"id":"test","model":"nolgia/agent","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"go"}]}]}
             """, NolgiaKey);
         var wire = await GatewayTests.Success(response);
-        Assert.Contains("data-nolgia-message", wire);
+        Assert.Contains(GatewayTests.ProviderProgress(wire, "nolgia"), part => (string?)part["message"]?["content"] == "text output"
+            && part["message"]?["trace"]?[0]?.ToJsonString() == "9007199254740993");
         Assert.Contains("nolgia_session", wire);
         Assert.Contains("9007199254740993", wire);
         Assert.Contains("text output", wire);

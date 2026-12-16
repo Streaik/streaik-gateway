@@ -142,7 +142,8 @@ public sealed class QuantanovaTildeSoftrefTests
         Assert.Contains("session-123", wire);
         Assert.Contains("softref-marker", wire);
         Assert.DoesNotContain("private-value", wire);
-        if (route == Vercel) Assert.Contains("data-softref-event", wire);
+        if (route == Vercel)
+            Assert.Contains(GatewayTests.ProviderProgress(wire, "softref"), part => part["data"] is JsonObject);
         var requests = host.Requests.ToArray();
         Assert.Equal(new[] { "/v1/sessions", "/v1/sessions/session-123/messages", "/v1/sessions/session-123/run", "/v1/sessions/session-123/stream" }, requests.Select(r => r.Path));
         Assert.All(requests, r =>

@@ -209,7 +209,11 @@ public sealed class ZyloXVoiceWrenTests
         Assert.Contains("wren reply", wire);
         Assert.Contains("native_extra", wire);
         Assert.Contains("trace-1", wire);
-        if (route == Web) { Assert.Contains("data-wrenai-event", wire); Assert.Contains("tool-output-available", wire); }
+        if (route == Web)
+        {
+            Assert.Contains(GatewayTests.ProviderProgress(wire, "wrenai"), part => part["event"]?.ToJsonString().Contains("trace-1", StringComparison.Ordinal) == true);
+            Assert.Contains("tool-output-available", wire);
+        }
         if (route == Responses) { Assert.Contains("response.reasoning_summary_text.delta", wire); Assert.Contains("mcp_call", wire); }
     }
 

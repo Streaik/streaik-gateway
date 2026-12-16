@@ -23,12 +23,9 @@ internal static partial class MoonshotAgents
             {
                 if (tools.Add(tool.Id)) yield return VercelTool(tool);
                 if (tool.Output is not null) yield return VercelResult(tool);
-                if (tool.Action is { } proof)
-                {
-                    if (!tool.Client) yield return new ToolApprovalRequestPart { ToolCallId = tool.Id, ApprovalId = ActionPrefix + proof };
-                    yield return new DataUIPart { Type = "data-kimi-action", Data = Json(new { tool_call_id = tool.Id, action_reference = proof,
-                        kind = tool.Client ? "custom_tool_result" : "tool_confirmation" }) };
-                }
+                // Custom tools carry the action reference on the call; confirmations carry it in the approval ID.
+                if (!tool.Client && tool.Action is { } proof)
+                    yield return new ToolApprovalRequestPart { ToolCallId = tool.Id, ApprovalId = ActionPrefix + proof };
                 continue;
             }
             if (part.Kind is not { } kind) continue;

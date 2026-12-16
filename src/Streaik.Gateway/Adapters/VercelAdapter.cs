@@ -508,6 +508,11 @@ internal static partial class VercelAdapter
     private static Dictionary<string, Dictionary<string, object>?> ToolMetadata(string provider, string key, JsonElement data)
         => new(StringComparer.Ordinal) { [provider] = new() { [key] = data } };
 
+    private static MessageMetadataUIPart ProviderProgressPart(string provider, object progress) => new()
+    {
+        MessageMetadata = new() { ["providerMetadata"] = new Dictionary<string, object> { [provider] = progress } }
+    };
+
     private static JsonElement ToolInput(object? value) => value as JsonElement? ?? JsonSerializer.SerializeToElement(value ?? new { }, Web);
     private static string ToolOutput(object? value) => value switch
     {

@@ -63,9 +63,8 @@ public sealed class AmpersandAgentSkyPreAPITests
         Assert.DoesNotContain("ampersand-test-secret", result);
         if (route == "/api/chat")
         {
-            Assert.Contains("data-ampersand-event", result);
-            Assert.DoesNotContain("\"type\":\"text-delta\"", result.Split('\n').Single(line => line.Contains("\"delta\":\"provisional\"", StringComparison.Ordinal)
-                && line.Contains("data-ampersand-event", StringComparison.Ordinal)));
+            Assert.Contains(GatewayTests.ProviderProgress(result, "ampersand"),
+                part => part["event"]?.ToJsonString().Contains("provisional", StringComparison.Ordinal) == true);
             Assert.Single(result.Split('\n'), line => line.Contains("\"type\":\"text-delta\"", StringComparison.Ordinal));
         }
 
@@ -156,7 +155,7 @@ public sealed class AmpersandAgentSkyPreAPITests
             """, AgentSky);
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode}: {body}\nUpstream: " + string.Join('\n', host.Requests.Select(r => $"{r.Method} {r.Path}: {r.Body}")));
-        Assert.Contains("data-agentsky-event", body);
+        Assert.Contains(GatewayTests.ProviderProgress(body, "agentsky"), part => (string?)part["event"]?["type"] == "agent.tool_use");
         Assert.Contains("\"delta\":\"Result text\"", body);
         Assert.Single(body.Split('\n'), line => line.Contains("\"delta\":\"Result text\"", StringComparison.Ordinal));
         Assert.Contains("https://cdn.example.com/clip.mp4", body);

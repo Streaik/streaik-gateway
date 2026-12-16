@@ -121,7 +121,8 @@ public sealed class JenovaModelSyncOnlyPixAITests
         Assert.Contains("run-1", wire);
         Assert.Contains("diagnostic", wire);
         Assert.DoesNotContain("jenova-fixture", wire);
-        if (route == Vercel) Assert.Contains("data-jenova-warning", wire);
+        if (route == Vercel)
+            Assert.Contains(GatewayTests.ProviderProgress(wire, "jenova"), part => (string?)part["event"] == "warning" && part["raw"] is JsonObject);
         Assert.Single(host.Requests);
     }
 

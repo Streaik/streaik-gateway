@@ -140,7 +140,8 @@ public sealed class JuiceFactoryPaperInstrumentsUpiviaTests
         Assert.Contains("translated", result);
         Assert.Contains("odd-native-event", result);
         Assert.DoesNotContain("private-only", result);
-        if (route == Vercel) Assert.Contains("data-upivia-event", result);
+        if (route == Vercel)
+            Assert.Contains(GatewayTests.ProviderProgress(result, "upivia"), part => part["event"]?.ToJsonString().Contains("odd-native-event", StringComparison.Ordinal) == true);
         if (route == Responses || route == Messages || route == Vercel) Assert.Contains("lookup", result);
         Assert.Collection(host.Requests,
             r => { Assert.Equal("/api/v1/chat/sessions", r.Path); Assert.Equal("agent-1", (string?)r.Body!["agent_id"]); Assert.Equal("test", (string?)r.Body["title"]); },
@@ -172,6 +173,59 @@ public sealed class JuiceFactoryPaperInstrumentsUpiviaTests
         Assert.Contains("translated", await GatewayTests.Success(response));
         Assert.Collection(host.Requests,
             r => { Assert.Equal("/api/v1/chat/sessions/session-1", r.Path); Assert.Null(r.Body); },
+            r => { Assert.Equal("new turn", (string?)r.Body!["message"]); Assert.Equal("session-1", (string?)r.Body["sessionId"]); });
+    }
+
+    [Fact]
+    public async Task Upivia_replays_the_streamed_tool_result_on_a_fresh_gateway()
+    {
+        JsonObject assistant;
+        await using (var first = await Start(r => r.Path switch
+        {
+            "/api/v1/chat/sessions" => Session,
+            "/api/v1/chat/turn" => Turn(),
+            _ => throw new InvalidOperationException(r.Path)
+        }))
+        {
+            using var response = await first.PostAsync(Vercel, Request(Vercel, "upivia/agent-1", true, "upivia"), Upivia);
+            var wire = await GatewayTests.Success(response);
+            GatewayTests.AssertNoCustomDataParts(wire);
+            var frames = GatewayTests.StreamParts(wire).ToArray();
+            var call = Assert.Single(frames, part => (string?)part["type"] == "tool-input-available" && (string?)part["toolName"] == "upivia_session");
+            var id = (string?)call["toolCallId"];
+            Assert.False(string.IsNullOrEmpty(id));
+            var result = Assert.Single(frames, part => (string?)part["type"] == "tool-output-available" && (string?)part["toolCallId"] == id);
+            Assert.True((bool?)result["providerExecuted"]);
+            Assert.Equal("session-1", (string?)result["output"]?["sessionId"]);
+            Assert.NotNull(result["providerMetadata"]?["upivia"]?["nativeItem"]);
+            assistant = new JsonObject
+            {
+                ["id"] = "assistant", ["role"] = "assistant",
+                ["metadata"] = GatewayTests.Part(wire, "finish")["messageMetadata"]?.DeepClone(),
+                ["parts"] = new JsonArray(new JsonObject
+                {
+                    ["type"] = "dynamic-tool", ["toolName"] = "upivia_session", ["toolCallId"] = id,
+                    ["providerExecuted"] = true, ["state"] = "output-available", ["input"] = call["input"]?.DeepClone(),
+                    // This receipt is replayed from output, even if the client does not carry tool metadata.
+                    ["output"] = result["output"]?.DeepClone()
+                }, JsonNode.Parse("""{"type":"data-upivia-event","data":{"sessionId":"not-a-receipt"}}"""))
+            };
+        }
+
+        await using var second = await Start(r => r.Path switch
+        {
+            "/api/v1/chat/sessions/session-1" => Session,
+            "/api/v1/chat/turn" => Turn(),
+            _ => throw new InvalidOperationException(r.Path)
+        });
+        var next = JsonNode.Parse(Request(Vercel, "upivia/agent-1", true, "upivia"))!;
+        var messages = next["messages"]!.AsArray();
+        messages.Add(assistant);
+        messages.Add(JsonNode.Parse("""{"id":"next","role":"user","parts":[{"type":"text","text":"new turn"}]}"""));
+        using var continued = await second.PostAsync(Vercel, next.ToJsonString(), Upivia);
+        Assert.Contains("translated", await GatewayTests.Success(continued));
+        Assert.Collection(second.Requests,
+            r => Assert.Equal("/api/v1/chat/sessions/session-1", r.Path),
             r => { Assert.Equal("new turn", (string?)r.Body!["message"]); Assert.Equal("session-1", (string?)r.Body["sessionId"]); });
     }
 

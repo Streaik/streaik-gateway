@@ -94,7 +94,7 @@ public sealed class HyperresearchTests
         });
         using var response = await host.PostAsync(Web, Request(Web, Model, true).ToJsonString(), Key);
         var wire = await Success(response);
-        Assert.Contains("data-hyperresearch-event", wire);
+        Assert.Contains(GatewayTests.ProviderProgress(wire, "hyperresearch"), part => (string?)part["event"]?["data"]?["title"] == "Named source");
         Assert.Contains("Named source", wire);
         Assert.Contains("temporary read", wire);
         Assert.Contains("fetch_attempts", wire);
@@ -124,7 +124,9 @@ public sealed class HyperresearchTests
         var request = Request(Web, Model, true);
         request["providerMetadata"] = JsonNode.Parse("""{"hyperresearch":{"clarify":"ask","expect_free":true}}""");
         using var initial = await host.PostAsync(Web, request.ToJsonString(), Key);
-        var chunks = StreamParts(await Success(initial));
+        var initialWire = await Success(initial);
+        GatewayTests.AssertNoCustomDataParts(initialWire);
+        var chunks = StreamParts(initialWire);
         var prompt = Assert.Single(chunks, part => (string?)part["type"] == "tool-input-available" && (string?)part["toolName"] == "ai_input_required");
         var toolCallId = (string?)prompt["toolCallId"];
         var form = prompt["input"]!;

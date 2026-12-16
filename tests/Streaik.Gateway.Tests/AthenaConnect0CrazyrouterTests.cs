@@ -85,9 +85,9 @@ public sealed class AthenaConnect0CrazyrouterTests
     }
 
     [Theory]
-    [InlineData("/v1/responses", "\"input\":\"go\",\"stream\":true,\"connect0\":", "response.in_progress")]
-    [InlineData("/api/chat", "\"messages\":[{\"id\":\"u\",\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"go\"}]}],\"providerMetadata\":{\"connect0\":", "data-connect0-run-event")]
-    public async Task Connect0_streams_raw_provider_events_and_authoritative_final_output(string path, string input, string marker)
+    [InlineData("/v1/responses", "\"input\":\"go\",\"stream\":true,\"connect0\":")]
+    [InlineData("/api/chat", "\"messages\":[{\"id\":\"u\",\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"text\":\"go\"}]}],\"providerMetadata\":{\"connect0\":")]
+    public async Task Connect0_streams_raw_provider_events_and_authoritative_final_output(string path, string input)
     {
         await using var host = await FixtureHost.StartAsync(request =>
         {
@@ -110,9 +110,12 @@ public sealed class AthenaConnect0CrazyrouterTests
         using var response = await host.PostAsync(path, "{\"model\":\"" + Model + "\"," + input
             + """{"input":{"job":2},"future":{"option":true},"wait_seconds":5}""" + suffix + "}", Connect0);
         var frames = await GatewayTests.Success(response);
-        Assert.Contains(marker, frames);
-        Assert.Contains("unrecognized", frames);
-        Assert.Contains("cursor-7", frames);
+        var progress = path == "/api/chat" ? GatewayTests.ProviderProgress(frames, "connect0") : GatewayTests.StreamParts(frames)
+            .Where(part => (string?)part["type"] == "response.in_progress")
+            .Select(part => part["response"]?["providerMetadata"]?["connect0"]).OfType<JsonObject>();
+        Assert.Contains(progress, part => part["events"] is JsonArray events
+            && events.Any(item => item?.ToJsonString() is { } json && json.Contains("cursor-7", StringComparison.Ordinal)
+                && json.Contains("unrecognized", StringComparison.Ordinal)));
         Assert.Contains("connect0_agent_run", frames);
         Assert.Contains("authoritative answer", frames);
         Assert.Contains(Thread, frames);

@@ -236,8 +236,13 @@ public sealed class BedrockAgentContainerEllipsisTests
         Assert.DoesNotContain(Ellipsis.Item2, result);
         Assert.Single(host.Requests, req => req.Path == "/v1/sessions/s1/stream?protocol=6");
         Assert.Single(host.Requests, req => req.Path == "/v1/sessions/s1/records");
-        if (stream) Assert.Contains("data-ellipsis.structured-output", result);
-        if (!stream)
+        if (stream)
+        {
+            GatewayTests.AssertNoCustomDataParts(result);
+            var metadata = GatewayTests.Part(result, "finish")["messageMetadata"]?["providerMetadata"]?["ellipsis"];
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Future), metadata?["structured_output"]));
+        }
+        else
         {
             var parsed = JsonNode.Parse(result)!;
             Assert.Equal(7, (int?)parsed["usage"]?["total_tokens"]);

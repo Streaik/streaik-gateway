@@ -130,10 +130,12 @@ public sealed class ClawLiteAinventedBaguetteBotTests
             """.ReplaceLineEndings(" "), "[DONE]"));
         using var response = await host.PostAsync(Web, GatewayTests.Request(Web, "ainvented/ainvented-default", true).ToJsonString(), Key("ainvented"));
         var wire = await GatewayTests.Success(response);
-        Assert.Contains("data:image/png;base64,AQID", wire);
-        Assert.Contains("data-ainvented-image-meta", wire);
-        Assert.Contains("data-ainvented-task-results", wire);
-        Assert.Contains("data-ainvented-context-truncation", wire);
+        var file = GatewayTests.Part(wire, "file");
+        Assert.Equal("data:image/png;base64,AQID", (string?)file["url"]);
+        var annotations = Assert.Single(GatewayTests.ProviderProgress(wire, "ainvented"));
+        Assert.Equal(42, (int?)annotations["image_meta"]?["seed"]);
+        Assert.True((bool?)annotations["task_results"]?[0]?["done"]);
+        Assert.Equal(1, (int?)annotations["context_truncation"]?["trimmed"]);
         Assert.Contains("image ready", wire);
     }
 
@@ -189,7 +191,7 @@ public sealed class ClawLiteAinventedBaguetteBotTests
         Assert.Contains("reply", wire);
         Assert.Contains("future", wire);
         Assert.Contains("cmVzdWx0", wire);
-        Assert.Contains("data-baguettebot-event", wire);
+        Assert.Contains(GatewayTests.ProviderProgress(wire, "baguettebot"), part => part["events"] is JsonArray { Count: > 0 });
         var calls = host.Requests.ToArray();
         Assert.Equal(Agent + "/events", calls[1].Path);
         Assert.Equal(Agent + "/messages", calls[2].Path);

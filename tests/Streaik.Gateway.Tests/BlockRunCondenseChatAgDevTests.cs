@@ -140,7 +140,8 @@ public sealed class BlockRunCondenseChatAgDevTests
         Assert.Contains("opaque", output);
         Assert.Contains("https://example.test/report", output);
         Assert.Contains("agdev_run", output);
-        if (route == Vercel) Assert.Contains("data-agdev-event", output);
+        if (route == Vercel)
+            Assert.Contains(GatewayTests.ProviderProgress(output, "agdev"), part => part["events"] is JsonArray { Count: > 0 });
         var upstream = host.Requests.ToArray();
         Assert.Equal(new[] { Run, Events, Status, Events }, upstream.Select(r => r.Path));
         Assert.All(upstream, request => Assert.Equal("agdev-fixture", request.Headers["X-API-Key"]));

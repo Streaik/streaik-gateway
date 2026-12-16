@@ -472,45 +472,11 @@ internal static partial class VercelAdapter
             foreach (var part in interpreterOutput.Observe(ev)) yield return part;
             switch (ev)
             {
-                case ResponseInProgress progress when call.ProviderId == Streaik.Providers.Hyperresearch.HyperresearchProvider.Id
-                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } researchMetadata
-                    && researchMetadata.TryGetProperty(call.ProviderId, out var research):
-                    yield return research.TryGetProperty("event", out var frame) && frame.ValueKind == JsonValueKind.Object
-                        ? new DataUIPart { Type = "data-hyperresearch-event", Data = frame }
-                        : new DataUIPart { Type = "data-hyperresearch-run", Data = research };
-                    break;
-                case ResponseInProgress progress when call.ProviderId == Streaik.Providers.Nolgia.NolgiaProvider.Id
-                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } nolgiaMetadata
-                    && nolgiaMetadata.TryGetProperty(call.ProviderId, out var nolgia):
-                    yield return nolgia.TryGetProperty("message", out var nolgiaMessage)
-                        ? new DataUIPart { Type = "data-nolgia-message", Data = nolgiaMessage }
-                        : new DataUIPart { Type = "data-nolgia-session", Data = nolgia };
-                    break;
-                case ResponseInProgress progress when call.ProviderId is Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id
-                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } taskMetadata
-                    && taskMetadata.TryGetProperty(call.ProviderId, out var taskProgress):
-                    yield return new DataUIPart { Type = $"data-{call.ProviderId}-{(taskProgress.TryGetProperty("progress", out _) ? "progress" : "task")}", Data = taskProgress };
-                    break;
-                case ResponseInProgress progress when call.ProviderId == Streaik.Providers.CamelAI.CamelAIProvider.Id
-                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } camelProgress
-                    && camelProgress.TryGetProperty(call.ProviderId, out var camel):
-                    yield return camel.TryGetProperty("event", out var camelEvent)
-                        ? new DataUIPart { Type = "data-camelai-event", Data = camelEvent }
-                        : new DataUIPart { Type = "data-camelai-request", Data = camel };
-                    break;
-                case ResponseInProgress progress when call.ProviderId == Streaik.Providers.WrenAI.WrenAIProvider.Id
-                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } wrenProgress
-                    && wrenProgress.TryGetProperty(call.ProviderId, out var wren):
-                    if (wren.TryGetProperty("event", out var wrenEvent))
-                        yield return new DataUIPart { Type = "data-wrenai-event", Data = wrenEvent };
-                    else if (wren.TryGetProperty("result", out var wrenResult))
-                        yield return new DataUIPart { Type = "data-wrenai-result", Data = wrenResult };
-                    break;
-                case ResponseInProgress progress when call.ProviderId == UpiviaProvider.Id
-                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } upiviaMetadata
-                    && upiviaMetadata.TryGetProperty(UpiviaProvider.Id, out var upivia)
-                    && upivia.TryGetProperty("event", out var upiviaEvent):
-                    yield return new DataUIPart { Type = "data-upivia-event", Data = upiviaEvent };
+                case ResponseInProgress progress when StreamsProviderProgress(call.ProviderId)
+                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
+                    && metadata.TryGetProperty(call.ProviderId, out var nativeProgress):
+                    // Status and diagnostic events are not tool executions or replay state.
+                    yield return ProviderProgressPart(call.ProviderId, nativeProgress);
                     break;
                 case ResponseInProgress progress when call.ProviderId == ParelProvider.Id && pendingParelReceipt is null
                     && progress.Response?.OutputItems.OfType<ResponseMcpCallItem>().FirstOrDefault() is { Id: { } handle, Name: ParelProvider.SessionTool }
@@ -519,39 +485,6 @@ internal static partial class VercelAdapter
                     pendingParelReceipt = handle;
                     yield return new ToolCallPart { ToolCallId = handle, ToolName = ParelProvider.SessionTool, Input = parel, ProviderExecuted = true, Dynamic = true };
                     yield return new ToolOutputAvailablePart { ToolCallId = handle, Output = parel, ProviderExecuted = true, Dynamic = true, Preliminary = true };
-                    break;
-                case ResponseInProgress progress when call.ProviderId is AmpersandProvider.Id or AgentSkyProvider.Id or Streaik.Providers.SippulseAI.SippulseAIProvider.Id
-                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } nativeProgress
-                    && nativeProgress.TryGetProperty(call.ProviderId, out var providerProgress)
-                    && providerProgress.TryGetProperty("event", out var rawEvent):
-                    var kind = call.ProviderId == AgentSkyProvider.Id ? StringField(rawEvent, "type") switch
-                    { "agent.status" => "data-agentsky-status", "session.deleted" => "data-agentsky-session-deleted", _ => "data-agentsky-event" } : $"data-{call.ProviderId}-event";
-                    yield return new DataUIPart { Type = kind, Data = rawEvent };
-                    break;
-                case ResponseInProgress progress when call.ProviderId == Streaik.Providers.Jenova.JenovaProvider.Id
-                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } jenovaMetadata
-                    && jenovaMetadata.TryGetProperty(call.ProviderId, out var jenova) && jenova.TryGetProperty("raw", out var jenovaRaw):
-                    var nativeEvent = StringField(jenova, "event");
-                    yield return new DataUIPart { Type = nativeEvent is "accepted" or "ping" or "message_completed" or "stream_started" or "stream_progress"
-                        or "mcp_connection" or "mcp_connection_resolved" or "warning" ? $"data-jenova-{nativeEvent}" : "data-jenova-event", Data = jenovaRaw };
-                    break;
-                case ResponseInProgress progress when call.ProviderId == Streaik.Providers.Softref.SoftrefProvider.Id
-                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } softrefMetadata
-                    && softrefMetadata.TryGetProperty(call.ProviderId, out var softrefEvent):
-                    yield return new DataUIPart { Type = "data-softref-event", Data = softrefEvent };
-                    break;
-                case ResponseInProgress progress when call.ProviderId is AgDevProvider.Id or Connect0Provider.Id or EphoProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id
-                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
-                    && metadata.TryGetProperty(call.ProviderId, out var agent) && agent.TryGetProperty("events", out var events)
-                    && events.ValueKind == JsonValueKind.Array:
-                    foreach (var item in events.EnumerateArray())
-                        yield return new DataUIPart { Type = call.ProviderId switch
-                            {
-                                Connect0Provider.Id => "data-connect0-run-event",
-                                Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id => "data-baguettebot-event",
-                                WriterProvider.Id => "data-writer-job",
-                                _ => "data-agdev-event"
-                            }, Data = item };
                     break;
                 case ResponseOutputTextDelta delta when !multiAgent || !IsSubagent(delta.Agent) && !subagents.Contains(delta.ItemId):
                     var key = (delta.ItemId, delta.ContentIndex);
@@ -724,13 +657,8 @@ internal static partial class VercelAdapter
             if (call.ProviderId == Streaik.Providers.MaritacaAI.MaritacaAIProvider.Id)
                 foreach (var file in Streaik.Providers.MaritacaAI.MaritacaAIProvider.GeneratedFiles(result))
                     yield return new FileUIPart { MediaType = file.Mime, Url = $"data:{file.Mime};base64,{file.Data}", Filename = file.Name };
-            if (call.ProviderId is Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id
-                && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } taskResult
-                && taskResult.TryGetProperty(call.ProviderId, out var nativeTask))
+            if (call.ProviderId is Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id)
             {
-                var structuredName = call.ProviderId == Streaik.Providers.Yutori.YutoriProvider.Id ? "structured_result" : "structured_output";
-                if (nativeTask.TryGetProperty(structuredName, out var nativeStructured) && nativeStructured.ValueKind != JsonValueKind.Null)
-                    yield return new DataUIPart { Type = $"data-{call.ProviderId}.{structuredName.Replace('_', '-')}", Data = nativeStructured };
                 foreach (var annotation in result.OutputItems.OfType<ResponseInputMessage>().SelectMany(message => message.Content.Parts ?? [])
                     .OfType<OutputTextPart>().SelectMany(content => content.Annotations ?? []))
                 {
@@ -739,10 +667,6 @@ internal static partial class VercelAdapter
                         yield return new SourceUIPart { SourceId = url, Url = url, Title = StringField(citation, "title") };
                 }
             }
-            if (call.ProviderId == "ellipsis" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } ellipsisMetadata
-                && ellipsisMetadata.TryGetProperty("ellipsis", out var ellipsis) && ellipsis.TryGetProperty("structured_output", out var structured)
-                && structured.ValueKind != JsonValueKind.Null)
-                yield return new DataUIPart { Type = "data-ellipsis.structured-output", Data = structured };
             if (call.ProviderId is (EphoProvider.Id or AgenProvider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or BrowserUseProvider.Id or HeyGenProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id)
                 && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } agentMetadata
                 && agentMetadata.TryGetProperty(call.ProviderId, out var agentData))
@@ -784,6 +708,13 @@ internal static partial class VercelAdapter
         }
         throw new IOException("Responses ended without a terminal event.");
     }
+
+    private static bool StreamsProviderProgress(string provider) => provider is
+        AgDevProvider.Id or AgentSkyProvider.Id or AmpersandProvider.Id or Connect0Provider.Id or EphoProvider.Id or UpiviaProvider.Id or WriterProvider.Id
+        or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
+        or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
+        or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Softref.SoftrefProvider.Id or Streaik.Providers.WrenAI.WrenAIProvider.Id
+        or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id;
 
     private static object ApplyPatchInput(ResponseApplyPatchCallItem item) => new
     {

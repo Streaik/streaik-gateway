@@ -344,8 +344,9 @@ internal static partial class VercelAdapter
             if (call.ProviderId == "ainvented" && part.Type == "ping"
                 && part.AdditionalProperties?.GetValueOrDefault("ainvented") is { ValueKind: JsonValueKind.Object } ainvented)
             {
+                var annotations = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
                 if (ainvented.TryGetProperty("context_truncation", out var truncation))
-                    yield return new DataUIPart { Type = "data-ainvented-context-truncation", Data = truncation };
+                    annotations["context_truncation"] = truncation;
                 if (ainvented.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array
                     && choices.GetArrayLength() > 0 && choices[0].ValueKind == JsonValueKind.Object
                     && choices[0].TryGetProperty("delta", out var nativeDelta) && nativeDelta.ValueKind == JsonValueKind.Object)
@@ -356,10 +357,11 @@ internal static partial class VercelAdapter
                                 && (ChatAttachments.IsLink(url) || ChatAttachments.InlineData(url, "image/png") is not null))
                                 yield return new FileUIPart { MediaType = "image/png", Url = url };
                     if (nativeDelta.TryGetProperty("image_meta", out var imageMeta))
-                        yield return new DataUIPart { Type = "data-ainvented-image-meta", Data = imageMeta };
+                        annotations["image_meta"] = imageMeta;
                     if (nativeDelta.TryGetProperty("task_results", out var results))
-                        yield return new DataUIPart { Type = "data-ainvented-task-results", Data = results };
+                        annotations["task_results"] = results;
                 }
+                if (annotations.Count != 0) yield return ProviderProgressPart(call.ProviderId, annotations);
                 continue;
             }
             if (braveActivity is not null && part.Type == "ping"

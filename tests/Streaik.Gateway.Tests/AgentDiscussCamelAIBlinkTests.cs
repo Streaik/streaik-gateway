@@ -187,7 +187,9 @@ public sealed class AgentDiscussCamelAIBlinkTests
         using var response = await host.PostAsync(Web, Request(Web, "camelai/agents/demo", "hello", true, "camelai", """{"subagents":true}"""), Camel);
         var wire = await GatewayTests.Success(response);
         Assert.DoesNotContain("other-run-private", wire);
-        Assert.Contains("data-camelai-event", wire);
+        var progress = GatewayTests.ProviderProgress(wire, "camelai");
+        Assert.Contains(progress, part => part["event"] is JsonObject);
+        Assert.Contains(progress, part => (string?)part["requestId"] == "job");
         Assert.Contains("reasoning-delta", wire);
         Assert.Contains("tool-output-available", wire);
         Assert.Contains("https://files.example/hello.txt", wire);
