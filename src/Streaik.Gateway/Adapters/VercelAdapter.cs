@@ -261,9 +261,10 @@ internal static partial class VercelAdapter
                 }
                 started = await WriteApprovedActivity(write);
                 var automaticCompaction = OpenAICompaction.IsAutomatic(native);
+                var artifacts = new GatewayContainerArtifacts.Turn(call);
                 var handled = await GatewayHostedTools.RunAsync(call, native, hosted, hostedApproval, Observe,
-                    clientHistoryNames: clientHistoryNames, reportMcpResult: result => write(HostedMcpResultPart(call, result)));
-                return WithApprovals(ResponseParts(call, GatewayHostedTools.Events(handled.Events, call.Ct), new GatewayContainerArtifacts.Turn(call),
+                    clientHistoryNames: clientHistoryNames, reportMcpResult: result => write(HostedMcpResultPart(call, result)), artifacts: artifacts);
+                return WithApprovals(ResponseParts(call, GatewayHostedTools.Events(handled.Events, call.Ct), artifacts,
                     native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), handled.Approval, started, multiAgent,
                     automaticCompaction: automaticCompaction));
             });

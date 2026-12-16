@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
+using Streaik.Tools;
 
 namespace Streaik.Gateway.Tests;
 
@@ -16,6 +17,24 @@ public sealed class ContainerArtifactTests
     private const string List = Container + "/files?limit=100&order=desc";
     private const string Cited = Container + "/files/cfile_demo/content";
     private const string Csv = "\uFEFFname,city\r\nZoë,Utrecht\r\n";
+    private const string WordFile = "Bouwplan (Concept).docx";
+    private const string WordType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    private const string WordContent = Container + "/files/cfile_word/content";
+    private const string ShellTool = """{"type":"shell","environment":{"type":"container_auto"}}""";
+    private const string ShellCall = """
+        {"type":"shell_call","id":"sh_word","call_id":"call_word","status":"completed",
+         "action":{"commands":["generate Word document"],"timeout_ms":null,"max_output_length":null},
+         "environment":{"type":"container_reference","container_id":"cntr_demo"}}
+        """;
+    private const string ShellResult = """
+        {"type":"shell_call_output","id":"sho_word","call_id":"call_word","status":"completed","max_output_length":null,
+         "output":[{"stdout":"/mnt/data/Bouwplan (Concept).docx","stderr":"","outcome":{"type":"exit","exit_code":0}}]}
+        """;
+    private const string ShellAnswer = """
+        {"type":"message","id":"msg_word","role":"assistant","status":"completed","content":[{"type":"output_text",
+         "text":"[Download Word](sandbox:/mnt/data/Bouwplan%20(Concept).docx)","annotations":[]}]}
+        """;
+    private static readonly byte[] WordBytes = [0x50, 0x4b, 3, 4, 0xff];
     private const string PreviousAttachment = """
         {"type":"message","role":"user","content":[{"type":"input_file","filename":"previous.dotx",
          "file_data":"data:application/vnd.openxmlformats-officedocument.wordprocessingml.template;base64,UEsDBA=="}]}
@@ -229,6 +248,60 @@ public sealed class ContainerArtifactTests
     }
 
     [Theory]
+    [InlineData(Responses, false, false)]
+    [InlineData(Responses, true, false)]
+    [InlineData(Responses, true, true)]
+    [InlineData(Chat, true, false)]
+    public async Task Hosted_shell_downloads_uncited_Word_file_once(string route, bool stream, bool shellEventOnly)
+    {
+        var local = ShellCall.Replace("container_reference", "local", StringComparison.Ordinal)
+            .Replace("cntr_demo", "cntr_local", StringComparison.Ordinal).Replace("_word", "_local", StringComparison.Ordinal);
+        var unfinished = ShellCall.Replace("completed", "in_progress", StringComparison.Ordinal)
+            .Replace("cntr_demo", "cntr_pending", StringComparison.Ordinal).Replace("_word", "_pending", StringComparison.Ordinal);
+        var generated = ShellResponse(shellEventOnly ? [local, unfinished, ShellResult, ShellAnswer]
+            : [local, unfinished, ShellCall, ShellCall.Replace("_word", "_again", StringComparison.Ordinal), ShellResult, ShellAnswer]);
+        await using var host = await FixtureHost.StartAsync(request => request.Path == Responses
+            ? !request.Stream ? FixtureHost.Json(generated) : shellEventOnly
+                ? FixtureHost.Sse($$"""{"type":"response.output_item.done","sequence_number":1,"output_index":3,"item":{{ShellCall.ReplaceLineEndings("")}}}""", Terminal(generated, 2))
+                : FixtureHost.Sse(Terminal(generated))
+            : WordFileReply(request), s => s.AddSingleton<TimeProvider>(new FixedClock()));
+        var prompt = route == Chat ? ShellChatPrompt() : ShellPrompt(stream);
+        using var reply = await host.PostAsync(route, prompt.ToJsonString(), Key);
+        var body = await GatewayTests.Success(reply);
+        AssertWord(route == Chat ? ReadChatDownload(body) : ReadNativeDownload(body, stream));
+        Assert.Equal([Responses, List, WordContent], host.Requests.Select(x => x.Path));
+        Assert.All(host.Requests, request => Assert.Equal("Bearer caller-key", request.Headers["Authorization"]));
+    }
+
+    [Theory]
+    [InlineData(Responses, false)]
+    [InlineData(Responses, true)]
+    [InlineData(Chat, true)]
+    public async Task Responses_preserve_shell_artifacts_from_earlier_gateway_hosted_rounds(string route, bool stream)
+    {
+        var clock = $$"""
+            {"type":"function_call","id":"fc_clock","call_id":"clock-call","name":"{{HostedToolTurn.CurrentDateTime}}","arguments":"{}","status":"completed"}
+            """;
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            if (request.Path != Responses) return WordFileReply(request);
+            var input = request.Body!["input"]!.ToJsonString();
+            var result = input.Contains("clock-call", StringComparison.Ordinal)
+                ? ShellResponse(ShellAnswer) : ShellResponse(ShellCall, ShellResult, clock);
+            Assert.DoesNotContain("download_file", input);
+            return request.Stream ? FixtureHost.Sse(Terminal(result)) : FixtureHost.Json(result);
+        }, s => s.AddStreaikHostedTools().AddSingleton<TimeProvider>(new FixedClock()));
+        var prompt = route == Chat ? ShellChatPrompt() : ShellPrompt(stream);
+        if (route == Chat)
+            prompt["tools"] = JsonNode.Parse("""[{"name":"date_time","inputSchema":{"type":"object","date_time":{"require_approval":"never"}}}]""");
+        else prompt["tools"]!.AsArray().Add(JsonNode.Parse("""{"name":"date_time","type":"date_time","require_approval":"never"}"""));
+        using var reply = await host.PostAsync(route, prompt.ToJsonString(), Key);
+        var body = await GatewayTests.Success(reply);
+        AssertWord(route == Chat ? ReadChatDownload(body) : ReadNativeDownload(body, stream));
+        Assert.Equal([Responses, Responses, List, WordContent], host.Requests.Select(x => x.Path));
+    }
+
+    [Theory]
     [InlineData(Responses, false)]
     [InlineData(Responses, true)]
     [InlineData(Chat, true)]
@@ -361,6 +434,64 @@ public sealed class ContainerArtifactTests
         Assert.Equal("urn:openai:container-file:cntr_demo:cfile_demo", resource.Uri);
         Assert.Equal("AQID", result["content"]![0]!["resource"]!["blob"]!.GetValue<string>());
         Assert.Equal("report.pdf", result["structuredContent"]!["filename"]!.GetValue<string>());
+    }
+
+    private static JsonNode ReadNativeDownload(string body, bool stream)
+    {
+        var frames = stream ? Frames(body) : [];
+        var response = stream ? frames[^1]["response"]! : JsonNode.Parse(body)!;
+        var output = response["output"]!.AsArray();
+        var download = Assert.Single(output, item => (string?)item?["name"] == "download_file")!;
+        Assert.Equal("streaik", (string?)download["server_label"]);
+        if (stream)
+        {
+            Assert.True(Is(frames[^1], "response.completed"));
+            var done = Assert.Single(frames, frame => Is(frame, "response.output_item.done") &&
+                (string?)frame["item"]?["name"] == "download_file");
+            Assert.True(JsonNode.DeepEquals(download, done["item"]));
+        }
+        return ParseOutput(download);
+    }
+
+    private static JsonNode ReadChatDownload(string body)
+    {
+        var frames = Frames(body);
+        var input = Assert.Single(frames, frame => Is(frame, "tool-input-available") && (string?)frame["toolName"] == "download_file");
+        return Assert.Single(frames, frame => Is(frame, "tool-output-available")
+            && JsonNode.DeepEquals(frame["toolCallId"], input["toolCallId"]))["output"]!;
+    }
+
+    private static void AssertWord(JsonNode result)
+    {
+        Assert.Equal(WordFile, (string?)result["structuredContent"]!["filename"]);
+        var resource = Assert.Single(result["content"]!.AsArray())!["resource"]!;
+        Assert.Equal(WordType, (string?)resource["mimeType"]);
+        Assert.Equal(WordBytes, Convert.FromBase64String((string)resource["blob"]!));
+    }
+
+    private static HttpResponseMessage WordFileReply(FixtureHost.UpstreamRequest request) => request.Path switch
+    {
+        List => FixtureHost.Json($$"""
+            {"data":[{"id":"cfile_word","path":"/mnt/data/{{WordFile}}","source":"assistant","created_at":1700000000},
+                     {"id":"cfile_upload","path":"upload.docx","source":"user","created_at":1700000000},
+                     {"id":"cfile_old","path":"old.docx","source":"assistant","created_at":1699999999}],"has_more":false}
+            """),
+        WordContent => new(HttpStatusCode.OK) { Content = new ByteArrayContent(WordBytes) },
+        _ => new(HttpStatusCode.NotFound)
+    };
+
+    private static string ShellResponse(params string[] items) =>
+        $$"""{"id":"resp_shell","object":"response","model":"test","status":"completed","created_at":1700000000,"output":[{{string.Join(',', items)}}]}""";
+
+    private static JsonNode ShellPrompt(bool stream) => JsonNode.Parse($$"""
+        {"model":"openai/test","stream":{{(stream ? "true" : "false")}},"input":[{"role":"user","content":"Generate a document"}],"tools":[{{ShellTool}}]}
+        """)!;
+
+    private static JsonNode ShellChatPrompt()
+    {
+        var prompt = GatewayTests.Request(Chat, "openai/test", true);
+        prompt["providerMetadata"] = JsonNode.Parse($$$"""{"openai":{"tools":[{{{ShellTool}}}]}}""");
+        return prompt;
     }
 
     private static JsonNode Prompt() => JsonNode.Parse("""{"model":"openai/test","input":"generate a report","tools":[{"type":"code_interpreter","container":{"type":"auto"}}]}""")!;

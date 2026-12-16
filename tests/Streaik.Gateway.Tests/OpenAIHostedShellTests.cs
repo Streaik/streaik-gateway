@@ -20,11 +20,13 @@ public sealed class OpenAIHostedShellTests
     {
         var request = Request(multiAgent);
         JsonNode[] frames;
-        await using (var first = await FixtureHost.StartAsync(_ => Stream()))
+        const string fileList = "/v1/containers/cntr_fixture/files?limit=100&order=desc";
+        await using (var first = await FixtureHost.StartAsync(upstream => upstream.Path == fileList
+            ? FixtureHost.Json("""{"data":[],"has_more":false}""") : Stream()))
         {
             frames = Frames(await Post(first, request));
-            var sent = Assert.Single(first.Requests);
-            Assert.Equal("/v1/responses", sent.Path);
+            Assert.Equal(["/v1/responses", fileList], first.Requests.Select(upstream => upstream.Path));
+            var sent = first.Requests.First();
             Assert.True(JsonNode.DeepEquals(request["providerMetadata"]!["openai"]!["tools"]![0], sent.Body!["tools"]![0]));
         }
 

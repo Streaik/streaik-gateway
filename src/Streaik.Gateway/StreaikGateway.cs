@@ -210,11 +210,12 @@ public static partial class StreaikGateway
                 && call.Get<IMessagesProvider>() is { } anthropic
                 ? ProtocolAdapters.HostedMessagesReader(call, anthropic, request, tools.Provider) : null;
             if (googleMcp is not null) readRound = next => ProtocolAdapters.ReadGoogleHostedResponsesAsync(call, next, googleMcp);
+            var hostedArtifacts = call.Get<IContainerFilesProvider>() is not null ? new GatewayContainerArtifacts.Turn(call) : null;
             var handled = await GatewayHostedTools.RunAsync(call, request, hosted, observe: reportActivity ? call.WriteHostedActivityAsync : null,
-                nativeApprovals: nativeApprovals, decisions: decisions, readRound: readRound);
+                nativeApprovals: nativeApprovals, decisions: decisions, readRound: readRound, artifacts: hostedArtifacts);
             if (request.Stream == true) await call.WriteResponsesStreamAsync(GatewayHostedTools.Events(reportActivity
-                ? handled.Events.Where(part => part.Type != Streaik.Tools.HostedToolActivity.ResponsesEvent) : handled.Events, call.Ct));
-            else await call.WriteAsync(handled.Result);
+                ? handled.Events.Where(part => part.Type != Streaik.Tools.HostedToolActivity.ResponsesEvent) : handled.Events, call.Ct), hostedArtifacts);
+            else await call.WriteAsync(handled.Result, hostedArtifacts);
             return;
         }
         if (request.Input?.Items is { } history) request.Input = nativeApprovals.RestoreHistory(request, history.ToList());

@@ -15,6 +15,7 @@ internal static class GatewayContainerArtifacts
     private const string FilePurpose = "container-file";
     private const string ContainerPurpose = "container";
     private const string Namespace = "streaik";
+    private const int ContainerLimit = 4;
 
     private sealed record Container(string ContainerId);
     private sealed record File(string ContainerId, string FileId, string Filename);
@@ -77,7 +78,8 @@ internal static class GatewayContainerArtifacts
         if (!Enabled(call)) return;
         response.Metadata?.Remove(Namespace);
         var output = response.OutputItems.ToArray();
-        var containers = CompletedContainers(output).Concat(output.OfType<ResponseInputMessage>().SelectMany(Citations).Select(f => f.ContainerId))
+        var containers = output.OfType<ResponseCodeInterpreterCallItem>().Where(x => x.Status == "completed" && Valid(x.ContainerId, "cntr_"))
+            .Select(x => x.ContainerId!).Concat(output.OfType<ResponseInputMessage>().SelectMany(Citations).Select(f => f.ContainerId))
             .Distinct(StringComparer.Ordinal).ToArray();
         if (containers.Length == 0) return;
         (response.Metadata ??= [])[Namespace] = new
@@ -98,14 +100,45 @@ internal static class GatewayContainerArtifacts
     {
         private readonly IContainerFilesProvider? provider = call.Get<IContainerFilesProvider>();
         private readonly long startedAt = (call.Context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow().ToUnixTimeSeconds();
-        private readonly Dictionary<(string Container, string File), File> streamedCitations = [];
+        private readonly Dictionary<(string Container, string File), File> observedCitations = [];
+        private readonly List<string> observedContainers = [];
 
         public void Observe(ResponseStreamPart part)
         {
-            if (provider is not null && streamedCitations.Count < FileLimit
-                && part is ResponseOutputTextAnnotationAdded { Annotation: { Type: "container_file_citation", AdditionalProperties: { } data } }
-                && Citation(data.GetValueOrDefault("container_id"), data.GetValueOrDefault("file_id"), data.GetValueOrDefault("filename")) is { } file)
-                streamedCitations.TryAdd((file.ContainerId, file.FileId), file);
+            if (provider is null) return;
+            if (part is ResponseOutputTextAnnotationAdded { Annotation: { Type: "container_file_citation", AdditionalProperties: { } data } })
+                ObserveCitation(Citation(data.GetValueOrDefault("container_id"), data.GetValueOrDefault("file_id"), data.GetValueOrDefault("filename")));
+            if (part is ResponseOutputItemDone { Item: { Status: "completed", AdditionalProperties: { } fields } item })
+                ObserveContainer(item.Type switch
+                {
+                    "shell_call" => ShellContainer(fields.GetValueOrDefault("environment")),
+                    "code_interpreter_call" => String(fields.GetValueOrDefault("container_id")),
+                    _ => null
+                });
+        }
+
+        public void ObserveRound(ResponseResult response, IEnumerable<ResponseStreamPart> events)
+        {
+            if (provider is null) return;
+            foreach (var item in response.OutputItems)
+            {
+                ObserveContainer(CompletedContainer(item));
+                if (item is ResponseInputMessage message)
+                    foreach (var file in Citations(message)) ObserveCitation(file);
+            }
+            foreach (var part in events) Observe(part);
+        }
+
+        private void ObserveContainer(string? id)
+        {
+            if (observedContainers.Count < ContainerLimit && Valid(id, "cntr_") && !observedContainers.Contains(id!))
+                observedContainers.Add(id!);
+        }
+
+        private void ObserveCitation(File? file)
+        {
+            if (file is not null && observedCitations.Count < FileLimit)
+                observedCitations.TryAdd((file.ContainerId, file.FileId), file);
         }
 
         public async IAsyncEnumerable<Download> DownloadAsync(ResponseResult response)
@@ -114,7 +147,7 @@ internal static class GatewayContainerArtifacts
             var output = response.OutputItems.ToArray();
             var seen = new HashSet<(string Container, string File)>();
             var remaining = ByteLimit;
-            foreach (var file in output.OfType<ResponseInputMessage>().SelectMany(Citations).Concat(streamedCitations.Values))
+            foreach (var file in output.OfType<ResponseInputMessage>().SelectMany(Citations).Concat(observedCitations.Values))
             {
                 if (!seen.Add((file.ContainerId, file.FileId))) continue;
                 if (await TryDownloadAsync(file, remaining) is { } download)
@@ -127,7 +160,8 @@ internal static class GatewayContainerArtifacts
 
             // A continued container may contain earlier outputs and user uploads. Only list
             // containers actually used by this response, and never infer a timestamp or source.
-            foreach (var container in CompletedContainers(output).Distinct(StringComparer.Ordinal).Take(4))
+            foreach (var container in output.Select(CompletedContainer).OfType<string>().Where(id => Valid(id, "cntr_"))
+                .Concat(observedContainers).Distinct(StringComparer.Ordinal).Take(ContainerLimit))
             {
                 await using var entries = provider.ListContainerFilesAsync(container, call.Headers, call.Ct).GetAsyncEnumerator(call.Ct);
                 while (await TryMoveNextAsync(entries))
@@ -186,8 +220,17 @@ internal static class GatewayContainerArtifacts
         return await GatewayFileArtifacts.ReadBytesAsync(download, limit, call.Ct);
     }
 
-    private static IEnumerable<string> CompletedContainers(IEnumerable<ResponseInputItem> items) => items.OfType<ResponseCodeInterpreterCallItem>()
-        .Where(x => x.Status == "completed" && Valid(x.ContainerId, "cntr_")).Select(x => x.ContainerId!);
+    private static string? CompletedContainer(ResponseInputItem item) => item switch
+    {
+        ResponseCodeInterpreterCallItem { Status: "completed" } code => code.ContainerId,
+        ResponseShellCallItem { Status: "completed", Environment: ResponseShellContainerReferenceEnvironment shell } => shell.ContainerId,
+        ResponseShellCallItem { Status: "completed", Environment: ResponseUnknownShellCallEnvironment { Type: "container_auto", AdditionalProperties: { } data } }
+            => String(data.GetValueOrDefault("container_id")),
+        _ => null
+    };
+
+    private static string? ShellContainer(JsonElement environment) => Text(environment, "type") is "container_reference" or "container_auto"
+        ? Text(environment, "container_id") : null;
 
     private static IEnumerable<File> Citations(ResponseInputMessage message)
     {

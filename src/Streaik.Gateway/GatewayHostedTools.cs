@@ -210,7 +210,7 @@ internal static partial class GatewayHostedTools
         bool nativeProtocol = false, IEnumerable<string?>? clientFunctionNames = null, IEnumerable<string?>? clientHistoryNames = null,
         Func<HostedMcpResult, Task>? reportMcpResult = null, bool anthropicProgrammatic = false,
         IReadOnlyList<MessageParam>? anthropicHistory = null, JsonElement? anthropicContainer = null,
-        IReadOnlyList<JsonElement>? anthropicClientTools = null)
+        IReadOnlyList<JsonElement>? anthropicClientTools = null, GatewayContainerArtifacts.Turn? artifacts = null)
     {
         var services = call.Context.RequestServices;
         if (services.GetService<HostedToolsEnabled>() is null) throw new ContractException("Streaik hosted tools are not enabled on this gateway.", 422);
@@ -474,6 +474,8 @@ internal static partial class GatewayHostedTools
                 // Only shorten the upstream window, never a caller's initial native input.
                 request.Input = new ResponseInput(asyncTools is null ? OpenAICompaction.Prune(history, checkpoints) : history);
                 var result = await (readRound is null ? ReadRoundAsync(call, request) : readRound(request));
+                // An internal round's container may not appear in the published response.
+                artifacts?.ObserveRound(result.Result, result.Events);
                 // A native approval response is a single upstream decision, not part of later internal tool rounds.
                 if (history.RemoveAll(item => item is ResponseMcpApprovalResponseItem or ResponseMcpApprovalRequestItem) > 0)
                     history.AddRange(result.Result.OutputItems.OfType<ResponseMcpCallItem>());
