@@ -27,6 +27,9 @@ using Streaik.Providers.Thalam;
 using Streaik.Providers.WAYSCloud;
 using Streaik.Providers.JassieAI;
 using Streaik.Providers.Krutrim;
+using Streaik.Providers.Keln;
+using Streaik.Providers.Nolgia;
+using Streaik.Providers.SurplusIntelligence;
 using Streaik.Providers.Buildprint;
 using Streaik.Providers.Renderful;
 using Streaik.Providers.Runtimo;
@@ -255,6 +258,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddTextSynth().AddYouCom().AddYutori().AddHyperresearch()
     .AddMaritacaAI().AddGnani().AddGMICloud()
     .AddVikasit().AddPuter().AddPiAPI()
+    .AddKeln().AddNolgia().AddSurplusIntelligence()
     .AddAllternit().AddAmnt().AddApertis()
     .AddConway().AddCoze().AddEliza()
     .AddZyloAPI().AddXVoice().AddWrenAI()

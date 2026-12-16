@@ -24,6 +24,9 @@ using Streaik.Providers.Thalam;
 using Streaik.Providers.WAYSCloud;
 using Streaik.Providers.JassieAI;
 using Streaik.Providers.Krutrim;
+using Streaik.Providers.Keln;
+using Streaik.Providers.Nolgia;
+using Streaik.Providers.SurplusIntelligence;
 using Streaik.Providers.Buildprint;
 using Streaik.Providers.Renderful;
 using Streaik.Providers.Runtimo;
@@ -258,6 +261,7 @@ internal static class HeaderAuthProviders
             .AddNabrah().AddNataris().AddNexusify()
             .AddWiseRouter().AddXpersona().AddXiaomiMIMO()
             .AddVikasit().AddPuter().AddPiAPI()
+            .AddKeln().AddNolgia().AddSurplusIntelligence()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();

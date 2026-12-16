@@ -313,7 +313,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id or Streaik.Providers.Softref.SoftrefProvider.Id
             or Streaik.Providers.AgentDiscuss.AgentDiscussProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or HeyGenProvider.Id
             or Streaik.Providers.WrenAI.WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id
-            or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or JigsawStackProvider.Id or "agentcontainer" or "ellipsis"
+            or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or JigsawStackProvider.Id or "agentcontainer" or "ellipsis" or Streaik.Providers.Nolgia.NolgiaProvider.Id
             or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
             or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
@@ -478,6 +478,13 @@ internal static partial class VercelAdapter
                     yield return research.TryGetProperty("event", out var frame) && frame.ValueKind == JsonValueKind.Object
                         ? new DataUIPart { Type = "data-hyperresearch-event", Data = frame }
                         : new DataUIPart { Type = "data-hyperresearch-run", Data = research };
+                    break;
+                case ResponseInProgress progress when call.ProviderId == Streaik.Providers.Nolgia.NolgiaProvider.Id
+                    && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } nolgiaMetadata
+                    && nolgiaMetadata.TryGetProperty(call.ProviderId, out var nolgia):
+                    yield return nolgia.TryGetProperty("message", out var nolgiaMessage)
+                        ? new DataUIPart { Type = "data-nolgia-message", Data = nolgiaMessage }
+                        : new DataUIPart { Type = "data-nolgia-session", Data = nolgia };
                     break;
                 case ResponseInProgress progress when call.ProviderId is Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id
                     && progress.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } taskMetadata

@@ -66,7 +66,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
         or Streaik.Providers.Softref.SoftrefProvider.Id or UpiviaProvider.Id or TeamDayProvider.Id or WAYSCloudProvider.Id
-        or Streaik.Providers.Octen.OctenProvider.Id or HyperresearchProvider.Id;
+        or Streaik.Providers.Octen.OctenProvider.Id or HyperresearchProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
@@ -97,6 +97,7 @@ internal static partial class ProtocolAdapters
         Streaik.Providers.Cursor.CursorProvider.Id => Streaik.Providers.Cursor.CursorProvider.ReceiptPrefix,
         Streaik.Providers.DevicAI.DevicAIProvider.Id => Streaik.Providers.DevicAI.DevicAIProvider.ReceiptPrefix,
         Streaik.Providers.Buildprint.BuildprintProvider.Id => Streaik.Providers.Buildprint.BuildprintProvider.ReceiptPrefix,
+        Streaik.Providers.Nolgia.NolgiaProvider.Id => Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix,
         _ => null
     };
 
@@ -106,6 +107,8 @@ internal static partial class ProtocolAdapters
             TeamDayProvider.Id => name == TeamDayProvider.SessionTool && id.StartsWith(TeamDayProvider.ReceiptPrefix, StringComparison.Ordinal),
             WAYSCloudProvider.Id => name == WAYSCloudProvider.SessionTool && id.StartsWith(WAYSCloudProvider.ReceiptPrefix, StringComparison.Ordinal),
             HyperresearchProvider.Id => name == HyperresearchProvider.RunTool && id.StartsWith(HyperresearchProvider.ReceiptPrefix, StringComparison.Ordinal),
+            Streaik.Providers.Nolgia.NolgiaProvider.Id => name == Streaik.Providers.Nolgia.NolgiaProvider.SessionTool
+                && id.StartsWith(Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix, StringComparison.Ordinal),
             Streaik.Providers.Octen.OctenProvider.Id => name == Streaik.Providers.Octen.OctenProvider.AgentReceipt
                 && id.StartsWith(Streaik.Providers.Octen.OctenProvider.AgentReceiptPrefix, StringComparison.Ordinal),
             _ => false
@@ -114,7 +117,7 @@ internal static partial class ProtocolAdapters
     private static Dictionary<string, JsonElement>? TakeAgentOptions(Dictionary<string, JsonElement>? properties, string provider)
     {
         var selected = TakeScopedOptions(properties, provider);
-        if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id or OctagonProvider.Id
+        if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id or OctagonProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
             && properties?.Remove("providerMetadata", out var replay) == true)
         {
             if (replay.ValueKind != JsonValueKind.Object) throw new ContractException("providerMetadata must be an object.");
@@ -170,7 +173,8 @@ internal static partial class ProtocolAdapters
                     continue;
                 }
                 if (receiptPrefix is (AgencyOSXProvider.ReceiptPrefix or EphoProvider.ReceiptPrefix or AgenProvider.ReceiptPrefix or ParelProvider.ReceiptPrefix
-                    or Streaik.Providers.Softref.SoftrefProvider.ReceiptPrefix or UpiviaProvider.ReceiptPrefix or HyperresearchProvider.ReceiptPrefix) && role == ResponseRole.User
+                    or Streaik.Providers.Softref.SoftrefProvider.ReceiptPrefix or UpiviaProvider.ReceiptPrefix or HyperresearchProvider.ReceiptPrefix
+                    or Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix) && role == ResponseRole.User
                     && blocks.Count > 0 && blocks.All(b => b is { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } }))
                 {
                     input.Add(ResponseTextMessage(role, string.Join('\n', blocks.Select(b => b.Text))));

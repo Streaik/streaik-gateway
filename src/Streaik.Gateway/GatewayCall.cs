@@ -59,6 +59,11 @@ internal sealed class GatewayCall
         if (ProviderId == BlackForestLabsProvider.Id && NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Video, StringComparison.OrdinalIgnoreCase))
             throw new ContractException("Use the video endpoint for FLUX 3.1 Video.", 422);
         if (CatalogModelType is not null) return;
+        if (ProviderId == Streaik.Providers.SurplusIntelligence.SurplusIntelligenceProvider.Id && Get<IModelListingProvider>() is Streaik.Providers.SurplusIntelligence.SurplusIntelligenceProvider surplus)
+        {
+            CatalogModelType = await surplus.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (ProviderId == Streaik.Providers.ZeroG.ZeroGProvider.Id && Get<IModelListingProvider>() is Streaik.Providers.ZeroG.ZeroGProvider zeroG)
         {
             CatalogModelType = await zeroG.ResolveModelTypeAsync(NativeModel, Ct);
@@ -116,6 +121,7 @@ internal sealed class GatewayCall
         || ProviderId == Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id
         || ProviderId == PuterProvider.Id
         || ProviderId == NexusifyProvider.Id
+        || ProviderId == Streaik.Providers.SurplusIntelligence.SurplusIntelligenceProvider.Id
         || ProviderId is "groq" or "nebius" or "mixedbread" or "tetrate" or "upstage" or "akashml" or "coralbricks" or "doubleword" or "clarifai" or "tensorblock" or "aichixia" or "edgespeak" or "cognitivessai" or "baseapi" or "agnesai" or "aether" or "anyrouter" or "ambient" or "mistral" or "wafer" or "darkbloom" or "aicredits" or "aionlabs" or "aibadgr" or "aisa" or "depaza" or "byteplus" or "apipass" or "edgee"
             or "chainhub" or "aki" or "ai302" or "cheaperinference" or "antbase" or "hostyourai" or "callmissed"
             or Streaik.Providers.ILMU.ILMUProvider.Id or LongCatProvider.Id or EvoLinkAIProvider.Id;

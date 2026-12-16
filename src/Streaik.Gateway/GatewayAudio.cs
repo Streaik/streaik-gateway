@@ -47,6 +47,13 @@ public static partial class StreaikGateway
         {
             Need(request.Input, "input");
             using var binary = await streaming.SpeakStreamingAsync(request, call.Headers, call.Ct);
+            if (binary.Content.Headers.ContentType?.MediaType == "text/event-stream")
+            {
+                StartMediaStream(call);
+                context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                await binary.Content.CopyToAsync(context.Response.Body, call.Ct);
+                return;
+            }
             _ = AudioType(binary);
             StartMediaStream(call);
             context.Response.Headers["X-Content-Type-Options"] = "nosniff";
