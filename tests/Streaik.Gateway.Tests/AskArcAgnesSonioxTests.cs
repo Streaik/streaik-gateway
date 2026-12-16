@@ -310,7 +310,7 @@ public sealed class AskArcAgnesSonioxTests
     [InlineData("/v1/realtime/client_secrets", "value", "expires_at", true)]
     public async Task Omnio_mints_existing_gateway_credential_from_native_interaction(string path, string secret, string expiry, bool native)
     {
-        await using var host = await FixtureHost.StartAsync(_ => OmnioCredential(), askArcAgnesSoniox: true);
+        await using var host = await FixtureHost.StartAsync(OmnioCreate, askArcAgnesSoniox: true);
         var options = JsonNode.Parse("""
             {"soniox":{"model":"other-model","transport":"webrtc","voice":"Emma","api_key":"not-a-key",
               "history":[{"type":"user_input","text":"earlier","typed":true}],
@@ -332,14 +332,108 @@ public sealed class AskArcAgnesSonioxTests
         Assert.Equal("api.soniox.com", create.Host);
         Assert.Equal("/v1/interactions", create.Path);
         Assert.Equal("Bearer soniox-fixture", create.Headers["Authorization"]);
-        Assert.Equal("omnio-v1", (string?)create.Body!["model"]);
-        Assert.Equal("websocket", (string?)create.Body["transport"]);
-        Assert.Equal(true, (bool?)create.Body["typing_enabled"]);
-        Assert.Equal("earlier", (string?)create.Body["history"]![0]!["text"]);
-        Assert.Equal("lookup", (string?)create.Body["tools"]![0]!["name"]);
-        Assert.Equal("chat", (string?)create.Body["initial_state"]!["page"]);
-        Assert.Null(create.Body["api_key"]);
-        Assert.Null(create.Body["other"]);
+        var config = Assert.IsType<JsonObject>(create.Body);
+        Assert.False(config.ContainsKey("payload"));
+        Assert.Equal("omnio-v1", (string?)config["model"]);
+        Assert.Equal("websocket", (string?)config["transport"]);
+        Assert.Equal("Emma", (string?)config["voice"]);
+        Assert.Equal(true, (bool?)config["typing_enabled"]);
+        Assert.Equal("earlier", (string?)config["history"]![0]!["text"]);
+        Assert.Equal("lookup", (string?)config["tools"]![0]!["name"]);
+        Assert.Equal("chat", (string?)config["initial_state"]!["page"]);
+        Assert.Null(config["api_key"]);
+        Assert.Null(config["other"]);
+    }
+
+    [Fact]
+    public async Task Omnio_sends_a_flat_fixed_length_request_without_tools()
+    {
+        await using var host = await FixtureHost.StartAsync(OmnioCreate, askArcAgnesSoniox: true);
+        using var response = await host.PostAsync("/api/realtime/token/soniox/omnio-v1", """
+            {"sessionConfig":{"providerOptions":{"soniox":{"tools":[],"history":[],"typing_enabled":true,
+              "input_audio_format":"pcm_s16le","input_num_channels":1,"input_sample_rate":16000,
+              "output_audio_format":"pcm_s16le","output_sample_rate":24000}}}}
+            """, Soniox);
+        var credential = JsonNode.Parse(await GatewayTests.Success(response))!;
+        Assert.Equal("omnio-single-use", (string?)credential["token"]);
+        Assert.Equal(OmnioSocket, (string?)credential["url"]);
+        var create = Assert.Single(host.Requests);
+        Assert.Equal("Bearer " + Soniox.Item2, create.Headers["Authorization"]);
+        Assert.Equal((long)System.Text.Encoding.UTF8.GetByteCount(create.RawBody!), create.ContentLength);
+        var config = Assert.IsType<JsonObject>(create.Body);
+        Assert.False(config.ContainsKey("payload"));
+        Assert.Equal("omnio-v1", (string?)config["model"]);
+        Assert.Equal("Emma", (string?)config["voice"]);
+        Assert.Empty(config["tools"]!.AsArray());
+        Assert.Empty(config["history"]!.AsArray());
+        Assert.Equal("pcm_s16le", (string?)config["input_audio_format"]);
+        Assert.Equal(24000, (int?)config["output_sample_rate"]);
+        Assert.False(string.IsNullOrWhiteSpace((string?)config["instructions"]));
+    }
+
+    [Fact]
+    public async Task Omnio_surfaces_the_rejected_fields_and_request_id_for_a_header_authenticated_session()
+    {
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""
+            {"status_code":400,"error_type":"invalid_request","message":"See validation_errors.","request_id":"req-omnio-400",
+             "validation_errors":[{"location":"body.voice","error_type":"invalid_value","message":"Choose a voice from this model."},
+                                  {"location":"opening.text","error_type":"invalid_value","message":"Text is only allowed for agent opening (soniox-fixture)."}],
+             "more_info":"https://example.test/raw-provider-metadata"}
+            """, HttpStatusCode.BadRequest), askArcAgnesSoniox: true);
+        using var response = await host.PostAsync("/api/realtime/token/soniox/omnio-v1", """
+            {"sessionConfig":{"providerOptions":{"soniox":{"tools":[],"history":[],"opening":{"mode":"user","text":"Hello"}}}}}
+            """, Soniox);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var create = Assert.Single(host.Requests);
+        Assert.Equal("Bearer " + Soniox.Item2, create.Headers["Authorization"]);
+        Assert.Empty(create.Body!["tools"]!.AsArray());
+        var wire = await response.Content.ReadAsStringAsync();
+        var message = Assert.IsType<string>((string?)JsonNode.Parse(wire)!["error"]!["message"]);
+        Assert.Contains("invalid_request", message);
+        Assert.Contains("body.voice: Choose a voice from this model.", message);
+        Assert.Contains("opening.text: Text is only allowed for agent opening ([redacted]).", message);
+        Assert.Contains("Soniox request ID: req-omnio-400", message);
+        Assert.DoesNotContain(Soniox.Item2, wire);
+        Assert.DoesNotContain("raw-provider-metadata", wire);
+    }
+
+    [Fact]
+    public async Task Omnio_redacts_tool_credentials_and_caps_validation_diagnostics()
+    {
+        const string secret = "private-custom-tool-header";
+        var validation = Enumerable.Range(0, 8).Select(i => new
+        {
+            location = $"tools[0].headers.X-Private-{i}",
+            error_type = "invalid_value",
+            message = $"Invalid header value: {secret}"
+        });
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json(new JsonObject
+        {
+            ["error_type"] = "invalid_request", ["validation_errors"] = System.Text.Json.JsonSerializer.SerializeToNode(validation)
+        }.ToJsonString(), HttpStatusCode.BadRequest), askArcAgnesSoniox: true);
+        using var response = await host.PostAsync("/api/realtime/token/soniox/omnio-v1", $$$"""
+            {"sessionConfig":{"providerOptions":{"soniox":{"tools":[{"type":"mcp","server_label":"test",
+             "url":"https://example.test","headers":{"X-Private-0":"{{{secret}}}"}}]}} }}
+            """, Soniox);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var wire = await response.Content.ReadAsStringAsync();
+        var message = Assert.IsType<string>((string?)JsonNode.Parse(wire)!["error"]!["message"]);
+        Assert.Contains("tools[0].headers.X-Private-0: Invalid header value: [redacted]", message);
+        Assert.Contains("additional fields were rejected", message);
+        Assert.DoesNotContain("X-Private-5", message);
+        Assert.DoesNotContain(secret, wire);
+    }
+
+    [Theory]
+    [InlineData("not JSON")]
+    [InlineData("""{"error_type":7,"request_id":[],"message":{},"validation_errors":[null]}""")]
+    public async Task Omnio_retains_a_safe_status_fallback_for_unusable_error_bodies(string body)
+    {
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json(body, HttpStatusCode.BadRequest), askArcAgnesSoniox: true);
+        using var response = await host.PostAsync("/api/realtime/token/soniox/omnio-v1", "{}", Soniox);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("The upstream provider rejected the request.",
+            (string?)JsonNode.Parse(await response.Content.ReadAsStringAsync())!["error"]!["message"]);
     }
 
     [Theory]
@@ -354,11 +448,20 @@ public sealed class AskArcAgnesSonioxTests
         Assert.DoesNotContain(Soniox.Item2, await response.Content.ReadAsStringAsync());
     }
 
+    private static HttpResponseMessage OmnioCreate(FixtureHost.UpstreamRequest request) =>
+        request.Body is JsonObject config && request.ContentLength is > 0
+            && new[] { "instructions", "voice", "model" }.All(field => config[field] is JsonValue value
+                && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text))
+            ? OmnioCredential() : FixtureHost.Json("""
+            {"status_code":400,"error_type":"invalid_request","message":"See validation_errors.","request_id":"req-omnio-payload",
+             "validation_errors":[{"location":"body.payload","error_type":"invalid_value","message":"Expected a fixed-length JSON body with instructions, voice, and model at the root."}]}
+            """, HttpStatusCode.BadRequest);
+
     private static HttpResponseMessage OmnioCredential(string token = "omnio-single-use", string url = OmnioSocket) =>
         FixtureHost.Json($$"""
             {"interaction_id":"{{OmnioId}}","model":"omnio-v1","ws_url":"{{url}}","temp_api_key":"{{token}}",
              "expires_at":"2040-01-01T00:00:00Z","max_duration_ms":3600000}
-            """);
+            """, HttpStatusCode.Created);
 
     private static HttpResponseMessage SonioxTranscript(FixtureHost.UpstreamRequest request) => (request.Method, request.Path) switch
     {

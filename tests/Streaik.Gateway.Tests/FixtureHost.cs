@@ -321,6 +321,7 @@ internal sealed class FixtureHost : IAsyncDisposable
     {
         public bool Stream => Headers.GetValueOrDefault("Accept") == "text/event-stream";
         public string? RawBody { get; init; }
+        public long? ContentLength { get; init; }
         public string Method { get; init; } = "GET";
     }
 
@@ -328,10 +329,13 @@ internal sealed class FixtureHost : IAsyncDisposable
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            // Capture before reading, since ReadAsStringAsync itself buffers the content.
+            var contentLength = request.Content?.Headers.ContentLength;
             var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
             var record = new UpstreamRequest(request.RequestUri!.Host, request.RequestUri.PathAndQuery,
                 request.Content?.Headers.ContentType?.MediaType == "application/json" ? JsonNode.Parse(body!) : null,
-                request.Headers.ToDictionary(pair => pair.Key, pair => string.Join(",", pair.Value), StringComparer.OrdinalIgnoreCase)) { RawBody = body, Method = request.Method.Method };
+                request.Headers.ToDictionary(pair => pair.Key, pair => string.Join(",", pair.Value), StringComparer.OrdinalIgnoreCase))
+                { RawBody = body, ContentLength = contentLength, Method = request.Method.Method };
             requests.Enqueue(record);
             return reply(record);
         }
