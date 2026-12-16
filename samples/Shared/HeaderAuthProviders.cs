@@ -114,6 +114,9 @@ using Streaik.Providers.Munito;
 using Streaik.Providers.PaxaLabs;
 using Streaik.Providers.Perceptron;
 using Streaik.Providers.Infermatic;
+using Streaik.Providers.Finora;
+using Streaik.Providers.ILMU;
+using Streaik.Providers.Inceptron;
 using Streaik.Providers.Vapi;
 using Streaik.Providers.WaveSpeed;
 using Streaik.Providers.ZeroG;
@@ -246,6 +249,7 @@ internal static class HeaderAuthProviders
             .AddZeroG().AddSandAI()
             .AddJenova().AddModelSync().AddOnlyPixAI()
             .AddHaimaker().AddInfermatic().AddVapi()
+            .AddFinora().AddInceptron().AddILMU()
             .AddOpenCodeGo().AddStepFun().AddHeyGen()
             .AddTextSynth().AddYouCom().AddYutori().AddHyperresearch()
             .AddMaritacaAI().AddGnani().AddGMICloud()
