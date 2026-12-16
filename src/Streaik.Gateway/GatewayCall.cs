@@ -11,6 +11,8 @@ using Streaik.Providers.EvoLinkAI;
 using Streaik.Providers.Nexusify;
 using Streaik.Providers.OVHcloud;
 using Streaik.Providers.Synexa;
+using Streaik.Providers.Thalam;
+using Streaik.Providers.WAYSCloud;
 using Streaik.Providers.XVoice;
 using Streaik.Responses;
 using Streaik.Responses.Output;
@@ -88,7 +90,7 @@ internal sealed class GatewayCall
         }
         var evoLinkMedia = vercel && ProviderId == EvoLinkAIProvider.Id;
         var volinkMedia = vercel && ProviderId == VolinkProvider.Id;
-        if (!evoLinkMedia && !volinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml" or GetimgProvider.Id or SynexaProvider.Id
+        if (!evoLinkMedia && !volinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml" or GetimgProvider.Id or SynexaProvider.Id or ThalamProvider.Id
             or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id)) return;
         if (string.IsNullOrWhiteSpace(Context.RequestServices.GetService<IProviderCredentials>()?.GetApiKey(ProviderId)))
             throw new ProviderCredentialException(ProviderId);
@@ -117,6 +119,8 @@ internal sealed class GatewayCall
             or "chainhub" or "aki" or "ai302" or "cheaperinference" or "antbase" or "hostyourai" or "callmissed" or LongCatProvider.Id or EvoLinkAIProvider.Id;
     public T? Get<T>() where T : class
     {
+        if (ProviderId == WAYSCloudProvider.Id && (WAYSCloudProvider.IsBot(NativeModel)
+            ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == AgenticsRegistration.Id && (NativeModel == "agent"
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == WriterProvider.Id && (WriterProvider.UsesResponses(NativeModel)

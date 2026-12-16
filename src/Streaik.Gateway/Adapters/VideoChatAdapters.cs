@@ -44,6 +44,8 @@ public static partial class StreaikGateway
             || call.ProviderId == ElizaProvider.Id && call.NativeModel.Equals(ElizaProvider.DefaultVideoModel, StringComparison.OrdinalIgnoreCase)
             || call.ProviderId == FreedomGPTProvider.Id && FreedomGPTProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == ZebracatProvider.Id && ZebracatProvider.IsVideoModel(call.NativeModel)
+            || call.CatalogModelType is null && call.ProviderId == Streaik.Providers.Thalam.ThalamProvider.Id
+                && Streaik.Providers.Thalam.ThalamProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == ZaiProvider.Id && ZaiProvider.IsVideoModel(call.NativeModel)
             ? call.Get<IVideoProvider>() : null;
 

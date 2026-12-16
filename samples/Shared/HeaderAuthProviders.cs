@@ -18,6 +18,9 @@ using Streaik.Providers.FrontiereAI;
 using Streaik.Providers.Porten;
 using Streaik.Providers.SippulseAI;
 using Streaik.Providers.Synexa;
+using Streaik.Providers.TeamDay;
+using Streaik.Providers.Thalam;
+using Streaik.Providers.WAYSCloud;
 using Streaik.Providers.JassieAI;
 using Streaik.Providers.Krutrim;
 using Streaik.Providers.Buildprint;
@@ -212,6 +215,7 @@ internal static class HeaderAuthProviders
             .AddJuiceFactory().AddPaperInstruments().AddUpivia()
             .AddEmberCloud().AddEuGPT().AddAIgateway()
             .AddVerda().AddVocalStack().AddZebracat()
+            .AddWAYSCloud().AddTeamDay().AddThalam()
             .AddCircuitNotion().AddTwelveLabs().AddAIML()
             .AddCreeksideCompute().AddEuqai().AddLOVO()
             .AddTierUp().AddToAPIs().AddVolink()

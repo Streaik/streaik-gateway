@@ -132,7 +132,8 @@ internal static partial class VercelAdapter
                             || call.ProviderId == CodebaseProvider.Id && ToolName(tool) == CodebaseProvider.ReceiptTool
                                 && tool.ToolCallId.StartsWith(CodebaseProvider.ReceiptPrefix, StringComparison.Ordinal)
                             || call.ProviderId == UpiviaProvider.Id && ToolName(tool) == UpiviaProvider.SessionTool
-                                && tool.ToolCallId.StartsWith(UpiviaProvider.ReceiptPrefix, StringComparison.Ordinal))
+                                && tool.ToolCallId.StartsWith(UpiviaProvider.ReceiptPrefix, StringComparison.Ordinal)
+                            || ProtocolAdapters.IsPortedSessionReceipt(call.ProviderId, ToolName(tool), tool.ToolCallId))
                             && tool is { State: "output-available", Approval: null, Preliminary: not true }
                             && seen.Add(tool.ToolCallId))
                         {
@@ -310,6 +311,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.AgentDiscuss.AgentDiscussProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or HeyGenProvider.Id
             or Streaik.Providers.WrenAI.WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id
             or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or JigsawStackProvider.Id or "agentcontainer" or "ellipsis"
+            or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if (nativeOptions)
@@ -826,7 +828,7 @@ internal static partial class VercelAdapter
                 && id.StartsWith(Streaik.Providers.SippulseAI.SippulseAIProvider.ReceiptPrefix, StringComparison.Ordinal),
             Streaik.Providers.Softref.SoftrefProvider.Id => mcp.Name == Streaik.Providers.Softref.SoftrefProvider.SessionTool
                 && id.StartsWith(Streaik.Providers.Softref.SoftrefProvider.ReceiptPrefix, StringComparison.Ordinal),
-            _ => false
+            _ => ProtocolAdapters.IsPortedSessionReceipt(provider, mcp.Name, id)
         };
 
     // MCP calls are shown as provider-executed but are not submitted again on the next turn.

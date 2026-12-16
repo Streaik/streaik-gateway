@@ -70,13 +70,16 @@ internal static partial class ProtocolAdapters
                 ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
             : metadataProvider is not null ? TakeScopedOptions(request.AdditionalProperties, metadataProvider) : null;
         var structuredAgent = metadataProvider is Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
-            or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or "ellipsis";
+            or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or "ellipsis"
+            or Streaik.Providers.TeamDay.TeamDayProvider.Id;
         var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
             or Streaik.Providers.Jenova.JenovaProvider.Id
             || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var ampersand = metadataProvider == AmpersandProvider.Id;
         var upivia = metadataProvider == UpiviaProvider.Id;
-        var receipts = upivia ? TakeUpiviaChatReceipts(request) : [];
+        var sessionProvider = metadataProvider is UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
+            ? metadataProvider : null;
+        var receipts = sessionProvider is not null ? TakeChatSessionReceipts(request, sessionProvider) : [];
         var native = ToResponses(ToMessages(request, structuredAgent, agentFiles,
             metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis",
             metadataProvider is AgentSkyProvider.Id or "agentcontainer", ampersand, viaResponses: true), agent: HostedAgentResponse(metadataProvider),
@@ -102,33 +105,37 @@ internal static partial class ProtocolAdapters
             var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
             var result = ChatResult(ToMessages(response, agent: HostedAgentResponse(metadataProvider)));
             if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider);
-            if (upivia && result.Choices?.FirstOrDefault() is { } choice)
+            if (sessionProvider is not null && result.Choices?.FirstOrDefault() is { } choice)
             {
-                if (UpiviaAwaitingInput(response)) choice.FinishReason = "tool_calls";
+                if (upivia && UpiviaAwaitingInput(response)) choice.FinishReason = "tool_calls";
                 if (choice.Message is { } message && response.OutputItems.OfType<ResponseMcpCallItem>().FirstOrDefault(item =>
-                        item.ServerLabel == UpiviaProvider.Id && item.Name == UpiviaProvider.SessionTool && item.Output is not null) is { } receipt)
-                    (message.AdditionalProperties ??= [])[UpiviaProvider.Id] = JsonSerializer.SerializeToElement<ResponseInputItem>(receipt, ResponseJson.Default);
+                        item.ServerLabel == sessionProvider && item.Output is not null && IsChatSessionReceipt(sessionProvider, item)) is { } receipt)
+                    (message.AdditionalProperties ??= [])[sessionProvider] = JsonSerializer.SerializeToElement<ResponseInputItem>(receipt, ResponseJson.Default);
             }
             await call.WriteAsync(result);
         }
     }
 
-    private static List<ResponseInputItem> TakeUpiviaChatReceipts(ChatCompletionOptions request)
+    private static List<ResponseInputItem> TakeChatSessionReceipts(ChatCompletionOptions request, string provider)
     {
         List<ResponseInputItem> receipts = [];
         foreach (var message in request.Messages)
         {
-            if (message.Role != "assistant" || message.AdditionalProperties?.Remove(UpiviaProvider.Id, out var raw) != true) continue;
+            if (message.Role != "assistant" || message.AdditionalProperties?.Remove(provider, out var raw) != true) continue;
             if (raw.ValueKind != JsonValueKind.Object || raw.Deserialize<ResponseInputItem>(ResponseJson.Default) is not ResponseMcpCallItem receipt
-                || receipt.ServerLabel != UpiviaProvider.Id || receipt.Name != UpiviaProvider.SessionTool || receipt.Status != "completed"
-                || receipt.Id?.StartsWith(UpiviaProvider.ReceiptPrefix, StringComparison.Ordinal) != true)
-                throw new ContractException("Invalid Upivia session receipt.");
+                || receipt.ServerLabel != provider || receipt.Status != "completed" || !IsChatSessionReceipt(provider, receipt))
+                throw new ContractException($"Invalid {provider} session receipt.");
             // The provider already owns this turn, including the reasoning echoed by Chat Completions.
             message.AdditionalProperties.Remove("reasoning_content");
             receipts.Add(receipt);
         }
         return receipts;
     }
+
+    private static bool IsChatSessionReceipt(string provider, ResponseMcpCallItem item)
+        => provider == UpiviaProvider.Id ? item.Name == UpiviaProvider.SessionTool
+            && item.Id?.StartsWith(UpiviaProvider.ReceiptPrefix, StringComparison.Ordinal) == true
+            : IsPortedSessionReceipt(provider, item.Name, item.Id);
 
     private static MessagesRequest ToMessages(ChatCompletionOptions request, bool maestro = false, bool agentFiles = false, bool agent37 = false,
         bool agentSky = false, bool ampersand = false, bool viaResponses = false)

@@ -7,6 +7,8 @@ using Streaik.Providers.Upivia;
 using Streaik.Providers.YouCom;
 using Streaik.Providers.Yutori;
 using Streaik.Providers.WrenAI;
+using Streaik.Providers.TeamDay;
+using Streaik.Providers.WAYSCloud;
 using Streaik.Responses;
 using Streaik.Responses.Streaming;
 
@@ -59,7 +61,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
-        or Streaik.Providers.Softref.SoftrefProvider.Id or UpiviaProvider.Id;
+        or Streaik.Providers.Softref.SoftrefProvider.Id or UpiviaProvider.Id or TeamDayProvider.Id or WAYSCloudProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
@@ -78,6 +80,8 @@ internal static partial class ProtocolAdapters
         AgentSkyProvider.Id => AgentSkyProvider.ReceiptPrefix,
         ParelProvider.Id => ParelProvider.ReceiptPrefix,
         UpiviaProvider.Id => UpiviaProvider.ReceiptPrefix,
+        TeamDayProvider.Id => TeamDayProvider.ReceiptPrefix,
+        WAYSCloudProvider.Id => WAYSCloudProvider.ReceiptPrefix,
         HeyGenProvider.Id => HeyGenProvider.ReceiptPrefix,
         BrowserUseProvider.Id => BrowserUseProvider.ReceiptPrefix,
         CodebaseProvider.Id => CodebaseProvider.ReceiptPrefix,
@@ -88,6 +92,14 @@ internal static partial class ProtocolAdapters
         Streaik.Providers.Buildprint.BuildprintProvider.Id => Streaik.Providers.Buildprint.BuildprintProvider.ReceiptPrefix,
         _ => null
     };
+
+    internal static bool IsPortedSessionReceipt(string? provider, string? name, string? id)
+        => id is not null && provider switch
+        {
+            TeamDayProvider.Id => name == TeamDayProvider.SessionTool && id.StartsWith(TeamDayProvider.ReceiptPrefix, StringComparison.Ordinal),
+            WAYSCloudProvider.Id => name == WAYSCloudProvider.SessionTool && id.StartsWith(WAYSCloudProvider.ReceiptPrefix, StringComparison.Ordinal),
+            _ => false
+        };
 
     private static Dictionary<string, JsonElement>? TakeAgentOptions(Dictionary<string, JsonElement>? properties, string provider)
     {
