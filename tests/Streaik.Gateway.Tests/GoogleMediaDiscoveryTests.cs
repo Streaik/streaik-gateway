@@ -22,8 +22,9 @@ public sealed class GoogleMediaDiscoveryTests
             ("gemini-2.5-flash-native-audio-preview", "audio", ["realtime", "video"]),
             ("gemini-transcribe-live-1", "transcription", ["realtime"]),
         ];
-        var models = JsonSerializer.Serialize(new { models = fixtures.Select(model => new { name = "models/" + model.Id, inputTokenLimit = 12345 }) });
-        var compatible = JsonSerializer.Serialize(new { data = fixtures.Select(model => new { id = "models/" + model.Id, type = "model", context_length = 12345 }) });
+        var ids = fixtures.Select(model => model.Id).Append("lyria-4");
+        var models = JsonSerializer.Serialize(new { models = ids.Select(id => new { name = "models/" + id, inputTokenLimit = 12345 }) });
+        var compatible = JsonSerializer.Serialize(new { data = ids.Select(id => new { id = "models/" + id, type = "model", context_length = 12345 }) });
         await using var host = await FixtureHost.StartAsync(request => request.Path switch
         {
             "/v1beta/models?pageSize=1000" => FixtureHost.Json(fallback ? "{}" : models),
@@ -33,6 +34,8 @@ public sealed class GoogleMediaDiscoveryTests
         }, liveProviders: true);
         using var response = await host.GetAsync("/v1/models", Key);
         var data = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray();
+        Assert.Equal(new[] { "language", "speech" }, data.Where(item => (string?)item?["id"] == "google/lyria-4")
+            .Select(item => (string?)item?["type"]).Order());
         foreach (var (id, type, tags) in fixtures)
         {
             var item = Assert.Single(data, item => (string?)item?["id"] == "google/" + id)!;
@@ -62,6 +65,8 @@ public sealed class GoogleMediaDiscoveryTests
     [Theory]
     [InlineData("lyria-3-clip-preview", "mp3", "audio/mp3", "audio/mpeg")]
     [InlineData("lyria-3.5", "wav", "audio/wav", "audio/wav")]
+    [InlineData("lyria-4", "mp3", "audio/mpeg", "audio/mpeg")]
+    [InlineData("lyria-4", "wav", "audio/wav", "audio/wav")]
     public async Task Lyria_generates_one_audio_result_without_tts_configuration(string model, string format, string upstreamMime, string mime)
     {
         await using var host = await FixtureHost.StartAsync(request =>
@@ -70,6 +75,7 @@ public sealed class GoogleMediaDiscoveryTests
             Assert.Equal("Single music prompt", (string?)request.Body!["input"]);
             Assert.Null(request.Body["generation_config"]);
             Assert.False((bool?)request.Body["store"]);
+            Assert.Null(request.Body["previous_interaction_id"]);
             Assert.Equal(format == "wav" ? "audio/wav" : null, (string?)request.Body["response_format"]?["mime_type"]);
             return FixtureHost.Json($$$"""
                 {"steps":[{"type":"model_output","content":[{"type":"text","text":"Lyrics"},{"type":"audio","mime_type":"{{{upstreamMime}}}","data":"SUQz"}]}]}

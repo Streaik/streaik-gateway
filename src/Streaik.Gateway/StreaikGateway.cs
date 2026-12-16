@@ -125,6 +125,7 @@ public static partial class StreaikGateway
         { await MoonshotAgents.RunAsync(call, Protocol.Chat, JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web), request.Stream == true); return; }
         request.Store = false;
         request.Model = call.NativeModel;
+        if (IsLyriaChat(call)) { await LyriaChatAsync(call, JsonSerializer.SerializeToElement(request, Web), Protocol.Chat, request.Stream == true, tools.Any); return; }
         await call.ResolveCatalogModelAsync();
         if (tools.Any) { await ProtocolAdapters.HostedNativeChatAsync(call, request, tools); return; }
         if (await ImageRouteAsync(call) is { } image) { await ImageAdapters.ChatAsync(call, request, image); return; }
@@ -173,6 +174,7 @@ public static partial class StreaikGateway
         }
         request.Store = false;
         request.Model = call.NativeModel;
+        if (IsLyriaChat(call)) { await LyriaChatAsync(call, JsonSerializer.SerializeToElement(request, ResponseJson.Default), Protocol.Responses, request.Stream == true, GatewayHostedTools.Extract(request).Any); return; }
         await call.ResolveCatalogModelAsync();
         var tools = GatewayHostedTools.Extract(request);
         var hosted = tools.Local;
@@ -272,6 +274,7 @@ public static partial class StreaikGateway
         { await MoonshotAgents.RunAsync(call, Protocol.Messages, raw, request.Stream == true); return; }
         GatewayMessagesArtifacts.StripHistory(request);
         request.Model = call.NativeModel;
+        if (IsLyriaChat(call)) { await LyriaChatAsync(call, JsonSerializer.SerializeToElement(request, MessagesJson.Default), Protocol.Messages, request.Stream == true, tools.Any); return; }
         await call.ResolveCatalogModelAsync();
         if (tools.Any)
         {
@@ -388,6 +391,7 @@ public static partial class StreaikGateway
         }
         var tools = GatewayHostedTools.Extract(request);
         // Local descriptors require hosted tools to be enabled even if none are executable on this turn.
+        if (IsLyriaChat(call)) { await LyriaChatAsync(call, JsonSerializer.SerializeToElement(request, Web), Protocol.Vercel, true, tools.Any); return; }
         if (tools.Local.Length != 0 && context.RequestServices.GetService<HostedToolsEnabled>() is null)
             throw new ContractException("Streaik hosted tools are not enabled on this gateway.", 422);
         await call.ResolveCatalogModelAsync(vercel: true);
