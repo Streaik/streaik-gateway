@@ -3,6 +3,7 @@ using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.CamelAI;
+using Streaik.Providers.Octagon;
 using Streaik.Providers.Upivia;
 using Streaik.Providers.YouCom;
 using Streaik.Providers.Yutori;
@@ -20,9 +21,11 @@ internal static partial class ProtocolAdapters
     {
         var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or SpaceXSIProvider.Id or EuGPTProvider.Id or SubQProvider.Id or ClankieProvider.Id
             or CondenseChatProvider.Id or AgDevProvider.Id or Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id
-            or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id || PortedAgent(call.ProviderId) ? call.ProviderId : null;
+            or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id
+            || PortedAgent(call.ProviderId) ? call.ProviderId : null;
         var nativeOptions = providerId == BrowserUseProvider.Id ? TakeBrowserUseOptions(request.AdditionalProperties)
-            : PortedAgent(providerId) || providerId is Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id
+            : PortedAgent(providerId) || providerId is Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id
+                or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id
                 ? TakeAgentOptions(request.AdditionalProperties, providerId!)
             : providerId is not null ? TakeScopedOptions(request.AdditionalProperties, providerId) : null;
         var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId),
@@ -104,7 +107,8 @@ internal static partial class ProtocolAdapters
     private static Dictionary<string, JsonElement>? TakeAgentOptions(Dictionary<string, JsonElement>? properties, string provider)
     {
         var selected = TakeScopedOptions(properties, provider);
-        if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id && properties?.Remove("providerMetadata", out var replay) == true)
+        if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id or OctagonProvider.Id
+            && properties?.Remove("providerMetadata", out var replay) == true)
         {
             if (replay.ValueKind != JsonValueKind.Object) throw new ContractException("providerMetadata must be an object.");
             if (replay.TryGetProperty(provider, out var nativeReplay))
@@ -312,7 +316,7 @@ internal static partial class ProtocolAdapters
         // Messages has no total_tokens field; keep the upstream total in the provider-scoped usage.
         var includeUsage = provider is "carouter" or SpaceXSIProvider.Id;
         var metadata = GatewayPricing.CostMetadata(GatewayPricing.Cost(response) ?? (includeUsage ? GatewayPricing.Reported(provider!, response.Usage) : null));
-        if ((HostedAgentResponse(provider) || provider == Streaik.Providers.Synexa.SynexaProvider.Id)
+        if ((HostedAgentResponse(provider) || provider is Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id)
             && response.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } scoped
             && scoped.TryGetProperty(provider!, out var raw))
         {

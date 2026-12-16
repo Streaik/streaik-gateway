@@ -119,6 +119,9 @@ using Streaik.Providers.SandAI;
 using Streaik.Providers.Jenova;
 using Streaik.Providers.ModelSync;
 using Streaik.Providers.OnlyPixAI;
+using Streaik.Providers.HorayAI;
+using Streaik.Providers.MatterAI;
+using Streaik.Providers.Octagon;
 using Streaik.Vercel.Security;
 
 namespace Streaik.Gateway.Sample;
@@ -209,6 +212,7 @@ internal static class HeaderAuthProviders
             .AddZyloAPI().AddXVoice().AddWrenAI()
             .AddZeabur().AddZenMux().AddZenlayer()
             .AddAgDev().AddBlockRun()
+            .AddHorayAI().AddMatterAI().AddOctagon()
             .AddAuriko().AddBeastLabAI().AddEdenAI()
             .AddAmazonBedrock().AddAgentContainer().AddEllipsis()
             .AddQuantanova().AddTilde().AddSoftref()

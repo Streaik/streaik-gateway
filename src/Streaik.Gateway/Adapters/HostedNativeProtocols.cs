@@ -264,7 +264,8 @@ internal static partial class ProtocolAdapters
         && value.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString() : null;
 
     private static Dictionary<string, JsonElement>? TakeHostedBridgeOptions(Dictionary<string, JsonElement>? extensions, string? provider)
-        => provider is not null && extensions?.Remove(provider, out var options) == true ? new() { [provider] = options } : null;
+        => provider == Streaik.Providers.Octagon.OctagonProvider.Id ? TakeAgentOptions(extensions, provider)
+            : provider is not null ? TakeScopedOptions(extensions, provider) : null;
 
     private static bool IsMessageMcp(string type) => type is "mcp_tool_listing" or "mcp_tool_use" or "mcp_tool_result";
 

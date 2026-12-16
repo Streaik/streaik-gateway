@@ -122,6 +122,9 @@ using Streaik.Providers.SandAI;
 using Streaik.Providers.Jenova;
 using Streaik.Providers.ModelSync;
 using Streaik.Providers.OnlyPixAI;
+using Streaik.Providers.HorayAI;
+using Streaik.Providers.MatterAI;
+using Streaik.Providers.Octagon;
 using Streaik.Telemetry;
 using Streaik.Telemetry.SqlServer;
 using Streaik.Vercel.Security;
@@ -251,6 +254,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddZyloAPI().AddXVoice().AddWrenAI()
     .AddZeabur().AddZenMux().AddZenlayer()
     .AddAgDev().AddBlockRun()
+    .AddHorayAI().AddMatterAI().AddOctagon()
     .AddAuriko().AddBeastLabAI().AddEdenAI()
     .AddAmazonBedrock().AddAgentContainer().AddEllipsis()
     .AddQuantanova().AddTilde().AddSoftref()
