@@ -275,6 +275,7 @@ internal static class HeaderAuthProviders
             .AddHicap().AddMixlayer().AddVogent()
             .AddLightcone().AddSenseNova().AddSecrypt()
             .AddGoogleTranslate().AddReGraph().AddRuntype()
+            .AddParticle().AddLutheos().AddSundayPyjamas()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();

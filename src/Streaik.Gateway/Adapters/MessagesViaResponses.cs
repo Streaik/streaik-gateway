@@ -69,7 +69,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
         or Streaik.Providers.Softref.SoftrefProvider.Id or UpiviaProvider.Id or TeamDayProvider.Id or WAYSCloudProvider.Id
         or Streaik.Providers.Octen.OctenProvider.Id or HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
-        or Streaik.Providers.Runtype.RuntypeProvider.Id;
+        or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
@@ -103,6 +103,7 @@ internal static partial class ProtocolAdapters
         Streaik.Providers.DevicAI.DevicAIProvider.Id => Streaik.Providers.DevicAI.DevicAIProvider.ReceiptPrefix,
         Streaik.Providers.Buildprint.BuildprintProvider.Id => Streaik.Providers.Buildprint.BuildprintProvider.ReceiptPrefix,
         Streaik.Providers.Nolgia.NolgiaProvider.Id => Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix,
+        SundayPyjamasProvider.Id => SundayPyjamasProvider.ReceiptPrefix,
         _ => null
     };
 
@@ -115,6 +116,7 @@ internal static partial class ProtocolAdapters
             WAYSCloudProvider.Id => name == WAYSCloudProvider.SessionTool && id.StartsWith(WAYSCloudProvider.ReceiptPrefix, StringComparison.Ordinal),
             HyperresearchProvider.Id => name == HyperresearchProvider.RunTool && id.StartsWith(HyperresearchProvider.ReceiptPrefix, StringComparison.Ordinal),
             SproutsDataProvider.Id => name == SproutsDataProvider.RunTool && id.StartsWith(SproutsDataProvider.ReceiptPrefix, StringComparison.Ordinal),
+            SundayPyjamasProvider.Id => name == SundayPyjamasProvider.SessionTool && id.StartsWith(SundayPyjamasProvider.ReceiptPrefix, StringComparison.Ordinal),
             Streaik.Providers.Nolgia.NolgiaProvider.Id => name == Streaik.Providers.Nolgia.NolgiaProvider.SessionTool
                 && id.StartsWith(Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix, StringComparison.Ordinal),
             Streaik.Providers.Octen.OctenProvider.Id => name == Streaik.Providers.Octen.OctenProvider.AgentReceipt
