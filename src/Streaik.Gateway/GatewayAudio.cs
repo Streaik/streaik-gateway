@@ -103,7 +103,7 @@ public static partial class StreaikGateway
             buffer.Write(chunk, 0, length);
         }
         var metadata = (upstream as SpeechProviderResponse)?.ProviderMetadata;
-        var format = call.ProviderId is "google" or "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or "synexa" or LOVOProvider.Id or EverypixelLabsProvider.Id or PreAPIProvider.Id
+        var format = call.ProviderId is "google" or "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or "synexa" or GlioProvider.Id or LOVOProvider.Id or EverypixelLabsProvider.Id or PreAPIProvider.Id
             ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
         if (call.ProviderId is "rime" or "neuphonic" or "gradium" or "casedev" or KugelAudioProvider.Id or UVoiceAIProvider.Id
             && metadata?.TryGetValue(call.ProviderId, out var native) == true
@@ -247,6 +247,7 @@ public static partial class StreaikGateway
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
         // PiAPI's native "input" is the task parameter object, not the public speech text field.
         => call.ProviderId == PiAPIProvider.Id ? SelectedOptions(call, options, "model", "response_format", "stream_format", "stream")
+            : call.ProviderId == GlioProvider.Id ? options is not null && options.TryGetValue(GlioProvider.Id, out var native) ? new() { [GlioProvider.Id] = native } : null
             : call.ProviderId == XVoiceProvider.Id ? SelectedOptions(call, options, "model", "input")
             : call.ProviderId is XiaomiMIMOProvider.Id or Streaik.Providers.Nabrah.NabrahProvider.Id
             ? SelectedOptions(call, options, "model", "input", "stream_format", "stream")

@@ -96,14 +96,14 @@ internal sealed class GatewayCall
         }
         var evoLinkMedia = vercel && ProviderId == EvoLinkAIProvider.Id;
         var volinkMedia = vercel && ProviderId == VolinkProvider.Id;
-        if (!evoLinkMedia && !volinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml" or GetimgProvider.Id or SynexaProvider.Id or ThalamProvider.Id
+        if (!evoLinkMedia && !volinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml" or GlioProvider.Id or LiteRouterProvider.Id or GetimgProvider.Id or SynexaProvider.Id or ThalamProvider.Id
             or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id)) return;
         if (string.IsNullOrWhiteSpace(Context.RequestServices.GetService<IProviderCredentials>()?.GetApiKey(ProviderId)))
             throw new ProviderCredentialException(ProviderId);
         await foreach (var model in Require<IModelListingProvider>().ListModelsAsync(Ct).WithCancellation(Ct))
         {
             if (!string.Equals(model.Id, NativeModel, StringComparison.Ordinal)) continue;
-            if (volinkMedia) GatewayModelMetadata.Normalize(model, ProviderId);
+            if (volinkMedia || ProviderId == LiteRouterProvider.Id) GatewayModelMetadata.Normalize(model, ProviderId);
             CatalogModelType = volinkMedia && model.Type is not ("image" or "speech") ? null : model.Type;
             return;
         }

@@ -260,6 +260,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddMaritacaAI().AddGnani().AddGMICloud()
     .AddVikasit().AddPuter().AddPiAPI()
     .AddKeln().AddNolgia().AddSurplusIntelligence()
+    .AddFiveDock().AddGlio().AddLiteRouter()
     .AddAllternit().AddAmnt().AddApertis()
     .AddConway().AddCoze().AddEliza()
     .AddZyloAPI().AddXVoice().AddWrenAI()

@@ -80,6 +80,7 @@ public static partial class StreaikGateway
             var synexa = form["model"].ToString().StartsWith("synexa/", StringComparison.OrdinalIgnoreCase);
             var onlyPixAI = form["model"].ToString().StartsWith(Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var piapi = form["model"].ToString().StartsWith(PiAPIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
+            var glio = form["model"].ToString().StartsWith(GlioProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var flux31 = form["model"].ToString().Trim().Equals($"{BlackForestLabsProvider.Id}/{BlackForestLabsProvider.Flux31Image}", StringComparison.OrdinalIgnoreCase);
             try
             {
@@ -100,6 +101,7 @@ public static partial class StreaikGateway
                         "synexa" or "providerOptions" when synexa => JsonNode.Parse(value.ToString()),
                         "onlypixai" or "providerOptions" when onlyPixAI => JsonNode.Parse(value.ToString()),
                         PiAPIProvider.Id or "providerOptions" or "input" or "config" when piapi => JsonNode.Parse(value.ToString()),
+                        GlioProvider.Id or "providerOptions" or "params" when glio => JsonNode.Parse(value.ToString()),
                         _ => JsonValue.Create(value.ToString())
                     };
                 request = BindImageSettings<OpenAIImageEditRequest>(json);
@@ -138,7 +140,7 @@ public static partial class StreaikGateway
                     call.ObserveUsage(usage, GatewayPricing.ImageEventCost(call, usage, type == "image_edit.completed"));
                 if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion" or "ecoia" or "cheaperinference" or "callmissed" or EuqaiProvider.Id or "electronhub" or "modelscope" or AppNZProvider.Id
                     or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id or "porten" or "synexa"
-                    or Streaik.Providers.ZyloAPI.ZyloAPIProvider.Id or PiAPIProvider.Id)) return;
+                    or Streaik.Providers.ZyloAPI.ZyloAPIProvider.Id or PiAPIProvider.Id or GlioProvider.Id)) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }
@@ -184,7 +186,7 @@ public static partial class StreaikGateway
         var alphaNeural = call.ProviderId == "alphaneural";
         var electronHub = call.ProviderId == "electronhub";
         var ovhcloud = call.ProviderId == "ovhcloud";
-        var warnOnUnusedFiles = alphaNeural || call.ProviderId is "bytez" or "arklabs" or EuqaiProvider.Id or Streaik.Providers.Renderful.RenderfulProvider.Id || electronHub || ovhcloud;
+        var warnOnUnusedFiles = alphaNeural || call.ProviderId is "bytez" or "arklabs" or EuqaiProvider.Id or LiteRouterProvider.Id or Streaik.Providers.Renderful.RenderfulProvider.Id || electronHub || ovhcloud;
         var warnOnUnusedMask = warnOnUnusedFiles || call.ProviderId == "apiairforce";
         var files = request.Files?.Select(ImageReference).ToArray();
         if (!warnOnUnusedMask && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("A mask requires an image.");
@@ -195,7 +197,7 @@ public static partial class StreaikGateway
         var vectorize = quiver && QuiverAIProvider.UseVectorization(options, files is { Length: > 0 }, request.Prompt);
         if (quiver && !vectorize) Need(request.Prompt, "prompt");
         // Native options can share a name with a standard field but have a different shape.
-        var body = options is null ? new JsonObject() : call.ProviderId is "yollomi" or "edenai"
+        var body = options is null ? new JsonObject() : call.ProviderId is "yollomi" or "edenai" or GlioProvider.Id
             ? new JsonObject { [call.ProviderId] = JsonSerializer.SerializeToNode(options, Web) }
             : JsonSerializer.SerializeToNode(options, Web)!.AsObject();
         body["model"] = call.NativeModel;

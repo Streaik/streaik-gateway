@@ -69,7 +69,7 @@ internal static partial class GatewayModelMetadata
         return provider is "aiapiworld" or "ambient" or "andyapi" or "apiyi" or "arkroute" or "arwriter" or "askcodi" or "auriko" or "beastlabai" or "blockrun"
             or "casedev" or "cencori" or "cerebras" or "chutes" or "clauddy" or "clod" or "cloudrift" or "cometapi" or "cortecs" or "crusoe"
             or "deepseek" or "finora" or "foureverland" or "getgoapi" or "groq" or "huggingface" or "inceptron" or "llm7" or "nebius" or "plamo"
-            or "sealion" or "tensorblock" or CloudflareProvider.Id or OPInferenceProvider.Id ? "language" : "other";
+            or "sealion" or "tensorblock" or FiveDockProvider.Id or LiteRouterProvider.Id or CloudflareProvider.Id or OPInferenceProvider.Id ? "language" : "other";
     }
 
     private static bool IsTranscription(string name) => Transcription().IsMatch(name);

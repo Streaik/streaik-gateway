@@ -190,13 +190,16 @@ internal static class ImageAdapters
 
     private static JsonObject Options(GatewayCall call, Dictionary<string, JsonElement>? extras)
     {
-        if (extras?.TryGetValue(call.ProviderId, out var direct) == true && direct.ValueKind == JsonValueKind.Object) return JsonObject.Create(direct)!;
+        if (extras?.TryGetValue(call.ProviderId, out var direct) == true && direct.ValueKind == JsonValueKind.Object) return Shape(direct);
         if (extras is not null)
             foreach (var key in new[] { "provider_options", "providerOptions" })
                 if (extras.TryGetValue(key, out var all) && all.ValueKind == JsonValueKind.Object
                     && all.TryGetProperty(call.ProviderId, out var selected) && selected.ValueKind == JsonValueKind.Object)
-                    return JsonObject.Create(selected)!;
+                    return Shape(selected);
         return new JsonObject();
+
+        JsonObject Shape(JsonElement options) => call.ProviderId == GlioProvider.Id
+            ? new() { [GlioProvider.Id] = JsonObject.Create(options) } : JsonObject.Create(options)!;
     }
 
     private static OpenAIImageData[] Images(OpenAIImagesResponse result) => result.Data is { Count: > 0 } data && data.All(x => !string.IsNullOrWhiteSpace(x.B64Json))
