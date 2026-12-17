@@ -216,6 +216,36 @@ public sealed class AvianFishAudioLumaAITests
     }
 
     [Fact]
+    public async Task Fish_realtime_does_not_expose_a_gateway_socket()
+    {
+        await using var host = await FixtureHost.StartAsync(_ => throw new InvalidOperationException("No upstream call expected."), avianFishAudioLumaAI: true);
+        using var response = await host.GetAsync("/api/realtime/socket/fishaudio/realtime-1-mini");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Empty(host.Requests);
+    }
+
+    [Fact]
+    public async Task Fish_realtime_client_secret_points_directly_to_fish()
+    {
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""
+            {"token":"ek-fish-once","expires_at":"2090-01-01T00:00:00Z"}
+            """), avianFishAudioLumaAI: true);
+        using var response = await host.PostAsync("/v1/realtime/client_secrets", """
+            {"session":{"model":"fishaudio/realtime-1-mini"}}
+            """, Fish);
+        var body = await Body(response);
+        Assert.Equal("ek-fish-once", (string?)body["value"]);
+        Assert.Equal("wss://api.fish.audio/v1/realtime?model=realtime-1-mini", (string?)body["url"]);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        var upstream = Assert.Single(host.Requests);
+        Assert.Equal("/v1/auth/tokens", upstream.Path);
+        Assert.Equal("Bearer fish-fixture", upstream.Headers["Authorization"]);
+        Assert.Equal("realtime:write", (string?)Assert.Single(upstream.Body!["scopes"]!.AsArray()));
+        Assert.True((bool)upstream.Body["single_use"]!);
+        Assert.Null(upstream.Body["allowed_origins"]);
+    }
+
+    [Fact]
     public async Task Fish_realtime_and_livekit_keep_join_data_and_reject_model_overrides()
     {
         await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""
