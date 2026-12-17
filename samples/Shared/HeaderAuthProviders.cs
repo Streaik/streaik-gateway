@@ -136,6 +136,9 @@ using Streaik.Providers.HorayAI;
 using Streaik.Providers.MatterAI;
 using Streaik.Providers.Octagon;
 using Streaik.Vercel.Security;
+using Streaik.Providers.GoogleTranslate;
+using Streaik.Providers.ReGraph;
+using Streaik.Providers.Runtype;
 
 namespace Streaik.Gateway.Sample;
 
@@ -271,6 +274,7 @@ internal static class HeaderAuthProviders
             .AddFiveDock().AddGlio().AddLiteRouter()
             .AddHicap().AddMixlayer().AddVogent()
             .AddLightcone().AddSenseNova().AddSecrypt()
+            .AddGoogleTranslate().AddReGraph().AddRuntype()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();

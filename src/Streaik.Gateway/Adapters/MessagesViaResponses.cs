@@ -33,6 +33,7 @@ internal static partial class ProtocolAdapters
         var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId),
             agentFiles: providerId is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
                 or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
+                or Streaik.Providers.Runtype.RuntypeProvider.Id
                 || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel));
         // Messages requires max_tokens even for agents whose generation limits are configured upstream.
         if (providerId is ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id) native.MaxOutputTokens = null;
@@ -67,13 +68,15 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
         or Streaik.Providers.Softref.SoftrefProvider.Id or UpiviaProvider.Id or TeamDayProvider.Id or WAYSCloudProvider.Id
-        or Streaik.Providers.Octen.OctenProvider.Id or HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id;
+        or Streaik.Providers.Octen.OctenProvider.Id or HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
+        or Streaik.Providers.Runtype.RuntypeProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
         Connect0Provider.Id => "connect0-run-",
         AgencyOSXProvider.Id => AgencyOSXProvider.ReceiptPrefix,
         EphoProvider.Id => EphoProvider.ReceiptPrefix,
+        Streaik.Providers.Runtype.RuntypeProvider.Id => Streaik.Providers.Runtype.RuntypeProvider.ReceiptPrefix,
         AgenProvider.Id => AgenProvider.ReceiptPrefix,
         Agent37Provider.Id => Agent37Provider.ReceiptPrefix,
         "agentcontainer" => "agentcontainer-",
@@ -107,6 +110,8 @@ internal static partial class ProtocolAdapters
         => id is not null && provider switch
         {
             TeamDayProvider.Id => name == TeamDayProvider.SessionTool && id.StartsWith(TeamDayProvider.ReceiptPrefix, StringComparison.Ordinal),
+            Streaik.Providers.Runtype.RuntypeProvider.Id => name == Streaik.Providers.Runtype.RuntypeProvider.ReceiptTool
+                && id.StartsWith(Streaik.Providers.Runtype.RuntypeProvider.ReceiptPrefix, StringComparison.Ordinal),
             WAYSCloudProvider.Id => name == WAYSCloudProvider.SessionTool && id.StartsWith(WAYSCloudProvider.ReceiptPrefix, StringComparison.Ordinal),
             HyperresearchProvider.Id => name == HyperresearchProvider.RunTool && id.StartsWith(HyperresearchProvider.ReceiptPrefix, StringComparison.Ordinal),
             SproutsDataProvider.Id => name == SproutsDataProvider.RunTool && id.StartsWith(SproutsDataProvider.ReceiptPrefix, StringComparison.Ordinal),

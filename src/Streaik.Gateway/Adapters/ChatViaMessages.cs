@@ -74,17 +74,19 @@ internal static partial class ProtocolAdapters
             or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or "ellipsis"
             or Streaik.Providers.TeamDay.TeamDayProvider.Id;
         var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
-            or Streaik.Providers.Jenova.JenovaProvider.Id
+            or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id
             || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var ampersand = metadataProvider == AmpersandProvider.Id;
         var upivia = metadataProvider == UpiviaProvider.Id;
         var sessionProvider = metadataProvider is UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
             or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
+            or Streaik.Providers.Runtype.RuntypeProvider.Id
             ? metadataProvider : null;
         var receipts = sessionProvider is not null ? TakeChatSessionReceipts(request, sessionProvider) : [];
         var native = ToResponses(ToMessages(request, structuredAgent, agentFiles,
             metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis",
-            metadataProvider is AgentSkyProvider.Id or "agentcontainer", ampersand, viaResponses: true, preserveTurns: metadataProvider == SproutsDataProvider.Id),
+            metadataProvider is AgentSkyProvider.Id or "agentcontainer", ampersand, viaResponses: true,
+            preserveTurns: metadataProvider is SproutsDataProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id),
             agent: HostedAgentResponse(metadataProvider),
             receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles);
         if (receipts.Count != 0)

@@ -352,6 +352,7 @@ internal static partial class VercelAdapter
         }
         // These parameters belong to the agent rather than to the Responses wire schema.
         else if (call.ProviderId is QuiverAIProvider.Id or Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
+            or Streaik.Providers.Runtype.RuntypeProvider.Id
             or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id
             or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
@@ -725,7 +726,8 @@ internal static partial class VercelAdapter
                         yield return new SourceUIPart { SourceId = url, Url = url, Title = StringField(citation, "title") };
                 }
             }
-            if (call.ProviderId is (EphoProvider.Id or AgenProvider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or BrowserUseProvider.Id or HeyGenProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id)
+            if (call.ProviderId is (EphoProvider.Id or AgenProvider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or BrowserUseProvider.Id or HeyGenProvider.Id
+                or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id)
                 && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } agentMetadata
                 && agentMetadata.TryGetProperty(call.ProviderId, out var agentData))
             {
@@ -817,6 +819,8 @@ internal static partial class VercelAdapter
         {
             AgencyOSXProvider.Id => mcp.Name == AgencyOSXProvider.ReceiptName && id.StartsWith(AgencyOSXProvider.ReceiptPrefix, StringComparison.Ordinal),
             EphoProvider.Id => mcp.Name == EphoProvider.SessionTool && id.StartsWith(EphoProvider.ReceiptPrefix, StringComparison.Ordinal),
+            Streaik.Providers.Runtype.RuntypeProvider.Id => mcp.Name == Streaik.Providers.Runtype.RuntypeProvider.ReceiptTool
+                && id.StartsWith(Streaik.Providers.Runtype.RuntypeProvider.ReceiptPrefix, StringComparison.Ordinal),
             AgenProvider.Id => mcp.Name == AgenProvider.SessionTool && id.StartsWith(AgenProvider.ReceiptPrefix, StringComparison.Ordinal),
             Agent37Provider.Id => mcp.Name == Agent37Provider.SessionTool && id.StartsWith(Agent37Provider.ReceiptPrefix, StringComparison.Ordinal),
             "agentcontainer" => (mcp.Name == "create_agentcontainer_conversation" && id.StartsWith("agentcontainer-conversation-", StringComparison.Ordinal))
