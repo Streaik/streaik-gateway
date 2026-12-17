@@ -155,14 +155,16 @@ public sealed class AvianFishAudioLumaAITests
         Assert.Equal(0.7, (double)sent.Body["temperature"]!);
     }
 
-    [Fact]
-    public async Task Fish_transcription_keeps_native_json_and_converts_asr_alias()
+    [Theory]
+    [InlineData("transcribe-2-pro")]
+    [InlineData("transcribe-1-pro")]
+    public async Task Fish_transcription_keeps_native_json_and_forwards_the_exact_model(string model)
     {
         await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""
             {"text":"hello","language":"en","duration":0.5,"segments":[{"start":0.1,"end":0.4,"text":"hello","speaker_id":"1"}],"native":{"v":[2,null]}}
             """), avianFishAudioLumaAI: true);
-        using var response = await host.PostAsync("/api/transcriptions", """
-            {"model":"fishaudio/asr","audio":"AQID","mediaType":"audio/wav","providerOptions":{"fishaudio":{"language":"en","ignore_timestamps":false}}}
+        using var response = await host.PostAsync("/api/transcriptions", $$"""
+            {"model":"fishaudio/{{model}}","audio":"AQID","mediaType":"audio/wav","providerOptions":{"fishaudio":{"language":"en","ignore_timestamps":false,"tag_audio_events":false} } }
             """, Fish);
         var result = await Body(response);
         Assert.Equal("hello", (string?)result["text"]);
@@ -170,9 +172,47 @@ public sealed class AvianFishAudioLumaAITests
         Assert.Equal("1", (string?)result["providerMetadata"]!["fishaudio"]!["segments"]![0]!["speaker_id"]);
         var sent = Assert.Single(host.Requests);
         Assert.Equal("/v1/asr", sent.Path);
-        Assert.Equal("transcribe-1-pro", sent.Headers["model"]);
+        Assert.Equal(model, sent.Headers["model"]);
         Assert.Contains("name=audio", sent.RawBody);
         Assert.Contains("name=ignore_timestamps", sent.RawBody);
+        Assert.Contains("name=tag_audio_events", sent.RawBody);
+        Assert.DoesNotContain("name=model", sent.RawBody);
+    }
+
+    [Theory]
+    [InlineData("asr")]
+    [InlineData("transcribe-1")]
+    [InlineData("transcribe-stream-2")]
+    public async Task Fish_file_transcription_rejects_legacy_and_socket_models(string model)
+    {
+        await using var host = await FixtureHost.StartAsync(_ => throw new InvalidOperationException("No upstream call expected."), avianFishAudioLumaAI: true);
+        using var response = await host.PostAsync("/api/transcriptions", $$"""
+            {"model":"fishaudio/{{model}}","audio":"AQID","mediaType":"audio/wav"}
+            """, Fish);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Empty(host.Requests);
+    }
+
+    [Theory]
+    [InlineData("s3-pro", "tts:write", "v1/tts/live")]
+    [InlineData("transcribe-stream-2", "stt:write", "v1/asr/realtime")]
+    [InlineData("realtime-1-mini", "realtime:write", "v1/realtime")]
+    public async Task Fish_mints_only_the_scope_for_the_selected_socket(string model, string scope, string path)
+    {
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""
+            {"token":"ek-fish-once","expires_at":"2090-01-01T00:00:00Z"}
+            """), avianFishAudioLumaAI: true);
+        using var response = await host.PostAsync($"/api/realtime/token/fishaudio/{model}", "{}", Fish, ("Origin", "https://app.example.test"));
+        var body = await Body(response);
+        Assert.Equal("ek-fish-once", (string?)body["token"]);
+        Assert.Equal($"wss://api.fish.audio/{path}?model={model}", (string?)body["url"]);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        var upstream = Assert.Single(host.Requests);
+        Assert.Equal("/v1/auth/tokens", upstream.Path);
+        Assert.Equal(scope, (string?)Assert.Single(upstream.Body!["scopes"]!.AsArray()));
+        Assert.True((bool)upstream.Body["single_use"]!);
+        Assert.Equal("https://app.example.test", (string?)upstream.Body["allowed_origins"]![0]);
+        Assert.Null(upstream.Body["model"]);
     }
 
     [Fact]

@@ -42,6 +42,7 @@ public static partial class StreaikGateway
         MapGatewayPost<StreamingTranscriptionRequest>(endpoints, "/api/transcriptions/stream", TranscriptionStreamAsync)
             .Produces<string>(200, EventStreamMediaType);
         MapGatewayPost<RealtimeTokenRequest>(endpoints, "/api/realtime/token/{**model}", RealtimeTokenAsync).Produces<RealtimeTokenResponse>();
+        MapFishRealtimeSocket(endpoints);
         MapGatewayPost<RealtimeSessionRequest>(endpoints, "/api/realtime/session/{**model}", RealtimeSessionAsync).Produces<RealtimeSessionResponse>();
         MapGatewayPost<JsonObject>(endpoints, "/v1/realtime/client_secrets", NativeRealtimeTokenAsync).Produces<JsonObject>();
         MapGatewayPost<LiveSessionRequest>(endpoints, "/v1/live/sessions", NativeLiveSessionAsync)

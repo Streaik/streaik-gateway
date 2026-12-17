@@ -333,6 +333,8 @@ public static partial class StreaikGateway
         if (stream && format is not ("" or "json")) throw new ContractException("Streaming transcription requires JSON response format.");
         var options = form.Where(k => k.Key is not ("model" or "file" or "language" or "response_format" or "stream"))
             .ToDictionary(k => k.Key, k => JsonSerializer.SerializeToElement(k.Value.ToString()));
+        if (call.ProviderId == "fishaudio" && form.TryGetValue("keyterms", out var keyterms))
+            options["keyterms"] = JsonSerializer.SerializeToElement(keyterms.ToArray());
         if (call.ProviderId == "apiairforce")
             foreach (var name in new[] { "timestamp_granularities", "timestamp_granularities[]" })
                 if (form.TryGetValue(name, out var fields)) options[name] = JsonSerializer.SerializeToElement(fields.ToArray());
@@ -384,6 +386,16 @@ public static partial class StreaikGateway
         }
         var result = await provider.TranscribeAsync(call.NativeModel, audio, file.ContentType, file.FileName,
             form["language"], options, call.Headers, call.Ct);
+        if (call.ProviderId == "fishaudio")
+        {
+            if (result.Response?.Headers?.TryGetValue("x-request-id", out var requestId) == true)
+                context.Response.Headers["x-request-id"] = requestId;
+            if (format is "" or "json" or "verbose_json" && result.ProviderMetadata?.TryGetValue("fishaudio", out var nativeBody) == true)
+            {
+                await context.Response.WriteAsJsonAsync(nativeBody, Web, call.Ct);
+                return;
+            }
+        }
         if (stream)
         {
             StartMediaStream(call);
