@@ -141,7 +141,7 @@ internal static class HeaderAuthProviders
     internal static void AddHeaderAuthProviders(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
-            .AddDeepSeek().AddGroq().AddTogether().AddCerebras().AddGoogle().AddSpaceXSI().AddAssemblyAI()
+            .AddDeepSeek().AddGroq().AddTogether().AddCerebras().AddLogits().AddGoogle().AddSpaceXSI().AddAssemblyAI()
             .AddPlamo().AddInterfaze().AddPrunaAI()
             .AddAgentPhone().AddDeepL().AddInworld().AddNapster().AddNiaVoice().AddOpperAI().AddPalabraAI().AddSpeakAI().AddXpectrum()
             .AddCanopyWave().AddDaglo().AddVoyageAI().AddSluis().AddZyphra().AddZeroEntropy()

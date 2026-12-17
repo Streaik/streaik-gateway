@@ -40,7 +40,7 @@ internal static partial class VercelAdapter
         // independently of which protocols the provider exposes on native ingress routes.
         var useChatCompletions = call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi" or "aihubmix" or CrazyrouterProvider.Id or OpenferenceProvider.Id
             or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub" or "boundless" or "empiriolabsai" or "alibaba" or StepFunProvider.Id or FriendliProvider.Id or ToAPIsProvider.Id or CloudflareProvider.Id
-            or Streaik.Providers.MatterAI.MatterAIProvider.Id or LiteRouterProvider.Id
+            or Streaik.Providers.MatterAI.MatterAIProvider.Id or LiteRouterProvider.Id or LogitsProvider.Id
             || ChatAttachments.IsMunitoOcr(call)
             || call.ProviderId == OpenCodeGoProvider.Id && !goMessages && !call.NativeModel.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase)
             || call.ProviderId == InfercomProvider.Id && !InfercomProvider.UsesResponsesForChat(call.NativeModel)
@@ -48,7 +48,7 @@ internal static partial class VercelAdapter
                 && !await haimaker.UsesResponsesForChatAsync(call.NativeModel, call.Ct)
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
-        var replayChatReasoning = call.ProviderId is "deepseek" or "together" or "alibaba" or Streaik.Providers.ZeroG.ZeroGProvider.Id;
+        var replayChatReasoning = call.ProviderId is "deepseek" or "together" or "alibaba" or LogitsProvider.Id or Streaik.Providers.ZeroG.ZeroGProvider.Id;
         var nativeResponses = !useChatCompletions && !goMessages && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
         var openAIHistory = nativeResponses && call.ProviderId == "openai";
         var multiAgent = openAIHistory && OpenAIMultiAgent(call, request);
