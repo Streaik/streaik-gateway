@@ -228,6 +228,7 @@ internal static class HeaderAuthProviders
             .AddQuantanova().AddTilde().AddSoftref()
             .AddJuiceFactory().AddPaperInstruments().AddUpivia()
             .AddEmberCloud().AddEuGPT().AddAIgateway()
+            .AddStandardCompute().AddSamtal().AddMintRouter()
             .AddVerda().AddVocalStack().AddZebracat()
             .AddWAYSCloud().AddTeamDay().AddThalam()
             .AddCircuitNotion().AddTwelveLabs().AddAIML()
