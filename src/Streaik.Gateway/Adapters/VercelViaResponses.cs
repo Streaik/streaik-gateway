@@ -19,6 +19,9 @@ internal static partial class VercelAdapter
         HostedToolDefinition[]? hosted = null, McpToolDefinition[]? providerMcp = null,
         IReadOnlyDictionary<string, HostedMcpChatApproval.Result>? hostedReplay = null)
     {
+        var nativeOptions = call.Get<INativeChatOptionsProvider>() is not null;
+        var rawReasoning = Option(request, call.ProviderId, "reasoning", ignoreCase: nativeOptions);
+        var persistent = call.ProviderId == "openai" && HasPersistentReasoning(rawReasoning ?? default);
         // The outgoing options and replay checks must use the same include setting.
         var rawInclude = Option(request, call.ProviderId, "include", ignoreCase: call.ProviderId == "openai");
         List<string>? include = rawInclude is { ValueKind: JsonValueKind.Array } value
@@ -313,11 +316,9 @@ internal static partial class VercelAdapter
         }
         object? textOptions = request.Verbosity is null ? null : new { verbosity = request.Verbosity };
         var structuredFormat = StructuredFormat(request.ResponseFormat);
-        var nativeOptions = call.Get<INativeChatOptionsProvider>() is not null;
-        var rawReasoning = Option(request, call.ProviderId, "reasoning", ignoreCase: nativeOptions);
         var upstream = new ResponseRequest
         {
-            Model = call.NativeModel, Store = false, Stream = true, Input = new ResponseInput(input),
+            Model = call.NativeModel, Store = false, Background = persistent ? false : null, Stream = true, Input = new ResponseInput(input),
             MaxOutputTokens = request.MaxOutputTokens, MaxToolCalls = request.MaxToolCalls, Include = include, Text = textOptions,
             Tools = tools.Count == 0 ? null : tools, ToolChoice = request.ToolChoice switch
                 { null => null, "auto" or "required" or "none" => request.ToolChoice, { } name => new { type = "function", name } },
@@ -353,7 +354,7 @@ internal static partial class VercelAdapter
         else if (nativeOptions)
             upstream.AdditionalProperties = ApplyNativeOptions(call, request, upstream, ResponseJson.Default);
         if (structuredFormat is { } format) ApplyStructuredText(upstream, format);
-        if (request.Reasoning is { } effort && (rawReasoning is null || (rawReasoning is { ValueKind: JsonValueKind.Object } config
+        if (!persistent && request.Reasoning is { } effort && (rawReasoning is null || (rawReasoning is { ValueKind: JsonValueKind.Object } config
             && !config.EnumerateObject().Any(property => property.Name.Equals("effort", StringComparison.OrdinalIgnoreCase)))))
             (upstream.Reasoning ??= new Reasoning()).Effort = effort;
         if (checkpoints.Count > 0)
@@ -434,12 +435,13 @@ internal static partial class VercelAdapter
     private static async IAsyncEnumerable<UIMessagePart> ResponseParts(GatewayCall call,
         IAsyncEnumerable<ResponseStreamPart> source, GatewayContainerArtifacts.Turn artifacts, bool includeEncryptedReasoning,
         Func<ResponseMcpApprovalRequestItem, Task<IReadOnlyList<UIMessagePart>>>? convertReview = null,
-         IReadOnlyList<UIMessagePart>? hostedApproval = null, bool stepStarted = false, bool multiAgent = false, bool clientAsync = false, bool automaticCompaction = false)
+         IReadOnlyList<UIMessagePart>? hostedApproval = null, bool stepStarted = false, bool multiAgent = false, bool clientAsync = false, bool automaticCompaction = false,
+         bool persistent = false)
     {
         var text = new HashSet<(string Item, int Index)>();
         var reasoning = new HashSet<string>(StringComparer.Ordinal);
         var subagents = new HashSet<string>(StringComparer.Ordinal);
-        var agentOutput = call.ProviderId == "openai" ? new OpenAIAgentOutput(call.Model, multiAgent, includeEncryptedReasoning, automaticCompaction) : null;
+        var agentOutput = call.ProviderId == "openai" ? new OpenAIAgentOutput(call.Model, multiAgent, includeEncryptedReasoning, automaticCompaction, persistent) : null;
         var shellOutput = call.ProviderId == "openai" ? new OpenAIShellOutput() : null;
         var interpreterOutput = new CodeInterpreterOutput(call);
         var calls = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -731,14 +733,17 @@ internal static partial class VercelAdapter
                 yield return AsyncCapture(result.OutputItems.Where(item => item is not ResponseReasoningItem { EncryptedContent: null or "" })
                     .Select(item => (object)JsonSerializer.SerializeToElement(item, ResponseJson.Default)).ToArray());
             var usage = result.NormalizedUsage;
-            var filtered = result.IncompleteDetails is { ValueKind: JsonValueKind.Object } details
-                && details.TryGetProperty("reason", out var reason) && reason.GetString() == "content_filter";
+            var incompleteReason = result.IncompleteDetails is { } details ? StringField(details, "reason") : null;
+            var filtered = incompleteReason == "content_filter";
+            var deadlineExceeded = call.ProviderId == "openai" && incompleteReason == "reasoning_deadline_exceeded";
             yield return Finish(call, refusal || filtered ? "content-filter" : call.ProviderId == UpiviaProvider.Id && ProtocolAdapters.UpiviaAwaitingInput(result) ? "tool-calls"
+                : deadlineExceeded ? "other"
                 : result.Status == "incomplete" ? "length"
                 : sentCalls.Count > 0 || hostedApproval is not null ? "tool-calls" : "stop", usage?.InputTokens, usage?.OutputTokens, call.ProviderId,
                 result.Usage, result.AdditionalProperties, result.CreatedAt,
                 GatewayPricing.Cost(result) ?? await GatewayPricing.EstimateAsync(call, result.Model, result.Usage),
-                nativeMetadata: call.ProviderId is "carouter" or "edenai" or BazaarLinkProvider.Id or ClankieProvider.Id
+                nativeMetadata: deadlineExceeded ? new() { ["incomplete_details"] = result.IncompleteDetails!.Value }
+                    : call.ProviderId is "carouter" or "edenai" or BazaarLinkProvider.Id or ClankieProvider.Id
                     or Streaik.Providers.Haimaker.HaimakerProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id
                     && result.Metadata?.Count > 0 ? result.Metadata : null,
                 total: usage?.TotalTokens);

@@ -267,7 +267,7 @@ internal static partial class VercelAdapter
                     clientHistoryNames: clientHistoryNames, reportMcpResult: result => write(HostedMcpResultPart(call, result)), artifacts: artifacts);
                 return WithApprovals(ResponseParts(call, GatewayHostedTools.Events(handled.Events, call.Ct), artifacts,
                     native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), handled.Approval, started, multiAgent,
-                    automaticCompaction: automaticCompaction));
+                    automaticCompaction: automaticCompaction, persistent: IsPersistentResponse(native)));
             });
             return;
         }
@@ -287,13 +287,13 @@ internal static partial class VercelAdapter
                     await WriteApprovedActivity(write);
                     return WithApprovals(ResponseParts(call, NativeEvents(), artifacts,
                         native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), stepStarted: true, multiAgent: multiAgent,
-                        automaticCompaction: OpenAICompaction.IsAutomatic(native)));
+                        automaticCompaction: OpenAICompaction.IsAutomatic(native), persistent: IsPersistentResponse(native)));
                 });
                 return;
             }
             stream = ResponseParts(call, NativeEvents(), artifacts,
                 native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), multiAgent: multiAgent,
-                clientAsync: clientWait, automaticCompaction: OpenAICompaction.IsAutomatic(native));
+                clientAsync: clientWait, automaticCompaction: OpenAICompaction.IsAutomatic(native), persistent: IsPersistentResponse(native));
         }
         else if (!useChatCompletions && !call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages)
         {

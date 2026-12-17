@@ -18,6 +18,16 @@ internal static partial class VercelAdapter
     private static string? StringField(JsonElement value, string field) => value.ValueKind == JsonValueKind.Object
         && value.TryGetProperty(field, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString() : null;
 
+    private static bool HasPersistentReasoning(JsonElement reasoning) => reasoning.ValueKind == JsonValueKind.Object
+        && reasoning.TryGetProperty("experimental", out var experimental) && experimental.ValueKind == JsonValueKind.Object
+        && experimental.TryGetProperty("persistent", out var persistent) && persistent.ValueKind == JsonValueKind.Object;
+
+    private static bool IsPersistentResponse(ResponseRequest request) => request.Reasoning?.Experimental?.Persistent is not null;
+
+    // API Chat can replay the provider's output, but cannot submit a new deadline update as history.
+    private static bool IsDeadlineUpdate(JsonElement item) => StringField(item, "type") == "configuration_update"
+        && item.TryGetProperty("reasoning", out var reasoning) && HasPersistentReasoning(reasoning);
+
     private static bool IsSubagent(ResponseAgent? agent) => agent?.AgentName is { Length: > 0 } name && name != "/root";
 
     private static bool IsSubagent(JsonElement raw) => raw.ValueKind == JsonValueKind.Object && raw.TryGetProperty("agent", out var agent)
@@ -141,9 +151,11 @@ internal static partial class VercelAdapter
             var raw = snapshot[index];
             var id = StringField(raw, "id");
             var type = StringField(raw, "type");
+            var timing = ResponseTimingItem.IsTimingType(type);
+            if (IsDeadlineUpdate(raw) || timing && !tools.Any(tool => tool.Type == "clock")) continue;
             if (type == "program" && (string.IsNullOrEmpty(id) || id == StringField(raw, "call_id") || id.StartsWith("call_", StringComparison.Ordinal)))
                 throw new ContractException("OpenAI program history is missing the original item ID.");
-            if (id is { Length: > 0 } ? seen.Contains(id) : type != "configuration_update" && !searchPairs.Contains(index) && !VideoActivity(type)) continue;
+            if (id is { Length: > 0 } ? seen.Contains(id) : type != "configuration_update" && !timing && !searchPairs.Contains(index) && !VideoActivity(type)) continue;
             // The snapshot provides ordering only; validated shell cards own both native items.
             if (shells.TryGetValue(index, out var shell))
             {
@@ -168,7 +180,7 @@ internal static partial class VercelAdapter
             // MCP approvals/results, gateway-hosted functions, container state and file references must use their existing trust checks.
             if (type is not ("message" or "reasoning" or "web_search_call" or "file_search_call" or "multi_agent_call"
                 or "multi_agent_call_output" or "agent_message" or "compaction" or "configuration_update" or "function_call" or "program" or "program_output")
-                && !VideoActivity(type) && !searchPairs.Contains(index) && !(type is ("mcp_list_tools" or "mcp_call") && NativeOpenAIActivity(raw)
+                && !timing && !VideoActivity(type) && !searchPairs.Contains(index) && !(type is ("mcp_list_tools" or "mcp_call") && NativeOpenAIActivity(raw)
                     && tools.Any(tool => tool.Type == "mcp" && ToolField(tool, "server_label") == StringField(raw, "server_label")))) continue;
             if (type == "message" && !ReplayOpenAIMessage(raw)) continue;
             if (type == "reasoning" && (!includeEncryptedReasoning || StringField(raw, "encrypted_content") is not { Length: > 0 })) continue;
@@ -225,7 +237,7 @@ internal static partial class VercelAdapter
         };
     }
 
-    private sealed class OpenAIAgentOutput(string model, bool multiAgent, bool includeEncryptedReasoning, bool automaticCompaction)
+    private sealed class OpenAIAgentOutput(string model, bool multiAgent, bool includeEncryptedReasoning, bool automaticCompaction, bool persistent)
     {
         private sealed class Invocation
         {
@@ -238,6 +250,7 @@ internal static partial class VercelAdapter
         private readonly HashSet<string> _nativeIds = new(StringComparer.Ordinal);
         private readonly HashSet<string> _compactionStarted = new(StringComparer.Ordinal);
         private readonly HashSet<string> _compactionCompleted = new(StringComparer.Ordinal);
+        private readonly SortedDictionary<int, JsonElement> _done = [];
         private ToolOutputAvailablePart? _nativeResult;
         private static readonly JsonSerializerOptions Json = ResponseJson.Default;
         private object? _fallbackReplay;
@@ -247,6 +260,8 @@ internal static partial class VercelAdapter
         public IEnumerable<UIMessagePart> Observe(ResponseStreamPart frame)
         {
             if (frame is not ResponseStreamItemEvent { Item: { } item }) return [];
+            if (persistent && frame is ResponseOutputItemDone done)
+                _done[done.OutputIndex] = JsonSerializer.SerializeToElement(item, Json);
             if (frame is ResponseOutputItemDone && item.Type == "compaction" && item.Id is { Length: > 0 } id)
                 return StartCompaction(id);
             if (frame is ResponseOutputItemDone && item.Type is ("tool_search_call" or "tool_search_output"))
@@ -393,8 +408,10 @@ internal static partial class VercelAdapter
 
         public IEnumerable<UIMessagePart> Complete(ResponseResult result, bool complete)
         {
-            var items = result.Output.Select(item => item is JsonElement element ? element
-                : JsonSerializer.SerializeToElement(item, item.GetType(), Json))
+            var terminalItems = result.Output.Select(item => item is JsonElement element ? element
+                : JsonSerializer.SerializeToElement(item, item.GetType(), Json)).ToArray();
+            var items = (terminalItems.Length == 0 ? _done.Values.AsEnumerable() : terminalItems)
+                .Where(item => !IsDeadlineUpdate(item))
                 .Where(item => StringField(item, "type") != "reasoning" ||
                     includeEncryptedReasoning && StringField(item, "encrypted_content") is { Length: > 0 }).ToArray();
             var compactions = items.Where(item => StringField(item, "type") == "compaction" && StringField(item, "encrypted_content") is { Length: > 0 })
@@ -445,7 +462,7 @@ internal static partial class VercelAdapter
             var replay = new { model, items = items.Where(item => StringField(item, "type") is
                 "message" or "reasoning" or "function_call" or "web_search_call" or "file_search_call" or "compaction" or "configuration_update"
                 or "multi_agent_call" or "multi_agent_call_output" or "agent_message" or "shell_call" or "shell_call_output" or "code_interpreter_call"
-                || NativeOpenAIActivity(item) || VideoActivity(StringField(item, "type"))
+                || NativeOpenAIActivity(item) || VideoActivity(StringField(item, "type")) || ResponseTimingItem.IsTimingType(StringField(item, "type"))
                 || StringField(item, "type") == "mcp_call" && NativeMcpApprovals.IsHostedHistoryId(StringField(item, "id")))
                 .Select(item => StringField(item, "type") == "code_interpreter_call"
                     ? JsonSerializer.SerializeToElement(new { type = "code_interpreter_call", id = StringField(item, "id") }, Json)
