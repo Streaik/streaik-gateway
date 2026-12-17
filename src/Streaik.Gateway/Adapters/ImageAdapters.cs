@@ -155,7 +155,7 @@ internal static class ImageAdapters
 
     private static async Task<OpenAIImagesResponse> RunAsync(GatewayCall call, IImageProvider provider, string prompt, OpenAIImageReference[] files, JsonObject options)
     {
-        if (call.ProviderId is not ("ideogram" or "vanceai") && string.IsNullOrWhiteSpace(prompt)
+        if (call.ProviderId is not ("ideogram" or "vanceai" or QuiverAIProvider.Id) && string.IsNullOrWhiteSpace(prompt)
             && !(provider is DeepInfraProvider && DeepInfraProvider.AllowsEmptyImagePrompt(call.NativeModel))) throw MissingPrompt();
         if (provider is BlackForestLabsProvider && call.NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Image, StringComparison.OrdinalIgnoreCase)
             && options["mask"] is { } mask)
@@ -170,7 +170,7 @@ internal static class ImageAdapters
         options["model"] = call.NativeModel;
         options["prompt"] = prompt;
         OpenAIImagesResponse result;
-        if (files.Length == 0)
+        if (files.Length == 0 && !(provider is QuiverAIProvider && QuiverAIProvider.IsEditOperation(call.NativeModel)))
         {
             var generation = options.Deserialize<OpenAIImageGenerationRequest>(Json) ?? throw MissingPrompt();
             generation.ResponseFormat = "b64_json";

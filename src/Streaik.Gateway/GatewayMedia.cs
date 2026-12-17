@@ -56,7 +56,7 @@ public static partial class StreaikGateway
         var request = await ReadAsync<OpenAIImageGenerationRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
         // Ideogram V4 can use a structured prompt instead of text.
-        if (call.ProviderId != "ideogram") Need(request.Prompt, "prompt");
+        if (call.ProviderId is not ("ideogram" or QuiverAIProvider.Id)) Need(request.Prompt, "prompt");
         request.Model = call.NativeModel;
         if (request.Stream == true && call.Get<IStreamingImagesProvider>() is { } native)
         { await WriteImageStreamAsync(call, native.StreamImagesAsync(request, call.Headers, call.Ct)); return; }
@@ -81,6 +81,7 @@ public static partial class StreaikGateway
             var onlyPixAI = form["model"].ToString().StartsWith(Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var piapi = form["model"].ToString().StartsWith(PiAPIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var glio = form["model"].ToString().StartsWith(GlioProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
+            var quiver = form["model"].ToString().StartsWith(QuiverAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var flux31 = form["model"].ToString().Trim().Equals($"{BlackForestLabsProvider.Id}/{BlackForestLabsProvider.Flux31Image}", StringComparison.OrdinalIgnoreCase);
             try
             {
@@ -90,7 +91,11 @@ public static partial class StreaikGateway
                         "stream" when bool.TryParse(value, out var boolean) => JsonValue.Create(boolean),
                         "n" or "seed" or "partial_images" or "output_compression" or "frame_count" or "frame_duration_ms"
                             when int.TryParse(value, out var number) => JsonValue.Create(number),
+                        "svg" when quiver => JsonValue.Create(value.ToString()),
                         "svg" or "markup" => JsonNode.Parse(value.ToString()),
+                        "quiverai" or "providerOptions" or "svg_source" or "attributes" or "stroke" or "settings" or "references" or "reference_images"
+                            when quiver => JsonNode.Parse(value.ToString()),
+                        "max_review_steps" when quiver && int.TryParse(value, out var steps) => JsonValue.Create(steps),
                         "width" or "height" or "safety_tolerance" when flux31 && int.TryParse(value, out var fluxNumber) => JsonValue.Create(fluxNumber),
                         "bounding_boxes" when flux31 => JsonNode.Parse(value.ToString()),
                         "replicate" or "providerOptions" or "inputOverrides" when replicate => JsonNode.Parse(value.ToString()),
@@ -110,10 +115,10 @@ public static partial class StreaikGateway
             request.ImageFiles = form.Files.Where(f => f.Name is "image" or "image[]").ToArray();
             request.MaskFile = form.Files.GetFile("mask") ?? form.Files.GetFile("mask[]");
         }
-        if (request.Images is not { Length: > 0 } && request.ImageFiles is not { Length: > 0 })
-            throw new ContractException("An edit requires at least one image.");
         var call = new GatewayCall(context, request.Model);
-        if (call.ProviderId is not ("ideogram" or "vanceai")) Need(request.Prompt, "prompt");
+        if (call.ProviderId != QuiverAIProvider.Id && request.Images is not { Length: > 0 } && request.ImageFiles is not { Length: > 0 })
+            throw new ContractException("An edit requires at least one image.");
+        if (call.ProviderId is not ("ideogram" or "vanceai" or QuiverAIProvider.Id)) Need(request.Prompt, "prompt");
         request.Model = call.NativeModel;
         if (request.Stream == true && call.Get<IStreamingImagesProvider>() is { } native)
         { await WriteImageStreamAsync(call, native.StreamImagesAsync(request, call.Headers, call.Ct)); return; }
@@ -194,8 +199,12 @@ public static partial class StreaikGateway
         // Gateway-owned routing, input and transport fields cannot be supplied through provider options.
         string[] reserved = ["model", "prompt", "n", "size", "stream", "partial_images", "files", "images", "mask"];
         var options = SelectedOptions(call, request.ProviderOptions, alphaNeural || call.ProviderId == "apiairforce" ? reserved : [.. reserved, "response_format"]);
-        var vectorize = quiver && QuiverAIProvider.UseVectorization(options, files is { Length: > 0 }, request.Prompt);
-        if (quiver && !vectorize) Need(request.Prompt, "prompt");
+        var quiverOperation = quiver ? QuiverAIProvider.SplitModel(call.NativeModel).Operation : null;
+        var quiverEdit = quiver && (QuiverAIProvider.IsEditOperation(call.NativeModel) || quiverOperation is null
+            && QuiverAIProvider.UseVectorization(options, files is { Length: > 0 }, request.Prompt));
+        if (quiver && request.Mask is not null) throw new ContractException("QuiverAI does not support image masks.");
+        if (quiverOperation == "icon_generate" && files is { Length: > 0 })
+            throw new ContractException("Use icon subjects or style references for QuiverAI icon generation.");
         // Native options can share a name with a standard field but have a different shape.
         var body = options is null ? new JsonObject() : call.ProviderId is "yollomi" or "edenai" or GlioProvider.Id
             ? new JsonObject { [call.ProviderId] = JsonSerializer.SerializeToNode(options, Web) }
@@ -213,7 +222,7 @@ public static partial class StreaikGateway
         if (!clarifai && !aisa && !electronHub && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
         if (!clarifai && !aisa && !electronHub && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
         OpenAIImagesResponse result;
-        var editImage = quiver ? vectorize : !warnOnUnusedFiles && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
+        var editImage = quiver ? quiverEdit : !warnOnUnusedFiles && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
         if (editImage)
         {
             var edit = BindImageSettings<OpenAIImageEditRequest>(body);

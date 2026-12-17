@@ -59,6 +59,11 @@ internal sealed class GatewayCall
         if (ProviderId == BlackForestLabsProvider.Id && NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Video, StringComparison.OrdinalIgnoreCase))
             throw new ContractException("Use the video endpoint for FLUX 3.1 Video.", 422);
         if (CatalogModelType is not null) return;
+        if (ProviderId == QuiverAIProvider.Id && Get<IModelListingProvider>() is QuiverAIProvider quiver)
+        {
+            CatalogModelType = await quiver.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (ProviderId == Streaik.Providers.SurplusIntelligence.SurplusIntelligenceProvider.Id && Get<IModelListingProvider>() is Streaik.Providers.SurplusIntelligence.SurplusIntelligenceProvider surplus)
         {
             CatalogModelType = await surplus.ResolveModelTypeAsync(NativeModel, Ct);
@@ -127,6 +132,8 @@ internal sealed class GatewayCall
             or Streaik.Providers.ILMU.ILMUProvider.Id or LongCatProvider.Id or EvoLinkAIProvider.Id;
     public T? Get<T>() where T : class
     {
+        if (ProviderId == QuiverAIProvider.Id && typeof(T) == typeof(IResponsesProvider) && CatalogModelType != "language") return null;
+        if (ProviderId == QuiverAIProvider.Id && typeof(T) == typeof(IImageProvider) && CatalogModelType == "other") return null;
         if (ProviderId == WAYSCloudProvider.Id && (WAYSCloudProvider.IsBot(NativeModel)
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == AgenticsRegistration.Id && (NativeModel == "agent"

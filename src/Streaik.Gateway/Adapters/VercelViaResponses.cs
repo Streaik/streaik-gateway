@@ -20,21 +20,24 @@ internal static partial class VercelAdapter
         IReadOnlyDictionary<string, HostedMcpChatApproval.Result>? hostedReplay = null)
     {
         var nativeOptions = call.Get<INativeChatOptionsProvider>() is not null;
+        var quiver = call.ProviderId == QuiverAIProvider.Id;
         var rawReasoning = Option(request, call.ProviderId, "reasoning", ignoreCase: nativeOptions);
         var persistent = call.ProviderId == "openai" && HasPersistentReasoning(rawReasoning ?? default);
         // The outgoing options and replay checks must use the same include setting.
         var rawInclude = Option(request, call.ProviderId, "include", ignoreCase: call.ProviderId == "openai");
         List<string>? include = rawInclude is { ValueKind: JsonValueKind.Array } value
             ? ReadNativeOption<List<string>>(value, ResponseJson.Default, "include") ?? []
-            : call.ProviderId == "openai" && rawInclude is not null ? null : [EncryptedReasoningInclude];
+            : quiver || call.ProviderId == "openai" && rawInclude is not null ? null : [EncryptedReasoningInclude];
         var includeEncryptedReasoning = include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true;
         var clientWait = HasClientWait(call, request);
-        if ((call.ProviderId != "openai" || clientWait) && !includeEncryptedReasoning)
+        if (!quiver && (call.ProviderId != "openai" || clientWait) && !includeEncryptedReasoning)
         {
             (include ??= []).Add(EncryptedReasoningInclude);
             includeEncryptedReasoning = true;
         }
         var tools = ResponseTools(request, call.ProviderId);
+        if (quiver && tools.Any(tool => tool.Type != "function"))
+            throw new ContractException("Use native Responses for QuiverAI custom tools.", 422);
         if (providerMcp is { Length: > 0 }) GatewayHostedTools.AddProviderTools(tools, providerMcp);
         if (call.ProviderId == "openai" && tools.Any(tool => tool.Type == "video_read") && !includeEncryptedReasoning)
         {
@@ -286,9 +289,19 @@ internal static partial class VercelAdapter
                             break;
                         }
                         if (!replayedFunctions.TryGetValue(tool.ToolCallId, out var caller))
-                            input.Add(new ResponseFunctionCallItem { CallId = tool.ToolCallId, Name = ToolName(tool),
+                        {
+                            var function = new ResponseFunctionCallItem { CallId = tool.ToolCallId, Name = ToolName(tool),
                                 Namespace = tool.ToolMetadata?.TryGetValue("namespace", out var space) == true && space.ValueKind == JsonValueKind.String
-                                    ? space.GetString() : null, Arguments = ToolInput(tool.Input).GetRawText() });
+                                    ? space.GetString() : null, Arguments = ToolInput(tool.Input).GetRawText() };
+                            var callMetadata = tool.CallProviderMetadata?.GetValueOrDefault(call.ProviderId);
+                            if (quiver && callMetadata?.GetValueOrDefault("model") is JsonElement { ValueKind: JsonValueKind.String } scope && scope.ValueEquals(call.Model)
+                                && Replay<ResponseInputItem>(tool.CallProviderMetadata, call.ProviderId, NativeItem, ResponseJson.Default)
+                                    is ResponseFunctionCallItem { Id.Length: > 0 } saved
+                                && saved.CallId == function.CallId && saved.Name == function.Name && saved.Namespace == function.Namespace
+                                && JsonElement.DeepEquals(ToolInput(tool.Input), ToolInput(MessagesHistory.ParseArguments(saved.Arguments))))
+                                function = saved;
+                            input.Add(function);
+                        }
                         results.Add(new ResponseFunctionCallOutputItem { CallId = tool.ToolCallId, Output = output, Caller = caller });
                         break;
                     case StepStartUIPart or StartStepUIPart or SourceUIPart or SourceDocumentPart or MessageMetadataUIPart: break;
@@ -338,7 +351,7 @@ internal static partial class VercelAdapter
             }
         }
         // These parameters belong to the agent rather than to the Responses wire schema.
-        else if (call.ProviderId is Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
+        else if (call.ProviderId is QuiverAIProvider.Id or Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
             or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id
             or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
@@ -493,6 +506,9 @@ internal static partial class VercelAdapter
         Dictionary<string, Dictionary<string, object>?> SearchMetadata(string id, ResponseInputItem item) => new()
             { [call.ProviderId] = new() { [NativeItem] = Serialize(item), ["itemId"] = id } };
 
+        Dictionary<string, Dictionary<string, object>?> QuiverFunctionMetadata(JsonElement item) => new()
+            { [call.ProviderId] = new() { [NativeItem] = item, ["model"] = call.Model } };
+
         if (call.VideoUploads.Length != 0)
         {
             if (!step) { step = true; yield return new StartStepUIPart(); }
@@ -566,6 +582,7 @@ internal static partial class VercelAdapter
                 case ResponseOutputItemDone { Item: { Type: "function_call", CallId: { } handle } item } when sentCalls.Add(handle):
                     yield return new ToolCallPart { ToolCallId = handle, ToolName = item.Name!, Dynamic = true, ProviderExecuted = false,
                         ToolMetadata = item.Namespace is { } space ? new() { ["namespace"] = JsonSerializer.SerializeToElement(space) } : null,
+                        ProviderMetadata = call.ProviderId == QuiverAIProvider.Id ? QuiverFunctionMetadata(JsonSerializer.SerializeToElement(item, ResponseJson.Default)) : null,
                         Input = item.Arguments is { ValueKind: JsonValueKind.String } args ? MessagesHistory.ParseArguments(args.GetString()!) : ToolInput(item.Arguments) };
                     break;
                 case ResponseError error: throw new UpstreamStreamException(GatewayCall.ResponseErrorMessage(error));
@@ -600,7 +617,7 @@ internal static partial class VercelAdapter
                         break;
                     case ResponseImageGenerationCallItem { Result.Length: > 0 } picture:
                         var mime = picture.AdditionalProperties?.GetValueOrDefault("output_format") is JsonElement { ValueKind: JsonValueKind.String } format
-                            ? format.GetString() switch { "jpeg" => "image/jpeg", "webp" => "image/webp", _ => "image/png" } : "image/png";
+                            ? format.GetString() switch { "jpeg" => "image/jpeg", "webp" => "image/webp", "svg" => "image/svg+xml", _ => "image/png" } : "image/png";
                         yield return new FileUIPart { MediaType = mime, Url = $"data:{mime};base64,{picture.Result}" };
                         break;
                     case ResponseReasoningItem { Id: { } id } thought when !multiAgent || !IsSubagent(thought.Agent) && !subagents.Contains(id):
@@ -621,6 +638,7 @@ internal static partial class VercelAdapter
                     case ResponseFunctionCallItem function when sentCalls.Add(function.CallId):
                         yield return new ToolCallPart { ToolCallId = function.CallId, ToolName = function.Name, Dynamic = true,
                             ProviderExecuted = false, Input = MessagesHistory.ParseArguments(function.Arguments),
+                            ProviderMetadata = call.ProviderId == QuiverAIProvider.Id ? QuiverFunctionMetadata(Serialize(function)) : null,
                             ToolMetadata = function.Namespace is { } functionSpace ? new() { ["namespace"] = JsonSerializer.SerializeToElement(functionSpace) } : null }; break;
                     case ResponseMcpApprovalRequestItem approval:
                         if (approval.Id is { } approvalId && sentCalls.Contains(approvalId)) break;
