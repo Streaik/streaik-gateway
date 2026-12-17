@@ -70,9 +70,6 @@ internal static partial class ProtocolAdapters
         var completion = await provider.CompleteChatAsync(native, call.Headers, call.Ct);
         var message = ChatCompletionsBridge.Result(completion, googleInteractions: true);
         var result = MessageAsResponse(call, message, completion.Created, metadataProvider: null);
-        if (completion.Choices?.FirstOrDefault()?.Message?.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionReplayKey)
-            is { ValueKind: JsonValueKind.Object } replay)
-            message.Content.Add(new() { Type = GoogleGeminiProvider.InteractionReplayKey, Data = replay.GetRawText() });
         return new(result, [], NativeAssistantTurn: new NativeAssistantTurn(message.Content));
     }
 

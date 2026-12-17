@@ -205,6 +205,9 @@ internal static class ChatCompletionsBridge
             blocks.Add(new() { Type = "tool_use", Id = function.Id, Name = function.Function.Name,
                 Input = Arguments(function.Function.Arguments) });
         }
+        if (googleInteractions && message.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionReplayKey)
+            is { ValueKind: JsonValueKind.Object } replay)
+            blocks.Add(new() { Type = GoogleGeminiProvider.InteractionReplayKey, Data = replay.GetRawText() });
         var metadata = result.MetadataExtensions;
         if (metadataProvider is not null)
         {
@@ -317,6 +320,10 @@ internal static class ChatCompletionsBridge
             }
             if (googleInteractions)
                 foreach (var image in GoogleImages(delta.AdditionalProperties)) yield return Start(next++, image);
+            if (includeGoogleMedia && delta.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionHostedActivityKey)
+                is { ValueKind: JsonValueKind.Object } activity)
+                yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new()
+                    { [GoogleGeminiProvider.InteractionHostedActivityKey] = activity } };
             if (includeGoogleMedia && delta.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionMediaKey) is { ValueKind: JsonValueKind.Array } media)
             {
                 var legacy = new List<JsonElement>();

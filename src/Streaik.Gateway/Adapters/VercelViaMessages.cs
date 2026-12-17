@@ -319,6 +319,7 @@ internal static partial class VercelAdapter
         listings ??= [];
         HashSet<string>? sourceUrls = call.ProviderId is "cohere" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id ? new(StringComparer.Ordinal) : null;
         var braveActivity = call.ProviderId == "brave" ? new BraveActivity(call) : null;
+        var googleActivity = call.ProviderId == "google" ? new GoogleHostedActivity() : null;
         var preserveNativeFields = call.Get<Streaik.Providers.INativeChatOptionsProvider>() is not null;
         string PartId(int index) => $"{id}/{index}";
         JsonElement WireBlock(MessageContentBlock block) => JsonSerializer.SerializeToElement(block, MessagesJson.Default);
@@ -331,6 +332,12 @@ internal static partial class VercelAdapter
         }
         await foreach (var part in source.WithCancellation(call.Ct))
         {
+            if (googleActivity is not null && part.Type == "ping"
+                && part.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionHostedActivityKey) is { } googleFrame)
+            {
+                foreach (var card in googleActivity.Parts(id, googleFrame)) yield return card;
+                continue;
+            }
             if (call.ProviderId == "google" && part.Type == "ping"
                 && part.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionMediaKey) is { ValueKind: JsonValueKind.Array } files)
             {
@@ -530,8 +537,14 @@ internal static partial class VercelAdapter
     private static bool IsTool(string type) => type is "tool_use" or "server_tool_use" or "mcp_tool_use";
 
     private static JsonElement GoogleSnapshot(ReasoningUIPart part)
-        => part.ProviderMetadata?.GetValueOrDefault("google") is JsonElement { ValueKind: JsonValueKind.Object } provider
-            && provider.TryGetProperty(GoogleGeminiProvider.InteractionReplayKey, out var snapshot) ? snapshot : default;
+    {
+        if (part.ProviderMetadata?.GetValueOrDefault("google") is JsonElement { ValueKind: JsonValueKind.Object } provider
+            && provider.TryGetProperty(GoogleGeminiProvider.InteractionReplayKey, out var snapshot)) return snapshot;
+        // The Responses SDK stores opaque reasoning in its own metadata namespace.
+        return part.ProviderMetadata?.GetValueOrDefault("openai") is JsonElement { ValueKind: JsonValueKind.Object } responses
+            && responses.TryGetProperty("reasoningEncryptedContent", out var encrypted) && encrypted.ValueKind == JsonValueKind.String
+            ? ProtocolAdapters.ReadGoogleResponsesReplay(encrypted.GetString()) ?? default : default;
+    }
 
     private static (string Name, string Title) GoogleMediaTool(string kind) => kind switch
     {

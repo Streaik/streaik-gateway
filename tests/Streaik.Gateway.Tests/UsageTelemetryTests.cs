@@ -69,6 +69,36 @@ public sealed class UsageTelemetryTests
         }
     }
 
+    [Theory]
+    [InlineData("/v1/decisions", "gemini-decision-1", "gemini-decision-1")]
+    [InlineData("/api/decisions", "gemini-decision-2", "models/gemini-decision-2")]
+    public async Task Google_decisions_return_and_record_the_same_input_only_cost(string route, string model, string reportedModel)
+    {
+        var writer = new TestWriter();
+        await using var host = await Start(writer, () => FixtureHost.Json($$"""
+            {"model":"{{reportedModel}}","usage":{"total_input_tokens":123,"total_output_tokens":0,"total_tokens":123},
+             "answers":{"q0000":{"noul":0.8,"confidence":0.8} } }
+            """), liveProviders: true);
+        var request = route == "/api/decisions" ? $$"""
+            {"model":"google/{{model}}","state":"evidence","questions":{"flag":{"type":"boolean","instructions":"Check"} } }
+            """ : $$"""
+            {"model":"google/{{model}}","input":"evidence","questions":[{"type":"predicate","instructions":"Check"}]}
+            """;
+        using var response = await host.PostAsync(route, request, ("x-google-key", "fixture"));
+        var body = JsonSerializer.Deserialize<JsonElement>(await GatewayTests.Success(response));
+        var cost = body.GetProperty("providerMetadata").GetProperty("gateway").GetProperty("cost").GetDecimal();
+        Assert.Equal(0.0000123m, cost);
+        var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(route, row.Endpoint);
+        Assert.Equal("google", row.Provider);
+        Assert.Equal(model, row.Model);
+        Assert.Equal(123L, row.InputTokens);
+        Assert.Equal(0L, row.OutputTokens);
+        Assert.Equal(cost, row.Cost);
+        Assert.Single(writer.Rows);
+        Assert.Equal("/v1beta/decisions", Assert.Single(host.Requests).Path);
+    }
+
     [Fact]
     public async Task ZeroFilledUsageAndMissingIdentityAreNotRecorded()
     {
@@ -98,14 +128,14 @@ public sealed class UsageTelemetryTests
         await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
-    private static Task<FixtureHost> Start(TestWriter? writer, Func<HttpResponseMessage> reply, bool authenticated = true)
+    private static Task<FixtureHost> Start(TestWriter? writer, Func<HttpResponseMessage> reply, bool authenticated = true, bool liveProviders = false)
         => FixtureHost.StartAsync(_ => reply(), services =>
         {
             if (writer is null) return;
             services.AddSingleton<IUsageWriter>(writer);
             services.AddSingleton<IUsageUserIdResolver, EntraUsageUserIdResolver>();
             services.AddSingleton<UsageRecorder>();
-        }, media: true, configureApp: app => app.Use((context, next) =>
+        }, media: true, liveProviders: liveProviders, configureApp: app => app.Use((context, next) =>
         {
             if (authenticated) context.User = new(new ClaimsIdentity([new("tid", Tenant), new("oid", ObjectId)], "test"));
             return next(context);

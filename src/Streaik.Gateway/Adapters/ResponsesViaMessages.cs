@@ -12,6 +12,10 @@ namespace Streaik.Gateway;
 
 internal static partial class ProtocolAdapters
 {
+    // Responses clients already round-trip this field as opaque reasoning metadata.
+    // The versioned payload carries Google's native steps; it is not an OpenAI signature.
+    private const string GoogleResponsesReplayPrefix = "streaik-google-replay-v1:";
+
     public static async Task ResponsesViaMessagesAsync(GatewayCall call, ResponseRequest request, IMessagesProvider provider, McpToolDefinition[]? mcp = null)
     {
         StreaikGateway.ValidateAnthropicMessageInputs(call, request.MaxOutputTokens);
@@ -43,7 +47,8 @@ internal static partial class ProtocolAdapters
     private static MessagesRequest ToMessages(ResponseRequest request, McpToolDefinition[]? mcp = null, bool listings = false, bool anthropic = false,
         bool preserveDocuments = false, bool googleInteractions = false, bool preserveImages = false)
     {
-        if (request.Text is not null || request.Prompt is not null || request.Include?.Count > 0
+        if (request.Text is not null || request.Prompt is not null
+            || request.Include?.Any(include => !googleInteractions || include != "reasoning.encrypted_content") == true
             || request.ContextManagement?.Length > 0 || request.AdditionalProperties?.Keys.Any(key => !anthropic || key != "anthropic") == true || request.TopLogprobs is not null
             || request.Truncation is not null || request.MaxToolCalls is not null || request.ServiceTier is not null || request.Metadata?.Count > 0
             || request.User is not null || request.SafetyIdentifier is not null || request.PromptCacheKey is not null || request.PromptCacheRetention is not null)
@@ -98,6 +103,11 @@ internal static partial class ProtocolAdapters
                     var running = anthropic && result.Status == "running";
                     history.Result(resultId, references ?? new MessagesContent(result.Output),
                         running ? null : anthropic && result.Status == "failed", running ? "running" : null);
+                    break;
+                case ResponseReasoningItem reasoning when googleInteractions
+                    && reasoning.EncryptedContent is { } payload && payload.StartsWith(GoogleResponsesReplayPrefix, StringComparison.Ordinal):
+                    var snapshot = ReadGoogleResponsesReplay(payload) ?? throw new ContractException("Invalid Google replay metadata.");
+                    history.Add("assistant", new() { Type = GoogleGeminiProvider.InteractionReplayKey, Data = snapshot.GetRawText() });
                     break;
                 case ResponseReasoningItem:
                     break; // Responses reasoning is not replayable as native Messages history.
@@ -278,6 +288,7 @@ internal static partial class ProtocolAdapters
         { Type: "tool_use" } => new ResponseFunctionCallItem { Id = $"{id}_{index}", CallId = block.Id!, Name = block.Name!,
             Status = "completed", Arguments = block.Input?.GetRawText() ?? "{}" },
         { Type: "thinking" } => new ResponseReasoningItem { Id = $"{id}_{index}", Summary = Summary(block.Thinking) },
+        { Type: GoogleGeminiProvider.InteractionReplayKey, Data: { } replay } => GoogleReplayItem(id, index, replay),
         { Type: "image", Source: { Type: "base64", Data: { } data, MediaType: { } mime } } when !anthropic
             => new ResponseOutputImageGenerationCall { Id = $"ig_{id}_{index}", Status = "completed", Result = data,
                 OutputFormat = mime switch { "image/jpeg" => "jpeg", "image/webp" => "webp", _ => "png" } },
@@ -290,6 +301,22 @@ internal static partial class ProtocolAdapters
 
     private static List<ResponseReasoningSummaryTextPart> Summary(string? text)
         => string.IsNullOrEmpty(text) ? [] : [new() { Text = text }];
+
+    private static ResponseReasoningItem GoogleReplayItem(string id, int index, string replay) => new()
+    {
+        Id = $"rs_{id}_{index}", Summary = [], EncryptedContent = GoogleResponsesReplayPrefix + replay
+    };
+
+    internal static JsonElement? ReadGoogleResponsesReplay(string? payload)
+    {
+        if (payload?.StartsWith(GoogleResponsesReplayPrefix, StringComparison.Ordinal) != true) return null;
+        try
+        {
+            using var snapshot = JsonDocument.Parse(payload.AsMemory(GoogleResponsesReplayPrefix.Length));
+            return snapshot.RootElement.ValueKind == JsonValueKind.Object ? snapshot.RootElement.Clone() : null;
+        }
+        catch (JsonException) { return null; }
+    }
 
     private static IEnumerable<ResponseMcpCallItem> McpItems(IEnumerable<MessageContentBlock> blocks)
     {
@@ -460,6 +487,13 @@ internal static partial class ProtocolAdapters
                         var item = McpCall(pending.Call, null);
                         nativeItems.Add(pending.Index, item);
                         foreach (var update in NativeItemEvents(pending.Index, item)) yield return update;
+                    }
+                    if (part.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionReplayKey) is { ValueKind: JsonValueKind.Object } replay)
+                    {
+                        var replayIndex = blocks.Keys.Concat(nativeItems.Keys).DefaultIfEmpty(-1).Max() + 1;
+                        var item = GoogleReplayItem(id, replayIndex, replay.GetRawText());
+                        nativeItems.Add(replayIndex, item);
+                        foreach (var update in NativeItemEvents(replayIndex, item)) yield return update;
                     }
                     var items = blocks.Select(entry => (Index: entry.Key, Item: OutputItem(id, entry.Key, entry.Value.Block, anthropic)))
                         .Concat(nativeItems.Select(entry => (Index: entry.Key, Item: (object)entry.Value)))

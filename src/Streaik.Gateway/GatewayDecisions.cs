@@ -23,9 +23,12 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         request.Model = call.NativeModel;
         var result = await call.Require<IDecisionsProvider>().DecideAsync(request, call.Headers, call.Ct);
+        var cost = GatewayPricing.NativeDecisionCost(call, result.Model, result.Usage?.InputTokens);
         GatewayPricing.RemoveNativeCost(result.AdditionalProperties);
+        if (call.ProviderId == "google" && GatewayPricing.CostMetadata(cost) is { } metadata)
+            (result.AdditionalProperties ??= new())["providerMetadata"] = JsonSerializer.SerializeToElement(metadata);
+        call.ObserveUsage(result.Usage, cost);
         await context.Response.WriteAsJsonAsync(result, JsonSerializerOptions.Web, call.Ct);
-        call.ObserveUsage(result.Usage, GatewayPricing.NativeDecisionCost(call, result.Model, result.Usage?.InputTokens));
     }
 
     private static async Task SdkDecisionsAsync(HttpContext context)
@@ -47,7 +50,7 @@ public static partial class StreaikGateway
 
         var result = await call.Require<IDecisionsProvider>().DecideAsync(request, headers, call.Ct);
         result.ProviderMetadata = GatewayPricing.Decision(call, result);
-        await context.Response.WriteAsJsonAsync(result, JsonSerializerOptions.Web, call.Ct);
         call.ObserveUsage(result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
+        await context.Response.WriteAsJsonAsync(result, JsonSerializerOptions.Web, call.Ct);
     }
 }

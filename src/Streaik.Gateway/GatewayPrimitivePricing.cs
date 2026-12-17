@@ -49,16 +49,26 @@ internal static partial class GatewayPricing
         var cost = call.ProviderId switch
         {
             "openrouter" => Reported(call.ProviderId, Property(native, "usage")),
-            // Luna uses the catalog input rate for both capabilities, but decisions have no output charge.
-            "openai" => NativeDecisionCost(call, nativeModel, result.Usage?.InputTokens),
+            "google" or "openai" => NativeDecisionCost(call, nativeModel, result.Usage?.InputTokens),
             _ => null
         };
         return Attach(metadata, cost);
     }
 
     public static GatewayPrice? NativeDecisionCost(GatewayCall call, string? nativeModel, int? inputTokens)
-        => call.ProviderId == "openai" && (nativeModel ?? call.NativeModel) is "gpt-6-luna" or "openai/gpt-6-luna"
+    {
+        var model = string.IsNullOrEmpty(nativeModel) ? call.NativeModel : nativeModel;
+        if (call.ProviderId == "google")
+        {
+            if (model.StartsWith("google/", StringComparison.Ordinal)) model = model[7..];
+            if (model.StartsWith("models/", StringComparison.Ordinal)) model = model[7..];
+            return model.StartsWith("gemini-decision-", StringComparison.Ordinal)
+                ? Scale(inputTokens, CatalogInput(call.ProviderId, model)) : null;
+        }
+        // Luna uses the catalog input rate for both capabilities, but decisions have no output charge.
+        return call.ProviderId == "openai" && model is "gpt-6-luna" or "openai/gpt-6-luna"
             ? Scale(inputTokens, CatalogInput(call.ProviderId, "gpt-6-luna")) : null;
+    }
 
     public static Dictionary<string, JsonElement>? Image(GatewayCall call, OpenAIImagesResponse result, bool hasImageInput)
     {

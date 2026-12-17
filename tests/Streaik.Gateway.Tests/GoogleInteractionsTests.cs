@@ -21,6 +21,139 @@ public sealed class GoogleInteractionsTests
     private const string ImageBlock = """{"type":"image","mime_type":"image/png","data":"AQID"}""";
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Responses_round_trips_a_signature_on_its_original_thought_step(bool stream)
+    {
+        const string thought = """{"type":"thought","signature":"opaque+google/signature=="}""";
+        const string call = """{"type":"function_call","id":"fn_date","name":"get_current_date_time","arguments":{}}""";
+        const string secondCall = """{"type":"function_call","id":"fn_zone","name":"lookup_zone","arguments":{"zone":"Europe/Amsterdam"}}""";
+        const string output = """{"type":"model_output","content":[{"type":"text","text":"Let me check."}]}""";
+        var responseRound = 0;
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            AssertInteraction(request, stream);
+            Assert.False((bool?)request.Body!["store"]);
+            Assert.Null(request.Body["previous_interaction_id"]);
+            if (++responseRound == 1)
+            {
+                return stream ? FixtureHost.Sse(
+                    """{"event_type":"step.start","index":0,"step":{"type":"thought"}}""",
+                    """{"event_type":"step.delta","index":0,"delta":{"type":"thought_signature","signature":"opaque+google/signature=="}}""",
+                    """{"event_type":"step.delta","index":1,"delta":{"type":"text","text":"Let me check."}}""",
+                    $$"""{"event_type":"step.start","index":2,"step":{{call}}}""",
+                    $$"""{"event_type":"step.start","index":3,"step":{{secondCall}}}""",
+                    Completed("""{"status":"requires_action"}"""))
+                    : FixtureHost.Json($$"""{"status":"requires_action","steps":[{{thought}},{{output}},{{call}},{{secondCall}}]}""");
+            }
+
+            var steps = request.Body["input"]!.AsArray();
+            Assert.Equal(new[] { "user_input", "thought", "model_output", "function_call", "function_call", "function_result", "function_result" },
+                steps.Select(step => (string?)step!["type"]));
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(thought), steps[1]));
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(output), steps[2]));
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(call), steps[3]));
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(secondCall), steps[4]));
+            Assert.Equal("fn_zone", (string?)steps[5]!["call_id"]);
+            Assert.Equal("lookup_zone", (string?)steps[5]!["name"]);
+            Assert.Equal("fn_date", (string?)steps[6]!["call_id"]);
+            Assert.Equal("get_current_date_time", (string?)steps[6]!["name"]);
+            return stream ? FixtureHost.Sse(Completed(Answer)) : FixtureHost.Json(Answer);
+        }, liveProviders: true);
+
+        const string route = "/v1/responses";
+        var body = GatewayTests.Request(route, PricedModel, stream);
+        body["tools"] = JsonNode.Parse("""
+            [{"type":"function","name":"get_current_date_time","parameters":{"type":"object"}},
+             {"type":"function","name":"lookup_zone","parameters":{"type":"object"}}]
+            """);
+        using var first = await host.PostAsync(route, body.ToJsonString(), ("x-google-key", "gemini-test"));
+        var wire = await GatewayTests.Success(first);
+        var response = stream ? Frames(wire).Single(frame => (string?)frame["type"] == "response.completed")["response"]! : JsonNode.Parse(wire)!;
+        var items = response["output"]!.AsArray();
+        Assert.Equal(new[] { "message", "function_call", "function_call", "reasoning" }, items.Select(item => (string?)item!["type"]));
+        var replay = (string)items[3]!["encrypted_content"]!;
+        Assert.Equal("opaque+google/signature==", (string?)JsonNode.Parse(replay[(replay.IndexOf(':') + 1)..])!["steps"]![0]!["signature"]);
+        if (stream)
+            Assert.True(JsonNode.DeepEquals(items[3], Assert.Single(Frames(wire), frame => (string?)frame["type"] == "response.output_item.done"
+                && (string?)frame["item"]?["type"] == "reasoning")["item"]));
+
+        body["input"] = new JsonArray(JsonNode.Parse("""{"type":"message","role":"user","content":"hello"}"""));
+        var history = body["input"]!.AsArray();
+        foreach (var item in items) history.Add(item!.DeepClone());
+        foreach (var item in items.Where(item => (string?)item!["type"] == "function_call").Reverse())
+            history.Add(new JsonObject { ["type"] = "function_call_output", ["call_id"] = item!["call_id"]!.DeepClone(), ["output"] = "Done" });
+        using var second = await host.PostAsync(route, body.ToJsonString(), ("x-google-key", "gemini-test"));
+        Assert.Contains("From Gemini", await GatewayTests.Success(second));
+        Assert.Equal(2, responseRound);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Api_chat_streams_and_replays_hosted_Google_tools_without_dispatching_them(bool fromResponsesHistory)
+    {
+        const string call = """{"type":"google_search_call","id":"search_1","arguments":{"queries":["Delft weather"]},"signature":"search-call"}""";
+        const string result = """{"type":"google_search_result","call_id":"search_1","result":[{"search_suggestions":"suggestion"}],"signature":"search-result"}""";
+        const string urlCall = """{"type":"url_context_call","id":"url_1","arguments":{"urls":["https://example.test/"]},"signature":"url-call"}""";
+        const string urlResult = """{"type":"url_context_result","call_id":"url_1","result":[{"url":"https://example.test/","status":"error"}],"is_error":true,"signature":"url-result"}""";
+        var rounds = 0;
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            AssertInteraction(request, true);
+            Assert.False((bool?)request.Body!["store"]);
+            if (++rounds == 1)
+            {
+                return FixtureHost.Sse(
+                    $$"""{"event_type":"step.start","index":0,"step":{{call}}}""",
+                    """{"event_type":"step.stop","index":0}""",
+                    """{"event_type":"step.start","index":1,"step":{"type":"google_search_result","call_id":"search_1"}}""",
+                    """{"event_type":"step.delta","index":1,"delta":{"type":"google_search_result","result":[{"search_suggestions":"suggestion"}],"signature":"search-result"}}""",
+                    $$"""{"event_type":"step.start","index":2,"step":{{urlCall}}}""",
+                    $$"""{"event_type":"step.start","index":3,"step":{{urlResult}}}""",
+                    """{"event_type":"step.delta","index":4,"delta":{"type":"text","text":"Found it."}}""",
+                    Completed($$"""{"status":"completed","steps":[{{call}},{{result}},{{urlCall}},{{urlResult}}]}"""));
+            }
+            var steps = request.Body["input"]!.AsArray();
+            Assert.Equal(7, steps.Count);
+            foreach (var (expected, index) in new[] { call, result, urlCall, urlResult }.Select((step, i) => (step, i + 1)))
+                Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), steps[index]), steps.ToJsonString());
+            Assert.Equal("Found it.", (string?)steps[5]!["content"]![0]!["text"]);
+            return FixtureHost.Sse(Completed(Answer));
+        }, liveProviders: true);
+        const string route = "/api/chat";
+        var body = GatewayTests.Request(route, PricedModel, true);
+        body["providerMetadata"] = JsonNode.Parse("""{"google":{"tools":[{"type":"google_search"},{"type":"url_context"}]}}""");
+        using var response = await host.PostAsync(route, body.ToJsonString(), ("x-google-key", "gemini-test"));
+        var frames = Frames(await GatewayTests.Success(response));
+        var calls = frames.Where(frame => (string?)frame["type"] == "tool-input-available").ToArray();
+        Assert.Equal(new[] { "google_search", "url_context" }, calls.Select(frame => (string?)frame["toolName"]));
+        Assert.All(calls, frame => Assert.True((bool?)frame["providerExecuted"]));
+        var searchResult = Assert.Single(frames, frame => (string?)frame["type"] == "tool-output-available");
+        var urlError = Assert.Single(frames, frame => (string?)frame["type"] == "tool-output-error");
+        Assert.True((bool?)searchResult["providerExecuted"]);
+        Assert.True((bool?)urlError["providerExecuted"]);
+        Assert.True(System.Array.IndexOf(frames, searchResult) < System.Array.FindIndex(frames, frame => (string?)frame["type"] == "text-delta"));
+        Assert.DoesNotContain(frames, frame => (string?)frame["type"] == "tool-approval-request");
+        var saved = SavedGoogleParts(frames);
+        if (fromResponsesHistory)
+        {
+            var reasoning = Assert.Single(saved, part => (string?)part?["type"] == "reasoning")!;
+            var snapshot = reasoning["providerMetadata"]!["google"]!["googleInteractionsReplay"]!.ToJsonString();
+            reasoning["providerMetadata"] = new JsonObject { ["openai"] = new JsonObject
+                { ["reasoningEncryptedContent"] = "streaik-google-replay-v1:" + snapshot } };
+        }
+        saved.Add(new JsonObject { ["type"] = "dynamic-tool", ["toolCallId"] = calls[1]["toolCallId"]!.DeepClone(),
+            ["toolName"] = "url_context", ["input"] = calls[1]["input"]!.DeepClone(), ["providerExecuted"] = true,
+            ["state"] = "output-error", ["errorText"] = urlError["errorText"]!.DeepClone(), ["toolMetadata"] = calls[1]["toolMetadata"]!.DeepClone() });
+        body["messages"]!.AsArray().Add(new JsonObject { ["role"] = "assistant", ["id"] = "hosted", ["parts"] = saved });
+        body["messages"]!.AsArray().Add(JsonNode.Parse("""{"role":"user","id":"follow-up","parts":[{"type":"text","text":"Thanks!"}]}"""));
+        using var next = await host.PostAsync(route, body.ToJsonString(), ("x-google-key", "gemini-test"));
+        Assert.Contains("From Gemini", await GatewayTests.Success(next));
+        Assert.Equal(2, rounds);
+    }
+
+    [Theory]
     [InlineData("delta")]
     [InlineData("sparse")]
     [InlineData("later-step")]
@@ -961,7 +1094,7 @@ public sealed class GoogleInteractionsTests
         var body = SearchRequest("""{"type":"tool_search"}""");
         using var response = await host.PostAsync("/api/chat", body.ToJsonString(), ("x-google-key", "gemini-test"));
         var frames = Frames(await GatewayTests.Success(response));
-        Assert.Equal("lookup", (string?)Assert.Single(frames, f => (string?)f["type"] == "tool-input-available")["toolName"]);
+        Assert.Equal("lookup", (string?)Assert.Single(frames, f => (string?)f["type"] == "tool-input-available" && (bool?)f["providerExecuted"] != true)["toolName"]);
         ContinueSearchRequest(body, frames, JsonValue.Create("Found"), approved: true);
         using var continuation = await host.PostAsync("/api/chat", body.ToJsonString(), ("x-google-key", "gemini-test"));
         Assert.Contains("From Gemini", await GatewayTests.Success(continuation));
@@ -1066,7 +1199,7 @@ public sealed class GoogleInteractionsTests
     private static void ContinueSearchRequest(JsonObject body, JsonNode[] frames, JsonNode? output, bool approved)
     {
         var parts = new JsonArray(new JsonObject { ["type"] = "step-start" });
-        var call = Assert.Single(frames, f => (string?)f["type"] == "tool-input-available");
+        var call = Assert.Single(frames, f => (string?)f["type"] == "tool-input-available" && (bool?)f["providerExecuted"] != true);
         var approval = Assert.Single(frames, f => (string?)f["type"] == "tool-approval-request");
         parts.Add(new JsonObject { ["type"] = "dynamic-tool", ["state"] = approved ? "output-available" : "output-denied",
             ["toolCallId"] = call["toolCallId"]!.DeepClone(), ["toolName"] = call["toolName"]!.DeepClone(), ["input"] = call["input"]!.DeepClone(),
