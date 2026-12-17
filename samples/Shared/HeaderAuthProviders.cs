@@ -57,6 +57,9 @@ using Streaik.Providers.HostYourAI;
 using Streaik.Providers.Sovinfra;
 using Streaik.Providers.Tapas;
 using Streaik.Providers.UncloseAI;
+using Streaik.Providers.LelapaAI;
+using Streaik.Providers.MLJunction;
+using Streaik.Providers.Sutra;
 using Streaik.Providers.Auriko;
 using Streaik.Providers.BeastLabAI;
 using Streaik.Providers.EdenAI;
@@ -245,6 +248,7 @@ internal static class HeaderAuthProviders
             .AddTierUp().AddToAPIs().AddVolink()
             .AddBlackbox().AddElectronHub().AddHostYourAI()
             .AddSovinfra().AddUncloseAI().AddTapas()
+            .AddSutra().AddMLJunction().AddLelapaAI()
             .AddBoundless().AddEUrouter().AddEmpirioLabsAI()
             .AddLongCat().AddLoynd().AddSubQ().AddTTSReader()
             .AddKrutrim().AddFrontiereAI().AddJassieAI()

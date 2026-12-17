@@ -356,7 +356,8 @@ public static partial class StreaikGateway
                 }
         }
         else if (call.ProviderId is "soniox" or "aether" or "depaza" or "smallestai" or "casedev" or "apiairforce" or "synexa" or XiaomiMIMOProvider.Id
-            or Streaik.Providers.TextSynth.TextSynthProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id)
+            or Streaik.Providers.TextSynth.TextSynthProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
+            or Streaik.Providers.LelapaAI.LelapaAIProvider.Id)
         {
             // Multipart uses text fields. Decode the structured native options without changing other providers' handling.
             foreach (var key in options.Keys.ToArray())

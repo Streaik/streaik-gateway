@@ -51,6 +51,9 @@ using Streaik.Providers.HostYourAI;
 using Streaik.Providers.Sovinfra;
 using Streaik.Providers.Tapas;
 using Streaik.Providers.UncloseAI;
+using Streaik.Providers.LelapaAI;
+using Streaik.Providers.MLJunction;
+using Streaik.Providers.Sutra;
 using Streaik.Providers.Boundless;
 using Streaik.Providers.AgentCommons;
 using Streaik.Providers.Blade;
@@ -291,6 +294,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddTierUp().AddToAPIs().AddVolink()
     .AddBlackbox().AddElectronHub().AddHostYourAI()
     .AddSovinfra().AddUncloseAI().AddTapas()
+    .AddSutra().AddMLJunction().AddLelapaAI()
     .AddBoundless().AddEUrouter().AddEmpirioLabsAI()
     .AddLongCat().AddLoynd().AddSubQ().AddTTSReader()
     .AddKrutrim().AddFrontiereAI().AddJassieAI()
