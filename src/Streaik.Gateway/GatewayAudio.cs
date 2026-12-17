@@ -84,7 +84,7 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         CheckStructuredSpeech(call, structured);
         var options = SpeechOptions(call, request.ProviderOptions);
-        if (request.Language is { } language && call.ProviderId is not (ElizaProvider.Id or FeatherlessProvider.Id) && (call.ProviderId is "deapi" or "evolinkai" or PreAPIProvider.Id || call.Get<IStreamingSpeechEventsProvider>() is not null
+        if (request.Language is { } language && call.ProviderId is not (ElizaProvider.Id or FeatherlessProvider.Id or VogentProvider.Id) && (call.ProviderId is "deapi" or "evolinkai" or PreAPIProvider.Id || call.Get<IStreamingSpeechEventsProvider>() is not null
                 || call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true))
         {
             if (call.ProviderId is TTSReaderProvider.Id or PreAPIProvider.Id) NativeMediaOptions.Set(options ??= new(), "language", language);
@@ -111,10 +111,18 @@ public static partial class StreaikGateway
             && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         var warnings = new List<object>();
-        if (call.ProviderId == XiaomiMIMOProvider.Id)
+        if (call.ProviderId is XiaomiMIMOProvider.Id or VogentProvider.Id)
         {
             if (request.Speed is not null) warnings.Add(new { type = "unsupported", feature = "speed" });
             if (!string.IsNullOrWhiteSpace(request.Language)) warnings.Add(new { type = "unsupported", feature = "language" });
+        }
+        if (call.ProviderId == VogentProvider.Id)
+        {
+            format = AudioFormatName(type);
+            if (!string.IsNullOrWhiteSpace(request.Instructions)) warnings.Add(new { type = "unsupported", feature = "instructions" });
+            if (VogentProvider.VoiceId(call.NativeModel) is { } voice && !call.NativeModel.Equals("tts/multispeaker", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(request.Voice) && !request.Voice.Trim().Equals(voice, StringComparison.OrdinalIgnoreCase))
+                warnings.Add(new { type = "ignored", feature = "voice", reason = "voice is derived from model id" });
         }
         if (call.ProviderId == OVHcloudProvider.Id)
         {

@@ -124,6 +124,7 @@ internal sealed class GatewayCall
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
     public bool PreferChatBridge => ProviderId == VerdaProvider.Id
         || ProviderId == AppNZProvider.Id
+        || ProviderId == HicapProvider.Id
         || ProviderId == OVHcloudProvider.Id
         || ProviderId == CloudflareProvider.Id
         || ProviderId == CommandCodeProvider.Id
