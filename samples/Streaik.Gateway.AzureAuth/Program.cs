@@ -135,6 +135,9 @@ using Streaik.Providers.OnlyPixAI;
 using Streaik.Providers.HorayAI;
 using Streaik.Providers.MatterAI;
 using Streaik.Providers.Octagon;
+using Streaik.Providers.Lightcone;
+using Streaik.Providers.Secrypt;
+using Streaik.Providers.SenseNova;
 using Streaik.Telemetry;
 using Streaik.Telemetry.SqlServer;
 using Streaik.Vercel.Security;
@@ -295,6 +298,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAlibaba().AddDevicAI().AddCursor()
     .AddPerceptron().AddPaxaLabs().AddMunito()
     .AddNabrah().AddNataris().AddNexusify()
+    .AddLightcone().AddSenseNova().AddSecrypt()
     .AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 // CondenseChat receives the selected upstream provider credential as well as its own.

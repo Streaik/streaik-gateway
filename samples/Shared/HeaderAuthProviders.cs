@@ -3,6 +3,9 @@ using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.Blink;
 using Streaik.Providers.CamelAI;
 using Streaik.Providers;
+using Streaik.Providers.Lightcone;
+using Streaik.Providers.Secrypt;
+using Streaik.Providers.SenseNova;
 using Streaik.Providers.Interfaze;
 using Streaik.Providers.PrunaAI;
 using Streaik.Providers.Alibaba;
@@ -267,6 +270,7 @@ internal static class HeaderAuthProviders
             .AddKeln().AddNolgia().AddSurplusIntelligence()
             .AddFiveDock().AddGlio().AddLiteRouter()
             .AddHicap().AddMixlayer().AddVogent()
+            .AddLightcone().AddSenseNova().AddSecrypt()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();

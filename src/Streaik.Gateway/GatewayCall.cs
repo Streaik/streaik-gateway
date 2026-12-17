@@ -125,6 +125,7 @@ internal sealed class GatewayCall
     public bool PreferChatBridge => ProviderId == VerdaProvider.Id
         || ProviderId == AppNZProvider.Id
         || ProviderId == HicapProvider.Id
+        || ProviderId == Streaik.Providers.Lightcone.LightconeProvider.Id
         || ProviderId == OVHcloudProvider.Id
         || ProviderId == CloudflareProvider.Id
         || ProviderId == CommandCodeProvider.Id

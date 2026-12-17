@@ -191,6 +191,7 @@ public static partial class StreaikGateway
         var alphaNeural = call.ProviderId == "alphaneural";
         var electronHub = call.ProviderId == "electronhub";
         var ovhcloud = call.ProviderId == "ovhcloud";
+        var senseNova = call.ProviderId == Streaik.Providers.SenseNova.SenseNovaProvider.Id;
         var warnOnUnusedFiles = alphaNeural || call.ProviderId is "bytez" or "arklabs" or EuqaiProvider.Id or LiteRouterProvider.Id or Streaik.Providers.Renderful.RenderfulProvider.Id || electronHub || ovhcloud;
         var warnOnUnusedMask = warnOnUnusedFiles || call.ProviderId == "apiairforce";
         var files = request.Files?.Select(ImageReference).ToArray();
@@ -219,8 +220,8 @@ public static partial class StreaikGateway
         var nativeImageAspect = call.ProviderId == "segmind" || call.ProviderId == BlackForestLabsProvider.Id
             && call.NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Image, StringComparison.OrdinalIgnoreCase);
         if (aisa && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("AIsa image editing requires at least one image.");
-        if (!clarifai && !aisa && !electronHub && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
-        if (!clarifai && !aisa && !electronHub && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
+        if (!clarifai && !aisa && !electronHub && !senseNova && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
+        if (!clarifai && !aisa && !electronHub && !senseNova && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
         OpenAIImagesResponse result;
         var editImage = quiver ? quiverEdit : !warnOnUnusedFiles && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
         if (editImage)
@@ -270,9 +271,9 @@ public static partial class StreaikGateway
             if (request.N is > 1) providerWarnings.Add(new { type = "unsupported", feature = "n" });
             if (files is { Length: > 1 }) providerWarnings.Add(new { type = "unsupported", feature = "files", details = "Only the first file is used." });
         }
-        if ((clarifai || aisa || electronHub || call.ProviderId == EuqaiProvider.Id || ovhcloud || frontiere) && request.Seed.HasValue)
+        if ((clarifai || aisa || electronHub || call.ProviderId == EuqaiProvider.Id || ovhcloud || frontiere || senseNova) && request.Seed.HasValue)
             providerWarnings.Add(new { type = "unsupported", feature = "seed" });
-        if ((clarifai || electronHub || frontiere || aisa && string.IsNullOrWhiteSpace(request.Size)) && !string.IsNullOrWhiteSpace(request.AspectRatio))
+        if ((clarifai || electronHub || frontiere || senseNova || aisa && string.IsNullOrWhiteSpace(request.Size)) && !string.IsNullOrWhiteSpace(request.AspectRatio))
             providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
         if (call.ProviderId == "aether")
         {
