@@ -46,6 +46,8 @@ internal static partial class VercelAdapter
             {
                 ToolInvocationPart tool when IsOpenAIHostedTool(tool) => tool.ResultProviderMetadata?.GetValueOrDefault("openai")?.GetValueOrDefault(OpenAIReplayKey)
                     ?? tool.CallProviderMetadata?.GetValueOrDefault("openai")?.GetValueOrDefault(OpenAIReplayKey),
+                ToolInvocationPart { ProviderExecuted: not true, ToolName: "video_metadata_call" or "video_read_call" } tool =>
+                    tool.CallProviderMetadata?.GetValueOrDefault("openai")?.GetValueOrDefault(OpenAIReplayKey),
                 TextUIPart text when text.ProviderMetadata?.GetValueOrDefault("openai") is JsonElement { ValueKind: JsonValueKind.Object } raw
                     && raw.TryGetProperty(OpenAIReplayKey, out var replay) => replay,
                 ReasoningUIPart thought when thought.ProviderMetadata?.GetValueOrDefault("openai") is JsonElement { ValueKind: JsonValueKind.Object } raw
@@ -95,6 +97,15 @@ internal static partial class VercelAdapter
     private static bool NeedsOpenAIMultiAgent(JsonElement item) => IsSubagent(item)
         || StringField(item, "type") is "multi_agent_call" or "multi_agent_call_output" or "agent_message";
 
+    private static bool VideoActivity(string? type) => type is "video_metadata_call" or "video_metadata_call_output" or "video_read_call" or "video_read_call_output";
+
+    private static bool ClientVideoCall(ResponseVideoCallItem item) => item is { Id.Length: > 0, CallId.Length: > 0, VideoId.Length: > 0, FileId: null }
+        && (item.Execution == "client" || item is ResponseVideoReadCallItem { Execution: null })
+        && (item is ResponseVideoMetadataCallItem || item is ResponseVideoReadCallItem { Status: "completed" });
+
+    private static bool HostedVideoCall(ResponseVideoCallItem item) => item is { Id.Length: > 0, CallId.Length: > 0, VideoId: null }
+        && (item.Execution == "server" || item.Execution is null && item.FileId is { Length: > 0 });
+
     private static Dictionary<string, ResponseCaller?> AppendOpenAIHistory(GatewayCall call, JsonElement[] snapshot, List<UIMessagePart> step, List<ResponseInputItem> input,
         HashSet<string> seen, List<ResponseToolDefinition> tools, bool includeEncryptedReasoning, Action<ToolInvocationPart> replayInterpreter,
         HashSet<ResponseInputItem>? checkpoints)
@@ -104,6 +115,7 @@ internal static partial class VercelAdapter
         var searchPairs = new HashSet<int>();
         var searches = new Dictionary<string, Queue<int>>(StringComparer.Ordinal);
         var searchIds = new HashSet<string>(StringComparer.Ordinal);
+        var hostedVideos = new HashSet<(string? Type, string? CallId)>();
         var searchEnabled = tools.Any(tool => tool.Type == "tool_search" && ToolField(tool, "execution") != "client");
         for (var index = 0; searchEnabled && index < snapshot.Length; index++)
         {
@@ -131,7 +143,7 @@ internal static partial class VercelAdapter
             var type = StringField(raw, "type");
             if (type == "program" && (string.IsNullOrEmpty(id) || id == StringField(raw, "call_id") || id.StartsWith("call_", StringComparison.Ordinal)))
                 throw new ContractException("OpenAI program history is missing the original item ID.");
-            if (id is { Length: > 0 } ? seen.Contains(id) : type != "configuration_update" && !searchPairs.Contains(index)) continue;
+            if (id is { Length: > 0 } ? seen.Contains(id) : type != "configuration_update" && !searchPairs.Contains(index) && !VideoActivity(type)) continue;
             // The snapshot provides ordering only; validated shell cards own both native items.
             if (shells.TryGetValue(index, out var shell))
             {
@@ -156,7 +168,7 @@ internal static partial class VercelAdapter
             // MCP approvals/results, gateway-hosted functions, container state and file references must use their existing trust checks.
             if (type is not ("message" or "reasoning" or "web_search_call" or "file_search_call" or "multi_agent_call"
                 or "multi_agent_call_output" or "agent_message" or "compaction" or "configuration_update" or "function_call" or "program" or "program_output")
-                && !searchPairs.Contains(index) && !(type is ("mcp_list_tools" or "mcp_call") && NativeOpenAIActivity(raw)
+                && !VideoActivity(type) && !searchPairs.Contains(index) && !(type is ("mcp_list_tools" or "mcp_call") && NativeOpenAIActivity(raw)
                     && tools.Any(tool => tool.Type == "mcp" && ToolField(tool, "server_label") == StringField(raw, "server_label")))) continue;
             if (type == "message" && !ReplayOpenAIMessage(raw)) continue;
             if (type == "reasoning" && (!includeEncryptedReasoning || StringField(raw, "encrypted_content") is not { Length: > 0 })) continue;
@@ -165,6 +177,17 @@ internal static partial class VercelAdapter
             try { native = raw.Deserialize<ResponseInputItem>(ResponseJson.Default); }
             catch (JsonException) { continue; }
             if (native is null) continue;
+            if (native is ResponseVideoCallItem video)
+            {
+                if (ClientVideoCall(video))
+                {
+                    if (!step.OfType<ToolInvocationPart>().Any(tool => tool.ToolCallId == video.CallId && ToolName(tool) == type
+                        && tool.ProviderExecuted != true && tool.State == "output-available")) continue;
+                    video.Execution = "client";
+                }
+                else if (!HostedVideoCall(video) || !hostedVideos.Add(($"{type}_output", video.CallId))) continue;
+            }
+            if (native is ResponseVideoOutputItem videoResult && !hostedVideos.Remove((type, videoResult.CallId))) continue;
             if (native is ResponseFunctionCallItem function)
             {
                 if (string.IsNullOrEmpty(function.CallId) || GatewayHostedTools.IsReserved(function.Name) || functions.ContainsKey(function.CallId)) continue;
@@ -422,12 +445,31 @@ internal static partial class VercelAdapter
             var replay = new { model, items = items.Where(item => StringField(item, "type") is
                 "message" or "reasoning" or "function_call" or "web_search_call" or "file_search_call" or "compaction" or "configuration_update"
                 or "multi_agent_call" or "multi_agent_call_output" or "agent_message" or "shell_call" or "shell_call_output" or "code_interpreter_call"
-                || NativeOpenAIActivity(item)
+                || NativeOpenAIActivity(item) || VideoActivity(StringField(item, "type"))
                 || StringField(item, "type") == "mcp_call" && NativeMcpApprovals.IsHostedHistoryId(StringField(item, "id")))
                 .Select(item => StringField(item, "type") == "code_interpreter_call"
                     ? JsonSerializer.SerializeToElement(new { type = "code_interpreter_call", id = StringField(item, "id") }, Json)
                     : item).ToArray() };
             if (replay.items.Length == 0) yield break;
+            var videoCalls = new Dictionary<(string? Type, string CallId), string>();
+            var videoAnchor = false;
+            foreach (var raw in replay.items.Where(item => VideoActivity(StringField(item, "type"))))
+            {
+                var item = raw.Deserialize<ResponseInputItem>(Json);
+                if (item is ResponseVideoCallItem { CallId: { } callId } call && (HostedVideoCall(call) || complete && ClientVideoCall(call)))
+                {
+                    var client = ClientVideoCall(call);
+                    var handle = client ? callId : call.Id!;
+                    if (!videoCalls.TryAdd(($"{call.Type}_output", callId), handle)) continue;
+                    var metadata = new Dictionary<string, object> { [NativeItem] = raw, [OpenAIHostedKey] = !client, ["model"] = model };
+                    if (!videoAnchor) { metadata[OpenAIReplayKey] = replay; videoAnchor = true; }
+                    yield return new ToolCallPart { ToolCallId = handle, ToolName = call.Type!, Input = raw, Dynamic = true,
+                        ProviderExecuted = !client, ProviderMetadata = new() { ["openai"] = metadata } };
+                }
+                else if (item is ResponseVideoOutputItem { CallId: { } outputId } output
+                    && videoCalls.TryGetValue((output.Type, outputId), out var handle))
+                    yield return new ToolOutputAvailablePart { ToolCallId = handle, Output = output.Output ?? raw, Dynamic = true, ProviderExecuted = true };
+            }
             if (compactions.Length > 0)
             {
                 foreach (var part in CompleteCompactions(compactions, automaticCompaction
@@ -442,7 +484,7 @@ internal static partial class VercelAdapter
                     Output = native.Output, ProviderMetadata = new() { ["openai"] = metadata } };
             }
             else if (anchor.Value?.Output is { } output) yield return Result(anchor.Key, output, replay);
-            else _fallbackReplay = replay;
+            else if (!videoAnchor) _fallbackReplay = replay;
         }
 
         private static bool IsProgramItem(JsonElement item) => StringField(item, "type") is "program" or "program_output";

@@ -204,6 +204,7 @@ public static partial class StreaikGateway
         var decisions = nativeApprovals.Validate(request);
         if (hosted.Length != 0)
         {
+            await call.StageVideoUploadsAsync(request);
             var reportActivity = request.Stream == true && context.Request.Headers[Streaik.Tools.HostedToolActivity.ResponsesHeader] == "1";
             // The approval proof lives on the public Responses envelope, not in native Messages options.
             var readRound = call.ProviderId == "anthropic" && !call.PreferChatBridge && native is null
@@ -238,6 +239,7 @@ public static partial class StreaikGateway
             return;
         }
         await GatewayContainerArtifacts.PrepareAsync(call, request);
+        await call.StageVideoUploadsAsync(request);
         var artifacts = new GatewayContainerArtifacts.Turn(call);
         if (request.Stream == true) await call.WriteResponsesStreamAsync(nativeApprovals.Observe(native.StreamResponseAsync(request, call.Headers, call.Ct), call.Ct), artifacts);
         else await call.WriteAsync(nativeApprovals.Observe(await native.CreateResponseAsync(request, call.Headers, call.Ct)), artifacts);

@@ -151,6 +151,9 @@ internal sealed class GatewayCall
             ? null : Get<IResponsesProvider>();
     public T Require<T>() where T : class => Get<T>() ?? throw new ContractException("Provider does not support this protocol.");
     private GatewayPerformance Measure() => new(Context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System);
+    internal GatewayVideoUploads.Receipt[] VideoUploads { get; private set; } = [];
+    internal async Task StageVideoUploadsAsync(ResponseRequest request) => VideoUploads = await GatewayVideoUploads.StageAsync(this, request);
+
     internal void ObserveUsage(object? usage, GatewayPrice? cost = null, JsonSerializerOptions? options = null)
         => GatewayUsage.Observe(this, usage, cost, options);
 
@@ -193,6 +196,7 @@ internal sealed class GatewayCall
         var cost = await GatewayPricing.EstimateAsync(this, result.Model, result.Usage);
         GatewayPricing.Attach(result, cost);
         GatewayContainerArtifacts.AddResponseReferences(this, result);
+        if (VideoUploads.Length > 0) result.Output = [.. result.Output, .. VideoUploads.Select(receipt => receipt.ToResponse())];
         if (artifacts is not null && result.Status is "completed" or "incomplete")
         {
             var output = result.Output.ToList();
@@ -287,6 +291,31 @@ internal sealed class GatewayCall
                                 : new ResponseIncompleteEvent { Response = response, SequenceNumber = next, AdditionalProperties = part.AdditionalProperties };
                     }
                 }
+                if (VideoUploads.Length > 0 && outbound is ResponseCompleted or ResponseIncompleteEvent or ResponseFailed)
+                {
+                    var sequence = outbound switch
+                    {
+                        ResponseCompleted completed => completed.SequenceNumber,
+                        ResponseIncompleteEvent incomplete => incomplete.SequenceNumber,
+                        ResponseFailed failed => failed.SequenceNumber,
+                        _ => throw new InvalidOperationException()
+                    };
+                    var output = response.Output.ToList();
+                    foreach (var receipt in VideoUploads)
+                    {
+                        var item = receipt.ToResponse();
+                        sequence = await WriteMcpItemAsync(output.Count, sequence, item, receipt.ToResponse(completed: false));
+                        output.Add(item);
+                    }
+                    response.Output = output;
+                    outbound = outbound switch
+                    {
+                        ResponseCompleted completed => new ResponseCompleted { Response = response, SequenceNumber = sequence, AdditionalProperties = completed.AdditionalProperties },
+                        ResponseIncompleteEvent incomplete => new ResponseIncompleteEvent { Response = response, SequenceNumber = sequence, AdditionalProperties = incomplete.AdditionalProperties },
+                        ResponseFailed failed => new ResponseFailed { Response = response, SequenceNumber = sequence, AdditionalProperties = failed.AdditionalProperties },
+                        _ => outbound
+                    };
+                }
                 response.Model = Model;
             }
             performance.Observe(part, response);
@@ -303,17 +332,22 @@ internal sealed class GatewayCall
         var initialCount = output.Count;
         await foreach (var artifact in artifacts.DownloadAsync(response))
         {
-            var index = output.Count;
             var item = artifact.ToResponse();
-            await WriteResponseEventAsync(new ResponseOutputItemAdded
-                { SequenceNumber = sequence++, OutputIndex = index, Item = artifact.ToResponse(completed: false).ToStreamItem() });
-            await WriteResponseEventAsync(new ResponseMcpCallArgumentsDone
-                { SequenceNumber = sequence++, OutputIndex = index, ItemId = item.Id, Arguments = item.Arguments });
-            await WriteResponseEventAsync(new ResponseOutputItemDone
-                { SequenceNumber = sequence++, OutputIndex = index, Item = item.ToStreamItem() });
+            sequence = await WriteMcpItemAsync(output.Count, sequence, item, artifact.ToResponse(completed: false));
             output.Add(item);
         }
         if (output.Count != initialCount) response.Output = output;
+        return sequence;
+    }
+
+    private async Task<int> WriteMcpItemAsync(int index, int sequence, ResponseOutputMcpCall item, ResponseOutputMcpCall started)
+    {
+        await WriteResponseEventAsync(new ResponseOutputItemAdded
+            { SequenceNumber = sequence++, OutputIndex = index, Item = started.ToStreamItem() });
+        await WriteResponseEventAsync(new ResponseMcpCallArgumentsDone
+            { SequenceNumber = sequence++, OutputIndex = index, ItemId = item.Id, Arguments = item.Arguments });
+        await WriteResponseEventAsync(new ResponseOutputItemDone
+            { SequenceNumber = sequence++, OutputIndex = index, Item = item.ToStreamItem() });
         return sequence;
     }
 
