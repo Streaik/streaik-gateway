@@ -67,6 +67,7 @@ using Streaik.Providers.LTX;
 using Streaik.Providers.Infomaniak;
 using Streaik.Providers.Kilo;
 using Streaik.Providers.LectoAI;
+using Streaik.Providers.Loynd;
 using Streaik.Providers.Mammouth;
 using Streaik.Providers.Respeecher;
 using Streaik.Providers.Abliteration;
@@ -234,7 +235,7 @@ internal static class HeaderAuthProviders
             .AddTierUp().AddToAPIs().AddVolink()
             .AddBlackbox().AddElectronHub().AddHostYourAI()
             .AddBoundless().AddEUrouter().AddEmpirioLabsAI()
-            .AddLongCat().AddSubQ().AddTTSReader()
+            .AddLongCat().AddLoynd().AddSubQ().AddTTSReader()
             .AddKrutrim().AddFrontiereAI().AddJassieAI()
             .AddPorten().AddSippulseAI().AddSynexa()
             .AddTEAI().AddWavenAI().AddOVHcloud()

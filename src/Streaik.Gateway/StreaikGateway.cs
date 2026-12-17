@@ -14,6 +14,7 @@ using Streaik.Providers.ByteIT;
 using Streaik.Providers.Copilot;
 using Streaik.Providers.EmpirioLabsAI;
 using Streaik.Providers.EUrouter;
+using Streaik.Providers.Loynd;
 using Streaik.Providers.Waslo;
 using Streaik.Responses;
 using Streaik.Vercel.Models;
@@ -139,6 +140,13 @@ public static partial class StreaikGateway
             else if (call.Get<IResponsesProvider>() is { } responses) await ProtocolAdapters.ChatViaResponsesAsync(call, request, responses);
             else if (call.ProviderId != "deapi" && call.Get<IImageProvider>() is { } images) await ImageAdapters.ChatAsync(call, request, images);
             else await GatewayCall.ErrorAsync(context, Protocol.Chat, 400, "Provider does not support this protocol.");
+            return;
+        }
+        if (native is LoyndProvider loynd)
+        {
+            void OnHeaders(System.Net.Http.Headers.HttpResponseHeaders headers) => GatewayHeaders.ForwardLoyndResponseHeaders(context.Response, headers);
+            if (request.Stream == true) await call.WriteChatStreamAsync(loynd.StreamWithHeadersAsync(request, call.Headers, call.Ct, OnHeaders));
+            else await call.WriteAsync(await loynd.CompleteWithHeadersAsync(request, call.Headers, call.Ct, OnHeaders));
             return;
         }
         if (request.Stream == true) await call.WriteChatStreamAsync(native.StreamChatAsync(request, call.Headers, call.Ct),

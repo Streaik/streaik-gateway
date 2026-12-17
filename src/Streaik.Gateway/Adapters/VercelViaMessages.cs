@@ -512,11 +512,23 @@ internal static partial class VercelAdapter
                             { ["google"] = new() { [GoogleGeminiProvider.InteractionReplayKey] = snapshot } } };
                     }
                     if (listings.Count != 0) yield return new MessageMetadataUIPart { MessageMetadata = new() { [McpListingsMetadata] = listings } };
-                    if ((call.ProviderId is "paxalabs" or "perceptron" or "plamo" or Streaik.Providers.Interfaze.InterfazeProvider.Id || ChatAttachments.IsMunitoOcr(call))
+                    if ((call.ProviderId is "paxalabs" or "perceptron" or "plamo" or Streaik.Providers.Interfaze.InterfazeProvider.Id
+                        or Streaik.Providers.Loynd.LoyndProvider.Id || ChatAttachments.IsMunitoOcr(call))
                         && part.Metadata?.ContainsKey(call.ProviderId) == true)
                     {
                         var scoped = metadata[call.ProviderId];
                         metadata.Remove(call.ProviderId);
+                        if (call.ProviderId == Streaik.Providers.Loynd.LoyndProvider.Id && scoped.ValueKind == JsonValueKind.Object)
+                        {
+                            var headers = GatewayHeaders.LoyndResponseHeaders.Where(call.Context.Response.Headers.ContainsKey)
+                                .ToDictionary(name => name, name => call.Context.Response.Headers[name].ToString());
+                            if (headers.Count > 0)
+                            {
+                                var loynd = scoped.Deserialize<Dictionary<string, JsonElement>>(Web)!;
+                                loynd["headers"] = JsonSerializer.SerializeToElement(headers, Web);
+                                scoped = JsonSerializer.SerializeToElement(loynd, Web);
+                            }
+                        }
                         metadata["providerMetadata"] = JsonSerializer.SerializeToElement(new Dictionary<string, JsonElement> { [call.ProviderId] = scoped }, Web);
                         if (ChatAttachments.IsMunitoOcr(call))
                             foreach (var card in MunitoOcrCards(call, scoped)) yield return card;

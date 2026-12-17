@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Streaik.Providers;
+using Streaik.Providers.Loynd;
 
 namespace Streaik.Gateway;
 
@@ -49,6 +50,16 @@ public static class GatewayHeaderAuth
 
 internal static class GatewayHeaders
 {
+    internal static IReadOnlyList<string> LoyndResponseHeaders { get; } =
+        ["X-Loynd-Location", "X-Loynd-Model", "X-Loynd-Conversation"];
+
+    internal static void ForwardLoyndResponseHeaders(HttpResponse response, HttpResponseHeaders upstream)
+    {
+        if (response.HasStarted) return;
+        foreach (var name in LoyndResponseHeaders)
+            if (upstream.TryGetValues(name, out var values)) response.Headers[name] = string.Join(", ", values);
+    }
+
     private static readonly HashSet<string> Common = new(StringComparer.OrdinalIgnoreCase)
         { "HTTP-Referer", "OpenAI-Beta", "X-Title" };
 
@@ -69,8 +80,10 @@ internal static class GatewayHeaders
             // Idempotency-Key identifies a request, not a credential. Only opt-in providers receive it.
             var idempotency = name.Equals("Idempotency-Key", StringComparison.OrdinalIgnoreCase)
                 && registration.AdditionalHeaders.Contains(name, StringComparer.OrdinalIgnoreCase);
+            var loyndStorage = registration.Id == LoyndProvider.Id && values.Count == 1
+                && name.Equals(LoyndProvider.StorageKeyHeader, StringComparison.OrdinalIgnoreCase);
             if (Blocked.Contains(name) || connection.Contains(name) || name.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase)
-                || !idempotency && name.EndsWith("-key", StringComparison.OrdinalIgnoreCase) || name.EndsWith("-token", StringComparison.OrdinalIgnoreCase)
+                || !idempotency && !loyndStorage && name.EndsWith("-key", StringComparison.OrdinalIgnoreCase) || name.EndsWith("-token", StringComparison.OrdinalIgnoreCase)
                 || name.EndsWith("-secret", StringComparison.OrdinalIgnoreCase) || name.EndsWith("-authorization", StringComparison.OrdinalIgnoreCase)
                 || name.EndsWith("-cookie", StringComparison.OrdinalIgnoreCase)) continue;
             var value = values.ToString();

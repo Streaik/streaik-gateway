@@ -106,6 +106,7 @@ using Streaik.Providers.AI21;
 using Streaik.Providers.RekaAI;
 using Streaik.Providers.SunoAPI;
 using Streaik.Providers.Nabrah;
+using Streaik.Providers.Loynd;
 using Streaik.Providers.Nataris;
 using Streaik.Providers.NEARAI;
 using Streaik.Providers.Nexusify;
@@ -279,7 +280,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddTierUp().AddToAPIs().AddVolink()
     .AddBlackbox().AddElectronHub().AddHostYourAI()
     .AddBoundless().AddEUrouter().AddEmpirioLabsAI()
-    .AddLongCat().AddSubQ().AddTTSReader()
+    .AddLongCat().AddLoynd().AddSubQ().AddTTSReader()
     .AddKrutrim().AddFrontiereAI().AddJassieAI()
     .AddPorten().AddSippulseAI().AddSynexa()
     .AddTEAI().AddWavenAI().AddOVHcloud()
