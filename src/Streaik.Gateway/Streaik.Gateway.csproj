@@ -3,7 +3,7 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" />
-    <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
+    <PackageReference Include="ModelContextProtocol.Core" Version="2.5.0" />
     <ProjectReference Include="../../../streaik-providers/src/Streaik.Providers/Streaik.Providers.csproj" />
     <ProjectReference Include="../../../streaik-mcp-servers/src/Streaik.Mcp.Hosting/Streaik.Mcp.Hosting.csproj" />
     <ProjectReference Include="../../../streaik-telemetry/src/Streaik.Telemetry.Mcp/Streaik.Telemetry.Mcp.csproj" />
