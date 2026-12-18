@@ -80,7 +80,7 @@ internal static partial class ProtocolAdapters
         var upivia = metadataProvider == UpiviaProvider.Id;
         var sessionProvider = metadataProvider is UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
             or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
-            or Streaik.Providers.Runtype.RuntypeProvider.Id
+            or Streaik.Providers.Runtype.RuntypeProvider.Id or PloriProvider.Id
             ? metadataProvider : null;
         var receipts = sessionProvider is not null ? TakeChatSessionReceipts(request, sessionProvider) : [];
         var native = ToResponses(ToMessages(request, structuredAgent, agentFiles,
@@ -103,7 +103,8 @@ internal static partial class ProtocolAdapters
         if (structuredAgent && request.ResponseFormat is ChatCompletionResponseFormatJsonSchema { JsonSchema: { } schema })
             native.Text = new { format = new { type = "json_schema", name = schema.Name, schema = schema.Schema, strict = schema.Strict } };
         if (request.Stream == true)
-            await call.WriteChatStreamAsync(ChatUpdates(call, MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), metadataProvider),
+            await call.WriteChatStreamAsync(ChatUpdates(call, MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), metadataProvider,
+                    showAgentTools: metadataProvider == PloriProvider.Id),
                 request.StreamOptions?.IncludeUsage == true, metadataProvider));
         else
         {
@@ -284,6 +285,14 @@ internal static partial class ProtocolAdapters
                 case { Type: "content_block_delta", Delta: { Type: "thinking_delta", Thinking: { Length: > 0 } thought } }:
                     yield return Chunk(new ChatCompletionDelta { AdditionalProperties = ReasoningBridge.ChatFields(thought) }); break;
                 case { Type: "content_block_delta", Delta.Type: "signature_delta" or "thinking_delta" }: break;
+                case { Type: "content_block_start", ContentBlock: { Type: "mcp_tool_use", ServerName: PloriProvider.Id, Name: PloriProvider.SessionTool } }
+                    when metadataProvider == PloriProvider.Id: break;
+                case { Type: "content_block_start", ContentBlock: { Type: "mcp_tool_result", ToolUseId: { } receiptId, Content.Text: { } receiptBody, IsError: not true } }
+                    when metadataProvider == PloriProvider.Id && receiptId.StartsWith(PloriProvider.ReceiptPrefix, StringComparison.Ordinal):
+                    var receipt = new ResponseMcpCallItem { Id = receiptId, ServerLabel = PloriProvider.Id, Name = PloriProvider.SessionTool,
+                        Arguments = "{}", Status = "completed", Output = JsonSerializer.Deserialize<JsonElement>(receiptBody) };
+                    yield return Chunk(new() { AdditionalProperties = new() { [PloriProvider.Id] = JsonSerializer.SerializeToElement<ResponseInputItem>(receipt, ResponseJson.Default) } });
+                    break;
                 case { Type: "content_block_start", ContentBlock: { Type: "tool_use" } block }:
                     var input = block.Input?.GetRawText() ?? "{}";
                     var toolIndex = tools.Count;

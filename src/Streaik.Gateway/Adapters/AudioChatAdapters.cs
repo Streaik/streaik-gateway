@@ -45,7 +45,7 @@ public static partial class StreaikGateway
             var nativeSpeechOptions = call.ProviderId is "casedev" or "cometapi" or "azerion" or "nagaai" or "synexa" or LOVOProvider.Id or TTSReaderProvider.Id
                 or EverypixelLabsProvider.Id or KugelAudioProvider.Id or UVoiceAIProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or "xvoice"
                 or Streaik.Providers.Noiz.NoizProvider.Id or XiaomiMIMOProvider.Id or NabrahProvider.Id or ILMUProvider.Id
-                or SamtalProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or SonexLabsRegistration.Id or Streaik.Providers.SurplusIntelligence.SurplusIntelligenceProvider.Id;
+                or SamtalProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or SonexLabsRegistration.Id or StorkAIProvider.Id or Streaik.Providers.SurplusIntelligence.SurplusIntelligenceProvider.Id;
             var speechRequest = new AudioSpeechRequest { Model = call.NativeModel,
                 Input = user.Content.Text ?? string.Concat((parts ?? []).OfType<ChatMessageTextPart>().Select(part => part.Text)),
                 Voice = nativeSpeechOptions || call.ProviderId is "deepdub" or "speechmatics" or "bineric" or "rime" or "fishaudio" or "neuphonic" or "murfai" or "deapi" or "soniox" or "runway" or "speechactors" or "yourvoic" or "gradium" or "aicredits" or "vidu" or "voiceai" or "smallestai" ? request.Audio?.Voice switch
@@ -255,7 +255,7 @@ public static partial class StreaikGateway
                 AdditionalProperties = SpeechOptions(call, request.ProviderMetadata) }, stream: call.ProviderId is "casedev" or SamtalProvider.Id,
                 googleChatOptions: call.ProviderId == "google" ? googleOptions ?? default(JsonElement) : null);
             yield return new StartStepUIPart();
-            if (call.ProviderId is SonexLabsRegistration.Id or PawaAIProvider.Id)
+            if (call.ProviderId is SonexLabsRegistration.Id or PawaAIProvider.Id or StorkAIProvider.Id)
             {
                 foreach (var part in MediaResult("synthesize_speech", "Synthesize speech", new { text = input },
                     new { type = "audio", mimeType = mediaType, data = audio }, metadata)) yield return part;
@@ -323,7 +323,7 @@ public static partial class StreaikGateway
 
     private static bool UseSpeechFileAdapter(GatewayCall call) => call.CatalogModelType == "speech" || call.ProviderId is "typecast" or "async" or "audixa" or "deepdub" or "astica" or "unrealspeech" or "speechmatics" or "bineric" or "rime" or "stabilityai" or "fishaudio" or "wellsaid" or "neuphonic" or "murfai" or "resembleai" or "soniox" or "runway" or "mistral" or "yourvoic" or "humeai" or "gradium" or "aicredits" or "vidu" or "voiceai" or "aibadgr" or "apipie" or "smallestai" or "verbatik" or "narakeet" or "nagaai" or "arklabs" or LOVOProvider.Id or TTSReaderProvider.Id
         or "synexa" or ElizaProvider.Id or EverypixelLabsProvider.Id or KugelAudioProvider.Id or UVoiceAIProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.Blink.BlinkProvider.Id or AgenticsRegistration.Id or Streaik.Providers.Gnani.GnaniProvider.Id or Streaik.Providers.PaxaLabs.PaxaLabsProvider.Id
-        or Streaik.Providers.Noiz.NoizProvider.Id or XiaomiMIMOProvider.Id or NabrahProvider.Id or Streaik.Providers.Thalam.ThalamProvider.Id or ILMUProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or SonexLabsRegistration.Id or PawaAIProvider.Id
+        or Streaik.Providers.Noiz.NoizProvider.Id or XiaomiMIMOProvider.Id or NabrahProvider.Id or Streaik.Providers.Thalam.ThalamProvider.Id or ILMUProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or SonexLabsRegistration.Id or PawaAIProvider.Id or StorkAIProvider.Id
         && call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true;
 
     private static bool GoogleTranscription(GatewayCall call) => call.ProviderId == "google"

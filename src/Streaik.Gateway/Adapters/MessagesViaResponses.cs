@@ -63,7 +63,7 @@ internal static partial class ProtocolAdapters
 
     private static bool PortedAgent(string? provider) => provider is AgentDiscussProvider.Id or CamelAIProvider.Id or Agent37Provider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id
         or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
-        or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id
+        or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id or PloriProvider.Id
         or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
@@ -97,6 +97,7 @@ internal static partial class ProtocolAdapters
         SproutsDataProvider.Id => SproutsDataProvider.ReceiptPrefix,
         HeyGenProvider.Id => HeyGenProvider.ReceiptPrefix,
         BrowserUseProvider.Id => BrowserUseProvider.ReceiptPrefix,
+        PloriProvider.Id => PloriProvider.ReceiptPrefix,
         CodebaseProvider.Id => CodebaseProvider.ReceiptPrefix,
         Streaik.Providers.Octen.OctenProvider.Id => Streaik.Providers.Octen.OctenProvider.AgentReceiptPrefix,
         AgenticWorkforceMERegistration.Id => AgenticWorkforceMERegistration.ReceiptPrefix,
@@ -112,6 +113,7 @@ internal static partial class ProtocolAdapters
     internal static bool IsPortedSessionReceipt(string? provider, string? name, string? id)
         => id is not null && provider switch
         {
+            PloriProvider.Id => name == PloriProvider.SessionTool && id.StartsWith(PloriProvider.ReceiptPrefix, StringComparison.Ordinal),
             TeamDayProvider.Id => name == TeamDayProvider.SessionTool && id.StartsWith(TeamDayProvider.ReceiptPrefix, StringComparison.Ordinal),
             Streaik.Providers.Runtype.RuntypeProvider.Id => name == Streaik.Providers.Runtype.RuntypeProvider.ReceiptTool
                 && id.StartsWith(Streaik.Providers.Runtype.RuntypeProvider.ReceiptPrefix, StringComparison.Ordinal),
@@ -186,7 +188,7 @@ internal static partial class ProtocolAdapters
                 }
                 if (receiptPrefix is (AgencyOSXProvider.ReceiptPrefix or EphoProvider.ReceiptPrefix or AgenProvider.ReceiptPrefix or ParelProvider.ReceiptPrefix
                     or Streaik.Providers.Softref.SoftrefProvider.ReceiptPrefix or UpiviaProvider.ReceiptPrefix or HyperresearchProvider.ReceiptPrefix
-                    or SproutsDataProvider.ReceiptPrefix or Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix) && role == ResponseRole.User
+                    or SproutsDataProvider.ReceiptPrefix or PloriProvider.ReceiptPrefix or Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix) && role == ResponseRole.User
                     && blocks.Count > 0 && blocks.All(b => b is { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } }))
                 {
                     input.Add(ResponseTextMessage(role, string.Join('\n', blocks.Select(b => b.Text))));
@@ -319,7 +321,8 @@ internal static partial class ProtocolAdapters
 
     private static string MessageStop(ResponseResult result, bool tools)
         => result.Status == "incomplete" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
-            && (AwaitingInput(metadata, CamelAIProvider.Id) || AwaitingInput(metadata, WrenAIProvider.Id) || AwaitingInput(metadata, UpiviaProvider.Id)) ? "pause_turn"
+            && (AwaitingInput(metadata, CamelAIProvider.Id) || AwaitingInput(metadata, WrenAIProvider.Id) || AwaitingInput(metadata, UpiviaProvider.Id)
+                || metadata.TryGetProperty(PloriProvider.Id, out var plori) && MediaHttp.Property(plori, "pending").ValueKind == JsonValueKind.True) ? "pause_turn"
             : result.Status == "incomplete" ? (result.IncompleteDetails is { ValueKind: JsonValueKind.Object } details
             && details.TryGetProperty("reason", out var reason) && reason.GetString() == "content_filter" ? "refusal" : "max_tokens")
             : tools ? "tool_use" : "end_turn";

@@ -25,7 +25,10 @@ public static partial class StreaikGateway
             .Where(model => model.Type == "video").Select(model => model.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private static IVideoProvider? VideoRoute(GatewayCall call)
-        => call.CatalogModelType == "video" || call.ProviderId is "astria" or Streaik.Providers.SandAI.SandAIProvider.Id || (call.ProviderId, call.NativeModel) is ("lumaai", "ray-3.2") or ("json2video", "json2video")
+        => (call.ProviderId, call.NativeModel) is (StorkAIProvider.Id, StorkAIProvider.SingingVideo)
+            ? throw new ContractException("Use the dedicated video endpoint for StorkAI Singing Video.", 422)
+            : call.CatalogModelType == "video" || call.ProviderId is "astria" or Streaik.Providers.SandAI.SandAIProvider.Id
+            || (call.ProviderId, call.NativeModel) is ("lumaai", "ray-3.2") or ("json2video", "json2video") or (StorkAIProvider.Id, StorkAIProvider.TalkingPhoto)
             || call.ProviderId == "agnesai" && call.NativeModel.Contains("video", StringComparison.OrdinalIgnoreCase)
             || call.ProviderId == "runway" && (RunwayVideoModels.Value.Contains(call.Model) || call.NativeModel.StartsWith("avatar/", StringComparison.OrdinalIgnoreCase))
             || call.ProviderId == SpaceXSIProvider.Id && SpaceXSIProvider.IsVideoModel(call.NativeModel)
@@ -143,7 +146,8 @@ public static partial class StreaikGateway
         {
             InputTextPart text => ((string?)text.Text, (VideoFile?)null),
             InputImagePart { FileId: null } image => (null, VideoInput(image.ImageUrl, "image/png")),
-            InputFilePart { FileId: null } file => (null, VideoInput(file.FileUrl ?? file.FileData)),
+            InputFilePart { FileId: null } file => (null, VideoInput(file.FileUrl ?? file.FileData,
+                call.ProviderId == StorkAIProvider.Id ? StorkVideoInputMime(file.Filename ?? file.FileUrl) : null)),
             _ => throw UnsupportedVideoPart()
         }));
         return call.WriteResponsesStreamAsync(Parts());
@@ -189,9 +193,9 @@ public static partial class StreaikGateway
     {
         var input = parts.ToArray();
         var prompt = string.Join('\n', input.Select(item => item.Text).Prepend(text).Where(value => !string.IsNullOrWhiteSpace(value)));
-        if (call.ProviderId is not ("json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id)) Need(prompt, "prompt");
+        if (call.ProviderId is not ("json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id)) Need(prompt, "prompt");
         // Native chat protocols can carry the same provider-scoped options inside an extension field.
-        if (call.ProviderId is "spacexsi" or "together" or Streaik.Providers.SandAI.SandAIProvider.Id && options?.GetValueOrDefault("providerOptions") is { ValueKind: JsonValueKind.Object } envelope
+        if (call.ProviderId is "spacexsi" or "together" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id && options?.GetValueOrDefault("providerOptions") is { ValueKind: JsonValueKind.Object } envelope
             && envelope.TryGetProperty(call.ProviderId, out var scoped))
             options = new(options) { [call.ProviderId] = scoped };
         var files = input.Select(item => item.File).OfType<VideoFile>().ToArray();
@@ -212,13 +216,25 @@ public static partial class StreaikGateway
         return new() { Data = data, MediaType = mime };
     }
 
+    private static string? StorkVideoInputMime(string? name)
+    {
+        var path = Uri.TryCreate(name, UriKind.Absolute, out var url) ? url.AbsolutePath : name;
+        return Path.GetExtension(path)?.ToLowerInvariant() switch
+        {
+            ".png" => "image/png", ".jpg" or ".jpeg" => "image/jpeg", ".webp" => "image/webp",
+            ".mp3" => "audio/mpeg", ".wav" => "audio/wav", ".m4a" => "audio/mp4", ".ogg" => "audio/ogg", ".webm" => "audio/webm",
+            _ => null
+        };
+    }
+
     private static async IAsyncEnumerable<VideoOperationStatusResult> PollVideoAsync(GatewayCall call, IVideoProvider provider, string operation,
         [EnumeratorCancellation] CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(10));
         var sand = provider is Streaik.Providers.SandAI.SandAIProvider;
-        var interval = TimeSpan.FromSeconds(sand ? Streaik.Providers.SandAI.SandAIProvider.PollSeconds : 2);
+        var interval = TimeSpan.FromSeconds(sand ? Streaik.Providers.SandAI.SandAIProvider.PollSeconds
+            : provider is StorkAIProvider ? StorkAIProvider.PollSeconds(call.NativeModel) : 2);
         if (sand) await Task.Delay(interval, timeout.Token);
         while (true)
         {

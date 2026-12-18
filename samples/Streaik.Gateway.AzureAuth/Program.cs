@@ -271,7 +271,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAgencyOSX()
     .AddClawLite().AddAinvented().AddBaguetteBot().AddOcten()
     .AddBlade().AddAgentCommons().AddClawHub()
-    .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse()
+    .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse().AddStorkAI().AddPlori()
     .AddAgentDiscuss().AddCamelAI().AddBlink()
     .AddTinfoil().AddWaveSpeed().AddWaslo()
     .AddZeroG().AddSandAI()

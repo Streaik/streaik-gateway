@@ -19,11 +19,29 @@ public static class StreaikReferences
         services.AddSingleton(new ReferencesEnabled());
         services.AddHttpContextAccessor();
         services.TryAddScoped<IBrowserUseSessionReceipts, BrowserUseSessionReceipts>();
+        services.TryAddScoped<IPloriSessionReceipts, PloriSessionReceipts>();
         return services;
     }
 }
 
 internal sealed class ReferencesEnabled;
+
+internal sealed class PloriSessionReceipts(IHttpContextAccessor accessor) : IPloriSessionReceipts
+{
+    public void EnsureAvailable() => _ = References();
+
+    public string Write(PloriSession session) => References().Protect(session, historical: true);
+
+    public PloriSession Read(string token)
+    {
+        try { return References().Read<PloriSession>(token, historical: true); }
+        catch (ContractException) { throw new ProviderRequestException("Invalid or unavailable Plori session receipt.", 403); }
+    }
+
+    private GatewayReferences References() => accessor.HttpContext is { } context
+        ? new(new GatewayCall(context, "plori/session", activateProvider: false), "plori-session")
+        : throw new ProviderRequestException("Plori session protection requires an active gateway request.", 501);
+}
 
 internal sealed class BrowserUseSessionReceipts(IHttpContextAccessor accessor) : IBrowserUseSessionReceipts
 {
