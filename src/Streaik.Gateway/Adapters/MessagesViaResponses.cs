@@ -24,17 +24,17 @@ internal static partial class ProtocolAdapters
     {
         var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or SpaceXSIProvider.Id or EuGPTProvider.Id or SubQProvider.Id or ClankieProvider.Id
             or CondenseChatProvider.Id or AgDevProvider.Id or Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id
-            or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id
+            or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or PawaAIProvider.Id
             || PortedAgent(call.ProviderId) ? call.ProviderId : null;
         var nativeOptions = providerId == BrowserUseProvider.Id ? TakeBrowserUseOptions(request.AdditionalProperties)
             : PortedAgent(providerId) || providerId is Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id
-                or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id
+                or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or PawaAIProvider.Id
                 ? TakeAgentOptions(request.AdditionalProperties, providerId!)
             : providerId is not null ? TakeScopedOptions(request.AdditionalProperties, providerId) : null;
         var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId),
             agentFiles: providerId is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
                 or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
-                or Streaik.Providers.Runtype.RuntypeProvider.Id
+                or Streaik.Providers.Runtype.RuntypeProvider.Id or PawaAIProvider.Id
                 || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel));
         // Messages requires max_tokens even for agents whose generation limits are configured upstream.
         if (providerId is ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id) native.MaxOutputTokens = null;

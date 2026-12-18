@@ -145,6 +145,15 @@ public static partial class StreaikGateway
             && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         var warnings = new List<object>();
+        if (call.ProviderId == PawaAIProvider.Id)
+        {
+            format = AudioFormatName(type);
+            if (request.OutputFormat is { Length: > 0 } requested && !requested.Equals(format, StringComparison.OrdinalIgnoreCase))
+                warnings.Add(new { type = "ignored", feature = "outputFormat", message = "PawaAI returns MPEG audio." });
+            if (!string.IsNullOrWhiteSpace(request.Instructions)) warnings.Add(new { type = "unsupported", feature = "instructions" });
+            if (!string.IsNullOrWhiteSpace(request.Language)) warnings.Add(new { type = "unsupported", feature = "language" });
+            if (request.Speed is not null) warnings.Add(new { type = "unsupported", feature = "speed" });
+        }
         if (call.ProviderId == BreadTTSProvider.Id)
         {
             if (metadata?.TryGetValue(BreadTTSProvider.Id, out var bread) == true)
@@ -293,7 +302,7 @@ public static partial class StreaikGateway
             && native.TryGetProperty("audioFormat", out var nativeFormat) && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         if (call.ProviderId is "bytez" or Streaik.Providers.SunoAPI.SunoAPIProvider.Id) format = BytezSpeechFormat(type);
-        if (call.ProviderId == TTSReaderProvider.Id) format = AudioFormatName(type);
+        if (call.ProviderId is TTSReaderProvider.Id or PawaAIProvider.Id) format = AudioFormatName(type);
         if (sonex) format = "wav";
         while (await stream.ReadAsync(chunk, call.Ct) is > 0 and var length)
             await Part(new SpeechAudioPart { Audio = Convert.ToBase64String(chunk, 0, length), AudioFormat = new() { Type = format } });

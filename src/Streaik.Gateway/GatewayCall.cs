@@ -130,6 +130,7 @@ internal sealed class GatewayCall
         || ProviderId == OVHcloudProvider.Id
         || ProviderId == CloudflareProvider.Id
         || ProviderId == CommandCodeProvider.Id
+        || ProviderId == RampRouterProvider.Id
         || ProviderId == Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id
         || ProviderId == Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id
         || ProviderId == PuterProvider.Id
@@ -143,6 +144,8 @@ internal sealed class GatewayCall
         if (ProviderId == QuiverAIProvider.Id && typeof(T) == typeof(IResponsesProvider) && CatalogModelType != "language") return null;
         if (ProviderId == QuiverAIProvider.Id && typeof(T) == typeof(IImageProvider) && CatalogModelType == "other") return null;
         if (ProviderId == WAYSCloudProvider.Id && (WAYSCloudProvider.IsBot(NativeModel)
+            ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
+        if (ProviderId == PawaAIProvider.Id && (PawaAIProvider.UsesResponses(NativeModel)
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == AgenticsRegistration.Id && (NativeModel == "agent"
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
