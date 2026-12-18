@@ -88,6 +88,7 @@ using Streaik.Providers.TEAI;
 using Streaik.Providers.WavenAI;
 using Streaik.Providers.AIMagicx;
 using Streaik.Providers.Speechmatics;
+using Streaik.Providers.BreadTTS;
 using Streaik.Providers.Anthropic;
 using Streaik.Providers.AtlasCloud;
 using Streaik.Providers.BlackForestLabs;
@@ -181,7 +182,7 @@ internal static class HeaderAuthProviders
             .AddArkRoute().AddBergetAI().AddAstica()
             .AddAntbase().AddARKLabs().AddApiAirforce()
             .AddBastionGPT().AddTensorBlock().AddUnrealSpeech().AddAichixia().AddIsaacus()
-            .AddAbliteration().AddAIMagicx().AddSpeechmatics()
+            .AddAbliteration().AddAIMagicx().AddSpeechmatics().AddBreadTTS()
             .AddDandolo().AddBineric().AddAstria()
             .AddAndyAPI().AddARWriter().AddCortecs()
             .AddASIOne().AddRime().AddStabilityAI()

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Streaik.Core.Models;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
+using Streaik.Providers.BreadTTS;
 using Streaik.Providers.OVHcloud;
 using Streaik.Providers.WavenAI;
 using Streaik.Providers.XVoice;
@@ -15,7 +16,38 @@ public static partial class StreaikGateway
 {
     private static async Task NativeSpeechAsync(HttpContext context)
     {
-        var (request, structured) = await ReadSpeechAsync<AudioSpeechRequest>(context, "input");
+        using var document = await ReadAsync<JsonDocument>(context, Web);
+        var body = document.RootElement;
+        if (MediaHttp.String(body, "model") is { } model && model.StartsWith(BreadTTSProvider.Id + "/", StringComparison.Ordinal))
+        {
+            var native = new GatewayCall(context, model);
+            var provider = (BreadTTSProvider)native.Require<ISpeechProvider>();
+            var sse = MediaHttp.String(body, "stream_format") == "sse";
+            if (sse)
+            {
+                if (body.TryGetProperty("delivery", out var delivery) && (delivery.ValueKind != JsonValueKind.String || delivery.GetString() != "bytes"))
+                    throw new ContractException("BreadTTS speech SSE requires bytes delivery.", 422);
+                var fields = JsonNode.Parse(body.GetRawText())!.AsObject();
+                fields["stream_format"] = "audio";
+                body = JsonSerializer.SerializeToElement(fields, Web);
+            }
+            using var response = await provider.SpeakNativeAsync(native.NativeModel, body, native.Headers, native.Ct);
+            if (sse)
+            {
+                _ = AudioType(response);
+                ForwardBreadHeaders(context, response, nativeSpeech: true);
+                StartMediaStream(native);
+                await using var audio = await response.Content.ReadAsStreamAsync(native.Ct);
+                var bytes = new byte[16384];
+                while (await audio.ReadAsync(bytes, native.Ct) is > 0 and var length)
+                    await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(new AudioSpeechStreamDelta
+                        { Audio = Convert.ToBase64String(bytes, 0, length) }, Web), null, native.Ct);
+                await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(new AudioSpeechStreamDone(), Web), null, native.Ct);
+            }
+            else await WriteBreadMediaAsync(context, response, native.Ct, nativeSpeech: true);
+            return;
+        }
+        var (request, structured) = ReadSpeech<AudioSpeechRequest>(body, "input");
         var call = new GatewayCall(context, request.Model);
         CheckStructuredSpeech(call, structured);
         request.Model = call.NativeModel;
@@ -84,7 +116,7 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         CheckStructuredSpeech(call, structured);
         var options = SpeechOptions(call, request.ProviderOptions);
-        if (request.Language is { } language && call.ProviderId is not (ElizaProvider.Id or FeatherlessProvider.Id or VogentProvider.Id) && (call.ProviderId is "deapi" or "evolinkai" or PreAPIProvider.Id || call.Get<IStreamingSpeechEventsProvider>() is not null
+        if (request.Language is { } language && call.ProviderId is not (ElizaProvider.Id or FeatherlessProvider.Id or VogentProvider.Id or BreadTTSProvider.Id) && (call.ProviderId is "deapi" or "evolinkai" or PreAPIProvider.Id || call.Get<IStreamingSpeechEventsProvider>() is not null
                 || call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true))
         {
             if (call.ProviderId is TTSReaderProvider.Id or PreAPIProvider.Id) NativeMediaOptions.Set(options ??= new(), "language", language);
@@ -111,6 +143,13 @@ public static partial class StreaikGateway
             && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         var warnings = new List<object>();
+        if (call.ProviderId == BreadTTSProvider.Id)
+        {
+            if (metadata?.TryGetValue(BreadTTSProvider.Id, out var bread) == true)
+                format = MediaHttp.String(bread, "audioFormat") ?? format;
+            if (!string.IsNullOrWhiteSpace(request.Instructions)) warnings.Add(new { type = "ignored", feature = "instructions" });
+            if (!string.IsNullOrWhiteSpace(request.Language)) warnings.Add(new { type = "unsupported", feature = "language" });
+        }
         if (call.ProviderId is XiaomiMIMOProvider.Id or VogentProvider.Id)
         {
             if (request.Speed is not null) warnings.Add(new { type = "unsupported", feature = "speed" });
@@ -259,14 +298,18 @@ public static partial class StreaikGateway
             : call.ProviderId == XVoiceProvider.Id ? SelectedOptions(call, options, "model", "input")
             : call.ProviderId is XiaomiMIMOProvider.Id or Streaik.Providers.Nabrah.NabrahProvider.Id
             ? SelectedOptions(call, options, "model", "input", "stream_format", "stream")
-            : call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" or WavenAIProvider.Id or TTSReaderProvider.Id or EverypixelLabsProvider.Id or CrazyrouterProvider.Id || call.Get<IStreamingSpeechProvider>() is not null
+            : call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" or WavenAIProvider.Id or TTSReaderProvider.Id or EverypixelLabsProvider.Id or CrazyrouterProvider.Id or BreadTTSProvider.Id || call.Get<IStreamingSpeechProvider>() is not null
             ? SelectedOptions(call, options, "model", "input", "response_format", "stream_format", "stream")
             : SelectedOptions(call, options, "model", "input", "voice", "response_format", "stream_format");
 
     private static async Task<(T Request, bool Structured)> ReadSpeechAsync<T>(HttpContext context, string field) where T : class
     {
         using var document = await ReadAsync<JsonDocument>(context, Web);
-        var body = document.RootElement;
+        return ReadSpeech<T>(document.RootElement, field);
+    }
+
+    private static (T Request, bool Structured) ReadSpeech<T>(JsonElement body, string field) where T : class
+    {
         if (body.ValueKind != JsonValueKind.Object) throw new ContractException("Invalid request for this protocol.");
         var input = body.EnumerateObject().LastOrDefault(property => property.Name.Equals(field, StringComparison.OrdinalIgnoreCase));
         try
@@ -317,6 +360,20 @@ public static partial class StreaikGateway
 
     private static async Task NativeTranscriptionAsync(HttpContext context)
     {
+        var requested = context.Request.Query["model"].ToString();
+        if (!context.Request.HasFormContentType && requested.StartsWith(BreadTTSProvider.Id + "/", StringComparison.Ordinal))
+        {
+            var raw = new GatewayCall(context, requested);
+            if (!System.Net.Http.Headers.MediaTypeHeaderValue.TryParse(context.Request.ContentType, out var media)
+                || !(media.MediaType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true || media.MediaType == "application/octet-stream"))
+                throw new ContractException("Expected a raw audio content type.", 415);
+            if (context.Request.ContentLength is not > 0) throw new ContractException("A nonempty audio body and Content-Length are required.");
+            if (context.Request.ContentLength > MaxMediaBytes) throw new ContractException("Media request is too large.", 413);
+            using var response = await ((BreadTTSProvider)raw.Require<INativeAudioTranscriptionProvider>()).TranscribeRawAsync(raw.NativeModel,
+                context.Request.Query, context.Request.Body, media.ToString(), context.Request.ContentLength.Value, raw.Headers, raw.Ct);
+            await WriteBreadMediaAsync(context, response, raw.Ct);
+            return;
+        }
         var form = await ReadMediaFormAsync(context);
         var call = new GatewayCall(context, form["model"]);
         var file = form.Files.GetFile("file") ?? throw new ContractException("'file' is required.");
@@ -326,6 +383,11 @@ public static partial class StreaikGateway
             using var upstream = await (native is Streaik.Providers.ZeroG.ZeroGProvider zeroG
                 ? zeroG.TranscribeNativeAsync(call.NativeModel, form, call.Headers, call.Ct, context.Request.Query["verify_tee"].FirstOrDefault())
                 : native.TranscribeNativeAsync(call.NativeModel, form, call.Headers, call.Ct));
+            if (native is BreadTTSProvider)
+            {
+                await WriteBreadMediaAsync(context, upstream, call.Ct);
+                return;
+            }
             var type = upstream.Content.Headers.ContentType?.MediaType;
             context.Response.ContentType = type is "application/json" or "text/event-stream" or "text/plain" or "text/vtt"
                 ? type : "application/octet-stream";
@@ -416,6 +478,27 @@ public static partial class StreaikGateway
         else if (format == "verbose_json") await context.Response.WriteAsJsonAsync(new { text = result.Text, duration = result.DurationInSeconds,
             language = result.Language, segments = result.Segments.Select((x, i) => new { id = i, start = x.StartSecond, end = x.EndSecond, text = x.Text }) }, Web, call.Ct);
         else await context.Response.WriteAsJsonAsync(new { text = result.Text }, Web, call.Ct);
+    }
+
+    private static void ForwardBreadHeaders(HttpContext context, HttpResponseMessage response, bool nativeSpeech = false)
+    {
+        foreach (var (name, value) in BreadTTSProvider.ResponseHeaders(response, nativeSpeech))
+            if (!name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) context.Response.Headers[name] = value;
+        if (response.Headers.Contains("X-Resume-Token")) context.Response.Headers.CacheControl = "no-store";
+        context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    }
+
+    private static async Task WriteBreadMediaAsync(HttpContext context, HttpResponseMessage response, CancellationToken ct, bool nativeSpeech = false)
+    {
+        var type = response.Content.Headers.ContentType;
+        if (nativeSpeech && type?.MediaType != "application/json") _ = AudioType(response);
+        if (!nativeSpeech && type?.MediaType is not ("application/json" or "text/plain" or "text/vtt" or "application/x-subrip" or "application/octet-stream"))
+            throw new IOException("BreadTTS returned an unexpected transcript content type.");
+        ForwardBreadHeaders(context, response, nativeSpeech);
+        if (nativeSpeech && type?.MediaType == "application/json") context.Response.Headers.CacheControl = "no-store";
+        context.Response.ContentType = type?.ToString();
+        context.Response.StatusCode = (int)response.StatusCode;
+        await response.Content.CopyToAsync(context.Response.Body, ct);
     }
 
     private static async Task TranscriptionAsync(HttpContext context)
