@@ -345,4 +345,21 @@ public sealed class MediaTests
         Assert.Equal("hello", GatewayTests.Part(await GatewayTests.Success(vercel), "finish")["text"]!.GetValue<string>());
         Assert.All(host.Requests, request => { Assert.Contains("gpt-4o-transcribe", request.RawBody); Assert.DoesNotContain("openai/gpt-4o-transcribe", request.RawBody); });
     }
+
+    [Fact]
+    public async Task Rejected_file_stream_returns_the_upstream_error_before_any_sse_parts()
+    {
+        const string message = "This model does not support streamed transcription.";
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            Assert.Equal("/v1/audio/transcriptions", request.Path);
+            Assert.Contains("whisper-1", request.RawBody);
+            return FixtureHost.Json("""{"error":{"message":"This model does not support streamed transcription.","type":"invalid_request_error"}}""", HttpStatusCode.BadRequest);
+        });
+        using var response = await host.PostAsync("/api/transcriptions/stream",
+            """{"model":"openai/whisper-1","audio":"AQID","inputAudioFormat":{"type":"wav"}}""", ("X-OpenAI-Key", "fixture"));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains(message, await response.Content.ReadAsStringAsync());
+    }
 }

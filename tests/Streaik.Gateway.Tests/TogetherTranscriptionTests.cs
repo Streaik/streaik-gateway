@@ -38,8 +38,7 @@ public sealed class TogetherTranscriptionTests
             var model = models[$"together/{id}"];
             Assert.Equal("transcription", (string?)model["type"]);
             var tags = model["tags"]!.AsArray().Select(tag => (string?)tag).ToArray();
-            Assert.Contains("realtime", tags);
-            Assert.Equal(((string?)model["id"]) is "together/openai/whisper-large-v3" or "together/nvidia/parakeet-tdt-0.6b-v3", tags.Contains("transcription-file"));
+            Assert.Equal("realtime", Assert.Single(tags));
         });
         Assert.All(hidden, id => Assert.False(models.ContainsKey($"together/{id}")));
         Assert.NotEqual("language", (string?)models["moonshot/unrelated"]["type"]);

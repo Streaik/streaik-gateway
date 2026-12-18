@@ -43,11 +43,12 @@ public sealed class ModelDirectoryTests
                   {"id":"gpt-6.2","tags":{"unexpected":true}}, {"id":"text-embedding-3-small"}, {"id":"image-to-video"},
                   {"id":"vendor/realtime-dashboard"}, {"id":"gpt-4o-audio-preview"},
                   {"id":"gpt-realtime-mini","tags":["Voice","real-time","Realtime","voice"]},
-                  {"id":"gpt-realtime-2.1-mini"}, {"id":"gpt-realtime-2.1"}, {"id":"gpt-realtime-2"},
+                  {"id":"gpt-realtime-2.1-mini","tags":["realtime-speech","realtime-token","realtime-secret","tools"]}, {"id":"gpt-realtime-2.1"}, {"id":"gpt-realtime-2"},
                   {"id":"gpt-realtime-1.5"}, {"id":"gpt-realtime-2.1-mini-2026-10-01"},
                   {"id":"gpt-realtime-transcribe","type":"transcription","tags":["asr"]},
                   {"id":"gpt-live-1"}, {"id":"gpt-live-1-2026-10-01","type":"language"},
-                  {"id":"gpt-live-transcribe"}, {"id":"gpt-live-transcribe-2026-10-01"}, {"id":"gpt-realtime-whisper"}, {"id":"gpt-transcribe"},
+                  {"id":"gpt-live-transcribe"}, {"id":"gpt-live-transcribe-2026-10-01"}, {"id":"gpt-realtime-whisper"},
+                  {"id":"gpt-transcribe","tags":["transcription-file","transcription-file-stream"]},
                   {"id":"gpt-image-1","type":" language ","tags":["streaming","translate","agent"]},
                   {"id":"gpt-4o-mini-tts","type":"model"}, {"id":"whisper-1"}
                 ]}
@@ -65,7 +66,7 @@ public sealed class ModelDirectoryTests
         using var response = await host.GetAsync("/v1/models", ("X-OpenAI-Key", "fixture"), ("X-Google-Key", "fixture"),
             ("X-SpaceXSI-Key", "fixture"), ("X-AssemblyAI-Key", "fixture"), ("X-Deepgram-Key", "fixture"));
         var models = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray()
-            .ToDictionary(item => (string)item!["id"]!, item => item!);
+            .ToDictionary(item => ((string)item!["id"]!, (string)item["type"]!), item => item!);
         Check("openai/gpt-6.2", "language");
         Check("openai/text-embedding-3-small", "embedding");
         Check("openai/image-to-video", "video");
@@ -74,32 +75,37 @@ public sealed class ModelDirectoryTests
         Check("openai/gpt-image-1", "language"); // Explicit provider type wins; streaming is not realtime.
         Check("openai/gpt-realtime-mini", "audio", "realtime");
         foreach (var name in new[] { "gpt-realtime-2.1-mini", "gpt-realtime-2.1", "gpt-realtime-2", "gpt-realtime-1.5", "gpt-realtime-2.1-mini-2026-10-01" })
-            Check($"openai/{name}", "audio", "realtime", "realtime-speech");
+        {
+            Check($"openai/{name}", "audio", "realtime");
+            Check($"openai/{name}", "speech", "realtime");
+        }
+        Assert.False(models.ContainsKey(("openai/gpt-realtime-mini", "speech")));
+        Assert.False(models.ContainsKey(("openai/gpt-realtime-whisper", "speech")));
         Check("openai/gpt-realtime-transcribe", "transcription", "realtime");
         Check("openai/gpt-live-1", "audio", "realtime");
         Check("openai/gpt-live-1-2026-10-01", "audio", "realtime");
         Check("openai/gpt-live-transcribe", "transcription", "realtime");
         Check("openai/gpt-live-transcribe-2026-10-01", "transcription", "realtime");
         Check("openai/gpt-realtime-whisper", "transcription", "realtime");
-        Check("openai/gpt-transcribe", "transcription", "realtime", "transcription-file", "transcription-file-stream");
+        Check("openai/gpt-transcribe", "transcription", "realtime");
         Check("openai/gpt-4o-mini-tts", "speech");
         Check("openai/whisper-1", "transcription");
         Check("google/gemini-2.5-flash-native-audio-preview", "audio", "realtime", "video");
         Check("google/gemini-embedding-001", "embedding");
         Check("spacexsi/grok-voice-latest", "audio", "realtime");
         Check("spacexsi/grok-4", "language");
-        Assert.Equal("spacexsi", (string?)models["spacexsi/grok-voice-latest"]["owned_by"]);
-        Assert.DoesNotContain("xai/grok-voice-latest", models.Keys);
+        Assert.Equal("spacexsi", (string?)models[("spacexsi/grok-voice-latest", "audio")]["owned_by"]);
+        Assert.DoesNotContain(models.Keys, key => key.Item1 == "xai/grok-voice-latest");
         Check("assemblyai/assemblyai-stt-3-7-realtime", "transcription", "realtime");
         Check("assemblyai/universal-streaming-english", "transcription", "realtime");
-        Check("deepgram/nova-3", "transcription", "realtime", "transcription-file", "transcription-file-stream");
+        Check("deepgram/nova-3", "transcription", "realtime");
         Check("deepgram/aura-2-asteria-en", "speech", "realtime");
         Check("deepgram/aura-2-thalia-en", "speech");
 
         void Check(string id, string type, params string[] tags)
         {
-            var model = models[id];
-            Assert.Equal(type, (string?)model["type"]);
+            var model = models[(id, type)];
+            Assert.False(model.AsObject().ContainsKey("types"));
             Assert.Equal(tags.Order(), (model["tags"]?.AsArray().Select(tag => (string)tag!) ?? []).Order());
         }
     }

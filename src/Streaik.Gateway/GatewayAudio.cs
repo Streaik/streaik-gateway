@@ -559,10 +559,9 @@ public static partial class StreaikGateway
         if (request.Audio.Length > MaxMediaBytes * 4 / 3 + 8) throw new ContractException("Audio is too large.", 413);
         var provider = call.Require<IStreamingTranscriptionProvider>();
         request.Model = call.NativeModel;
-        if (call.ProviderId != SonexLabsRegistration.Id) StartMediaStream(call);
         await foreach (var part in provider.StreamTranscriptionAsync(request, call.Headers, call.Ct).WithCancellation(call.Ct))
         {
-            if (call.ProviderId == SonexLabsRegistration.Id && !context.Response.HasStarted) StartMediaStream(call);
+            if (!context.Response.HasStarted) StartMediaStream(call);
             if (part is TranscriptionResponseMetadataPart metadata) metadata.ModelId = call.Model;
             if (part is TranscriptionFinishPart finish)
                 finish.ProviderMetadata = GatewayPricing.Transcription(call, finish.ProviderMetadata);

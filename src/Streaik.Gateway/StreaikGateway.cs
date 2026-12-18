@@ -88,6 +88,8 @@ public static partial class StreaikGateway
                 {
                     if (string.IsNullOrWhiteSpace(model.Id)) continue;
                     models.Add(GatewayModelCatalog.Describe(model, id));
+                    if (GatewayModelMetadata.HasRealtimeSpeechVariant(id, model.Id))
+                        models.Add(GatewayModelCatalog.Describe(model, id, "speech"));
                 }
             }
             catch (Exception error) when (!ct.IsCancellationRequested && error is HttpRequestException or JsonException or OperationCanceledException)

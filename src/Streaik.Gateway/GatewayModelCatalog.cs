@@ -15,7 +15,7 @@ internal static class GatewayModelCatalog
             _ => provider.ListModelsAsync(ct)
         };
 
-    internal static Model Describe(Model source, string provider)
+    internal static Model Describe(Model source, string provider, string? type = null)
     {
         // Some listings yield cached entries. Never qualify their IDs or normalize their tags in place.
         var model = new Model
@@ -26,6 +26,7 @@ internal static class GatewayModelCatalog
             ShutdownDate = source.ShutdownDate
         };
         GatewayModelMetadata.Normalize(model, provider);
+        if (type is not null) model.Type = type;
         model.Id = $"{provider}/{model.Id}";
         model.Name ??= model.Id;
         model.Pricing ??= GatewayPricing.Rates(provider, model.Id, model.Type);
