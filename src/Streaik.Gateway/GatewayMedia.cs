@@ -205,7 +205,9 @@ public static partial class StreaikGateway
         var wai = call.ProviderId == WAIProvider.Id;
         var senseNova = call.ProviderId == Streaik.Providers.SenseNova.SenseNovaProvider.Id;
         var simplismart = call.ProviderId == Streaik.Providers.Simplismart.SimplismartProvider.Id;
-        var warnOnUnusedFiles = alphaNeural || call.ProviderId is "bytez" or "arklabs" or EuqaiProvider.Id or LiteRouterProvider.Id or Streaik.Providers.Renderful.RenderfulProvider.Id || electronHub || ovhcloud || simplismart;
+        var redPill = call.ProviderId == Streaik.Providers.RedPill.RedPillProvider.Id;
+        var impossibl = call.ProviderId == Streaik.Providers.Impossibl.ImpossiblProvider.Id;
+        var warnOnUnusedFiles = alphaNeural || redPill || call.ProviderId is "bytez" or "arklabs" or EuqaiProvider.Id or LiteRouterProvider.Id or Streaik.Providers.Renderful.RenderfulProvider.Id || electronHub || ovhcloud || simplismart;
         var files = request.Files?.Select(ImageReference).ToArray();
         var lumenfall = call.ProviderId == LumenfallProvider.Id;
         var parasail = call.ProviderId == ParasailProvider.Id;
@@ -229,15 +231,15 @@ public static partial class StreaikGateway
         body["model"] = call.NativeModel;
         body["prompt"] = request.Prompt;
         if (request.Size is not null) body["size"] = request.Size;
-        if (request.N is { } n) body["n"] = lumenfall ? Math.Clamp(n, 1, 10) : n;
+        if (request.N is { } n) body["n"] = lumenfall ? Math.Clamp(n, 1, 10) : redPill ? Math.Max(1, n) : n;
         // These providers' native aspect ratios take precedence over the Vercel convenience default.
         var clarifai = call.ProviderId == "clarifai";
         var aisa = call.ProviderId == "aisa";
         var nativeImageAspect = call.ProviderId == "segmind" || call.ProviderId == BlackForestLabsProvider.Id
             && call.NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Image, StringComparison.OrdinalIgnoreCase);
         if (aisa && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("AIsa image editing requires at least one image.");
-        if (!clarifai && !aisa && !electronHub && !senseNova && !simplismart && !usesSizeOnly && !wai && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
-        if (!clarifai && !aisa && !electronHub && !senseNova && !usesSizeOnly && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
+        if (!redPill && !impossibl && !clarifai && !aisa && !electronHub && !senseNova && !simplismart && !usesSizeOnly && !wai && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
+        if (!redPill && !impossibl && !clarifai && !aisa && !electronHub && !senseNova && !usesSizeOnly && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
         OpenAIImagesResponse result;
         var editImage = quiver ? quiverEdit : !warnOnUnusedFiles && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
         if (editImage)
@@ -301,6 +303,10 @@ public static partial class StreaikGateway
         }
         if (warnOnUnusedFiles && files is { Length: > 0 }) providerWarnings.Add(new { type = "unsupported", feature = "files" });
         if (warnOnUnusedMask && request.Mask is not null) providerWarnings.Add(new { type = "unsupported", feature = "mask" });
+        if ((redPill || impossibl) && request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });
+        if ((redPill || impossibl && string.IsNullOrWhiteSpace(request.Size)) && !string.IsNullOrWhiteSpace(request.AspectRatio))
+            providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
+        if (redPill && request.N is < 1) providerWarnings.Add(new { type = "clamped", feature = "n", details = "RedPill requires at least one image." });
         if (usesSizeOnly && request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });
         if (usesSizeOnly && !string.IsNullOrWhiteSpace(request.AspectRatio))
             providerWarnings.Add(new { type = "unsupported", feature = parasail ? "aspect_ratio" : "aspectRatio" });

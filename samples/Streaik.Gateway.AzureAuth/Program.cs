@@ -119,6 +119,9 @@ using Streaik.Providers.Mistral;
 using Streaik.Providers.Fireworks;
 using Streaik.Providers.Gladia;
 using Streaik.Providers.ImageRouter;
+using Streaik.Providers.Impossibl;
+using Streaik.Providers.MiroMind;
+using Streaik.Providers.RedPill;
 using Streaik.Providers.Jina;
 using Streaik.Providers.OpenAI;
 using Streaik.Providers.OpenRouter;
@@ -341,6 +344,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddFlatseek().AddKalpaLabs().AddLevantoLabs()
     .AddParalonCloud().AddRampRouter().AddPawaAI()
     .AddLumecoder().AddParasail().AddLumenfall()
+    .AddMiroMind().AddRedPill().AddImpossibl()
     .AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 // CondenseChat receives the selected upstream provider credential as well as its own.

@@ -113,6 +113,9 @@ using Streaik.Providers.Mistral;
 using Streaik.Providers.Fireworks;
 using Streaik.Providers.Gladia;
 using Streaik.Providers.ImageRouter;
+using Streaik.Providers.Impossibl;
+using Streaik.Providers.MiroMind;
+using Streaik.Providers.RedPill;
 using Streaik.Providers.Jina;
 using Streaik.Providers.OpenAI;
 using Streaik.Providers.OpenRouter;
@@ -313,6 +316,7 @@ internal static class HeaderAuthProviders
             .AddFlatseek().AddKalpaLabs().AddLevantoLabs()
             .AddParalonCloud().AddRampRouter().AddPawaAI()
             .AddLumecoder().AddParasail().AddLumenfall()
+            .AddMiroMind().AddRedPill().AddImpossibl()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();
