@@ -5,70 +5,12 @@ using Streaik.Providers;
 
 namespace Streaik.Gateway.Tests;
 
-public sealed class SealIonSupaAgent37Tests
+public sealed class SealIonAgent37Tests
 {
     private static readonly (string, string) Sea = ("X-Sealion-Key", "fixture-sea-lion");
-    private static readonly (string, string) Supa = ("X-Supa-Key", "fixture-supa-key");
     private static readonly (string, string) Agent = ("X-Agent37-Key", "fixture-agent37");
     private const string Chat = "/v1/chat/completions", Responses = "/v1/responses", Messages = "/v1/messages", Web = "/api/chat";
     private const string Native = """{"future_option":{"values":[false,null,9007199254740993]},"model":"wrong","stream":false,"authorization":"wrong"}""";
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Model_discovery_uses_live_and_static_catalogs(bool envelope)
-    {
-        const string items = """[{"id":"org/Sea","owned_by":"AI Singapore","context_length":32768,"pricing":{"input":0.000001,"output":"0.000002"}}]""";
-        await using var host = await Start(request =>
-        {
-            Assert.Equal(("api.sea-lion.ai", "/v1/models"), (request.Host, request.Path));
-            Assert.Equal("Bearer " + Sea.Item2, request.Headers["Authorization"]);
-            return FixtureHost.Json(envelope ? "{\"data\":" + items + "}" : items);
-        });
-        using var anonymous = await host.GetAsync("/v1/models");
-        Assert.Empty((await Json(anonymous))["data"]!.AsArray());
-        Assert.Empty(host.Requests);
-        using var response = await host.GetAsync("/v1/models", Sea, Supa);
-        var models = (await Json(response))["data"]!.AsArray().ToDictionary(model => (string)model!["id"]!);
-        var sea = models["sealion/org/Sea"]!;
-        Assert.Equal("language", (string?)sea["type"]);
-        Assert.Equal(32768, (int?)sea["context_window"]);
-        Assert.NotNull(sea["pricing"]?["input"]);
-        Assert.Contains("supa/qwen/qwen3.7-max", models.Keys);
-        Assert.Single(host.Requests);
-    }
-
-    [Theory]
-    [InlineData("sealion", Chat, false)]
-    [InlineData("sealion", Responses, true)]
-    [InlineData("sealion", Messages, false)]
-    [InlineData("sealion", Web, true)]
-    [InlineData("supa", Chat, true)]
-    [InlineData("supa", Responses, false)]
-    [InlineData("supa", Messages, true)]
-    [InlineData("supa", Web, true)]
-    public async Task Compatible_chat_uses_native_endpoints_and_preserves_wire_metadata(string provider, string route, bool stream)
-    {
-        var sea = provider == "sealion";
-        var credential = sea ? Sea : Supa;
-        await using var host = await Start(request =>
-        {
-            Assert.Equal(sea ? ("api.sea-lion.ai", Chat) : ("api.supa.works", "/openai" + Chat), (request.Host, request.Path));
-            Assert.Equal("Bearer " + credential.Item2, request.Headers["Authorization"]);
-            Assert.Single(request.Headers.Keys, key => key.Equals("Authorization", StringComparison.OrdinalIgnoreCase));
-            Assert.Equal("org/Test", (string?)request.Body!["model"]);
-            Assert.Null(request.Body[provider]);
-            Assert.Null(request.Body["authorization"]);
-            Assert.Equal("[false,null,9007199254740993]", request.Body["future_option"]?["values"]?.ToJsonString());
-            Assert.Equal(stream, request.Stream);
-            return FixtureHost.Reply(request with { Path = Chat });
-        });
-        using var response = await host.PostAsync(route, TextRequest(provider + "/org/Test", route, stream, provider, Native), credential, sea ? Supa : Sea);
-        var output = await GatewayTests.Success(response);
-        Assert.Contains("hello", output);
-        Assert.Contains("future_response", output);
-        Assert.Single(host.Requests);
-    }
 
     [Theory]
     [InlineData("/v1/embeddings")]
@@ -286,7 +228,7 @@ public sealed class SealIonSupaAgent37Tests
     }
 
     private static Task<FixtureHost> Start(Func<FixtureHost.UpstreamRequest, HttpResponseMessage> upstream)
-        => FixtureHost.StartAsync(upstream, configure: services => services.AddSEALION().AddSUPA().AddAgent37(), additionalHttpClients: ["sealion", "supa", "agent37"]);
+        => FixtureHost.StartAsync(upstream, configure: services => services.AddSEALION().AddAgent37(), additionalHttpClients: ["sealion", "agent37"]);
 
     private static async Task<JsonObject> Json(HttpResponseMessage response) => JsonNode.Parse(await GatewayTests.Success(response))!.AsObject();
 }

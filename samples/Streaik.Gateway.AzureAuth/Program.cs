@@ -312,7 +312,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddFriendli().AddFeatherless().AddGetimg()
     .AddCommandCode().AddCortex().AddDecisionModels()
     .AddWriter().AddSarvam().AddNLPCloud()
-    .AddAgent37().AddSEALION().AddSUPA()
+    .AddAgent37().AddSEALION()
     .AddAlibaba().AddDevicAI().AddCursor()
     .AddPerceptron().AddPaxaLabs().AddMunito()
     .AddNabrah().AddNataris().AddNexusify()

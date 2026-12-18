@@ -265,7 +265,7 @@ internal static class HeaderAuthProviders
             .AddFriendli().AddFeatherless().AddGetimg()
             .AddCommandCode().AddCortex().AddDecisionModels()
             .AddWriter().AddSarvam().AddNLPCloud()
-            .AddAgent37().AddSEALION().AddSUPA()
+            .AddAgent37().AddSEALION()
             .AddAgencyOSX()
             .AddClawLite().AddAinvented().AddBaguetteBot().AddOcten()
             .AddBlade().AddAgentCommons().AddClawHub()
