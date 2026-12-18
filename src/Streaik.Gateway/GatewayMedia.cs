@@ -84,6 +84,7 @@ public static partial class StreaikGateway
             var lumenfall = form["model"].ToString().StartsWith(LumenfallProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var parasail = form["model"].ToString().StartsWith(ParasailProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var quiver = form["model"].ToString().StartsWith(QuiverAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
+            var wai = form["model"].ToString().StartsWith(WAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var flux31 = form["model"].ToString().Trim().Equals($"{BlackForestLabsProvider.Id}/{BlackForestLabsProvider.Flux31Image}", StringComparison.OrdinalIgnoreCase);
             try
             {
@@ -111,6 +112,7 @@ public static partial class StreaikGateway
                         GlioProvider.Id or "providerOptions" or "params" when glio => JsonNode.Parse(value.ToString()),
                         LumenfallProvider.Id or "providerOptions" or "providerMetadata" when lumenfall => JsonNode.Parse(value.ToString()),
                         ParasailProvider.Id or "providerOptions" or "providerMetadata" when parasail => JsonNode.Parse(value.ToString()),
+                        WAIProvider.Id or "providerOptions" or "providerMetadata" when wai => JsonNode.Parse(value.ToString()),
                         _ => JsonValue.Create(value.ToString())
                     };
                 request = BindImageSettings<OpenAIImageEditRequest>(json);
@@ -200,6 +202,7 @@ public static partial class StreaikGateway
         var alphaNeural = call.ProviderId == "alphaneural";
         var electronHub = call.ProviderId == "electronhub";
         var ovhcloud = call.ProviderId == "ovhcloud";
+        var wai = call.ProviderId == WAIProvider.Id;
         var senseNova = call.ProviderId == Streaik.Providers.SenseNova.SenseNovaProvider.Id;
         var simplismart = call.ProviderId == Streaik.Providers.Simplismart.SimplismartProvider.Id;
         var warnOnUnusedFiles = alphaNeural || call.ProviderId is "bytez" or "arklabs" or EuqaiProvider.Id or LiteRouterProvider.Id or Streaik.Providers.Renderful.RenderfulProvider.Id || electronHub || ovhcloud || simplismart;
@@ -233,7 +236,7 @@ public static partial class StreaikGateway
         var nativeImageAspect = call.ProviderId == "segmind" || call.ProviderId == BlackForestLabsProvider.Id
             && call.NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Image, StringComparison.OrdinalIgnoreCase);
         if (aisa && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("AIsa image editing requires at least one image.");
-        if (!clarifai && !aisa && !electronHub && !senseNova && !simplismart && !usesSizeOnly && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
+        if (!clarifai && !aisa && !electronHub && !senseNova && !simplismart && !usesSizeOnly && !wai && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
         if (!clarifai && !aisa && !electronHub && !senseNova && !usesSizeOnly && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
         OpenAIImagesResponse result;
         var editImage = quiver ? quiverEdit : !warnOnUnusedFiles && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
@@ -279,7 +282,7 @@ public static partial class StreaikGateway
         var providerWarnings = result.AdditionalProperties?.GetValueOrDefault("warnings") is { ValueKind: JsonValueKind.Array } warnings
             ? warnings.EnumerateArray().Select(static item => (object)item).ToList() : [];
         var frontiere = call.ProviderId == Streaik.Providers.FrontiereAI.FrontiereAIProvider.Id;
-        if ((call.ProviderId == "porten" || simplismart) && string.IsNullOrWhiteSpace(request.Size) && !string.IsNullOrWhiteSpace(request.AspectRatio))
+        if ((call.ProviderId == "porten" || simplismart || wai) && string.IsNullOrWhiteSpace(request.Size) && !string.IsNullOrWhiteSpace(request.AspectRatio))
             providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
         if (call.ProviderId == "synexa")
         {

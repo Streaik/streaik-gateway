@@ -248,6 +248,7 @@ internal static class HeaderAuthProviders
             .AddAllternit().AddAmnt().AddApertis()
             .AddConway().AddCoze().AddEliza()
             .AddZyloAPI().AddXVoice().AddWrenAI()
+            .AddUltraSafe().AddXALEN().AddWAI()
             .AddZeabur().AddZenMux().AddZenlayer()
             .AddAgDev().AddBlockRun()
             .AddHorayAI().AddMatterAI().AddOctagon()
