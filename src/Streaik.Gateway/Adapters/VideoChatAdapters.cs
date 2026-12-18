@@ -28,7 +28,7 @@ public static partial class StreaikGateway
         => (call.ProviderId, call.NativeModel) is (StorkAIProvider.Id, StorkAIProvider.SingingVideo)
             ? throw new ContractException("Use the dedicated video endpoint for StorkAI Singing Video.", 422)
             : call.CatalogModelType == "video" || call.ProviderId is "astria" or Streaik.Providers.SandAI.SandAIProvider.Id
-            || (call.ProviderId, call.NativeModel) is ("lumaai", "ray-3.2") or ("json2video", "json2video") or (StorkAIProvider.Id, StorkAIProvider.TalkingPhoto)
+            || (call.ProviderId, call.NativeModel) is ("lumaai", "ray-3.2") or ("json2video", "json2video") or (StorkAIProvider.Id, StorkAIProvider.TalkingPhoto) or (VoiceMakerProvider.Id, VoiceMakerProvider.Animate)
             || call.ProviderId == "agnesai" && call.NativeModel.Contains("video", StringComparison.OrdinalIgnoreCase)
             || call.ProviderId == "runway" && (RunwayVideoModels.Value.Contains(call.Model) || call.NativeModel.StartsWith("avatar/", StringComparison.OrdinalIgnoreCase))
             || call.ProviderId == SpaceXSIProvider.Id && SpaceXSIProvider.IsVideoModel(call.NativeModel)
@@ -193,7 +193,7 @@ public static partial class StreaikGateway
     {
         var input = parts.ToArray();
         var prompt = string.Join('\n', input.Select(item => item.Text).Prepend(text).Where(value => !string.IsNullOrWhiteSpace(value)));
-        if (call.ProviderId is not ("json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id)) Need(prompt, "prompt");
+        if (call.ProviderId is not ("json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id)) Need(prompt, "prompt");
         // Native chat protocols can carry the same provider-scoped options inside an extension field.
         if (call.ProviderId is "spacexsi" or "together" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id && options?.GetValueOrDefault("providerOptions") is { ValueKind: JsonValueKind.Object } envelope
             && envelope.TryGetProperty(call.ProviderId, out var scoped))

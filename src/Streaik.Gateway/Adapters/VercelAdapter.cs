@@ -40,7 +40,7 @@ internal static partial class VercelAdapter
         // independently of which protocols the provider exposes on native ingress routes.
         var useChatCompletions = call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi" or "aihubmix" or CrazyrouterProvider.Id or OpenferenceProvider.Id
             or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub" or "boundless" or "empiriolabsai" or "alibaba" or StepFunProvider.Id or FriendliProvider.Id or ToAPIsProvider.Id or CloudflareProvider.Id
-            or Streaik.Providers.MatterAI.MatterAIProvider.Id or LiteRouterProvider.Id or LogitsProvider.Id or "situra" or "sovereigneg" or "simplismart"
+            or Streaik.Providers.MatterAI.MatterAIProvider.Id or LiteRouterProvider.Id or LogitsProvider.Id or "situra" or "sovereigneg" or "simplismart" or VoraComputeProvider.Id
             || ChatAttachments.IsMunitoOcr(call)
             || call.ProviderId == OpenCodeGoProvider.Id && !goMessages && !call.NativeModel.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase)
             || call.ProviderId == InfercomProvider.Id && !InfercomProvider.UsesResponsesForChat(call.NativeModel)
@@ -48,7 +48,7 @@ internal static partial class VercelAdapter
                 && !await haimaker.UsesResponsesForChatAsync(call.NativeModel, call.Ct)
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
-        var replayChatReasoning = call.ProviderId is "deepseek" or "together" or "alibaba" or LogitsProvider.Id or Streaik.Providers.ZeroG.ZeroGProvider.Id;
+        var replayChatReasoning = call.ProviderId is "deepseek" or "together" or "alibaba" or LogitsProvider.Id or Streaik.Providers.ZeroG.ZeroGProvider.Id or VoraComputeProvider.Id;
         var nativeResponses = !useChatCompletions && !goMessages && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
         var openAIHistory = nativeResponses && call.ProviderId == "openai";
         var multiAgent = openAIHistory && OpenAIMultiAgent(call, request);
@@ -178,13 +178,14 @@ internal static partial class VercelAdapter
                         documentUrls: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
                         preserveDocuments: ChatAttachments.PreserveDocuments(call));
                     if (request.Reasoning is { } effort) native.ReasoningEffort = new(effort);
+                    if (call.ProviderId == VoraComputeProvider.Id) native.StreamOptions = new() { IncludeUsage = true };
                     if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web, hostedChat: true);
                     if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
                     return await ProtocolAdapters.ReadHostedMessageUpdatesAsync(call,
                         ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), preserveNativeFields: nativeOptions,
                             metadataProvider: call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.GMICloud.GMICloudProvider.Id
                                 or Streaik.Providers.Fikra.FikraProvider.Id or Streaik.Providers.Keyplex.KeyplexProvider.Id or "situra" or "sovereigneg" or "simplismart"
-                                or Streaik.Providers.Tinfoil.TinfoilProvider.Id or Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id or Streaik.Providers.ZeroG.ZeroGProvider.Id ? call.ProviderId : null,
+                                or Streaik.Providers.Tinfoil.TinfoilProvider.Id or Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id or Streaik.Providers.ZeroG.ZeroGProvider.Id or VoraComputeProvider.Id ? call.ProviderId : null,
                             translatePresentation: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
                             includeGoogleMedia: googleInteractions),
                         captureChat: parts => events = parts);
@@ -334,6 +335,7 @@ internal static partial class VercelAdapter
                 translatePresentation, documentUrls: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
                 preserveDocuments: ChatAttachments.PreserveDocuments(call), preserveTextParts: chat is Streaik.Providers.LectoAI.LectoAIProvider or PaxaLabsProvider);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
+            if (call.ProviderId == VoraComputeProvider.Id) native.StreamOptions = new() { IncludeUsage = true };
             if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);
             if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
             var updates = chat is Streaik.Providers.Loynd.LoyndProvider loynd
@@ -346,7 +348,7 @@ internal static partial class VercelAdapter
                     or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.ClawLite.ClawLiteProvider.Id
                     or Streaik.Providers.Tinfoil.TinfoilProvider.Id or Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id or Streaik.Providers.ZeroG.ZeroGProvider.Id
                     or Streaik.Providers.JassieAI.JassieAIProvider.Id or Streaik.Providers.Krutrim.KrutrimProvider.Id or Streaik.Providers.FrontiereAI.FrontiereAIProvider.Id
-                    or OpenCodeGoProvider.Id or StepFunProvider.Id or PaxaLabsProvider.Id or PerceptronProvider.Id or TierUpProvider.Id or ToAPIsProvider.Id
+                    or OpenCodeGoProvider.Id or StepFunProvider.Id or PaxaLabsProvider.Id or PerceptronProvider.Id or TierUpProvider.Id or ToAPIsProvider.Id or VoraComputeProvider.Id or VoiceMakerProvider.Id
                     or "plamo" or Streaik.Providers.Interfaze.InterfazeProvider.Id or Streaik.Providers.Loynd.LoyndProvider.Id or SonexLabsRegistration.Id
                     || ChatAttachments.IsMunitoOcr(call) ? call.ProviderId : null,
                 translatePresentation: translatePresentation, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
@@ -497,7 +499,8 @@ internal static partial class VercelAdapter
         {
             var translationInstructions = call.ProviderId == PaxaLabsProvider.Id && PaxaLabsProvider.IsTranslation(call.NativeModel)
                 && property.Name == "instructions";
-            if (OwnedRequestFields.Contains(property.Name) && !translationInstructions || property.Name.Equals(call.ProviderId, StringComparison.OrdinalIgnoreCase)) continue;
+            var voraUsage = typeof(T) == typeof(ChatCompletionOptions) && call.ProviderId == VoraComputeProvider.Id && property.Name == "stream_options";
+            if (OwnedRequestFields.Contains(property.Name) && !translationInstructions && !voraUsage || property.Name.Equals(call.ProviderId, StringComparison.OrdinalIgnoreCase)) continue;
             if (call.ProviderId == "openai" && property.Name is "agent" or "environment") continue;
             if (hostedChat && (property.Name.Equals("parallel_tool_calls", StringComparison.OrdinalIgnoreCase)
                 || property.Name.Equals("n", StringComparison.OrdinalIgnoreCase))) continue;

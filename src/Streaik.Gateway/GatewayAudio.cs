@@ -121,7 +121,8 @@ public static partial class StreaikGateway
         if (request.Language is { } language && call.ProviderId is not (ElizaProvider.Id or FeatherlessProvider.Id or VogentProvider.Id or BreadTTSProvider.Id) && (call.ProviderId is "deapi" or "evolinkai" or PreAPIProvider.Id || call.Get<IStreamingSpeechEventsProvider>() is not null
                 || call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true))
         {
-            if (call.ProviderId is TTSReaderProvider.Id or PreAPIProvider.Id) NativeMediaOptions.Set(options ??= new(), "language", language);
+            if (call.ProviderId == VoiceMakerProvider.Id) NativeVideoMedia.Default(options ??= new(), "language", language);
+            else if (call.ProviderId is TTSReaderProvider.Id or PreAPIProvider.Id) NativeMediaOptions.Set(options ??= new(), "language", language);
             else (options ??= new())["language"] = JsonSerializer.SerializeToElement(language, Web);
         }
         using var upstream = await SpeakAsync(call, new() { Model = call.NativeModel, Input = request.Text,
@@ -138,7 +139,7 @@ public static partial class StreaikGateway
         }
         var metadata = (upstream as SpeechProviderResponse)?.ProviderMetadata;
         var format = call.ProviderId is "google" or "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or "synexa" or GlioProvider.Id or LOVOProvider.Id or EverypixelLabsProvider.Id or PreAPIProvider.Id
-            ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
+            or VoiceMakerProvider.Id ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
         if (call.ProviderId is "rime" or "neuphonic" or "gradium" or "casedev" or KugelAudioProvider.Id or UVoiceAIProvider.Id or SonexLabsRegistration.Id
             && metadata?.TryGetValue(call.ProviderId, out var native) == true
             && native.ValueKind == JsonValueKind.Object && native.TryGetProperty("audioFormat", out var nativeFormat)
@@ -543,6 +544,8 @@ public static partial class StreaikGateway
         TranscriptionResponse result;
         if (provider is NLPCloudProvider nlp && value is not null && ChatAttachments.IsLink(value))
             result = await nlp.TranscribeUrlAsync(call.NativeModel, value, language, options, call.Headers, call.Ct);
+        else if (provider is VoiceMakerProvider maker && value is not null && ChatAttachments.IsLink(value))
+            result = await maker.TranscribeUrlAsync(call.NativeModel, value, language, options, call.Headers, call.Ct);
         else
         {
             var (bytes, mediaType) = useSourceUrl ? (System.Array.Empty<byte>(), "audio/wav")
