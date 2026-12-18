@@ -109,6 +109,11 @@ internal sealed class GatewayCall
             CatalogModelType = await lumenfall.ResolveModelTypeAsync(NativeModel, Ct);
             return;
         }
+        if (ProviderId == Streaik.Providers.Runware.RunwareProvider.Id && Get<IModelListingProvider>() is Streaik.Providers.Runware.RunwareProvider runware)
+        {
+            CatalogModelType = await runware.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         var evoLinkMedia = vercel && ProviderId == EvoLinkAIProvider.Id;
         var volinkMedia = vercel && ProviderId == VolinkProvider.Id;
         if (!evoLinkMedia && !volinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml" or GlioProvider.Id or LiteRouterProvider.Id or GetimgProvider.Id or SynexaProvider.Id or ThalamProvider.Id
@@ -131,6 +136,7 @@ internal sealed class GatewayCall
         || ProviderId == Streaik.Providers.Situra.SituraProvider.Id
         || ProviderId == AppNZProvider.Id
         || ProviderId == HicapProvider.Id
+        || ProviderId == Streaik.Providers.Fal.FalProvider.Id
         || ProviderId == Streaik.Providers.Lightcone.LightconeProvider.Id
         || ProviderId == OVHcloudProvider.Id
         || ProviderId == CloudflareProvider.Id

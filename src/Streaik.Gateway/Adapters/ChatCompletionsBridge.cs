@@ -479,6 +479,8 @@ internal static class ChatCompletionsBridge
                 if (native.Count > 0) AddRaw(raw, "metadata", native);
             }
         }
+        else if (upstream.ValueKind != JsonValueKind.Undefined && provider is Streaik.Providers.Fal.FalProvider.Id or Streaik.Providers.Runware.RunwareProvider.Id)
+            raw["metadata"] = upstream;
         if (raw.Count == 0 && usage is null) return metadata;
         if (metadata?.GetValueOrDefault(provider) is { ValueKind: JsonValueKind.Object } existing)
             foreach (var property in existing.EnumerateObject()) scoped[property.Name] = property.Value;

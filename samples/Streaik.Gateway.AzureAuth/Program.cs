@@ -62,6 +62,9 @@ using Streaik.Providers.Boundless;
 using Streaik.Providers.AgentCommons;
 using Streaik.Providers.Blade;
 using Streaik.Providers.ClawHub;
+using Streaik.Providers.Fal;
+using Streaik.Providers.Runware;
+using Streaik.Providers.TerminalSkills;
 using Streaik.Providers.EmpirioLabsAI;
 using Streaik.Providers.EUrouter;
 using Streaik.Providers.Auriko;
@@ -268,6 +271,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddBotVerse().AddByteIT().AddEvoLinkAI()
     .AddAIRouter().AddDocsRouter().AddModelScope()
     .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
+    .AddFal().AddRunware().AddTerminalSkills()
     .AddFoureverland().AddGetGoAPI().AddFreedomGPT()
     .AddAgentAIGateway().AddClankie().AddCallMissed()
     .AddAgencyOSX()
