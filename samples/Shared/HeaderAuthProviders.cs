@@ -32,6 +32,9 @@ using Streaik.Providers.Thalam;
 using Streaik.Providers.WAYSCloud;
 using Streaik.Providers.JassieAI;
 using Streaik.Providers.Krutrim;
+using Streaik.Providers.TigerCity;
+using Streaik.Providers.TokenFlux;
+using Streaik.Providers.VIABLELab;
 using Streaik.Providers.Keln;
 using Streaik.Providers.Nolgia;
 using Streaik.Providers.SurplusIntelligence;
@@ -269,6 +272,7 @@ internal static class HeaderAuthProviders
             .AddBoundless().AddEUrouter().AddEmpirioLabsAI()
             .AddLongCat().AddLoynd().AddSubQ().AddTTSReader()
             .AddKrutrim().AddFrontiereAI().AddJassieAI()
+            .AddTigerCity().AddTokenFlux().AddVIABLELab()
             .AddPorten().AddSippulseAI().AddSynexa()
             .AddTEAI().AddWavenAI().AddOVHcloud()
             .AddGWDG().AddInfercom().AddSunbirdAI()

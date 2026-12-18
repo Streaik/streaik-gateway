@@ -26,10 +26,12 @@ internal static partial class ProtocolAdapters
         var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or SpaceXSIProvider.Id or EuGPTProvider.Id or SubQProvider.Id or ClankieProvider.Id
             or CondenseChatProvider.Id or AgDevProvider.Id or Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id
             or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or PawaAIProvider.Id
+            or Streaik.Providers.TigerCity.TigerCityProvider.Id
             || PortedAgent(call.ProviderId) ? call.ProviderId : null;
         var nativeOptions = providerId == BrowserUseProvider.Id ? TakeBrowserUseOptions(request.AdditionalProperties)
             : PortedAgent(providerId) || providerId is Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id
                 or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or PawaAIProvider.Id
+                or Streaik.Providers.TigerCity.TigerCityProvider.Id
                 ? TakeAgentOptions(request.AdditionalProperties, providerId!)
             : providerId is not null ? TakeScopedOptions(request.AdditionalProperties, providerId) : null;
         var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId),
@@ -148,7 +150,8 @@ internal static partial class ProtocolAdapters
         return selected;
     }
 
-    internal static bool HostedAgentResponse(string? provider) => provider is "allternit" or "amnt" or AgDevProvider.Id || PortedAgent(provider);
+    internal static bool HostedAgentResponse(string? provider)
+        => provider is "allternit" or "amnt" or AgDevProvider.Id or Streaik.Providers.TigerCity.TigerCityProvider.Id || PortedAgent(provider);
 
     private static ResponseRequest ToResponses(MessagesRequest request, bool agent = false, string? receiptPrefix = null, bool agentFiles = false,
         bool groupUserText = false)

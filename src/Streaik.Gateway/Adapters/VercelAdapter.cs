@@ -49,6 +49,7 @@ internal static partial class VercelAdapter
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
         var preserveNativeChatMetadata = call.ProviderId is UltraSafeProvider.Id or XALENProvider.Id or WAIProvider.Id;
+        var preservePortMetadata = call.ProviderId is Streaik.Providers.TokenFlux.TokenFluxProvider.Id or Streaik.Providers.VIABLELab.VIABLELabProvider.Id;
         var replayChatReasoning = preserveNativeChatMetadata || call.ProviderId is "deepseek" or "together" or "alibaba" or LogitsProvider.Id or Streaik.Providers.ZeroG.ZeroGProvider.Id or VoraComputeProvider.Id;
         var preserveRouterMetadata = call.ProviderId is Streaik.Providers.Fal.FalProvider.Id or Streaik.Providers.Runware.RunwareProvider.Id;
         var nativeResponses = !useChatCompletions && !goMessages && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
@@ -185,7 +186,7 @@ internal static partial class VercelAdapter
                     if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
                     return await ProtocolAdapters.ReadHostedMessageUpdatesAsync(call,
                         ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), preserveNativeFields: nativeOptions,
-                            metadataProvider: preserveNativeChatMetadata || preserveRouterMetadata || call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.GMICloud.GMICloudProvider.Id
+                            metadataProvider: preserveNativeChatMetadata || preserveRouterMetadata || preservePortMetadata || call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.GMICloud.GMICloudProvider.Id
                                 or Streaik.Providers.Fikra.FikraProvider.Id or Streaik.Providers.Keyplex.KeyplexProvider.Id or "situra" or "sovereigneg" or "simplismart"
                                 or Streaik.Providers.Tinfoil.TinfoilProvider.Id or Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id or Streaik.Providers.ZeroG.ZeroGProvider.Id or VoraComputeProvider.Id ? call.ProviderId : null,
                             translatePresentation: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
@@ -344,7 +345,7 @@ internal static partial class VercelAdapter
                 ? loynd.StreamWithHeadersAsync(native, call.Headers, call.Ct, headers => GatewayHeaders.ForwardLoyndResponseHeaders(call.Context.Response, headers))
                 : (googleBridge ?? chat).StreamChatAsync(native, call.Headers, call.Ct);
             stream = MessageParts(call, ChatCompletionsBridge.Updates(updates, nativeOptions,
-                 metadataProvider: preserveNativeChatMetadata || preserveRouterMetadata || call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.GMICloud.GMICloudProvider.Id
+                 metadataProvider: preserveNativeChatMetadata || preserveRouterMetadata || preservePortMetadata || call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.GMICloud.GMICloudProvider.Id
                     or Streaik.Providers.Fikra.FikraProvider.Id or Streaik.Providers.Keyplex.KeyplexProvider.Id or "situra" or "sovereigneg" or "simplismart"
                     or Streaik.Providers.LectoAI.LectoAIProvider.Id or Streaik.Providers.Kilo.KiloProvider.Id or Streaik.Providers.Infomaniak.InfomaniakProvider.Id
                     or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.ClawLite.ClawLiteProvider.Id
