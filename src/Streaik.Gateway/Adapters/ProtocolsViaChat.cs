@@ -177,7 +177,7 @@ internal static partial class ProtocolAdapters
             or ZeaburProvider.Id or ZenlayerProvider.Id or WiseRouterProvider.Id or XpersonaProvider.Id
             or Streaik.Providers.JuiceFactory.JuiceFactoryProvider.Id or Streaik.Providers.HorayAI.HorayAIProvider.Id
             or Streaik.Providers.Fikra.FikraProvider.Id or Streaik.Providers.Keyplex.KeyplexProvider.Id
-            or Streaik.Providers.MatterAI.MatterAIProvider.Id && extensions is not null)
+            or Streaik.Providers.MatterAI.MatterAIProvider.Id or "situra" or "sovereigneg" or "simplismart" && extensions is not null)
         {
             var scoped = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
             foreach (var name in new[] { "providerMetadata", "providerOptions" })

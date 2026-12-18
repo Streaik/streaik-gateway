@@ -145,7 +145,7 @@ public static partial class StreaikGateway
                     call.ObserveUsage(usage, GatewayPricing.ImageEventCost(call, usage, type == "image_edit.completed"));
                 if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion" or "ecoia" or "cheaperinference" or "callmissed" or EuqaiProvider.Id or "electronhub" or "modelscope" or AppNZProvider.Id
                     or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id or "porten" or "synexa"
-                    or Streaik.Providers.ZyloAPI.ZyloAPIProvider.Id or PiAPIProvider.Id or GlioProvider.Id)) return;
+                    or Streaik.Providers.ZyloAPI.ZyloAPIProvider.Id or PiAPIProvider.Id or GlioProvider.Id or Streaik.Providers.Simplismart.SimplismartProvider.Id)) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }
@@ -192,7 +192,8 @@ public static partial class StreaikGateway
         var electronHub = call.ProviderId == "electronhub";
         var ovhcloud = call.ProviderId == "ovhcloud";
         var senseNova = call.ProviderId == Streaik.Providers.SenseNova.SenseNovaProvider.Id;
-        var warnOnUnusedFiles = alphaNeural || call.ProviderId is "bytez" or "arklabs" or EuqaiProvider.Id or LiteRouterProvider.Id or Streaik.Providers.Renderful.RenderfulProvider.Id || electronHub || ovhcloud;
+        var simplismart = call.ProviderId == Streaik.Providers.Simplismart.SimplismartProvider.Id;
+        var warnOnUnusedFiles = alphaNeural || call.ProviderId is "bytez" or "arklabs" or EuqaiProvider.Id or LiteRouterProvider.Id or Streaik.Providers.Renderful.RenderfulProvider.Id || electronHub || ovhcloud || simplismart;
         var warnOnUnusedMask = warnOnUnusedFiles || call.ProviderId == "apiairforce";
         var files = request.Files?.Select(ImageReference).ToArray();
         if (!warnOnUnusedMask && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("A mask requires an image.");
@@ -220,7 +221,7 @@ public static partial class StreaikGateway
         var nativeImageAspect = call.ProviderId == "segmind" || call.ProviderId == BlackForestLabsProvider.Id
             && call.NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Image, StringComparison.OrdinalIgnoreCase);
         if (aisa && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("AIsa image editing requires at least one image.");
-        if (!clarifai && !aisa && !electronHub && !senseNova && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
+        if (!clarifai && !aisa && !electronHub && !senseNova && !simplismart && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
         if (!clarifai && !aisa && !electronHub && !senseNova && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
         OpenAIImagesResponse result;
         var editImage = quiver ? quiverEdit : !warnOnUnusedFiles && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
@@ -264,7 +265,7 @@ public static partial class StreaikGateway
         var providerWarnings = result.AdditionalProperties?.GetValueOrDefault("warnings") is { ValueKind: JsonValueKind.Array } warnings
             ? warnings.EnumerateArray().Select(static item => (object)item).ToList() : [];
         var frontiere = call.ProviderId == Streaik.Providers.FrontiereAI.FrontiereAIProvider.Id;
-        if (call.ProviderId == "porten" && string.IsNullOrWhiteSpace(request.Size) && !string.IsNullOrWhiteSpace(request.AspectRatio))
+        if ((call.ProviderId == "porten" || simplismart) && string.IsNullOrWhiteSpace(request.Size) && !string.IsNullOrWhiteSpace(request.AspectRatio))
             providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
         if (call.ProviderId == "synexa")
         {

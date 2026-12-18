@@ -122,6 +122,9 @@ using Streaik.Providers.AI21;
 using Streaik.Providers.RekaAI;
 using Streaik.Providers.SunoAPI;
 using Streaik.Providers.Nabrah;
+using Streaik.Providers.Simplismart;
+using Streaik.Providers.Situra;
+using Streaik.Providers.SovereignEG;
 using Streaik.Providers.Loynd;
 using Streaik.Providers.Nataris;
 using Streaik.Providers.NEARAI;
@@ -317,6 +320,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAlibaba().AddDevicAI().AddCursor()
     .AddPerceptron().AddPaxaLabs().AddMunito()
     .AddNabrah().AddNataris().AddNexusify()
+    .AddSimplismart().AddSitura().AddSovereignEG()
     .AddLightcone().AddSenseNova().AddSecrypt()
     .AddGoogleTranslate().AddReGraph().AddRuntype()
     .AddParticle().AddLutheos().AddSundayPyjamas()
