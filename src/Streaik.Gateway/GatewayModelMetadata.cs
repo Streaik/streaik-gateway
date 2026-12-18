@@ -41,6 +41,12 @@ internal static partial class GatewayModelMetadata
     internal static bool HasRealtimeSpeechVariant(string provider, string model) =>
         provider == "openai" && OpenAiRealtimeSpeech().IsMatch(model);
 
+    internal static bool IsQiniuVideoModel(string model)
+    {
+        var name = model[(model.LastIndexOf('/') + 1)..].ToLowerInvariant();
+        return Video().IsMatch(name) || name.StartsWith("vidu", StringComparison.Ordinal);
+    }
+
     private static bool IsRealtime(string? value) => value is "realtime" or "real-time";
 
     private static bool IsKnownLiveModel(string provider, string name) => provider switch
@@ -58,7 +64,7 @@ internal static partial class GatewayModelMetadata
         if (Reranking().IsMatch(name)) return "reranking";
         if (Embedding().IsMatch(name)) return "embedding";
         // Check video before image for image-to-video families.
-        if (Video().IsMatch(name)) return "video";
+        if (Video().IsMatch(name) || provider == "qiniu" && IsQiniuVideoModel(name)) return "video";
         if (Image().IsMatch(name)) return "image";
         if (realtime || Audio().IsMatch(name)) return "audio";
         if (Moderation().IsMatch(name)) return "moderation";
@@ -71,7 +77,7 @@ internal static partial class GatewayModelMetadata
         return provider is "aiapiworld" or "ambient" or "andyapi" or "apiyi" or "arkroute" or "arwriter" or "askcodi" or "auriko" or "beastlabai" or "blockrun" or "hicap" or "mixlayer"
             or "casedev" or "cencori" or "cerebras" or "chutes" or "clauddy" or "clod" or "cloudrift" or "cometapi" or "cortecs" or "crusoe"
             or "deepseek" or "finora" or "foureverland" or "getgoapi" or "groq" or "huggingface" or "inceptron" or Streaik.Providers.Keyplex.KeyplexProvider.Id
-            or "llm7" or "lutheos" or "nebius" or "particle" or "plamo"
+            or "llm7" or "lutheos" or "nebius" or "particle" or "plamo" or "publicai" or "qiniu" or "runapi"
             or "sealion" or "situra" or "sovereigneg" or "tensorblock" or FiveDockProvider.Id or LiteRouterProvider.Id or MintRouterProvider.Id or CloudflareProvider.Id or OPInferenceProvider.Id ? "language" : "other";
     }
 

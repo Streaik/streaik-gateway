@@ -152,6 +152,7 @@ using Streaik.Vercel.Security;
 using Streaik.Providers.GoogleTranslate;
 using Streaik.Providers.ReGraph;
 using Streaik.Providers.Runtype;
+using Streaik.Providers.Qiniu;
 using Streaik.Providers.Flatseek;
 using Streaik.Providers.KalpaLabs;
 using Streaik.Providers.LevantoLabs;
@@ -295,6 +296,7 @@ internal static class HeaderAuthProviders
             .AddHicap().AddMixlayer().AddVogent()
             .AddLightcone().AddSenseNova().AddSecrypt()
             .AddGoogleTranslate().AddReGraph().AddRuntype()
+            .AddRunAPI().AddPublicAI().AddQiniu()
             .AddParticle().AddLutheos().AddSundayPyjamas()
             .AddMangoBoost().AddTokenSpend().AddHush()
             .AddFlatseek().AddKalpaLabs().AddLevantoLabs()
