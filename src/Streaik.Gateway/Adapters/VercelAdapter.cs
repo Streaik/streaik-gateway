@@ -183,6 +183,7 @@ internal static partial class VercelAdapter
                     return await ProtocolAdapters.ReadHostedMessageUpdatesAsync(call,
                         ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), preserveNativeFields: nativeOptions,
                             metadataProvider: call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.GMICloud.GMICloudProvider.Id
+                                or Streaik.Providers.Fikra.FikraProvider.Id or Streaik.Providers.Keyplex.KeyplexProvider.Id
                                 or Streaik.Providers.Tinfoil.TinfoilProvider.Id or Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id or Streaik.Providers.ZeroG.ZeroGProvider.Id ? call.ProviderId : null,
                             translatePresentation: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
                             includeGoogleMedia: googleInteractions),
@@ -340,6 +341,7 @@ internal static partial class VercelAdapter
                 : (googleBridge ?? chat).StreamChatAsync(native, call.Headers, call.Ct);
             stream = MessageParts(call, ChatCompletionsBridge.Updates(updates, nativeOptions,
                 metadataProvider: call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.GMICloud.GMICloudProvider.Id
+                    or Streaik.Providers.Fikra.FikraProvider.Id or Streaik.Providers.Keyplex.KeyplexProvider.Id
                     or Streaik.Providers.LectoAI.LectoAIProvider.Id or Streaik.Providers.Kilo.KiloProvider.Id or Streaik.Providers.Infomaniak.InfomaniakProvider.Id
                     or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.ClawLite.ClawLiteProvider.Id
                     or Streaik.Providers.Tinfoil.TinfoilProvider.Id or Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id or Streaik.Providers.ZeroG.ZeroGProvider.Id

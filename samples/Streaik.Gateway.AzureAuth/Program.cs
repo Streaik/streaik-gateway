@@ -17,6 +17,9 @@ using Streaik.Providers.Gnani;
 using Streaik.Providers.MaritacaAI;
 using Streaik.Providers.YouCom;
 using Streaik.Providers.Yutori;
+using Streaik.Providers.Exa;
+using Streaik.Providers.Fikra;
+using Streaik.Providers.Keyplex;
 using Streaik.Providers.Hyperresearch;
 using Streaik.Providers.SproutsData;
 using Streaik.Providers.FrontiereAI;
@@ -270,6 +273,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddFinora().AddInceptron().AddILMU()
     .AddOpenCodeGo().AddStepFun().AddHeyGen()
     .AddTextSynth().AddYouCom().AddYutori().AddHyperresearch().AddSproutsData()
+    .AddExa().AddFikra().AddKeyplex()
     .AddMaritacaAI().AddGnani().AddGMICloud()
     .AddVikasit().AddPuter().AddPiAPI()
     .AddKeln().AddNolgia().AddSurplusIntelligence()

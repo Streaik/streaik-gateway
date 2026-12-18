@@ -176,6 +176,7 @@ internal static partial class ProtocolAdapters
         if (provider is PerceptronProvider.Id or PaxaLabsProvider.Id or MunitoProvider.Id or ZyloAPIProvider.Id or "plamo" or InterfazeProvider.Id or OPInferenceProvider.Id
             or ZeaburProvider.Id or ZenlayerProvider.Id or WiseRouterProvider.Id or XpersonaProvider.Id
             or Streaik.Providers.JuiceFactory.JuiceFactoryProvider.Id or Streaik.Providers.HorayAI.HorayAIProvider.Id
+            or Streaik.Providers.Fikra.FikraProvider.Id or Streaik.Providers.Keyplex.KeyplexProvider.Id
             or Streaik.Providers.MatterAI.MatterAIProvider.Id && extensions is not null)
         {
             var scoped = new Dictionary<string, JsonElement>(StringComparer.Ordinal);

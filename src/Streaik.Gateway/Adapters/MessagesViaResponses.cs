@@ -3,6 +3,7 @@ using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.CamelAI;
+using Streaik.Providers.Exa;
 using Streaik.Providers.Hyperresearch;
 using Streaik.Providers.Octagon;
 using Streaik.Providers.SproutsData;
@@ -66,6 +67,7 @@ internal static partial class ProtocolAdapters
         or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
+        or ExaProvider.Id
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
         or Streaik.Providers.Softref.SoftrefProvider.Id or UpiviaProvider.Id or TeamDayProvider.Id or WAYSCloudProvider.Id
         or Streaik.Providers.Octen.OctenProvider.Id or HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id

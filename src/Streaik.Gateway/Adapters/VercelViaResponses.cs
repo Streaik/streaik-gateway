@@ -716,16 +716,23 @@ internal static partial class VercelAdapter
             if (call.ProviderId == Streaik.Providers.MaritacaAI.MaritacaAIProvider.Id)
                 foreach (var file in Streaik.Providers.MaritacaAI.MaritacaAIProvider.GeneratedFiles(result))
                     yield return new FileUIPart { MediaType = file.Mime, Url = $"data:{file.Mime};base64,{file.Data}", Filename = file.Name };
-            if (call.ProviderId is Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id)
+            if (call.ProviderId is Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or Streaik.Providers.Exa.ExaProvider.Id)
             {
                 foreach (var annotation in result.OutputItems.OfType<ResponseInputMessage>().SelectMany(message => message.Content.Parts ?? [])
                     .OfType<OutputTextPart>().SelectMany(content => content.Annotations ?? []))
                 {
                     var citation = JsonSerializer.SerializeToElement(annotation);
                     if (StringField(citation, "url") is { } url)
-                        yield return new SourceUIPart { SourceId = url, Url = url, Title = StringField(citation, "title") };
+                        yield return new SourceUIPart { SourceId = url, Url = url, Title = StringField(citation, "title"),
+                            ProviderMetadata = call.ProviderId == Streaik.Providers.Exa.ExaProvider.Id && citation.TryGetProperty("raw", out var rawCitation)
+                                ? new() { [call.ProviderId] = new() { ["raw"] = rawCitation } } : null };
                 }
             }
+            if (call.ProviderId == Streaik.Providers.Exa.ExaProvider.Id)
+                await foreach (var file in Streaik.Providers.Exa.ExaProvider.ResultImagesAsync(result,
+                    call.Context.RequestServices.GetRequiredService<IHttpClientFactory>(), call.Ct))
+                    yield return new FileUIPart { Url = file.Url, MediaType = file.Mime, Filename = file.Name,
+                        ProviderMetadata = new() { [call.ProviderId] = new() { ["raw"] = file.Raw } } };
             if (call.ProviderId is (EphoProvider.Id or AgenProvider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or BrowserUseProvider.Id or HeyGenProvider.Id
                 or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id)
                 && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } agentMetadata
@@ -777,7 +784,7 @@ internal static partial class VercelAdapter
         or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
         or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Softref.SoftrefProvider.Id or Streaik.Providers.WrenAI.WrenAIProvider.Id
-        or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id;
+        or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or Streaik.Providers.Exa.ExaProvider.Id;
 
     private static object ApplyPatchInput(ResponseApplyPatchCallItem item) => new
     {
