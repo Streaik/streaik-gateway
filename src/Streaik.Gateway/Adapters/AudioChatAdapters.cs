@@ -11,6 +11,7 @@ using Streaik.Providers.WavenAI;
 using Streaik.Responses;
 using Streaik.Responses.Output;
 using Streaik.Responses.Streaming;
+using Streaik.Tools;
 using Streaik.Vercel.Models;
 
 namespace Streaik.Gateway;
@@ -43,7 +44,7 @@ public static partial class StreaikGateway
             var nativeSpeechOptions = call.ProviderId is "casedev" or "cometapi" or "azerion" or "nagaai" or "synexa" or LOVOProvider.Id or TTSReaderProvider.Id
                 or EverypixelLabsProvider.Id or KugelAudioProvider.Id or UVoiceAIProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or "xvoice"
                 or Streaik.Providers.Noiz.NoizProvider.Id or XiaomiMIMOProvider.Id or NabrahProvider.Id or ILMUProvider.Id
-                or SamtalProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or Streaik.Providers.SurplusIntelligence.SurplusIntelligenceProvider.Id;
+                or SamtalProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or SonexLabsRegistration.Id or Streaik.Providers.SurplusIntelligence.SurplusIntelligenceProvider.Id;
             var speechRequest = new AudioSpeechRequest { Model = call.NativeModel,
                 Input = user.Content.Text ?? string.Concat((parts ?? []).OfType<ChatMessageTextPart>().Select(part => part.Text)),
                 Voice = nativeSpeechOptions || call.ProviderId is "deepdub" or "speechmatics" or "bineric" or "rime" or "fishaudio" or "neuphonic" or "murfai" or "deapi" or "soniox" or "runway" or "speechactors" or "yourvoic" or "gradium" or "aicredits" or "vidu" or "voiceai" or "smallestai" ? request.Audio?.Voice switch
@@ -63,7 +64,8 @@ public static partial class StreaikGateway
             else
             {
                 var (encoded, mediaType, providerMetadata) = await ReadInlineSpeechAsync(call, speechRequest,
-                    stream: call.ProviderId is "casedev" or SamtalProvider.Id && request.Stream == true);
+                    stream: request.Stream == true && (call.ProviderId is "casedev" or SamtalProvider.Id
+                        || call.ProviderId == SonexLabsRegistration.Id && format is null or "wav"));
                 var metadata = new Dictionary<string, JsonElement> { ["mime_type"] = JsonSerializer.SerializeToElement(mediaType) };
                 if (request.Stream == true)
                     await call.WriteChatStreamAsync(BufferedStream(new() { Role = "assistant", Audio = new() { Id = audioId, Data = encoded,
@@ -82,7 +84,7 @@ public static partial class StreaikGateway
             var (bytes, mediaType) = ReadAudio(audio.Data, inputType);
             using var input = new MemoryStream(bytes, writable: false);
             var options = call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "deapi" or "soniox" or "yourvoic" or "gradium" or "aicredits" or "aibadgr" or "smallestai" or "casedev" or "nagaai" or "sambanova" or "synexa" or EverypixelLabsProvider.Id or EvrocProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id
-                or "xvoice" or Streaik.Providers.Noiz.NoizProvider.Id or Streaik.Providers.NEARAI.NEARAIProvider.Id or XiaomiMIMOProvider.Id or ILMUProvider.Id or BreadTTSProvider.Id
+                or "xvoice" or Streaik.Providers.Noiz.NoizProvider.Id or Streaik.Providers.NEARAI.NEARAIProvider.Id or XiaomiMIMOProvider.Id or ILMUProvider.Id or BreadTTSProvider.Id or SonexLabsRegistration.Id
                 ? MergeAudioOptions(call, request, audio.AdditionalProperties) : audio.AdditionalProperties;
             if (request.Stream == true && call.Get<ITranscriptionProvider>() is XiaomiMIMOProvider mimo)
             {
@@ -252,7 +254,12 @@ public static partial class StreaikGateway
                 AdditionalProperties = SpeechOptions(call, request.ProviderMetadata) }, stream: call.ProviderId is "casedev" or SamtalProvider.Id,
                 googleChatOptions: call.ProviderId == "google" ? googleOptions ?? default(JsonElement) : null);
             yield return new StartStepUIPart();
-            yield return new FileUIPart { MediaType = mediaType, Url = $"data:{mediaType};base64,{audio}" };
+            if (call.ProviderId == SonexLabsRegistration.Id)
+            {
+                foreach (var part in MediaResult("synthesize_speech", "Synthesize speech", new { text = input },
+                    new { type = "audio", mimeType = mediaType, data = audio }, metadata)) yield return part;
+            }
+            else yield return new FileUIPart { MediaType = mediaType, Url = $"data:{mediaType};base64,{audio}" };
             yield return Finish(metadata);
         }
 
@@ -261,6 +268,11 @@ public static partial class StreaikGateway
             await Task.CompletedTask;
             const string id = "transcript";
             yield return new StartStepUIPart();
+            if (call.ProviderId == SonexLabsRegistration.Id)
+            {
+                foreach (var part in MediaResult("transcribe_audio", "Transcribe audio", new { model = call.NativeModel },
+                    new { type = "text", text = result.Text }, result.ProviderMetadata)) yield return part;
+            }
             yield return new TextStartUIMessageStreamPart { Id = id };
             yield return new TextDeltaUIMessageStreamPart { Id = id, Delta = result.Text };
             yield return new TextEndUIMessageStreamPart { Id = id };
@@ -296,13 +308,21 @@ public static partial class StreaikGateway
             }
         }
 
+        static IEnumerable<UIMessagePart> MediaResult(string name, string title, object input, object content, Dictionary<string, JsonElement>? metadata)
+        {
+            var id = $"media_{Guid.NewGuid():N}";
+            yield return new ToolCallPart { ToolCallId = id, ToolName = name, Title = title, Input = input, ProviderExecuted = true, Dynamic = true,
+                ToolMetadata = new() { [HostedToolActivity.UiMetadataKey] = JsonSerializer.SerializeToElement(true) } };
+            yield return new ToolOutputAvailablePart { ToolCallId = id, Output = new { content = new[] { content }, _meta = metadata }, ProviderExecuted = true, Dynamic = true };
+        }
+
         FinishUIPart Finish(Dictionary<string, JsonElement>? metadata) => new() { FinishReason = "stop", MessageMetadata = new()
             { Model = call.Model, Timestamp = DateTimeOffset.UtcNow, Usage = new(), ProviderMetadata = metadata } };
     }
 
     private static bool UseSpeechFileAdapter(GatewayCall call) => call.CatalogModelType == "speech" || call.ProviderId is "typecast" or "async" or "audixa" or "deepdub" or "astica" or "unrealspeech" or "speechmatics" or "bineric" or "rime" or "stabilityai" or "fishaudio" or "wellsaid" or "neuphonic" or "murfai" or "resembleai" or "soniox" or "runway" or "mistral" or "yourvoic" or "humeai" or "gradium" or "aicredits" or "vidu" or "voiceai" or "aibadgr" or "apipie" or "smallestai" or "verbatik" or "narakeet" or "nagaai" or "arklabs" or LOVOProvider.Id or TTSReaderProvider.Id
         or "synexa" or ElizaProvider.Id or EverypixelLabsProvider.Id or KugelAudioProvider.Id or UVoiceAIProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.Blink.BlinkProvider.Id or AgenticsRegistration.Id or Streaik.Providers.Gnani.GnaniProvider.Id or Streaik.Providers.PaxaLabs.PaxaLabsProvider.Id
-        or Streaik.Providers.Noiz.NoizProvider.Id or XiaomiMIMOProvider.Id or NabrahProvider.Id or Streaik.Providers.Thalam.ThalamProvider.Id or ILMUProvider.Id or VogentProvider.Id or BreadTTSProvider.Id
+        or Streaik.Providers.Noiz.NoizProvider.Id or XiaomiMIMOProvider.Id or NabrahProvider.Id or Streaik.Providers.Thalam.ThalamProvider.Id or ILMUProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or SonexLabsRegistration.Id
         && call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true;
 
     private static bool GoogleTranscription(GatewayCall call) => call.ProviderId == "google"
@@ -310,7 +330,7 @@ public static partial class StreaikGateway
 
     private static bool UseTranscriptionFileAdapter(GatewayCall call) => GoogleTranscription(call) || call.CatalogModelType == "transcription" || call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "addisai" or "resembleai" or "soniox" or "mistral" or "yourvoic" or "gradium" or "aicredits" or "regoloai" or "aibadgr" or "apipie" or "smallestai" or "cortecs" or "nagaai" or "sambanova" or "arklabs" or "electronhub" or TogetherProvider.Id
         or "synexa" or ElizaProvider.Id or EverypixelLabsProvider.Id or ZaiProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or ScalewayProvider.Id or AgenticsRegistration.Id or Streaik.Providers.Gnani.GnaniProvider.Id or Streaik.Providers.Munito.MunitoProvider.Id
-        or Streaik.Providers.Noiz.NoizProvider.Id or Streaik.Providers.NEARAI.NEARAIProvider.Id or XiaomiMIMOProvider.Id or NabrahProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id or ILMUProvider.Id or BreadTTSProvider.Id
+        or Streaik.Providers.Noiz.NoizProvider.Id or Streaik.Providers.NEARAI.NEARAIProvider.Id or XiaomiMIMOProvider.Id or NabrahProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id or ILMUProvider.Id or BreadTTSProvider.Id or SonexLabsRegistration.Id
         && call.Get<IChatAudioRoutingProvider>()?.IsTranscriptionModel(call.NativeModel) == true;
 
     private static async Task TranscriptionViaResponsesAsync(GatewayCall call, ResponseRequest request)

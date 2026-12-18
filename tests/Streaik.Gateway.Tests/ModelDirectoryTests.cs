@@ -81,7 +81,7 @@ public sealed class ModelDirectoryTests
         Check("openai/gpt-live-transcribe", "transcription", "realtime");
         Check("openai/gpt-live-transcribe-2026-10-01", "transcription", "realtime");
         Check("openai/gpt-realtime-whisper", "transcription", "realtime");
-        Check("openai/gpt-transcribe", "transcription", "realtime");
+        Check("openai/gpt-transcribe", "transcription", "realtime", "transcription-file", "transcription-file-stream");
         Check("openai/gpt-4o-mini-tts", "speech");
         Check("openai/whisper-1", "transcription");
         Check("google/gemini-2.5-flash-native-audio-preview", "audio", "realtime", "video");
@@ -92,7 +92,7 @@ public sealed class ModelDirectoryTests
         Assert.DoesNotContain("xai/grok-voice-latest", models.Keys);
         Check("assemblyai/assemblyai-stt-3-7-realtime", "transcription", "realtime");
         Check("assemblyai/universal-streaming-english", "transcription", "realtime");
-        Check("deepgram/nova-3", "transcription", "realtime");
+        Check("deepgram/nova-3", "transcription", "realtime", "transcription-file", "transcription-file-stream");
         Check("deepgram/aura-2-asteria-en", "speech", "realtime");
         Check("deepgram/aura-2-thalia-en", "speech");
 
