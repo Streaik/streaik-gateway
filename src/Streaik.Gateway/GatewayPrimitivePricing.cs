@@ -88,17 +88,23 @@ internal static partial class GatewayPricing
         => call.ProviderId switch
         {
             "openrouter" => Reported(call.ProviderId, ImageProviderUsage.Get(result)),
+            "lumenfall" => LumenfallImageCost(result.AdditionalProperties?.GetValueOrDefault("providerMetadata") ?? default),
             // Do not report a rendering-only cost when an SVG authoring call was also billed.
             "openai" when result.SvgUsage is null && result.OutputFormat != "svg" => OpenAiImage(call.NativeModel, result.Usage, hasImageInput),
             _ => null
         };
 
-    public static GatewayPrice? ImageEventCost(GatewayCall call, JsonElement usage, bool hasImageInput)
+    public static GatewayPrice? ImageEventCost(GatewayCall call, JsonElement usage, bool hasImageInput, JsonElement evt)
     {
+        if (call.ProviderId == "lumenfall") return LumenfallImageCost(Property(evt, "providerMetadata"));
+        if (usage.ValueKind != JsonValueKind.Object) return null;
         if (call.ProviderId != "openai") return Reported(call.ProviderId, usage);
         try { return OpenAiImage(call.NativeModel, usage.Deserialize<OpenAIImageUsage>(Json), hasImageInput); }
         catch (JsonException) { return null; }
     }
+
+    private static GatewayPrice? LumenfallImageCost(JsonElement metadata)
+        => Amount(Property(Property(Property(metadata, "lumenfall"), "metadata"), "cost")) is >= 0 and var cost ? new(cost) : null;
 
     private static GatewayPrice? OpenAiImage(string model, OpenAIImageUsage? usage, bool hasImageInput)
     {

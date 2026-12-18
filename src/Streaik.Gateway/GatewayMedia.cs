@@ -81,6 +81,8 @@ public static partial class StreaikGateway
             var onlyPixAI = form["model"].ToString().StartsWith(Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var piapi = form["model"].ToString().StartsWith(PiAPIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var glio = form["model"].ToString().StartsWith(GlioProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
+            var lumenfall = form["model"].ToString().StartsWith(LumenfallProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
+            var parasail = form["model"].ToString().StartsWith(ParasailProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var quiver = form["model"].ToString().StartsWith(QuiverAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var flux31 = form["model"].ToString().Trim().Equals($"{BlackForestLabsProvider.Id}/{BlackForestLabsProvider.Flux31Image}", StringComparison.OrdinalIgnoreCase);
             try
@@ -107,6 +109,8 @@ public static partial class StreaikGateway
                         "onlypixai" or "providerOptions" when onlyPixAI => JsonNode.Parse(value.ToString()),
                         PiAPIProvider.Id or "providerOptions" or "input" or "config" when piapi => JsonNode.Parse(value.ToString()),
                         GlioProvider.Id or "providerOptions" or "params" when glio => JsonNode.Parse(value.ToString()),
+                        LumenfallProvider.Id or "providerOptions" or "providerMetadata" when lumenfall => JsonNode.Parse(value.ToString()),
+                        ParasailProvider.Id or "providerOptions" or "providerMetadata" when parasail => JsonNode.Parse(value.ToString()),
                         _ => JsonValue.Create(value.ToString())
                     };
                 request = BindImageSettings<OpenAIImageEditRequest>(json);
@@ -141,11 +145,16 @@ public static partial class StreaikGateway
             await GatewayCall.WriteFrameAsync(call.Context.Response, JsonSerializer.Serialize(outbound, Web), type, call.Ct);
             if (type is "image_generation.completed" or "image_edit.completed")
             {
-                if (!completed && outbound.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
-                    call.ObserveUsage(usage, GatewayPricing.ImageEventCost(call, usage, type == "image_edit.completed"));
+                if (!completed)
+                {
+                    var usage = outbound.TryGetProperty("usage", out var value) && value.ValueKind == JsonValueKind.Object ? value : default;
+                    var cost = GatewayPricing.ImageEventCost(call, usage, type == "image_edit.completed", outbound);
+                    if (usage.ValueKind == JsonValueKind.Object || cost is not null)
+                        call.ObserveUsage(usage.ValueKind == JsonValueKind.Object ? usage : null, cost);
+                }
                 if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion" or "ecoia" or "cheaperinference" or "callmissed" or EuqaiProvider.Id or "electronhub" or "modelscope" or AppNZProvider.Id
                     or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id or "porten" or "synexa"
-                    or Streaik.Providers.ZyloAPI.ZyloAPIProvider.Id or PiAPIProvider.Id or GlioProvider.Id or Streaik.Providers.Simplismart.SimplismartProvider.Id)) return;
+                    or Streaik.Providers.ZyloAPI.ZyloAPIProvider.Id or PiAPIProvider.Id or GlioProvider.Id or Streaik.Providers.Simplismart.SimplismartProvider.Id or LumenfallProvider.Id)) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }
@@ -194,13 +203,16 @@ public static partial class StreaikGateway
         var senseNova = call.ProviderId == Streaik.Providers.SenseNova.SenseNovaProvider.Id;
         var simplismart = call.ProviderId == Streaik.Providers.Simplismart.SimplismartProvider.Id;
         var warnOnUnusedFiles = alphaNeural || call.ProviderId is "bytez" or "arklabs" or EuqaiProvider.Id or LiteRouterProvider.Id or Streaik.Providers.Renderful.RenderfulProvider.Id || electronHub || ovhcloud || simplismart;
-        var warnOnUnusedMask = warnOnUnusedFiles || call.ProviderId == "apiairforce";
         var files = request.Files?.Select(ImageReference).ToArray();
+        var lumenfall = call.ProviderId == LumenfallProvider.Id;
+        var parasail = call.ProviderId == ParasailProvider.Id;
+        var usesSizeOnly = lumenfall || parasail;
+        var warnOnUnusedMask = warnOnUnusedFiles || call.ProviderId == "apiairforce" || parasail || lumenfall && files is not { Length: > 0 };
         if (!warnOnUnusedMask && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("A mask requires an image.");
         // Bind the same typed fields as the native endpoints, while preserving provider extensions.
         // Gateway-owned routing, input and transport fields cannot be supplied through provider options.
         string[] reserved = ["model", "prompt", "n", "size", "stream", "partial_images", "files", "images", "mask"];
-        var options = SelectedOptions(call, request.ProviderOptions, alphaNeural || call.ProviderId == "apiairforce" ? reserved : [.. reserved, "response_format"]);
+        var options = SelectedOptions(call, request.ProviderOptions, alphaNeural || lumenfall || call.ProviderId == "apiairforce" ? reserved : [.. reserved, "response_format"]);
         var quiverOperation = quiver ? QuiverAIProvider.SplitModel(call.NativeModel).Operation : null;
         var quiverEdit = quiver && (QuiverAIProvider.IsEditOperation(call.NativeModel) || quiverOperation is null
             && QuiverAIProvider.UseVectorization(options, files is { Length: > 0 }, request.Prompt));
@@ -214,15 +226,15 @@ public static partial class StreaikGateway
         body["model"] = call.NativeModel;
         body["prompt"] = request.Prompt;
         if (request.Size is not null) body["size"] = request.Size;
-        if (request.N is { } n) body["n"] = n;
+        if (request.N is { } n) body["n"] = lumenfall ? Math.Clamp(n, 1, 10) : n;
         // These providers' native aspect ratios take precedence over the Vercel convenience default.
         var clarifai = call.ProviderId == "clarifai";
         var aisa = call.ProviderId == "aisa";
         var nativeImageAspect = call.ProviderId == "segmind" || call.ProviderId == BlackForestLabsProvider.Id
             && call.NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Image, StringComparison.OrdinalIgnoreCase);
         if (aisa && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("AIsa image editing requires at least one image.");
-        if (!clarifai && !aisa && !electronHub && !senseNova && !simplismart && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
-        if (!clarifai && !aisa && !electronHub && !senseNova && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
+        if (!clarifai && !aisa && !electronHub && !senseNova && !simplismart && !usesSizeOnly && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
+        if (!clarifai && !aisa && !electronHub && !senseNova && !usesSizeOnly && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
         OpenAIImagesResponse result;
         var editImage = quiver ? quiverEdit : !warnOnUnusedFiles && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
         if (editImage)
@@ -260,6 +272,8 @@ public static partial class StreaikGateway
         }
         if (provider is ApertisProvider apertis) await apertis.InlineImagesAsync(result, call.Ct);
         if (provider is ElectronHubProvider electronHubProvider) await electronHubProvider.InlineImagesAsync(result, call.Ct);
+        if (provider is LumenfallProvider lumenfallProvider && options?.GetValueOrDefault("response_format") is { ValueKind: JsonValueKind.String } lumenFormat
+            && lumenFormat.GetString() == "url") await lumenfallProvider.InlineImagesAsync(result, call.Ct);
         if (!editImage && provider is ApiAirforceProvider airforce && options?.GetValueOrDefault("response_format") is { ValueKind: JsonValueKind.String } format
             && format.GetString() == "url") await airforce.InlineImagesAsync(result, call.Ct);
         var providerWarnings = result.AdditionalProperties?.GetValueOrDefault("warnings") is { ValueKind: JsonValueKind.Array } warnings
@@ -284,6 +298,11 @@ public static partial class StreaikGateway
         }
         if (warnOnUnusedFiles && files is { Length: > 0 }) providerWarnings.Add(new { type = "unsupported", feature = "files" });
         if (warnOnUnusedMask && request.Mask is not null) providerWarnings.Add(new { type = "unsupported", feature = "mask" });
+        if (usesSizeOnly && request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });
+        if (usesSizeOnly && !string.IsNullOrWhiteSpace(request.AspectRatio))
+            providerWarnings.Add(new { type = "unsupported", feature = parasail ? "aspect_ratio" : "aspectRatio" });
+        if (lumenfall && request.N is (< 1 or > 10))
+            providerWarnings.Add(new { type = "clamped", feature = "n", details = "Lumenfall supports 1 to 10 images per request." });
         if (alphaNeural)
         {
             if (request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });

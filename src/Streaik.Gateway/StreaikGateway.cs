@@ -136,7 +136,7 @@ public static partial class StreaikGateway
         if (call.ProviderId != Streaik.Providers.KalpaLabs.KalpaLabsProvider.Id && await TryChatAudioAsync(call, request)) return;
         if (call.Get<IChatCompletionsProvider>() is not { } native)
         {
-            if (call.ProviderId == "bananapeel" && call.Get<IResponsesProvider>() is { } preferred)
+            if (call.PreferResponsesForTranslatedChat && call.Get<IResponsesProvider>() is { } preferred)
                 await ProtocolAdapters.ChatViaResponsesAsync(call, request, preferred);
             else if (call.Get<IMessagesProvider>() is { } messages) await ProtocolAdapters.ChatViaMessagesAsync(call, request, messages);
             else if (call.Get<IResponsesProvider>() is { } responses) await ProtocolAdapters.ChatViaResponsesAsync(call, request, responses);

@@ -32,7 +32,7 @@ internal static partial class ProtocolAdapters
         }
 
         if (messages is not null && (call.ProviderId == "anthropic" && tools.Provider.Length != 0
-            || tools.Provider.Length == 0 && (call.ProviderId != "bananapeel" || responses is null)))
+            || tools.Provider.Length == 0 && (!call.PreferResponsesForTranslatedChat || responses is null)))
         {
             var native = HostedChatToMessages(request);
             var (result, events) = await HostedMessageRoundsAsync(call, messages, native, tools);

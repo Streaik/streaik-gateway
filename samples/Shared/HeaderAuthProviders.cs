@@ -301,6 +301,7 @@ internal static class HeaderAuthProviders
             .AddMangoBoost().AddTokenSpend().AddHush()
             .AddFlatseek().AddKalpaLabs().AddLevantoLabs()
             .AddParalonCloud().AddRampRouter().AddPawaAI()
+            .AddLumecoder().AddParasail().AddLumenfall()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();

@@ -104,6 +104,11 @@ internal sealed class GatewayCall
             CatalogModelType = await samtal.ResolveModelTypeAsync(NativeModel, Ct);
             return;
         }
+        if (ProviderId == LumenfallProvider.Id && Get<IModelListingProvider>() is LumenfallProvider lumenfall)
+        {
+            CatalogModelType = await lumenfall.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         var evoLinkMedia = vercel && ProviderId == EvoLinkAIProvider.Id;
         var volinkMedia = vercel && ProviderId == VolinkProvider.Id;
         if (!evoLinkMedia && !volinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml" or GlioProvider.Id or LiteRouterProvider.Id or GetimgProvider.Id or SynexaProvider.Id or ThalamProvider.Id
@@ -131,6 +136,7 @@ internal sealed class GatewayCall
         || ProviderId == CloudflareProvider.Id
         || ProviderId == CommandCodeProvider.Id
         || ProviderId == RampRouterProvider.Id
+        || ProviderId == ParasailProvider.Id
         || ProviderId == Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id
         || ProviderId == Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id
         || ProviderId == PuterProvider.Id
@@ -139,6 +145,7 @@ internal sealed class GatewayCall
         || ProviderId is "groq" or "nebius" or "mixedbread" or "tetrate" or "upstage" or "akashml" or "coralbricks" or "doubleword" or "clarifai" or "tensorblock" or "aichixia" or "edgespeak" or "cognitivessai" or "baseapi" or "agnesai" or "aether" or "anyrouter" or "ambient" or "mistral" or "wafer" or "darkbloom" or "aicredits" or "aionlabs" or "aibadgr" or "aisa" or "depaza" or "byteplus" or "apipass" or "edgee"
             or "chainhub" or "aki" or "ai302" or "cheaperinference" or "antbase" or "hostyourai" or "callmissed" or "lutheos" or "mangoboost" or "hush"
             or Streaik.Providers.ILMU.ILMUProvider.Id or LongCatProvider.Id or EvoLinkAIProvider.Id;
+    public bool PreferResponsesForTranslatedChat => ProviderId is "bananapeel" or LumecoderProvider.Id;
     public T? Get<T>() where T : class
     {
         if (ProviderId == QuiverAIProvider.Id && typeof(T) == typeof(IResponsesProvider) && CatalogModelType != "language") return null;
