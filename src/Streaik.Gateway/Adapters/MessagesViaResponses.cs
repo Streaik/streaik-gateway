@@ -5,6 +5,7 @@ using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.CamelAI;
 using Streaik.Providers.Exa;
 using Streaik.Providers.Hyperresearch;
+using Streaik.Providers.Mireye;
 using Streaik.Providers.Octagon;
 using Streaik.Providers.SproutsData;
 using Streaik.Providers.Upivia;
@@ -35,7 +36,7 @@ internal static partial class ProtocolAdapters
             agentFiles: providerId is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
                 or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
                 or Streaik.Providers.Runtype.RuntypeProvider.Id or PawaAIProvider.Id
-                || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel));
+                || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel), groupUserText: providerId == MireyeProvider.Id);
         // Messages requires max_tokens even for agents whose generation limits are configured upstream.
         if (providerId is ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id) native.MaxOutputTokens = null;
         native.AdditionalProperties = nativeOptions;
@@ -67,7 +68,7 @@ internal static partial class ProtocolAdapters
         or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
-        or ExaProvider.Id
+        or ExaProvider.Id or MireyeProvider.Id
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
         or Streaik.Providers.Softref.SoftrefProvider.Id or UpiviaProvider.Id or TeamDayProvider.Id or WAYSCloudProvider.Id
         or Streaik.Providers.Octen.OctenProvider.Id or HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
@@ -131,7 +132,7 @@ internal static partial class ProtocolAdapters
     private static Dictionary<string, JsonElement>? TakeAgentOptions(Dictionary<string, JsonElement>? properties, string provider)
     {
         var selected = TakeScopedOptions(properties, provider);
-        if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
+        if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id or MireyeProvider.Id
             && properties?.Remove("providerMetadata", out var replay) == true)
         {
             if (replay.ValueKind != JsonValueKind.Object) throw new ContractException("providerMetadata must be an object.");
@@ -149,7 +150,8 @@ internal static partial class ProtocolAdapters
 
     internal static bool HostedAgentResponse(string? provider) => provider is "allternit" or "amnt" or AgDevProvider.Id || PortedAgent(provider);
 
-    private static ResponseRequest ToResponses(MessagesRequest request, bool agent = false, string? receiptPrefix = null, bool agentFiles = false)
+    private static ResponseRequest ToResponses(MessagesRequest request, bool agent = false, string? receiptPrefix = null, bool agentFiles = false,
+        bool groupUserText = false)
     {
         if (request.StopSequences?.Count > 0 || request.TopK is not null
             || request.Container is not null || request.CacheControl is not null || request.InferenceGeo is not null || request.Speed is not null
@@ -186,9 +188,9 @@ internal static partial class ProtocolAdapters
                     input.Add(new ResponseInputMessage { Role = role, Content = new ResponseMessageContent(parts) });
                     continue;
                 }
-                if (receiptPrefix is (AgencyOSXProvider.ReceiptPrefix or EphoProvider.ReceiptPrefix or AgenProvider.ReceiptPrefix or ParelProvider.ReceiptPrefix
+                if ((groupUserText || receiptPrefix is (AgencyOSXProvider.ReceiptPrefix or EphoProvider.ReceiptPrefix or AgenProvider.ReceiptPrefix or ParelProvider.ReceiptPrefix
                     or Streaik.Providers.Softref.SoftrefProvider.ReceiptPrefix or UpiviaProvider.ReceiptPrefix or HyperresearchProvider.ReceiptPrefix
-                    or SproutsDataProvider.ReceiptPrefix or PloriProvider.ReceiptPrefix or Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix) && role == ResponseRole.User
+                    or SproutsDataProvider.ReceiptPrefix or PloriProvider.ReceiptPrefix or Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix)) && role == ResponseRole.User
                     && blocks.Count > 0 && blocks.All(b => b is { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } }))
                 {
                     input.Add(ResponseTextMessage(role, string.Join('\n', blocks.Select(b => b.Text))));

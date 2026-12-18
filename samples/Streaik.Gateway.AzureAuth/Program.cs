@@ -18,6 +18,7 @@ using Streaik.Providers.MaritacaAI;
 using Streaik.Providers.YouCom;
 using Streaik.Providers.Yutori;
 using Streaik.Providers.Exa;
+using Streaik.Providers.Mireye;
 using Streaik.Providers.Fikra;
 using Streaik.Providers.Keyplex;
 using Streaik.Providers.Hyperresearch;
@@ -326,6 +327,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddGoogleTranslate().AddReGraph().AddRuntype()
     .AddRunAPI().AddPublicAI().AddQiniu()
     .AddParticle().AddLutheos().AddSundayPyjamas()
+    .AddHeabsy().AddPicklyone().AddMireye()
     .AddMangoBoost().AddTokenSpend().AddHush()
     .AddFlatseek().AddKalpaLabs().AddLevantoLabs()
     .AddParalonCloud().AddRampRouter().AddPawaAI()

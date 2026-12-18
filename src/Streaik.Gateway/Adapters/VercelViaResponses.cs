@@ -362,7 +362,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.WrenAI.WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id
             or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or JigsawStackProvider.Id or "agentcontainer" or "ellipsis" or Streaik.Providers.Nolgia.NolgiaProvider.Id
             or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
-            or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id
+             or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Mireye.MireyeProvider.Id
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if (nativeOptions)
@@ -546,7 +546,10 @@ internal static partial class VercelAdapter
                 case ResponseOutputTextDelta delta when !multiAgent || !IsSubagent(delta.Agent) && !subagents.Contains(delta.ItemId):
                     var key = (delta.ItemId, delta.ContentIndex);
                     if (text.Add(key)) yield return new TextStartUIMessageStreamPart { Id = TextId(key) };
-                    yield return new TextDeltaUIMessageStreamPart { Id = TextId(key), Delta = delta.Delta }; break;
+                    yield return new TextDeltaUIMessageStreamPart { Id = TextId(key), Delta = delta.Delta,
+                        ProviderMetadata = call.ProviderId == Streaik.Providers.Mireye.MireyeProvider.Id
+                            && delta.AdditionalProperties?.TryGetValue("providerMetadata", out var deltaMetadata) == true
+                            ? new() { [call.ProviderId] = deltaMetadata.GetProperty(call.ProviderId) } : null }; break;
                 case ResponseRefusalDelta delta when !multiAgent || !IsSubagent(delta.Agent) && !subagents.Contains(delta.ItemId):
                     refusal = true;
                     var refusalKey = (delta.ItemId, delta.ContentIndex);
@@ -716,7 +719,8 @@ internal static partial class VercelAdapter
             if (call.ProviderId == Streaik.Providers.MaritacaAI.MaritacaAIProvider.Id)
                 foreach (var file in Streaik.Providers.MaritacaAI.MaritacaAIProvider.GeneratedFiles(result))
                     yield return new FileUIPart { MediaType = file.Mime, Url = $"data:{file.Mime};base64,{file.Data}", Filename = file.Name };
-            if (call.ProviderId is Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or Streaik.Providers.Exa.ExaProvider.Id)
+            if (call.ProviderId is Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or Streaik.Providers.Exa.ExaProvider.Id
+                or Streaik.Providers.Mireye.MireyeProvider.Id)
             {
                 foreach (var annotation in result.OutputItems.OfType<ResponseInputMessage>().SelectMany(message => message.Content.Parts ?? [])
                     .OfType<OutputTextPart>().SelectMany(content => content.Annotations ?? []))
@@ -724,10 +728,15 @@ internal static partial class VercelAdapter
                     var citation = JsonSerializer.SerializeToElement(annotation);
                     if (StringField(citation, "url") is { } url)
                         yield return new SourceUIPart { SourceId = url, Url = url, Title = StringField(citation, "title"),
-                            ProviderMetadata = call.ProviderId == Streaik.Providers.Exa.ExaProvider.Id && citation.TryGetProperty("raw", out var rawCitation)
+                            ProviderMetadata = call.ProviderId is Streaik.Providers.Exa.ExaProvider.Id or Streaik.Providers.Mireye.MireyeProvider.Id
+                                && citation.TryGetProperty("raw", out var rawCitation)
                                 ? new() { [call.ProviderId] = new() { ["raw"] = rawCitation } } : null };
                 }
             }
+            if (call.ProviderId == Streaik.Providers.Mireye.MireyeProvider.Id && ev is ResponseCompleted
+                && result.AdditionalProperties?.TryGetValue("providerMetadata", out var mireye) == true
+                && mireye.TryGetProperty(call.ProviderId, out var final))
+                yield return new DataUIPart { Type = "data-mireye.final", Id = result.Id, Data = final };
             if (call.ProviderId == Streaik.Providers.Exa.ExaProvider.Id)
                 await foreach (var file in Streaik.Providers.Exa.ExaProvider.ResultImagesAsync(result,
                     call.Context.RequestServices.GetRequiredService<IHttpClientFactory>(), call.Ct))

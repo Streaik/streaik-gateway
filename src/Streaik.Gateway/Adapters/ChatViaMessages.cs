@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Providers;
+using Streaik.Providers.Mireye;
 using Streaik.Providers.SproutsData;
 using Streaik.Providers.Upivia;
 using Streaik.Responses;
@@ -64,6 +65,9 @@ internal static partial class ProtocolAdapters
     public static async Task ChatViaResponsesAsync(GatewayCall call, ChatCompletionOptions request, IResponsesProvider provider)
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
+        var mireye = metadataProvider == MireyeProvider.Id;
+        if (mireye && (request.Tools?.Any() == true || request.ToolChoice is not (null or "none" or "auto")))
+            throw new ContractException("Mireye Ask does not accept client tools.", 422);
         if (metadataProvider == Streaik.Providers.Buildprint.BuildprintProvider.Id && request.Tools?.Any() == true)
             throw new ContractException("Buildprint does not accept client tools.", 422);
         var nativeOptions = metadataProvider == BrowserUseProvider.Id ? TakeBrowserUseOptions(request.AdditionalProperties)
@@ -72,7 +76,7 @@ internal static partial class ProtocolAdapters
             : metadataProvider is not null ? TakeScopedOptions(request.AdditionalProperties, metadataProvider) : null;
         var structuredAgent = metadataProvider is Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
             or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or "ellipsis"
-            or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.Exa.ExaProvider.Id;
+            or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.Exa.ExaProvider.Id or MireyeProvider.Id;
         var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
             or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id
             || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
@@ -86,9 +90,10 @@ internal static partial class ProtocolAdapters
         var native = ToResponses(ToMessages(request, structuredAgent, agentFiles,
             metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis",
             metadataProvider is AgentSkyProvider.Id or "agentcontainer", ampersand, viaResponses: true,
-            preserveTurns: metadataProvider is SproutsDataProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id),
+            preserveTurns: metadataProvider is SproutsDataProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or MireyeProvider.Id,
+            textSeparator: mireye ? "\n" : ""),
             agent: HostedAgentResponse(metadataProvider),
-            receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles);
+            receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles, groupUserText: mireye);
         if (receipts.Count != 0)
             native.Input = new ResponseInput([.. receipts, .. native.Input!.Items!]);
         if (ampersand && (request.ResponseFormat is not null || request.Verbosity is not null))
@@ -111,6 +116,8 @@ internal static partial class ProtocolAdapters
             var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
             var result = ChatResult(ToMessages(response, agent: HostedAgentResponse(metadataProvider)));
             if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider);
+            if (mireye && result.Choices?.FirstOrDefault()?.Message is { } answer)
+                answer.Annotations = MireyeChatCitations(response);
             if (sessionProvider is not null && result.Choices?.FirstOrDefault() is { } choice)
             {
                 if (upivia && UpiviaAwaitingInput(response)) choice.FinishReason = "tool_calls";
@@ -120,6 +127,21 @@ internal static partial class ProtocolAdapters
             }
             await call.WriteAsync(result);
         }
+    }
+
+    private static IEnumerable<ChatCompletionMessageAnnotation>? MireyeChatCitations(ResponseResult result)
+    {
+        var citations = result.OutputItems.OfType<ResponseInputMessage>().SelectMany(message => message.Content.Parts ?? [])
+            .OfType<OutputTextPart>().SelectMany(part => (part.Annotations ?? []).Select(annotation =>
+            {
+                var raw = JsonSerializer.SerializeToElement(annotation);
+                return new ChatCompletionAnnotation
+                {
+                    UrlCitation = new() { Url = MediaHttp.String(raw, "url")!, Title = MediaHttp.String(raw, "title")!, EndIndex = part.Text.Length },
+                    AdditionalProperties = raw.TryGetProperty("raw", out var source) ? new() { ["raw"] = source } : null
+                };
+            })).ToArray();
+        return citations.Length == 0 ? null : citations;
     }
 
     private static List<ResponseInputItem> TakeChatSessionReceipts(ChatCompletionOptions request, string provider)
@@ -144,7 +166,7 @@ internal static partial class ProtocolAdapters
             : IsPortedSessionReceipt(provider, item.Name, item.Id);
 
     private static MessagesRequest ToMessages(ChatCompletionOptions request, bool maestro = false, bool agentFiles = false, bool agent37 = false,
-        bool agentSky = false, bool ampersand = false, bool viaResponses = false, bool preserveTurns = false)
+        bool agentSky = false, bool ampersand = false, bool viaResponses = false, bool preserveTurns = false, string textSeparator = "")
     {
         if (request.NumberOfChoices is not (null or 1) || request.Functions is not null
             || request.ResponseFormat is not null && !ampersand && !(maestro && request.ResponseFormat is ChatCompletionResponseFormatText or ChatCompletionResponseFormatJsonSchema)
@@ -197,7 +219,7 @@ internal static partial class ProtocolAdapters
                     }
                 continue;
             }
-            var text = message.Content.Text ?? string.Concat((message.Content.Parts ?? []).Select(p =>
+            var text = message.Content.Text ?? string.Join(textSeparator, (message.Content.Parts ?? []).Select(p =>
                 p is ChatMessageTextPart { PromptCacheBreakpoint: null, AdditionalProperties: null } part ? part.Text
                     : throw new ContractException("This Chat Completions adapter supports only text messages.")));
             if (message.Role == "tool") history.Result(message.ToolCallId ?? throw new ContractException("Missing tool_call_id."), text);

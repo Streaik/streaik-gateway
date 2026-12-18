@@ -3,6 +3,7 @@ using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.Blink;
 using Streaik.Providers.CamelAI;
 using Streaik.Providers;
+using Streaik.Providers.Mireye;
 using Streaik.Providers.Lightcone;
 using Streaik.Providers.Secrypt;
 using Streaik.Providers.SenseNova;
@@ -298,6 +299,7 @@ internal static class HeaderAuthProviders
             .AddGoogleTranslate().AddReGraph().AddRuntype()
             .AddRunAPI().AddPublicAI().AddQiniu()
             .AddParticle().AddLutheos().AddSundayPyjamas()
+            .AddHeabsy().AddPicklyone().AddMireye()
             .AddMangoBoost().AddTokenSpend().AddHush()
             .AddFlatseek().AddKalpaLabs().AddLevantoLabs()
             .AddParalonCloud().AddRampRouter().AddPawaAI()
