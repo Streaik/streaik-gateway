@@ -148,6 +148,9 @@ using Streaik.Vercel.Security;
 using Streaik.Providers.GoogleTranslate;
 using Streaik.Providers.ReGraph;
 using Streaik.Providers.Runtype;
+using Streaik.Providers.Flatseek;
+using Streaik.Providers.KalpaLabs;
+using Streaik.Providers.LevantoLabs;
 
 namespace Streaik.Gateway.Sample;
 
@@ -289,6 +292,7 @@ internal static class HeaderAuthProviders
             .AddGoogleTranslate().AddReGraph().AddRuntype()
             .AddParticle().AddLutheos().AddSundayPyjamas()
             .AddMangoBoost().AddTokenSpend().AddHush()
+            .AddFlatseek().AddKalpaLabs().AddLevantoLabs()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();

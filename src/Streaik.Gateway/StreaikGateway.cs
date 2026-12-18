@@ -131,7 +131,7 @@ public static partial class StreaikGateway
         if (tools.Any) { await ProtocolAdapters.HostedNativeChatAsync(call, request, tools); return; }
         if (await ImageRouteAsync(call) is { } image) { await ImageAdapters.ChatAsync(call, request, image); return; }
         if (VideoRoute(call) is { } video) { await VideoViaChatAsync(call, request, video); return; }
-        if (await TryChatAudioAsync(call, request)) return;
+        if (call.ProviderId != Streaik.Providers.KalpaLabs.KalpaLabsProvider.Id && await TryChatAudioAsync(call, request)) return;
         if (call.Get<IChatCompletionsProvider>() is not { } native)
         {
             if (call.ProviderId == "bananapeel" && call.Get<IResponsesProvider>() is { } preferred)
@@ -232,7 +232,7 @@ public static partial class StreaikGateway
         if (googleMcp is not null) { await ProtocolAdapters.ResponsesViaChatAsync(call, request, googleMcp, googleInteractions: true); return; }
         if (tools.Provider.Length == 0)
         {
-            if (UseSpeechFileAdapter(call)) { await SpeechViaResponsesAsync(call, request); return; }
+            if (call.ProviderId != Streaik.Providers.KalpaLabs.KalpaLabsProvider.Id && UseSpeechFileAdapter(call)) { await SpeechViaResponsesAsync(call, request); return; }
             if (UseTranscriptionFileAdapter(call)) { await TranscriptionViaResponsesAsync(call, request); return; }
             if (ChatAttachments.IsMunitoOcr(call)) { await ProtocolAdapters.ResponsesViaChatAsync(call, request, call.Require<IChatCompletionsProvider>()); return; }
             if (await ImageRouteAsync(call) is { } image) { await ImageAdapters.ResponsesAsync(call, request, image); return; }
@@ -293,7 +293,7 @@ public static partial class StreaikGateway
             await ProtocolAdapters.HostedNativeMessagesAsync(call, request, tools);
             return;
         }
-        if (UseSpeechFileAdapter(call)) { await SpeechViaMessagesAsync(call, request); return; }
+        if (call.ProviderId != Streaik.Providers.KalpaLabs.KalpaLabsProvider.Id && UseSpeechFileAdapter(call)) { await SpeechViaMessagesAsync(call, request); return; }
         if (UseTranscriptionFileAdapter(call)) { await TranscriptionViaMessagesAsync(call, request); return; }
         if (ChatAttachments.IsMunitoOcr(call)) { await ProtocolAdapters.MessagesViaChatAsync(call, request, call.Require<IChatCompletionsProvider>()); return; }
         if (await ImageRouteAsync(call) is { } image) { await ImageAdapters.MessagesAsync(call, request, image); return; }
@@ -419,6 +419,12 @@ public static partial class StreaikGateway
             RejectStructuredOutput(request);
             if (tools.Any) throw new ContractException("AppNZ agent tasks do not accept hosted tools.", 422);
             await call.WriteVercelStreamAsync(appnz.StreamVercelAgentAsync(request, call.Headers, call.Ct));
+            return;
+        }
+        if (call.Get<IChatCompletionsProvider>() is Streaik.Providers.KalpaLabs.KalpaLabsProvider kalpa)
+        {
+            if (tools.Any) throw new ContractException("KalpaLabs chat does not accept hosted tools.", 422);
+            await call.WriteVercelStreamAsync(kalpa.StreamVercelAsync(request, call.NativeModel, call.Headers, call.Ct));
             return;
         }
         if (call.Get<IChatCompletionsProvider>() is ByteITProvider byteIT)
