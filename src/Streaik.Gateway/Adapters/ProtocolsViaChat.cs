@@ -16,6 +16,10 @@ namespace Streaik.Gateway;
 
 internal static partial class ProtocolAdapters
 {
+    // Let the upstream model decide whether it accepts image inputs.
+    private static bool PreservesChatImageInput(IChatCompletionsProvider provider)
+        => provider is HetznerProvider or LucidQueryProvider or MonicaProvider;
+
     public static async Task MessagesViaChatAsync(GatewayCall call, MessagesRequest request, IChatCompletionsProvider provider)
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
@@ -44,7 +48,8 @@ internal static partial class ProtocolAdapters
                 || !InterfazePrecontext.IsActivity(activity.Id)).ToList());
         var preserveDocuments = ChatAttachments.PreserveDocuments(call);
         var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments, googleInteractions: googleInteractions,
-                preserveImages: provider is PerceptronProvider or GrundenProvider or HelmcodeProvider or Streaik.Providers.TencentHunyuan.TencentHunyuanProvider), request.MaxOutputTokens,
+                preserveImages: PreservesChatImageInput(provider) || provider is PerceptronProvider or GrundenProvider or HelmcodeProvider
+                    or Streaik.Providers.TencentHunyuan.TencentHunyuanProvider), request.MaxOutputTokens,
             preserveDocuments: preserveDocuments, googleInteractions: googleInteractions,
             preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider);
         if (call.ProviderId == "google" && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
@@ -100,7 +105,7 @@ internal static partial class ProtocolAdapters
             var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
             var google = call.ProviderId == "google" && GoogleModelIds.IsConversationalImage(call.NativeModel);
             var native = ChatCompletionsBridge.Request(ToMessages(request, googleInteractions: google,
-                preserveImages: chat is GrundenProvider or HelmcodeProvider), request.MaxOutputTokens, googleInteractions: google);
+                preserveImages: PreservesChatImageInput(chat) || chat is GrundenProvider or HelmcodeProvider), request.MaxOutputTokens, googleInteractions: google);
             native.AdditionalProperties = options;
             var completion = await chat.CompleteChatAsync(native, call.Headers, call.Ct);
             return MessageAsResponse(call, ChatCompletionsBridge.Result(completion, metadataProvider, google), completion.Created, metadataProvider);
@@ -126,7 +131,7 @@ internal static partial class ProtocolAdapters
             var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
             var google = call.ProviderId == "google" && GoogleModelIds.IsConversationalImage(call.NativeModel);
             var native = ChatCompletionsBridge.Request(ToMessages(request, googleInteractions: google,
-                preserveImages: chat is GrundenProvider or HelmcodeProvider), request.MaxOutputTokens, googleInteractions: google);
+                preserveImages: PreservesChatImageInput(chat) || chat is GrundenProvider or HelmcodeProvider), request.MaxOutputTokens, googleInteractions: google);
             native.AdditionalProperties = options;
             return ResponseUpdates(ChatCompletionsBridge.Updates(chat.StreamChatAsync(native, call.Headers, call.Ct), metadataProvider is not null,
                 metadataProvider, googleInteractions: google), metadataProvider);

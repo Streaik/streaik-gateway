@@ -52,12 +52,15 @@ public static partial class StreaikGateway
         MapGatewayPost<RerankingRequest>(endpoints, "/api/rerank", RerankAsync).Produces<RerankingResponse>();
     }
 
+    private static bool IsMonicaImageTool(GatewayCall call)
+        => call.ProviderId == MonicaProvider.Id && MonicaProvider.IsImageTool(call.NativeModel);
+
     private static async Task ImageGenerationAsync(HttpContext context)
     {
         var request = await ReadAsync<OpenAIImageGenerationRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
         // Ideogram V4 can use a structured prompt instead of text.
-        if (call.ProviderId is not ("ideogram" or QuiverAIProvider.Id)) Need(request.Prompt, "prompt");
+        if (call.ProviderId is not ("ideogram" or QuiverAIProvider.Id) && !IsMonicaImageTool(call)) Need(request.Prompt, "prompt");
         request.Model = call.NativeModel;
         if (request.Stream == true && call.Get<IStreamingImagesProvider>() is { } native)
         { await WriteImageStreamAsync(call, native.StreamImagesAsync(request, call.Headers, call.Ct)); return; }
@@ -85,6 +88,7 @@ public static partial class StreaikGateway
             var lumenfall = form["model"].ToString().StartsWith(LumenfallProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var parasail = form["model"].ToString().StartsWith(ParasailProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var quiver = form["model"].ToString().StartsWith(QuiverAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
+            var monica = form["model"].ToString().StartsWith(MonicaProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var wai = form["model"].ToString().StartsWith(WAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var flux31 = form["model"].ToString().Trim().Equals($"{BlackForestLabsProvider.Id}/{BlackForestLabsProvider.Flux31Image}", StringComparison.OrdinalIgnoreCase);
             try
@@ -99,6 +103,8 @@ public static partial class StreaikGateway
                         "svg" or "markup" => JsonNode.Parse(value.ToString()),
                         "quiverai" or "providerOptions" or "svg_source" or "attributes" or "stroke" or "settings" or "references" or "reference_images"
                             when quiver => JsonNode.Parse(value.ToString()),
+                        MonicaProvider.Id or "providerOptions" or "providerMetadata" or "images" when monica => JsonNode.Parse(value.ToString()),
+                        "scale" when monica && int.TryParse(value, out var scale) => JsonValue.Create(scale),
                         "max_review_steps" when quiver && int.TryParse(value, out var steps) => JsonValue.Create(steps),
                         "width" or "height" or "safety_tolerance" when flux31 && int.TryParse(value, out var fluxNumber) => JsonValue.Create(fluxNumber),
                         "bounding_boxes" when flux31 => JsonNode.Parse(value.ToString()),
@@ -124,9 +130,10 @@ public static partial class StreaikGateway
             request.MaskFile = form.Files.GetFile("mask") ?? form.Files.GetFile("mask[]");
         }
         var call = new GatewayCall(context, request.Model);
-        if (call.ProviderId != QuiverAIProvider.Id && request.Images is not { Length: > 0 } && request.ImageFiles is not { Length: > 0 })
+        var monicaTool = IsMonicaImageTool(call);
+        if (call.ProviderId != QuiverAIProvider.Id && !monicaTool && request.Images is not { Length: > 0 } && request.ImageFiles is not { Length: > 0 })
             throw new ContractException("An edit requires at least one image.");
-        if (call.ProviderId is not ("ideogram" or "vanceai" or QuiverAIProvider.Id)) Need(request.Prompt, "prompt");
+        if (call.ProviderId is not ("ideogram" or "vanceai" or QuiverAIProvider.Id) && !monicaTool) Need(request.Prompt, "prompt");
         request.Model = call.NativeModel;
         if (request.Stream == true && call.Get<IStreamingImagesProvider>() is { } native)
         { await WriteImageStreamAsync(call, native.StreamImagesAsync(request, call.Headers, call.Ct)); return; }
@@ -198,7 +205,7 @@ public static partial class StreaikGateway
         if (call.ProviderId == "mammouth" && request.AspectRatio is not null)
             throw new ContractException("Mammouth does not translate aspectRatio. Use native image options instead.", 422);
         var quiver = call.ProviderId == "quiverai";
-        if (!quiver && call.ProviderId is not ("ideogram" or "segmind" or "vanceai")
+        if (!quiver && !IsMonicaImageTool(call) && call.ProviderId is not ("ideogram" or "segmind" or "vanceai")
             && !(call.ProviderId == "deepinfra" && DeepInfraProvider.AllowsEmptyImagePrompt(call.NativeModel))
             && !(call.ProviderId == "picsart" && call.NativeModel.StartsWith("logo/", StringComparison.Ordinal))) Need(request.Prompt, "prompt");
         var provider = call.Require<IImageProvider>();
@@ -238,13 +245,13 @@ public static partial class StreaikGateway
         // These providers' native aspect ratios take precedence over the Vercel convenience default.
         var clarifai = call.ProviderId == "clarifai";
         var aisa = call.ProviderId == "aisa";
-        var nativeImageAspect = call.ProviderId == "segmind" || call.ProviderId == BlackForestLabsProvider.Id
+        var nativeImageAspect = call.ProviderId is "segmind" or MonicaProvider.Id || call.ProviderId == BlackForestLabsProvider.Id
             && call.NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Image, StringComparison.OrdinalIgnoreCase);
         if (aisa && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("AIsa image editing requires at least one image.");
         if (!redPill && !impossibl && !clarifai && !aisa && !electronHub && !senseNova && !simplismart && !usesSizeOnly && !wai && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
         if (!redPill && !impossibl && !clarifai && !aisa && !electronHub && !senseNova && !usesSizeOnly && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
         OpenAIImagesResponse result;
-        var editImage = quiver ? quiverEdit : !warnOnUnusedFiles && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
+        var editImage = quiver ? quiverEdit : IsMonicaImageTool(call) || !warnOnUnusedFiles && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
         if (editImage)
         {
             var edit = BindImageSettings<OpenAIImageEditRequest>(body);

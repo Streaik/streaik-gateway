@@ -339,6 +339,7 @@ internal static class HeaderAuthProviders
             .AddLumecoder().AddParasail().AddLumenfall()
             .AddMiroMind().AddRedPill().AddImpossibl()
             .AddGeekAI().AddSailResearch().AddMumeAI()
+            .AddHetzner().AddLucidQuery().AddMonica()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();

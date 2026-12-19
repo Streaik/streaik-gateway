@@ -95,9 +95,10 @@ internal static class ImageAdapters
         var options = Options(call, request.AdditionalProperties);
         foreach (var entry in request.Tools?.SingleOrDefault()?.Extra ?? []) options[entry.Key] = JsonNode.Parse(entry.Value.GetRawText());
         var result = await RunAsync(call, provider, prompt, files, options);
+        var edit = files.Length > 0 || provider is MonicaProvider && MonicaProvider.IsImageTool(call.NativeModel);
         var items = Images(result).Select(x => new ResponseOutputImageGenerationCall { Id = NewId("ig"), Status = "completed",
             Result = x.B64Json, OutputFormat = result.OutputFormat, RevisedPrompt = x.RevisedPrompt,
-            Quality = result.Quality, Size = result.Size, Action = files.Length == 0 ? "generate" : "edit" }).ToArray();
+            Quality = result.Quality, Size = result.Size, Action = edit ? "edit" : "generate" }).ToArray();
         var id = NewId("resp");
         var created = Timestamp(result);
         ResponseResult Envelope(bool completed) => new() { Id = id, CreatedAt = created, Status = completed ? "completed" : "in_progress",
@@ -141,9 +142,10 @@ internal static class ImageAdapters
             await Task.CompletedTask;
             yield return new StartStepUIPart();
             var metadata = ProviderMetadata(result, call.ProviderId);
-            if (provider is FlexAIProvider or HelmcodeProvider or Streaik.Providers.MumeAI.MumeAIProvider)
+            if (provider is FlexAIProvider or HelmcodeProvider or Streaik.Providers.MumeAI.MumeAIProvider or MonicaProvider)
             {
-                var generate = files.Length == 0 || provider is Streaik.Providers.MumeAI.MumeAIProvider;
+                var generate = provider is Streaik.Providers.MumeAI.MumeAIProvider
+                    || files.Length == 0 && !(provider is MonicaProvider && MonicaProvider.IsImageTool(call.NativeModel));
                 var name = generate ? "generate_image" : "edit_image";
                 var title = generate ? "Generate image" : "Edit image";
                 foreach (var part in StreaikGateway.MediaResult(name, title, new { model = call.NativeModel, prompt },
@@ -164,8 +166,9 @@ internal static class ImageAdapters
 
     private static async Task<OpenAIImagesResponse> RunAsync(GatewayCall call, IImageProvider provider, string prompt, OpenAIImageReference[] files, JsonObject options)
     {
+        var monicaTool = provider is MonicaProvider && MonicaProvider.IsImageTool(call.NativeModel);
         if (call.ProviderId is not ("ideogram" or "vanceai" or QuiverAIProvider.Id) && string.IsNullOrWhiteSpace(prompt)
-            && !(provider is DeepInfraProvider && DeepInfraProvider.AllowsEmptyImagePrompt(call.NativeModel))) throw MissingPrompt();
+            && !monicaTool && !(provider is DeepInfraProvider && DeepInfraProvider.AllowsEmptyImagePrompt(call.NativeModel))) throw MissingPrompt();
         if (provider is BlackForestLabsProvider && call.NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Image, StringComparison.OrdinalIgnoreCase)
             && options["mask"] is { } mask)
         {
@@ -173,13 +176,14 @@ internal static class ImageAdapters
             if (mask is JsonValue maskValue && maskValue.TryGetValue<string>(out var url)) options["mask"] = new JsonObject { ["image_url"] = url };
         }
         var action = options["action"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
-        if (action is not (null or "auto" or "edit" or "generate") || action == "edit" && files.Length == 0 || action == "generate" && files.Length > 0)
+        if (action is not (null or "auto" or "edit" or "generate") || action == "edit" && files.Length == 0 && !monicaTool
+            || action == "generate" && (files.Length > 0 || monicaTool))
             throw new ContractException("Image action does not match the input images.", 422);
         foreach (var key in new[] { "model", "prompt", "stream", "partial_images", "action", "images", "response_format" }) options.Remove(key);
         options["model"] = call.NativeModel;
         options["prompt"] = prompt;
         OpenAIImagesResponse result;
-        if (files.Length == 0 && !(provider is QuiverAIProvider && QuiverAIProvider.IsEditOperation(call.NativeModel)))
+        if (files.Length == 0 && !monicaTool && !(provider is QuiverAIProvider && QuiverAIProvider.IsEditOperation(call.NativeModel)))
         {
             var generation = options.Deserialize<OpenAIImageGenerationRequest>(Json) ?? throw MissingPrompt();
             generation.ResponseFormat = "b64_json";
