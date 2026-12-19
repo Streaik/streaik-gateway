@@ -187,10 +187,14 @@ internal static class GatewayOpenApi
         GatewayMultipartBody.AudioTranscription => new OpenApiSchema
         {
             Type = JsonSchemaType.Object,
-            Required = new HashSet<string> { "model", "file" },
+            Description = "Supply one audio source. File upload is supported by most providers; URL and audio_base64 are Shunya Labs inputs, and upload_id is a Trelis input.",
+            Required = new HashSet<string> { "model" },
+            OneOf = [new OpenApiSchema { Required = new HashSet<string> { "file" } }, new OpenApiSchema { Required = new HashSet<string> { "url" } },
+                new OpenApiSchema { Required = new HashSet<string> { "audio_base64" } }, new OpenApiSchema { Required = new HashSet<string> { "upload_id" } }],
             Properties = new Dictionary<string, IOpenApiSchema>
             {
                 ["model"] = Text(), ["file"] = Binary(), ["language"] = Text(), ["prompt"] = Text(), ["response_format"] = Text(),
+                ["url"] = Text(), ["audio_base64"] = Text(), ["upload_id"] = Text(),
                 ["stream"] = new OpenApiSchema { Type = JsonSchemaType.Boolean }
             }
         },

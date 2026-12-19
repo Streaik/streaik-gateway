@@ -42,7 +42,7 @@ public static partial class StreaikGateway
             if (parts?.Any(part => part is not ChatMessageTextPart) == true)
                 throw new ContractException("Speech turns require text input only.", 422);
             var format = request.Audio?.Format;
-            var nativeSpeechOptions = route is CompatibleInferenceProvider || call.ProviderId is "casedev" or "cometapi" or "azerion" or "nagaai" or "synexa" or LOVOProvider.Id or TTSReaderProvider.Id
+            var nativeSpeechOptions = route is CompatibleInferenceProvider or INativeAudioSpeechProvider || call.ProviderId is "casedev" or "cometapi" or "azerion" or "nagaai" or "synexa" or LOVOProvider.Id or TTSReaderProvider.Id
                 or EverypixelLabsProvider.Id or KugelAudioProvider.Id or UVoiceAIProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or "xvoice"
                 or Streaik.Providers.Noiz.NoizProvider.Id or XiaomiMIMOProvider.Id or NabrahProvider.Id or ILMUProvider.Id
                 or SamtalProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or SonexLabsRegistration.Id or StorkAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.SurplusIntelligence.SurplusIntelligenceProvider.Id
@@ -260,7 +260,7 @@ public static partial class StreaikGateway
                     : SpeechOptions(call, request.ProviderMetadata) }, stream: call.ProviderId is "casedev" or SamtalProvider.Id,
                 googleChatOptions: call.ProviderId == "google" ? googleOptions ?? default(JsonElement) : null);
             yield return new StartStepUIPart();
-            if (route is CompatibleInferenceProvider || call.ProviderId is SonexLabsRegistration.Id or PawaAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id)
+            if (route is CompatibleInferenceProvider or INativeAudioSpeechProvider || call.ProviderId is SonexLabsRegistration.Id or PawaAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id)
             {
                 foreach (var part in MediaResult("synthesize_speech", "Synthesize speech", new { text = input },
                     [new { type = "audio", mimeType = mediaType, data = audio }], metadata)) yield return part;
@@ -274,7 +274,7 @@ public static partial class StreaikGateway
             await Task.CompletedTask;
             const string id = "transcript";
             yield return new StartStepUIPart();
-            if (route is CompatibleInferenceProvider || call.ProviderId is SonexLabsRegistration.Id or PawaAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id)
+            if (route is CompatibleInferenceProvider or IRawAudioTranscriptionProvider || call.ProviderId is SonexLabsRegistration.Id or PawaAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id)
             {
                 foreach (var part in MediaResult("transcribe_audio", "Transcribe audio", new { model = call.NativeModel },
                     [new { type = "text", text = result.Text }], result.ProviderMetadata)) yield return part;
@@ -327,7 +327,9 @@ public static partial class StreaikGateway
         yield return new ToolOutputAvailablePart { ToolCallId = id, Output = new { content, _meta = metadata }, ProviderExecuted = true, Dynamic = true };
     }
 
-    private static bool UseSpeechFileAdapter(GatewayCall call) => call.CatalogModelType == "speech" || call.ProviderId is "typecast" or "async" or "audixa" or "deepdub" or "astica" or "unrealspeech" or "speechmatics" or "bineric" or "rime" or "stabilityai" or "fishaudio" or "wellsaid" or "neuphonic" or "murfai" or "resembleai" or "soniox" or "runway" or "mistral" or "yourvoic" or "humeai" or "gradium" or "aicredits" or "vidu" or "voiceai" or "aibadgr" or "apipie" or "smallestai" or "verbatik" or "narakeet" or "nagaai" or "arklabs" or LOVOProvider.Id or TTSReaderProvider.Id
+    private static bool UseSpeechFileAdapter(GatewayCall call) => call.CatalogModelType == "speech"
+        || call.Get<IChatAudioRoutingProvider>() is { } native && native is INativeAudioSpeechProvider && native.IsSpeechModel(call.NativeModel)
+        || call.ProviderId is "typecast" or "async" or "audixa" or "deepdub" or "astica" or "unrealspeech" or "speechmatics" or "bineric" or "rime" or "stabilityai" or "fishaudio" or "wellsaid" or "neuphonic" or "murfai" or "resembleai" or "soniox" or "runway" or "mistral" or "yourvoic" or "humeai" or "gradium" or "aicredits" or "vidu" or "voiceai" or "aibadgr" or "apipie" or "smallestai" or "verbatik" or "narakeet" or "nagaai" or "arklabs" or LOVOProvider.Id or TTSReaderProvider.Id
         or "synexa" or ElizaProvider.Id or EverypixelLabsProvider.Id or KugelAudioProvider.Id or UVoiceAIProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.Blink.BlinkProvider.Id or AgenticsRegistration.Id or Streaik.Providers.Gnani.GnaniProvider.Id or Streaik.Providers.PaxaLabs.PaxaLabsProvider.Id
         or Streaik.Providers.Noiz.NoizProvider.Id or XiaomiMIMOProvider.Id or NabrahProvider.Id or Streaik.Providers.Thalam.ThalamProvider.Id or ILMUProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or SonexLabsRegistration.Id or PawaAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id
         && call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true;
@@ -335,7 +337,9 @@ public static partial class StreaikGateway
     private static bool GoogleTranscription(GatewayCall call) => call.ProviderId == "google"
         && (GoogleModelIds.IsBatchTranscription(call.NativeModel) || GoogleGeminiProvider.IsLiveTranscriptionModel(call.NativeModel));
 
-    private static bool UseTranscriptionFileAdapter(GatewayCall call) => GoogleTranscription(call) || call.CatalogModelType == "transcription" || call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "addisai" or "resembleai" or "soniox" or "mistral" or "yourvoic" or "gradium" or "aicredits" or "regoloai" or "aibadgr" or "apipie" or "smallestai" or "cortecs" or "nagaai" or "sambanova" or "arklabs" or "electronhub" or TogetherProvider.Id
+    private static bool UseTranscriptionFileAdapter(GatewayCall call) => GoogleTranscription(call) || call.CatalogModelType == "transcription"
+        || call.Get<IChatAudioRoutingProvider>() is { } native && native is IRawAudioTranscriptionProvider && native.IsTranscriptionModel(call.NativeModel)
+        || call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "addisai" or "resembleai" or "soniox" or "mistral" or "yourvoic" or "gradium" or "aicredits" or "regoloai" or "aibadgr" or "apipie" or "smallestai" or "cortecs" or "nagaai" or "sambanova" or "arklabs" or "electronhub" or TogetherProvider.Id
         or "synexa" or ElizaProvider.Id or EverypixelLabsProvider.Id or ZaiProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or ScalewayProvider.Id or AgenticsRegistration.Id or Streaik.Providers.Gnani.GnaniProvider.Id or Streaik.Providers.Munito.MunitoProvider.Id
         or Streaik.Providers.Noiz.NoizProvider.Id or Streaik.Providers.NEARAI.NEARAIProvider.Id or XiaomiMIMOProvider.Id or NabrahProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id or ILMUProvider.Id or BreadTTSProvider.Id or SonexLabsRegistration.Id or SimplismartProvider.Id or PawaAIProvider.Id or VoiceMakerProvider.Id
         && call.Get<IChatAudioRoutingProvider>()?.IsTranscriptionModel(call.NativeModel) == true;

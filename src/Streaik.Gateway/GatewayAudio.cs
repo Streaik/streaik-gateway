@@ -52,6 +52,18 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         CheckStructuredSpeech(call, structured);
         request.Model = call.NativeModel;
+        if (call.Get<INativeAudioSpeechProvider>() is { } nativeSpeech)
+        {
+            if (request.StreamFormat != "sse")
+            {
+                Need(request.Input, "input");
+                using var response = await nativeSpeech.SpeakNativeAsync(call.NativeModel, body, call.Headers, call.Ct);
+                await WriteRawAudioResponseAsync(context, response, call.Ct);
+                return;
+            }
+            if (nativeSpeech is not IStreamingSpeechProvider)
+                throw new ContractException("This provider does not support HTTP speech SSE.", 422);
+        }
         if (request.StreamFormat == "sse" && call.ProviderId != XVoiceProvider.Id && call.Get<IStreamingSpeechEventsProvider>() is { } events)
         {
             await foreach (var part in events.StreamSpeechAsync(request, call.Headers, call.Ct).WithCancellation(call.Ct))
@@ -356,6 +368,7 @@ public static partial class StreaikGateway
         => call.ProviderId == PiAPIProvider.Id ? SelectedOptions(call, options, "model", "response_format", "stream_format", "stream")
             : call.ProviderId == GlioProvider.Id ? options is not null && options.TryGetValue(GlioProvider.Id, out var native) ? new() { [GlioProvider.Id] = native } : null
             : call.ProviderId == XVoiceProvider.Id ? SelectedOptions(call, options, "model", "input")
+            : call.Get<INativeAudioSpeechProvider>() is not null ? SelectedOptions(call, options, "model", "input", "stream_format")
             : call.ProviderId is XiaomiMIMOProvider.Id or Streaik.Providers.Nabrah.NabrahProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id
             ? SelectedOptions(call, options, "model", "input", "stream_format", "stream")
             : call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" or WavenAIProvider.Id or TTSReaderProvider.Id or EverypixelLabsProvider.Id or CrazyrouterProvider.Id or BreadTTSProvider.Id || call.Get<IStreamingSpeechProvider>() is not null
@@ -442,6 +455,12 @@ public static partial class StreaikGateway
         }
         var form = await ReadMediaFormAsync(context);
         var call = new GatewayCall(context, form["model"]);
+        if (call.Get<IRawAudioTranscriptionProvider>() is { } rawTranscription)
+        {
+            using var response = await rawTranscription.TranscribeNativeAsync(call.NativeModel, form, call.Headers, call.Ct);
+            await WriteRawAudioResponseAsync(context, response, call.Ct);
+            return;
+        }
         var file = form.Files.GetFile("file") ?? throw new ContractException("'file' is required.");
         if (file.Length == 0 || form.Files.Count != 1) throw new ContractException("Expected one nonempty audio file.");
         if (call.Get<INativeAudioTranscriptionProvider>() is { } native)
@@ -569,6 +588,20 @@ public static partial class StreaikGateway
         if (nativeSpeech && type?.MediaType == "application/json") context.Response.Headers.CacheControl = "no-store";
         context.Response.ContentType = type?.ToString();
         context.Response.StatusCode = (int)response.StatusCode;
+        await response.Content.CopyToAsync(context.Response.Body, ct);
+    }
+
+    private static async Task WriteRawAudioResponseAsync(HttpContext context, HttpResponseMessage response, CancellationToken ct)
+    {
+        var type = response.Content.Headers.ContentType;
+        context.Response.ContentType = type?.MediaType is "application/json" or "text/plain" or "text/vtt" or "application/x-subrip"
+            or "application/octet-stream" or "text/event-stream" || type?.MediaType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true
+            ? type.ToString() : "application/octet-stream";
+        context.Response.StatusCode = (int)response.StatusCode;
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        foreach (var (header, value) in NativeHttp.SafeResponseMetadataHeaders(response))
+            if (!header.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) context.Response.Headers[header] = value;
         await response.Content.CopyToAsync(context.Response.Body, ct);
     }
 

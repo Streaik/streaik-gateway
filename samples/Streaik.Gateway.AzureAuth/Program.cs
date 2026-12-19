@@ -121,6 +121,8 @@ using Streaik.Providers.CanopyWave;
 using Streaik.Providers.Daglo;
 using Streaik.Providers.Deepdub;
 using Streaik.Providers.Deepgram;
+using Streaik.Providers.ShunyaLabs;
+using Streaik.Providers.Trelis;
 using Streaik.Providers.Mistral;
 using Streaik.Providers.Fireworks;
 using Streaik.Providers.Gladia;
@@ -223,7 +225,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAI21().AddRekaAI().AddSunoAPI()
     .AddMoonshot().AddJina().AddBlackForestLabs().AddChutes().AddPinecone().AddRecraft()
     .AddMiniMax().AddScaleway().AddMorph()
-    .AddArliAI().AddCartesia().AddCeleris().AddBaseten().AddCohere().AddBria()
+    .AddArliAI().AddCartesia().AddCeleris().AddBaseten().AddCohere().AddBria().AddShunyaLabs().AddTrelis()
     .AddCencori().AddDecart().AddElevenLabs()
     .AddNebius().AddNomic().AddIdeogram().AddMistral()
     .AddTetrate().AddUpstage().AddTypecast()

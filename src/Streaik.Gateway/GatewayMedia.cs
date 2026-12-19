@@ -31,13 +31,14 @@ public static partial class StreaikGateway
             .WithTags("Vercel").Produces<VideoOperationStatusResult>();
         MapGatewayPost<AudioSpeechRequest>(endpoints, "/v1/audio/speech", NativeSpeechAsync)
             .Produces<string>(200, "audio/mpeg", "audio/wav", "audio/x-wav", "audio/ogg", "audio/flac", "audio/aac",
-                "application/octet-stream", EventStreamMediaType);
+                "application/octet-stream", EventStreamMediaType).Produces<JsonElement>(202, JsonMediaType);
         MapGatewayPost<SpeechRequest>(endpoints, "/api/speech", SpeechAsync).Produces<SpeechResponse>();
         MapGatewayPost<StreamingSpeechRequest>(endpoints, "/api/speech/stream", SpeechStreamAsync)
             .Produces<string>(200, EventStreamMediaType);
         MapGatewayPost(endpoints, "/v1/audio/transcriptions", NativeTranscriptionAsync,
             new GatewayRequestBodyMetadata(null, GatewayMultipartBody.AudioTranscription))
-            .Produces<JsonElement>(200, JsonMediaType, "text/plain", "text/vtt", "application/octet-stream", EventStreamMediaType);
+            .Produces<JsonElement>(200, JsonMediaType, "text/plain", "text/vtt", "application/x-subrip", "application/octet-stream", EventStreamMediaType)
+            .Produces<JsonElement>(202, JsonMediaType);
         MapGatewayPost<TranscriptionRequest>(endpoints, "/api/transcriptions", TranscriptionAsync).Produces<TranscriptionResponse>();
         MapGatewayPost<StreamingTranscriptionRequest>(endpoints, "/api/transcriptions/stream", TranscriptionStreamAsync)
             .Produces<string>(200, EventStreamMediaType);

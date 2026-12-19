@@ -82,7 +82,9 @@ public sealed class OpenApiTests
         var transcription = RequestContent("/v1/audio/transcriptions");
         Assert.False(transcription.TryGetProperty("application/json", out _));
         var audioForm = transcription.GetProperty("multipart/form-data").GetProperty("schema");
-        Assert.Contains(audioForm.GetProperty("required").EnumerateArray(), field => field.GetString() == "file");
+        Assert.Equal("model", Assert.Single(audioForm.GetProperty("required").EnumerateArray()).GetString());
+        Assert.Equal(new[] { "file", "url", "audio_base64", "upload_id" }, audioForm.GetProperty("oneOf").EnumerateArray()
+            .Select(source => Assert.Single(source.GetProperty("required").EnumerateArray()).GetString()));
         Assert.Equal("binary", audioForm.GetProperty("properties").GetProperty("file").GetProperty("format").GetString());
 
         Assert.True(ResponseContent("/v1/chat/completions").TryGetProperty("application/json", out _));

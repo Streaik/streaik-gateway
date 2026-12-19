@@ -112,6 +112,8 @@ using Streaik.Providers.CanopyWave;
 using Streaik.Providers.Daglo;
 using Streaik.Providers.Deepdub;
 using Streaik.Providers.Deepgram;
+using Streaik.Providers.ShunyaLabs;
+using Streaik.Providers.Trelis;
 using Streaik.Providers.Mistral;
 using Streaik.Providers.Fireworks;
 using Streaik.Providers.Gladia;
@@ -193,7 +195,7 @@ internal static class HeaderAuthProviders
             .AddAI21().AddRekaAI().AddSunoAPI()
             .AddMoonshot().AddJina().AddBlackForestLabs().AddChutes().AddPinecone().AddRecraft()
             .AddMiniMax().AddScaleway().AddMorph()
-            .AddArliAI().AddCartesia().AddCeleris()
+            .AddArliAI().AddCartesia().AddCeleris().AddShunyaLabs().AddTrelis()
             .AddBaseten().AddCohere().AddBria()
             .AddCencori().AddDecart().AddElevenLabs()
             .AddNebius().AddNomic().AddIdeogram().AddMistral()
