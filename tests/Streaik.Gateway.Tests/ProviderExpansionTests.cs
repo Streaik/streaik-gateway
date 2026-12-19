@@ -159,7 +159,7 @@ public sealed class ProviderExpansionTests
         const string id = "89fb9f3f-3436-4819-b516-1645afec9fd0";
         await using var host = await FixtureHost.StartAsync(request =>
         {
-            Assert.Equal("api.gladia.io", request.Host);
+            Assert.Equal("eu.api.gladia.io", request.Host);
             Assert.Equal("gladia-test", request.Headers["x-gladia-key"]);
             Assert.False(request.Headers.ContainsKey("Authorization"));
             return (request.Method, request.Path) switch
@@ -221,21 +221,22 @@ public sealed class ProviderExpansionTests
     }
 
     [Fact]
-    public async Task Gladia_live_catalog_and_session_only_allow_Solaria_1()
+    public async Task Gladia_Classic_catalog_and_session_only_allow_Solaria_1_live()
     {
         await using var host = await FixtureHost.StartAsync(request =>
         {
             Assert.Equal("/v2/live", request.Path);
             Assert.Equal("wav/pcm", (string?)request.Body!["encoding"]);
+            Assert.Equal("solaria-1", (string?)request.Body["model"]);
             return FixtureHost.Json("""{"id":"live-1","url":"wss://api.gladia.io/v2/live?token=ephemeral"}""");
-        }, gladia: true);
+        }, gladia: true, configureHost: builder => builder.Configuration["Providers:gladia:Region"] = "classic");
         var key = ("x-gladia-key", "gladia-test");
         using var models = await host.GetAsync("/v1/models", key);
         var data = JsonNode.Parse(await GatewayTests.Success(models))!["data"]!.AsArray();
         Assert.Contains(data, x => (string?)x?["id"] == "gladia/solaria-1" && (string?)x?["tags"]?[0] == "realtime");
         Assert.Contains(data, x => (string?)x?["id"] == "gladia/solaria-3" && x?["tags"] is null);
         using var invalid = await host.PostAsync("/api/realtime/token/gladia/solaria-3", "{}", key);
-        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
         using var session = await host.PostAsync("/api/realtime/token/gladia/solaria-1", "{}", key);
         Assert.Contains("wss://api.gladia.io/", await GatewayTests.Success(session));
         Assert.Single(host.Requests);

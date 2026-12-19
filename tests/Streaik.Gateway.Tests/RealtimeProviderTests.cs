@@ -8,7 +8,8 @@ public sealed class RealtimeProviderTests
     [Theory]
     [InlineData("google/gemini-2.5-flash-native-audio-preview", "X-Google-Key", "generativelanguage.googleapis.com", "/v1alpha/auth_tokens", "x-goog-api-key", "fixture", "name", "Constrained")]
     [InlineData("spacexsi/grok-voice-latest", "X-SpaceXSI-Key", "api.x.ai", "/v1/realtime/client_secrets", "Authorization", "Bearer fixture", "value", "grok-voice-latest")]
-    [InlineData("assemblyai/universal-streaming-english", "X-AssemblyAI-Key", "streaming.assemblyai.com", "/v3/token?expires_in_seconds=60", "Authorization", "fixture", "token", "speech_model=universal-streaming-english")]
+    [InlineData("assemblyai/universal-3-6-pro", "X-AssemblyAI-Key", "streaming.assemblyai.com", "/v3/token?expires_in_seconds=60", "Authorization", "fixture", "token", "speech_model=universal-3-6-pro")]
+    [InlineData("assemblyai/assemblyai-stt-3-7-realtime-agent", "X-AssemblyAI-Key", "streaming.assemblyai.com", "/v3/token?expires_in_seconds=60", "Authorization", "fixture", "token", "speech_model=assemblyai-stt-3-7-realtime-agent")]
     [InlineData("assemblyai/assemblyai-stt-3-7-realtime", "X-AssemblyAI-Key", "streaming.assemblyai.com", "/v3/token?expires_in_seconds=60", "Authorization", "fixture", "token", "speech_model=assemblyai-stt-3-7-realtime")]
     public async Task Temporary_tokens_use_provider_scoped_auth_and_return_no_store(string model, string header, string hostName,
         string path, string authHeader, string expectedAuth, string tokenField, string urlSuffix)
@@ -173,7 +174,7 @@ public sealed class RealtimeProviderTests
     {
         await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""
             {"id":"fixture-session","url":"wss://api.gladia.io/v2/live?token=temporary"}
-            """), gladia: true);
+            """), gladia: true, configureHost: builder => builder.Configuration["Providers:gladia:Region"] = "classic");
         using var response = await host.PostAsync("/api/realtime/token/gladia/solaria-1", """
             {"sessionConfig":{"providerOptions":{"gladia":{"language_config":{"languages":["en"]}}}}}
             """, ("X-Gladia-Key", "fixture"), ("X-OpenAI-Key", "not-forwarded"));
@@ -189,6 +190,38 @@ public sealed class RealtimeProviderTests
         Assert.Equal(16000, (int?)upstream.Body!["sample_rate"]);
         Assert.Equal(16, (int?)upstream.Body["bit_depth"]);
         Assert.Equal(1, (int?)upstream.Body["channels"]);
+    }
+
+    [Theory]
+    [InlineData(null, "eu.api.gladia.io")]
+    [InlineData("us", "us.api.gladia.io")]
+    public async Task Gladia_Connect_advertises_and_provisions_Solaria_3_on_the_provider_region(string? region, string cluster)
+    {
+        var key = ("X-Gladia-Key", "test-server-key");
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json($$"""
+            {"id":"session-id","url":"wss://{{cluster}}/v2/live?token=short-lived"}
+            """), gladia: true, configureHost: builder => { if (region is not null) builder.Configuration["Providers:gladia:Region"] = region; });
+
+        using var catalog = await host.GetAsync("/v1/models", key);
+        var models = JsonNode.Parse(await GatewayTests.Success(catalog))!["data"]!.AsArray();
+        Assert.Contains(models, m => (string?)m?["id"] == "gladia/solaria-3" && (string?)m?["type"] == "transcription"
+            && m?["tags"]?.AsArray().Any(tag => (string?)tag == "realtime") == true);
+        using var response = await host.PostAsync("/api/realtime/token/gladia/solaria-3", """
+            {"sessionConfig":{"providerOptions":{"gladia":{"model":"solaria-1","callback_url":"https://not-forwarded.example/","end_of_turn":true,"finals":"end_of_turn","messages_config":{"receive_partial_transcripts":true,"receive_lifecycle_events":true}}}}}
+            """, key);
+        var issued = JsonNode.Parse(await GatewayTests.Success(response))!;
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Equal($"wss://{cluster}/v2/live?token=short-lived", (string?)issued["url"]);
+        Assert.DoesNotContain("test-server-key", issued.ToJsonString());
+        Assert.InRange((long)issued["expiresAt"]!, DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 1, DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 60);
+        var upstream = Assert.Single(host.Requests);
+        Assert.Equal(cluster, upstream.Host);
+        Assert.Equal("/v2/live", upstream.Path);
+        Assert.Equal("test-server-key", upstream.Headers["x-gladia-key"]);
+        Assert.Equal("solaria-3", (string?)upstream.Body!["model"]);
+        Assert.Equal("end_of_turn", (string?)upstream.Body["finals"]);
+        Assert.True((bool?)upstream.Body["end_of_turn"]);
+        Assert.Null(upstream.Body["callback_url"]);
     }
 
     [Fact]

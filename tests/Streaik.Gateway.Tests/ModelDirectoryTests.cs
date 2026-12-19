@@ -102,7 +102,7 @@ public sealed class ModelDirectoryTests
         Assert.Equal("spacexsi", (string?)models[("spacexsi/grok-voice-latest", "audio")]["owned_by"]);
         Assert.DoesNotContain(models.Keys, key => key.Item1 == "xai/grok-voice-latest");
         Check("assemblyai/assemblyai-stt-3-7-realtime", "transcription", "realtime");
-        Check("assemblyai/universal-streaming-english", "transcription", "realtime");
+        Check("assemblyai/universal-3-6-pro", "transcription", "realtime");
         Check("deepgram/nova-3", "transcription", "realtime");
         Check("deepgram/aura-2-asteria-en", "speech", "realtime");
         Check("deepgram/aura-2-thalia-en", "speech");
