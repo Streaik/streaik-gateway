@@ -62,19 +62,29 @@ public static partial class StreaikGateway
                     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
                 }
                 else if (part is SpeechAudioPart { Audio.Length: > 0 } audio)
-                    await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(new AudioSpeechStreamDelta { Audio = audio.Audio }, Web), null, call.Ct);
+                    await GatewayCall.WriteFrameAsync(context.Response, SerializeSpeechEvent(new AudioSpeechStreamDelta { Audio = audio.Audio }, audio.ProviderMetadata), null, call.Ct);
                 else if (part is SpeechFinishPart finish)
                 {
                     var done = new AudioSpeechStreamDone();
                     if (call.ProviderId == XiaomiMIMOProvider.Id) done.Usage = XiaomiMIMOProvider.OpenAISpeechUsage(finish.Usage);
-                    else if (call.ProviderId is "edgespeak" or "aihubmix" or "hostyourai" && finish.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
+                    else if (call.ProviderId is "edgespeak" or "aihubmix" or "hostyourai" or Streaik.Providers.InferexAI.InferexAIProvider.Id && finish.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
                         && native.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                         done.Usage = usage.Deserialize<AudioSpeechUsage>(Web);
-                    await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(done, Web), null, call.Ct);
+                    await GatewayCall.WriteFrameAsync(context.Response, SerializeSpeechEvent(done, finish.ProviderMetadata), null, call.Ct);
                     call.ObserveUsage(done.Usage, GatewayPricing.Cost(finish.ProviderMetadata));
                 }
             }
             return;
+
+            string SerializeSpeechEvent<T>(T frame, Dictionary<string, JsonElement>? metadata)
+            {
+                if (call.ProviderId != Streaik.Providers.InferexAI.InferexAIProvider.Id || metadata?.GetValueOrDefault(call.ProviderId) is not { ValueKind: JsonValueKind.Object } raw)
+                    return JsonSerializer.Serialize(frame, Web);
+                var wire = JsonSerializer.SerializeToNode(frame, Web)!.AsObject();
+                foreach (var field in raw.EnumerateObject())
+                    if (!wire.ContainsKey(field.Name)) wire[field.Name] = MediaHttp.Copy(field.Value);
+                return wire.ToJsonString(Web);
+            }
         }
         if (request.StreamFormat == "sse" && call.Get<IStreamingSpeechProvider>() is { } streaming)
         {
@@ -122,7 +132,7 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         CheckStructuredSpeech(call, structured);
         var options = SpeechOptions(call, request.ProviderOptions);
-        if (request.Language is { } language && call.ProviderId is not (ElizaProvider.Id or FeatherlessProvider.Id or VogentProvider.Id or BreadTTSProvider.Id) && (call.ProviderId is "deapi" or "evolinkai" or PreAPIProvider.Id || call.Get<IStreamingSpeechEventsProvider>() is not null
+        if (request.Language is { } language && call.ProviderId is not (ElizaProvider.Id or FeatherlessProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id) && (call.ProviderId is "deapi" or "evolinkai" or PreAPIProvider.Id || call.Get<IStreamingSpeechEventsProvider>() is not null
                 || call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true))
         {
             if (call.ProviderId == VoiceMakerProvider.Id) NativeVideoMedia.Default(options ??= new(), "language", language);
@@ -152,6 +162,12 @@ public static partial class StreaikGateway
             && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         var warnings = new List<object>();
+        if (call.ProviderId == Streaik.Providers.InferexAI.InferexAIProvider.Id)
+        {
+            if (metadata?.TryGetValue(call.ProviderId, out var inferex) == true) format = MediaHttp.String(inferex, "format") ?? format;
+            if (!string.IsNullOrWhiteSpace(request.Instructions)) warnings.Add(new { type = "unsupported", feature = "instructions" });
+            if (!string.IsNullOrWhiteSpace(request.Language)) warnings.Add(new { type = "unsupported", feature = "language" });
+        }
         if (call.ProviderId == PawaAIProvider.Id)
         {
             format = AudioFormatName(type);
@@ -339,7 +355,7 @@ public static partial class StreaikGateway
         => call.ProviderId == PiAPIProvider.Id ? SelectedOptions(call, options, "model", "response_format", "stream_format", "stream")
             : call.ProviderId == GlioProvider.Id ? options is not null && options.TryGetValue(GlioProvider.Id, out var native) ? new() { [GlioProvider.Id] = native } : null
             : call.ProviderId == XVoiceProvider.Id ? SelectedOptions(call, options, "model", "input")
-            : call.ProviderId is XiaomiMIMOProvider.Id or Streaik.Providers.Nabrah.NabrahProvider.Id
+            : call.ProviderId is XiaomiMIMOProvider.Id or Streaik.Providers.Nabrah.NabrahProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id
             ? SelectedOptions(call, options, "model", "input", "stream_format", "stream")
             : call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" or WavenAIProvider.Id or TTSReaderProvider.Id or EverypixelLabsProvider.Id or CrazyrouterProvider.Id or BreadTTSProvider.Id || call.Get<IStreamingSpeechProvider>() is not null
             ? SelectedOptions(call, options, "model", "input", "response_format", "stream_format", "stream")
@@ -575,7 +591,7 @@ public static partial class StreaikGateway
         else
         {
             var (bytes, mediaType) = useSourceUrl ? (System.Array.Empty<byte>(), "audio/wav")
-                : ReadAudio(value, request.MediaType, allowVideo: call.ProviderId is "deapi" or NLPCloudProvider.Id);
+                : ReadAudio(value, request.MediaType, allowVideo: call.ProviderId is "deapi" or NLPCloudProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id);
             using var audio = new MemoryStream(bytes, writable: false);
             result = await provider.TranscribeAsync(call.NativeModel, audio, mediaType,
                 $"audio.{(mediaType == "audio/mpeg" ? "mp3" : mediaType.Split('/').Last())}", language, options, call.Headers, call.Ct);

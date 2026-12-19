@@ -4,6 +4,7 @@ using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Providers.Interfaze;
 using Streaik.Providers.LectoAI;
+using Streaik.Providers.Lingvanex;
 using Streaik.Providers.Munito;
 using Streaik.Providers.PaxaLabs;
 using Streaik.Providers.Perceptron;
@@ -24,7 +25,7 @@ internal static partial class ProtocolAdapters
                 && blocks.RemoveAll(block => (block.Type == "mcp_tool_use" && block.ServerName == InterfazeProvider.Id && InterfazePrecontext.IsActivity(block.Id))
                     || (block.Type == "mcp_tool_result" && InterfazePrecontext.IsActivity(block.ToolUseId))) > 0 && blocks.Count == 0);
         var native = ChatCompletionsBridge.Request(request, request.MaxTokens, preserveDocuments: ChatAttachments.PreserveDocuments(call),
-            preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider);
+            preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider);
         native.AdditionalProperties = options;
         if (request.Stream == true)
             await call.WriteMessagesStreamAsync(ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), metadataProvider is not null, metadataProvider));
@@ -42,17 +43,20 @@ internal static partial class ProtocolAdapters
         var preserveDocuments = ChatAttachments.PreserveDocuments(call);
         var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments, googleInteractions: googleInteractions,
                 preserveImages: provider is PerceptronProvider or GrundenProvider or HelmcodeProvider), request.MaxOutputTokens,
-            preserveDocuments: preserveDocuments, googleInteractions: googleInteractions, preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider);
+            preserveDocuments: preserveDocuments, googleInteractions: googleInteractions,
+            preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider);
         if (call.ProviderId == "google" && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
             native.ToolChoice = "none";
         native.AdditionalProperties = options;
         if (request.Stream == true)
-            await call.WriteResponsesStreamAsync(ResponseUpdates(ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct),
+            await call.WriteResponsesStreamAsync(ResponseUpdates(ChatCompletionsBridge.Updates(provider is LingvanexProvider translator
+                ? translator.StreamTranslationAsync(native, call.Headers, batch: true, call.Ct) : provider.StreamChatAsync(native, call.Headers, call.Ct),
                 metadataProvider is not null, metadataProvider, googleInteractions: googleInteractions), metadataProvider,
                 nativeMcp: metadataProvider == InterfazeProvider.Id));
         else
         {
-            var completion = await provider.CompleteChatAsync(native, call.Headers, call.Ct);
+            var completion = provider is LingvanexProvider translator ? await translator.TranslateAsync(native, call.Headers, batch: true, call.Ct)
+                : await provider.CompleteChatAsync(native, call.Headers, call.Ct);
             var message = ChatCompletionsBridge.Result(completion, metadataProvider, googleInteractions);
             await WriteMessageAsResponseAsync(call, message, completion.Created, metadataProvider);
         }

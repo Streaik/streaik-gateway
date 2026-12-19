@@ -3,6 +3,9 @@ using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.Blink;
 using Streaik.Providers.CamelAI;
 using Streaik.Providers;
+using Streaik.Providers.InferexAI;
+using Streaik.Providers.Lingvanex;
+using Streaik.Providers.Nextbit;
 using Streaik.Providers.Mireye;
 using Streaik.Providers.Lightcone;
 using Streaik.Providers.Secrypt;
@@ -201,6 +204,7 @@ internal static class HeaderAuthProviders
             .AddAntbase().AddARKLabs().AddApiAirforce()
             .AddBastionGPT().AddTensorBlock().AddUnrealSpeech().AddAichixia().AddIsaacus()
             .AddAbliteration().AddAIMagicx().AddSpeechmatics().AddBreadTTS().AddSonexLabs()
+            .AddNextbit().AddLingvanex().AddInferexAI()
             .AddDandolo().AddBineric().AddAstria()
             .AddAndyAPI().AddARWriter().AddCortecs()
             .AddASIOne().AddRime().AddStabilityAI()

@@ -6,6 +6,9 @@ using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.Blink;
 using Streaik.Providers.CamelAI;
 using Streaik.Providers;
+using Streaik.Providers.InferexAI;
+using Streaik.Providers.Lingvanex;
+using Streaik.Providers.Nextbit;
 using Streaik.Providers.Interfaze;
 using Streaik.Providers.PrunaAI;
 using Streaik.Providers.Alibaba;
@@ -231,6 +234,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAntbase().AddARKLabs().AddApiAirforce()
     .AddBastionGPT().AddTensorBlock().AddUnrealSpeech().AddAichixia().AddIsaacus()
     .AddAbliteration().AddAIMagicx().AddSpeechmatics().AddBreadTTS().AddSonexLabs()
+    .AddNextbit().AddLingvanex().AddInferexAI()
     .AddDandolo().AddBineric().AddAstria()
     .AddAndyAPI().AddARWriter().AddCortecs()
     .AddASIOne().AddRime().AddStabilityAI()
