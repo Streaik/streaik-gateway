@@ -24,6 +24,7 @@ internal static partial class GatewayModelMetadata
         var openAiVoice = provider == "openai" && (OpenAiRealtime().IsMatch(name) || OpenAiLive().IsMatch(name));
         var openAiDualTranscription = provider == "openai" && name == "gpt-transcribe";
         if (IsRealtime(type) || openAiVoice || openAiDualTranscription || IsKnownLiveModel(provider, name)) tags.Add("realtime");
+        if (provider == "openai" && OpenAiLiveVideo().IsMatch(name)) tags.Add("video");
         model.Tags = tags.Count > 0 ? tags.ToArray() : null;
         model.Type = (openAiVoice || openAiDualTranscription) ? (IsTranscription(name) ? "transcription" : "audio") : type switch
         {
@@ -86,10 +87,12 @@ internal static partial class GatewayModelMetadata
 
     [GeneratedRegex("^gpt-(?:4o-)?realtime(?:-|$)")]
     private static partial Regex OpenAiRealtime();
-    [GeneratedRegex(@"^gpt-realtime-(?:2\.1(?:-mini)?|2|1\.5)(?:-[0-9]{4}-[0-9]{2}-[0-9]{2})?$")]
+    [GeneratedRegex(@"^gpt-realtime(?:-(?:2\.1(?:-mini)?|2|1\.5))?(?:-[0-9]{4}-[0-9]{2}-[0-9]{2})?$")]
     private static partial Regex OpenAiRealtimeSpeech();
     [GeneratedRegex("^gpt-live(?:-|$)")]
     private static partial Regex OpenAiLive();
+    [GeneratedRegex(@"^gpt-live-1\.2(?:-\d{4}-\d{2}-\d{2})?$")]
+    private static partial Regex OpenAiLiveVideo();
     [GeneratedRegex("^(?:gpt-(?:3\\.5|4o|[4-9](?:\\.\\d+)?)|o[1-9])(?:-|$)")]
     private static partial Regex OpenAiLanguage();
     [GeneratedRegex("(?:^|[-_.])(?:search|vision)(?:[-_.]|$)")]

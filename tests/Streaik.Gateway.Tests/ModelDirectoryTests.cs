@@ -43,10 +43,12 @@ public sealed class ModelDirectoryTests
                   {"id":"gpt-6.2","tags":{"unexpected":true}}, {"id":"text-embedding-3-small"}, {"id":"image-to-video"},
                   {"id":"vendor/realtime-dashboard"}, {"id":"gpt-4o-audio-preview"},
                   {"id":"gpt-realtime-mini","tags":["Voice","real-time","Realtime","voice"]},
+                  {"id":"gpt-realtime"}, {"id":"gpt-realtime-2025-08-28"},
                   {"id":"gpt-realtime-2.1-mini","tags":["realtime-speech","realtime-token","realtime-secret","tools"]}, {"id":"gpt-realtime-2.1"}, {"id":"gpt-realtime-2"},
                   {"id":"gpt-realtime-1.5"}, {"id":"gpt-realtime-2.1-mini-2026-10-01"},
                   {"id":"gpt-realtime-transcribe","type":"transcription","tags":["asr"]},
                   {"id":"gpt-live-1"}, {"id":"gpt-live-1-2026-10-01","type":"language"},
+                  {"id":"gpt-live-1.2"}, {"id":"gpt-live-1.2-2026-12-18"},
                   {"id":"gpt-live-transcribe"}, {"id":"gpt-live-transcribe-2026-10-01"}, {"id":"gpt-realtime-whisper"},
                   {"id":"gpt-transcribe","tags":["transcription-file","transcription-file-stream"]},
                   {"id":"gpt-image-1","type":" language ","tags":["streaming","translate","agent"]},
@@ -74,7 +76,7 @@ public sealed class ModelDirectoryTests
         Check("openai/gpt-4o-audio-preview", "audio");
         Check("openai/gpt-image-1", "language"); // Explicit provider type wins; streaming is not realtime.
         Check("openai/gpt-realtime-mini", "audio", "realtime");
-        foreach (var name in new[] { "gpt-realtime-2.1-mini", "gpt-realtime-2.1", "gpt-realtime-2", "gpt-realtime-1.5", "gpt-realtime-2.1-mini-2026-10-01" })
+        foreach (var name in new[] { "gpt-realtime", "gpt-realtime-2025-08-28", "gpt-realtime-2.1-mini", "gpt-realtime-2.1", "gpt-realtime-2", "gpt-realtime-1.5", "gpt-realtime-2.1-mini-2026-10-01" })
         {
             Check($"openai/{name}", "audio", "realtime");
             Check($"openai/{name}", "speech", "realtime");
@@ -84,6 +86,9 @@ public sealed class ModelDirectoryTests
         Check("openai/gpt-realtime-transcribe", "transcription", "realtime");
         Check("openai/gpt-live-1", "audio", "realtime");
         Check("openai/gpt-live-1-2026-10-01", "audio", "realtime");
+        Check("openai/gpt-live-1.2", "audio", "realtime", "video");
+        Check("openai/gpt-live-1.2-2026-12-18", "audio", "realtime", "video");
+        Assert.False(models.ContainsKey(("openai/gpt-live-1.2", "video")));
         Check("openai/gpt-live-transcribe", "transcription", "realtime");
         Check("openai/gpt-live-transcribe-2026-10-01", "transcription", "realtime");
         Check("openai/gpt-realtime-whisper", "transcription", "realtime");
