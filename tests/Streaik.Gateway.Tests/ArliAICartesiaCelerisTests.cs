@@ -237,13 +237,55 @@ public sealed class ArliAICartesiaCelerisTests
         using var token = await host.PostAsync("/api/realtime/token/cartesia/transcription/realtime/auto/ink-2", """
             {"sessionConfig":{"providerOptions":{"cartesia":{"expires_in":45}}}}
             """, Cartesia);
-        Assert.Equal("short-lived", (string?)(await Json(token))["token"]);
+        var lease = await Json(token);
+        Assert.Equal("short-lived", (string?)lease["token"]);
+        Assert.Equal("wss://api.cartesia.ai/stt/turns/websocket?cartesia_version=2026-08-14&model=ink-2", (string?)lease["url"]);
         var outbound = host.Requests.Last();
         Assert.Equal(45, (int?)outbound.Body!["expires_in"]);
         Assert.True((bool)outbound.Body["grants"]!["stt"]!);
         Assert.False((bool)outbound.Body["grants"]!["tts"]!);
         Assert.False((bool)outbound.Body["grants"]!["agent"]!);
         Assert.Equal("no-store", token.Headers.CacheControl!.ToString());
+    }
+
+    [Fact]
+    public async Task Cartesia_agent_uses_agent_only_credentials_on_both_routes()
+    {
+        await using var host = await FixtureHost.StartAsync(request => request.Path switch
+        {
+            "/voices?limit=100" => FixtureHost.Json("""{"data":[]}"""),
+            "/v1/agents?limit=100" => FixtureHost.Json("""{"data":[{"id":"agent_fixture","name":"Fixture"}]}"""),
+            "/access-token" => FixtureHost.Json("""{"token":"temporary-agent-grant"}"""),
+            _ => throw new InvalidOperationException(request.Path)
+        }, arliAICartesiaCeleris: true);
+        const string model = "cartesia/agents/agent_fixture";
+        const string destination = "wss://api.cartesia.ai/v1/agents/websocket/agent_fixture?cartesia_version=2026-08-14";
+        using var catalog = await host.GetAsync("/v1/models", Cartesia);
+        var row = Assert.Single((await Json(catalog))["data"]!.AsArray(), item => (string?)item?["id"] == model);
+        Assert.Equal("audio", (string?)row!["type"]);
+        Assert.Contains("realtime", row["tags"]!.AsArray().Select(tag => (string?)tag));
+        using var browser = await host.PostAsync("/v1/realtime/client_secrets",
+            """{"session":{"model":"cartesia/agents/agent_fixture"},"providerOptions":{"cartesia":{"expires_in":60}}}""", Cartesia);
+        using var windows = await host.PostAsync("/api/realtime/token/" + model,
+            """{"sessionConfig":{"providerOptions":{"cartesia":{"expires_in":60}}}}""", Cartesia);
+        await Check(browser, "value", "expires_at");
+        await Check(windows, "token", "expiresAt");
+        foreach (var request in host.Requests.Where(request => request.Path == "/access-token"))
+        {
+            Assert.Equal(60, (int?)request.Body!["expires_in"]);
+            Assert.True((bool)request.Body["grants"]!["agent"]!);
+            Assert.False((bool)request.Body["grants"]!["stt"]!);
+            Assert.False((bool)request.Body["grants"]!["tts"]!);
+        }
+
+        static async Task Check(HttpResponseMessage response, string token, string expires)
+        {
+            var result = await Json(response);
+            Assert.Equal(destination, (string?)result["url"]);
+            Assert.Equal("temporary-agent-grant", (string?)result[token]);
+            Assert.InRange((long)result[expires]!, DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 45, DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 60);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+        }
     }
 
     [Fact]

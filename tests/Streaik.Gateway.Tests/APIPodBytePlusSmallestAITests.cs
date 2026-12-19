@@ -43,6 +43,10 @@ public sealed class APIPodBytePlusSmallestAITests
         Assert.Equal("video", (string?)catalog["byteplus/custom-video"]!["type"]);
         Assert.Equal("speech", (string?)catalog["smallestai/lightning_v3.1/ava"]!["type"]);
         Assert.Equal("audio", (string?)catalog["smallestai/agent-1"]!["type"]);
+        foreach (var id in new[] { "agent-1", "pulse", "pulse-2", "lightning_v3.1/ava" })
+            Assert.Contains("realtime", catalog["smallestai/" + id]!["tags"]!.AsArray().Select(tag => (string?)tag));
+        Assert.Equal("transcription", (string?)catalog["smallestai/pulse-2"]!["type"]);
+        Assert.False(catalog["smallestai/pulse-pro"]!["tags"] is JsonArray tags && tags.Any(tag => (string?)tag == "realtime"));
         Assert.DoesNotContain("smallestai/archived-1", catalog.Keys);
     }
 
@@ -288,7 +292,7 @@ public sealed class APIPodBytePlusSmallestAITests
     [Theory]
     [InlineData("pulse-2", "/console/v1/auth/token", "wat_temporary")]
     [InlineData("lightning_v3.1/fixture-voice", "/console/v1/auth/token", "wat_temporary")]
-    [InlineData("agent-1", "/atoms/v1/conversation/register-call", "atoms-temporary")]
+    [InlineData("agent-1", "/atoms/v1/conversation/register-call", "wct_temporary")]
     public async Task SmallestAI_issues_realtime_tokens_with_native_options(string model, string upstream, string token)
     {
         await using var host = await Start(request =>
@@ -300,7 +304,7 @@ public sealed class APIPodBytePlusSmallestAITests
                 Assert.Equal(model, (string?)request.Body["agent_id"]);
                 Assert.Equal("webcall", (string?)request.Body["mode"]);
                 Assert.True((bool?)request.Body["variables"]?["active"]);
-                return Authed(request, SmallestAI, FixtureHost.Json("""{"status":true,"data":{"access_token":"atoms-temporary","expires_in":30}}"""));
+                return Authed(request, SmallestAI, FixtureHost.Json("""{"status":true,"data":{"access_token":"wct_temporary","expires_in":30}}"""));
             }
             Assert.Equal(90, (int?)request.Body["ttl_seconds"]);
             return Authed(request, SmallestAI, FixtureHost.Json($$"""
@@ -313,9 +317,13 @@ public sealed class APIPodBytePlusSmallestAITests
             """, SmallestAI);
         var body = await Body(response);
         Assert.Equal(token, (string?)body["token"]);
-        Assert.StartsWith("wss://api.smallest.ai/", (string?)body["url"]);
-        if (model.StartsWith("lightning_", StringComparison.Ordinal))
-            Assert.Equal("wss://api.smallest.ai/waves/v1/tts/live", (string?)body["url"]);
+        Assert.Equal(model switch
+        {
+            "agent-1" => "wss://api.smallest.ai/atoms/v1/agent/connect?token=wct_temporary",
+            "pulse-2" => "wss://api.smallest.ai/waves/v1/stt/live?model=pulse-2",
+            _ => "wss://api.smallest.ai/waves/v1/tts/live"
+        }, (string?)body["url"]);
+        Assert.True((long?)body["expiresAt"] > DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         Assert.True(response.Headers.CacheControl?.NoStore);
     }
 
