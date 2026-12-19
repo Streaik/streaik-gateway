@@ -140,9 +140,17 @@ internal static class ImageAdapters
         {
             await Task.CompletedTask;
             yield return new StartStepUIPart();
-            foreach (var image in images) yield return new FileUIPart { MediaType = Mime(result), Url = DataUrl(result, image) };
+            var metadata = ProviderMetadata(result, call.ProviderId);
+            if (provider is FlexAIProvider or HelmcodeProvider)
+            {
+                var name = files.Length == 0 ? "generate_image" : "edit_image";
+                var title = files.Length == 0 ? "Generate image" : "Edit image";
+                foreach (var part in StreaikGateway.MediaResult(name, title, new { model = call.NativeModel, prompt },
+                    images.Select(image => new { type = "image", mimeType = Mime(result), data = image.B64Json }), metadata)) yield return part;
+            }
+            else foreach (var image in images) yield return new FileUIPart { MediaType = Mime(result), Url = DataUrl(result, image) };
             yield return new FinishUIPart { FinishReason = "stop", MessageMetadata = new() { Model = call.Model,
-                Timestamp = DateTimeOffset.FromUnixTimeSeconds(Timestamp(result)), Usage = new(), ProviderMetadata = ProviderMetadata(result, call.ProviderId) } };
+                Timestamp = DateTimeOffset.FromUnixTimeSeconds(Timestamp(result)), Usage = new(), ProviderMetadata = metadata } };
         }
     }
 

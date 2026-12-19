@@ -60,6 +60,16 @@ internal sealed class GatewayCall
         if (ProviderId == BlackForestLabsProvider.Id && NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Video, StringComparison.OrdinalIgnoreCase))
             throw new ContractException("Use the video endpoint for FLUX 3.1 Video.", 422);
         if (CatalogModelType is not null) return;
+        if (ProviderId == FlexAIProvider.Id && Get<IModelListingProvider>() is FlexAIProvider flex)
+        {
+            CatalogModelType = await flex.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
+        if (ProviderId is GrundenProvider.Id or HelmcodeProvider.Id && Get<IChatAudioRoutingProvider>() is { } audio)
+        {
+            CatalogModelType = audio.IsSpeechModel(NativeModel) ? "speech" : audio.IsTranscriptionModel(NativeModel) ? "transcription" : null;
+            return;
+        }
         if (ProviderId == QuiverAIProvider.Id && Get<IModelListingProvider>() is QuiverAIProvider quiver)
         {
             CatalogModelType = await quiver.ResolveModelTypeAsync(NativeModel, Ct);
@@ -133,7 +143,7 @@ internal sealed class GatewayCall
     }
 
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
-    public bool PreferChatBridge => ProviderId == VerdaProvider.Id
+    public bool PreferChatBridge => ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id
         || ProviderId == Streaik.Providers.Situra.SituraProvider.Id
         || ProviderId == AppNZProvider.Id
         || ProviderId == HicapProvider.Id

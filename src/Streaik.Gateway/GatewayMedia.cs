@@ -376,6 +376,8 @@ public static partial class StreaikGateway
             context.Response.Headers.RetryAfter = Streaik.Providers.SandAI.SandAIProvider.PollSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         else if (provider is StorkAIProvider)
             context.Response.Headers.RetryAfter = StorkAIProvider.PollSeconds(call.NativeModel).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        else if (provider is FlexAIProvider)
+            context.Response.Headers.RetryAfter = FlexAIProvider.VideoPollSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
     }
 
@@ -390,6 +392,8 @@ public static partial class StreaikGateway
             context.Response.Headers.RetryAfter = Streaik.Providers.SandAI.SandAIProvider.PollSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         else if (provider is StorkAIProvider && result is VideoOperationPendingResult)
             context.Response.Headers.RetryAfter = StorkAIProvider.PollSeconds(reference.Operation.Split(':', 2)[0]).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        else if (provider is FlexAIProvider && result is VideoOperationPendingResult)
+            context.Response.Headers.RetryAfter = FlexAIProvider.VideoPollSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (result is VideoOperationCompletedResult || call.ProviderId == SpaceXSIProvider.Id && result is not VideoOperationPendingResult)
             result.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, result.ProviderMetadata);
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);

@@ -41,7 +41,7 @@ internal static partial class ProtocolAdapters
                 || !InterfazePrecontext.IsActivity(activity.Id)).ToList());
         var preserveDocuments = ChatAttachments.PreserveDocuments(call);
         var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments, googleInteractions: googleInteractions,
-                preserveImages: provider is PerceptronProvider), request.MaxOutputTokens,
+                preserveImages: provider is PerceptronProvider or GrundenProvider or HelmcodeProvider), request.MaxOutputTokens,
             preserveDocuments: preserveDocuments, googleInteractions: googleInteractions, preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider);
         if (call.ProviderId == "google" && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
             native.ToolChoice = "none";
@@ -93,7 +93,8 @@ internal static partial class ProtocolAdapters
             request.AdditionalProperties = extensions is null ? null : new(extensions);
             var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
             var google = call.ProviderId == "google" && GoogleModelIds.IsConversationalImage(call.NativeModel);
-            var native = ChatCompletionsBridge.Request(ToMessages(request, googleInteractions: google), request.MaxOutputTokens, googleInteractions: google);
+            var native = ChatCompletionsBridge.Request(ToMessages(request, googleInteractions: google,
+                preserveImages: chat is GrundenProvider or HelmcodeProvider), request.MaxOutputTokens, googleInteractions: google);
             native.AdditionalProperties = options;
             var completion = await chat.CompleteChatAsync(native, call.Headers, call.Ct);
             return MessageAsResponse(call, ChatCompletionsBridge.Result(completion, metadataProvider, google), completion.Created, metadataProvider);
@@ -118,7 +119,8 @@ internal static partial class ProtocolAdapters
             request.AdditionalProperties = extensions is null ? null : new(extensions);
             var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
             var google = call.ProviderId == "google" && GoogleModelIds.IsConversationalImage(call.NativeModel);
-            var native = ChatCompletionsBridge.Request(ToMessages(request, googleInteractions: google), request.MaxOutputTokens, googleInteractions: google);
+            var native = ChatCompletionsBridge.Request(ToMessages(request, googleInteractions: google,
+                preserveImages: chat is GrundenProvider or HelmcodeProvider), request.MaxOutputTokens, googleInteractions: google);
             native.AdditionalProperties = options;
             return ResponseUpdates(ChatCompletionsBridge.Updates(chat.StreamChatAsync(native, call.Headers, call.Ct), metadataProvider is not null,
                 metadataProvider, googleInteractions: google), metadataProvider);

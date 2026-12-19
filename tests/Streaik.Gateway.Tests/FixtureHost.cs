@@ -81,7 +81,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool crusoeAtlasCloudDeepdub = false, bool doublewordBananaPeelCreora = false, bool akumiClarifaiBespokeLabs = false,
         bool arkRouteBergetAstica = false, bool bastionTensorUnreal = false, bool aichixiaEdgeSpeakIsaacus = false,
         bool abliterationAIMagicxSpeechmatics = false, bool dandoloBinericAstria = false, bool asiOneRimeStabilityAI = false,
-        bool andyApiArWriterCortecs = false,
+        bool andyApiArWriterCortecs = false, bool flexGrundenHelmcode = false,
         bool avianFishAudioLumaAI = false, bool augureCognitivessAIHorde = false, bool tikHubAIWellSaidYollomi = false,
         bool commonstackLeonardoNeuphonic = false, bool baseApiByteSpaceCambai = false, bool aiBramhaReveAddisAI = false,
         bool antimatterMurfAIPicsart = false, bool inceptionRavenResemble = false, bool aivaraApekeyDeapi = false,
@@ -133,6 +133,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (doublewordBananaPeelCreora) builder.Services.AddDoubleword().AddBananaPeel().AddCreora();
         if (akumiClarifaiBespokeLabs) builder.Services.AddAkumi().AddClarifai().AddBespokeLabs();
         if (arkRouteBergetAstica) builder.Services.AddArkRoute().AddBergetAI().AddAstica();
+        if (flexGrundenHelmcode) builder.Services.AddFlexAI().AddGrunden().AddHelmcode();
         if (bastionTensorUnreal) builder.Services.AddBastionGPT().AddTensorBlock().AddUnrealSpeech();
         if (aichixiaEdgeSpeakIsaacus) builder.Services.AddAichixia().AddEdgeSpeak().AddIsaacus();
         if (abliterationAIMagicxSpeechmatics) builder.Services.AddAbliteration().AddAIMagicx().AddSpeechmatics();
@@ -231,6 +232,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (doublewordBananaPeelCreora) ids.AddRange(["doubleword", "bananapeel", "creora"]);
         if (akumiClarifaiBespokeLabs) ids.AddRange(["akumi", "clarifai", "clarifai-catalog", "bespokelabs"]);
         if (arkRouteBergetAstica) ids.AddRange(["arkroute", "bergetai", "astica", "astica-design"]);
+        if (flexGrundenHelmcode) ids.AddRange(["flexai", "grunden", "helmcode"]);
         if (bastionTensorUnreal) ids.AddRange(["bastiongpt", "tensorblock", "tensorblock-assets", "unrealspeech", "unrealspeech-assets"]);
         if (aichixiaEdgeSpeakIsaacus) ids.AddRange(["aichixia", "edgespeak", "isaacus"]);
         if (abliterationAIMagicxSpeechmatics) ids.AddRange(["abliteration", "aimagicx", "speechmatics"]);

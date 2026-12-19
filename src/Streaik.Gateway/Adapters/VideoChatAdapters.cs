@@ -234,8 +234,13 @@ public static partial class StreaikGateway
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(10));
         var sand = provider is Streaik.Providers.SandAI.SandAIProvider;
-        var interval = TimeSpan.FromSeconds(sand ? Streaik.Providers.SandAI.SandAIProvider.PollSeconds
-            : provider is StorkAIProvider ? StorkAIProvider.PollSeconds(call.NativeModel) : 2);
+        var interval = TimeSpan.FromSeconds(provider switch
+        {
+            Streaik.Providers.SandAI.SandAIProvider => Streaik.Providers.SandAI.SandAIProvider.PollSeconds,
+            StorkAIProvider => StorkAIProvider.PollSeconds(call.NativeModel),
+            FlexAIProvider => FlexAIProvider.VideoPollSeconds,
+            _ => 2
+        });
         if (sand) await Task.Delay(interval, timeout.Token);
         while (true)
         {

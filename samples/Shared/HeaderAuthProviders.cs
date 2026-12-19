@@ -197,6 +197,7 @@ internal static class HeaderAuthProviders
             .AddDoubleword().AddBananaPeel().AddCreora()
             .AddAkumi().AddClarifai().AddBespokeLabs()
             .AddArkRoute().AddBergetAI().AddAstica()
+            .AddFlexAI().AddGrunden().AddHelmcode()
             .AddAntbase().AddARKLabs().AddApiAirforce()
             .AddBastionGPT().AddTensorBlock().AddUnrealSpeech().AddAichixia().AddIsaacus()
             .AddAbliteration().AddAIMagicx().AddSpeechmatics().AddBreadTTS().AddSonexLabs()

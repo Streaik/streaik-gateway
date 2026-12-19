@@ -107,6 +107,9 @@ public static partial class StreaikGateway
         };
         var type = upstream.Content.Headers.ContentType?.MediaType;
         if (call.ProviderId == SonexLabsRegistration.Id) ForwardSonexSpeechHeaders(context, upstream);
+        if (call.ProviderId == GrundenProvider.Id && upstream.Headers.TryGetValues(GrundenProvider.SpeechLabel, out var labels)
+            && labels.Any(label => label.Equals("true", StringComparison.OrdinalIgnoreCase)))
+            context.Response.Headers[GrundenProvider.SpeechLabel] = "true";
         if (type == "text/event-stream" && call.ProviderId == XVoiceProvider.Id) StartMediaStream(call);
         context.Response.ContentType = type == "text/event-stream" ? type : AudioType(upstream, allowZip: call.ProviderId == "edgespeak");
         context.Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -408,9 +411,12 @@ public static partial class StreaikGateway
         if (file.Length == 0 || form.Files.Count != 1) throw new ContractException("Expected one nonempty audio file.");
         if (call.Get<INativeAudioTranscriptionProvider>() is { } native)
         {
-            using var upstream = await (native is Streaik.Providers.ZeroG.ZeroGProvider zeroG
-                ? zeroG.TranscribeNativeAsync(call.NativeModel, form, call.Headers, call.Ct, context.Request.Query["verify_tee"].FirstOrDefault())
-                : native.TranscribeNativeAsync(call.NativeModel, form, call.Headers, call.Ct));
+            using var upstream = await (native switch
+            {
+                Streaik.Providers.ZeroG.ZeroGProvider zeroG => zeroG.TranscribeNativeAsync(call.NativeModel, form, call.Headers, call.Ct, context.Request.Query["verify_tee"].FirstOrDefault()),
+                GrundenProvider grunden => grunden.TranscribeNativeAsync(call.NativeModel, form, call.Headers, call.Ct, context.Request.Query),
+                _ => native.TranscribeNativeAsync(call.NativeModel, form, call.Headers, call.Ct)
+            });
             if (native is BreadTTSProvider)
             {
                 await WriteBreadMediaAsync(context, upstream, call.Ct);
