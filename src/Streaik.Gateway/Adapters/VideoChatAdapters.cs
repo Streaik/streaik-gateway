@@ -194,9 +194,9 @@ public static partial class StreaikGateway
     {
         var input = parts.ToArray();
         var prompt = string.Join('\n', input.Select(item => item.Text).Prepend(text).Where(value => !string.IsNullOrWhiteSpace(value)));
-        if (call.ProviderId is not ("json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id)) Need(prompt, "prompt");
+        if (call.ProviderId is not ("aderra" or "json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id)) Need(prompt, "prompt");
         // Native chat protocols can carry the same provider-scoped options inside an extension field.
-        if (call.ProviderId is "qiniu" or "spacexsi" or "together" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id && options?.GetValueOrDefault("providerOptions") is { ValueKind: JsonValueKind.Object } envelope
+        if (call.ProviderId is "aderra" or "qiniu" or "spacexsi" or "together" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id && options?.GetValueOrDefault("providerOptions") is { ValueKind: JsonValueKind.Object } envelope
             && envelope.TryGetProperty(call.ProviderId, out var scoped))
             options = new(options) { [call.ProviderId] = scoped };
         var files = input.Select(item => item.File).OfType<VideoFile>().ToArray();

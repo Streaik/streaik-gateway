@@ -405,6 +405,13 @@ public static partial class StreaikGateway
         var tools = GatewayHostedTools.Extract(request);
         // Local descriptors require hosted tools to be enabled even if none are executable on this turn.
         if (IsLyriaChat(call)) { await LyriaChatAsync(call, JsonSerializer.SerializeToElement(request, Web), Protocol.Vercel, true, tools.Any); return; }
+        if (call.ProviderId == "aderra" && Streaik.Providers.Aderra.AderraProvider.IsMusicModel(call.NativeModel))
+        {
+            RejectStructuredOutput(request);
+            if (tools.Any) throw new ContractException("Aderra music tasks do not support tools.", 422);
+            await AderraMusicChatAsync(call, request);
+            return;
+        }
         if (tools.Local.Length != 0 && context.RequestServices.GetService<HostedToolsEnabled>() is null)
             throw new ContractException("Streaik hosted tools are not enabled on this gateway.", 422);
         await call.ResolveCatalogModelAsync(vercel: true);

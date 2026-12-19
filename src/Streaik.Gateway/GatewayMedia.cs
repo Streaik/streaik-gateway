@@ -393,7 +393,7 @@ public static partial class StreaikGateway
         var request = await ReadAsync<VideoRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
         // Some workflows do not need a prompt, e.g. JSON2Video scenes/templates and LTX video editing.
-        if (call.ProviderId is not ("atlascloud" or "bria" or "decart" or "json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id) && (call.ProviderId != "blackforestlabs"
+        if (call.ProviderId is not ("aderra" or "atlascloud" or "bria" or "decart" or "json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id) && (call.ProviderId != "blackforestlabs"
             || call.NativeModel.ToLowerInvariant() is not ("flux-3-video-draft-enhance" or "flux-tools/video-upscale-v1")))
             Need(request.Prompt, "prompt");
         var provider = call.Require<IVideoProvider>();

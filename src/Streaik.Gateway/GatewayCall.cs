@@ -61,6 +61,12 @@ internal sealed class GatewayCall
         if (ProviderId == BlackForestLabsProvider.Id && NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Video, StringComparison.OrdinalIgnoreCase))
             throw new ContractException("Use the video endpoint for FLUX 3.1 Video.", 422);
         if (CatalogModelType is not null) return;
+        if (Get<IModelListingProvider>() is Streaik.Providers.Aderra.AderraProvider aderra)
+        {
+            CatalogModelType = await aderra.ResolveMediaTypeAsync(NativeModel, Ct);
+            if (!vercel && CatalogModelType == "music") throw new ContractException("Use API Chat for Aderra music tasks.", 422);
+            return;
+        }
         if (ProviderId == Streaik.Providers.NetMind.NetMindProvider.Id && Get<IModelListingProvider>() is Streaik.Providers.NetMind.NetMindProvider netMind)
         {
             CatalogModelType = await netMind.ResolveModelTypeAsync(NativeModel, Ct);

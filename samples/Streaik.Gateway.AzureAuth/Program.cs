@@ -100,6 +100,9 @@ using Streaik.Providers.Speechmatics;
 using Streaik.Providers.BreadTTS;
 using Streaik.Providers.Hoppou;
 using Streaik.Providers.NeuronAI;
+using Streaik.Providers.Aderra;
+using Streaik.Providers.Ditfa;
+using Streaik.Providers.Speko;
 using Streaik.Providers.Anthropic;
 using Streaik.Providers.AtlasCloud;
 using Streaik.Providers.BlackForestLabs;
@@ -320,6 +323,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddFiveDock().AddGlio().AddLiteRouter()
     .AddHicap().AddMixlayer().AddVogent()
     .AddAllternit().AddAmnt().AddApertis()
+    .AddAderra().AddSpeko().AddDitfa()
     .AddConway().AddCoze().AddEliza()
     .AddZyloAPI().AddXVoice().AddWrenAI()
     .AddReByteModels().AddLangbasePipe().AddRewindAI()
