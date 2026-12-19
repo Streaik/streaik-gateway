@@ -11,6 +11,7 @@ using Streaik.Providers.DeepInfra;
 using Streaik.Providers.EvoLinkAI;
 using Streaik.Providers.Nexusify;
 using Streaik.Providers.OVHcloud;
+using Streaik.Providers.RewindAI;
 using Streaik.Providers.Synexa;
 using Streaik.Providers.Thalam;
 using Streaik.Providers.WAYSCloud;
@@ -117,13 +118,13 @@ internal sealed class GatewayCall
         var evoLinkMedia = vercel && ProviderId == EvoLinkAIProvider.Id;
         var volinkMedia = vercel && ProviderId == VolinkProvider.Id;
         if (!evoLinkMedia && !volinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml" or GlioProvider.Id or LiteRouterProvider.Id or GetimgProvider.Id or SynexaProvider.Id or ThalamProvider.Id
-            or MintRouterProvider.Id or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id)) return;
+            or MintRouterProvider.Id or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id or RewindAIProvider.Id)) return;
         if (string.IsNullOrWhiteSpace(Context.RequestServices.GetService<IProviderCredentials>()?.GetApiKey(ProviderId)))
             throw new ProviderCredentialException(ProviderId);
         await foreach (var model in Require<IModelListingProvider>().ListModelsAsync(Ct).WithCancellation(Ct))
         {
             if (!string.Equals(model.Id, NativeModel, StringComparison.Ordinal)) continue;
-            if (volinkMedia || ProviderId is LiteRouterProvider.Id or MintRouterProvider.Id) GatewayModelMetadata.Normalize(model, ProviderId);
+            if (volinkMedia || ProviderId is LiteRouterProvider.Id or MintRouterProvider.Id or RewindAIProvider.Id) GatewayModelMetadata.Normalize(model, ProviderId);
             CatalogModelType = volinkMedia && model.Type is not ("image" or "speech") ? null : model.Type;
             return;
         }

@@ -8,6 +8,7 @@ using Streaik.Providers.BreadTTS;
 using Streaik.Providers.OVHcloud;
 using Streaik.Providers.WavenAI;
 using Streaik.Providers.XVoice;
+using Streaik.Providers.RewindAI;
 using Streaik.Vercel.Models;
 
 namespace Streaik.Gateway;
@@ -139,7 +140,7 @@ public static partial class StreaikGateway
         }
         var metadata = (upstream as SpeechProviderResponse)?.ProviderMetadata;
         var format = call.ProviderId is "google" or "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or "synexa" or GlioProvider.Id or LOVOProvider.Id or EverypixelLabsProvider.Id or PreAPIProvider.Id
-            or VoiceMakerProvider.Id ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
+            or VoiceMakerProvider.Id or RewindAIProvider.Id ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
         if (call.ProviderId is "rime" or "neuphonic" or "gradium" or "casedev" or KugelAudioProvider.Id or UVoiceAIProvider.Id or SonexLabsRegistration.Id
             && metadata?.TryGetValue(call.ProviderId, out var native) == true
             && native.ValueKind == JsonValueKind.Object && native.TryGetProperty("audioFormat", out var nativeFormat)
@@ -303,7 +304,7 @@ public static partial class StreaikGateway
             && native.TryGetProperty("audioFormat", out var nativeFormat) && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         if (call.ProviderId is "bytez" or Streaik.Providers.SunoAPI.SunoAPIProvider.Id) format = BytezSpeechFormat(type);
-        if (call.ProviderId is TTSReaderProvider.Id or PawaAIProvider.Id) format = AudioFormatName(type);
+        if (call.ProviderId is TTSReaderProvider.Id or PawaAIProvider.Id or RewindAIProvider.Id) format = AudioFormatName(type);
         if (sonex) format = "wav";
         while (await stream.ReadAsync(chunk, call.Ct) is > 0 and var length)
             await Part(new SpeechAudioPart { Audio = Convert.ToBase64String(chunk, 0, length), AudioFormat = new() { Type = format } });
@@ -426,7 +427,7 @@ public static partial class StreaikGateway
         var format = form["response_format"].ToString();
         if (format is not ("" or "json" or "text" or "verbose_json")) throw new ContractException("Unsupported transcription response format.");
         var stream = form["stream"] == "true";
-        if (stream && call.ProviderId is not ("bineric" or "cambai" or "addisai" or "resembleai" or "soniox" or "aether" or "aicredits" or "smallestai" or "casedev" or "apiairforce" or "synexa" or StepFunProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id or XiaomiMIMOProvider.Id)) throw new ContractException("Use the streaming transcription route.");
+        if (stream && call.ProviderId is not ("bineric" or "cambai" or "addisai" or "resembleai" or "soniox" or "aether" or "aicredits" or "smallestai" or "casedev" or "apiairforce" or "synexa" or StepFunProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id or XiaomiMIMOProvider.Id or RewindAIProvider.Id)) throw new ContractException("Use the streaming transcription route.");
         if (stream && format is not ("" or "json")) throw new ContractException("Streaming transcription requires JSON response format.");
         var options = form.Where(k => k.Key is not ("model" or "file" or "language" or "response_format" or "stream"))
             .ToDictionary(k => k.Key, k => JsonSerializer.SerializeToElement(k.Value.ToString()));
@@ -446,12 +447,13 @@ public static partial class StreaikGateway
         }
         else if (call.ProviderId is "soniox" or "aether" or "depaza" or "smallestai" or "casedev" or "apiairforce" or "synexa" or XiaomiMIMOProvider.Id
             or Streaik.Providers.TextSynth.TextSynthProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
-            or Streaik.Providers.LelapaAI.LelapaAIProvider.Id)
+            or Streaik.Providers.LelapaAI.LelapaAIProvider.Id or RewindAIProvider.Id)
         {
             // Multipart uses text fields. Decode the structured native options without changing other providers' handling.
             foreach (var key in options.Keys.ToArray())
             {
                 if (key != "providerOptions" && key != call.ProviderId && !(call.ProviderId == XiaomiMIMOProvider.Id && key is "asr_options" or "providerMetadata")
+                    && !(call.ProviderId == RewindAIProvider.Id && key == "providerMetadata")
                     && !(call.ProviderId == "synexa" && key is "temperature" or "translate") && (call.ProviderId != "soniox"
                     || key is not ("context" or "language_hints" or "language_hints_strict" or "enable_speaker_diarization" or "enable_language_identification"))) continue;
                 try { options[key] = JsonSerializer.Deserialize<JsonElement>(options[key].GetString()!); }

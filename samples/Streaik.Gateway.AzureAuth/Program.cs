@@ -147,6 +147,9 @@ using Streaik.Providers.Waslo;
 using Streaik.Providers.WrenAI;
 using Streaik.Providers.XVoice;
 using Streaik.Providers.ZyloAPI;
+using Streaik.Providers.LangbasePipe;
+using Streaik.Providers.ReByteModels;
+using Streaik.Providers.RewindAI;
 using Streaik.Providers.Haimaker;
 using Streaik.Providers.Munito;
 using Streaik.Providers.PaxaLabs;
@@ -301,6 +304,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAllternit().AddAmnt().AddApertis()
     .AddConway().AddCoze().AddEliza()
     .AddZyloAPI().AddXVoice().AddWrenAI()
+    .AddReByteModels().AddLangbasePipe().AddRewindAI()
     .AddUltraSafe().AddXALEN().AddWAI()
     .AddZeabur().AddZenMux().AddZenlayer()
     .AddAgDev().AddBlockRun()

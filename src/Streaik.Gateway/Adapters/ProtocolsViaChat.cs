@@ -178,7 +178,8 @@ internal static partial class ProtocolAdapters
             or Streaik.Providers.JuiceFactory.JuiceFactoryProvider.Id or Streaik.Providers.HorayAI.HorayAIProvider.Id
             or Streaik.Providers.Fikra.FikraProvider.Id or Streaik.Providers.Keyplex.KeyplexProvider.Id
             or Streaik.Providers.MatterAI.MatterAIProvider.Id or "situra" or "sovereigneg" or "simplismart" or "heabsy" or "picklyone"
-            or "miromind" or "redpill" or "impossibl" && extensions is not null)
+            or "miromind" or "redpill" or "impossibl" or Streaik.Providers.LangbasePipe.LangbasePipeProvider.Id
+            or Streaik.Providers.ReByteModels.ReByteModelsProvider.Id or Streaik.Providers.RewindAI.RewindAIProvider.Id && extensions is not null)
         {
             var scoped = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
             foreach (var name in new[] { "providerMetadata", "providerOptions" })
