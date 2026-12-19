@@ -1,7 +1,11 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.WebSockets;
+using System.Text;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -15,6 +19,7 @@ public sealed class MediaTests
         {"model":"google/gemini-2.5-flash-image","prompt":"simple afbeelding huis en een boom","n":1}
         """;
     private static readonly (string, string) GeminiKey = ("X-Google-Key", "gemini-fixture-key");
+    private static readonly (string, string) DeepgramKey = ("X-Deepgram-Key", "deep-secret");
 
     [Theory]
     [InlineData("/v1/images/generations", null)]
@@ -282,29 +287,97 @@ public sealed class MediaTests
     }
 
     [Fact]
-    public async Task Deepgram_uses_token_auth_for_speech_transcription_and_realtime()
+    public async Task Deepgram_uses_token_auth_for_HTTP_speech_transcription_and_realtime_grant()
     {
-        static HttpResponseMessage Reply(FixtureHost.UpstreamRequest request)
+        await using var host = await FixtureHost.StartAsync(request => (request.Method, request.Path.Split('?', 2)[0]) switch
         {
-            if (request.Path.StartsWith("/v1/speak?", StringComparison.Ordinal))
-                return new(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("audio/mpeg") } } };
-            return request.Path.StartsWith("/v1/listen?", StringComparison.Ordinal)
-                ? FixtureHost.Json("""{"metadata":{"duration":1},"results":{"channels":[{"alternatives":[{"transcript":"hello","words":[{"word":"hello","start":0,"end":1}]}]}]}}""")
-                : FixtureHost.Json("""{"access_token":"temporary","expires_in":30}""");
-        }
-        var headers = ("X-Deepgram-Key", "deep-secret");
-        await using var host = await FixtureHost.StartAsync(Reply, media: true);
-        using var speech = await host.PostAsync("/api/speech/stream", """{"model":"deepgram/aura-2-asteria-en","text":[{"text":"hello"}]}""", headers);
-        Assert.Contains("\"type\":\"finish\"", await GatewayTests.Success(speech));
+            ("POST", "/v1/speak") => new(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("audio/mpeg") } } },
+            ("POST", "/v1/listen") => FixtureHost.Json("""{"metadata":{"duration":1},"results":{"channels":[{"alternatives":[{"transcript":"hello","words":[{"word":"hello","start":0,"end":1}]}]}]}}"""),
+            ("POST", "/v1/auth/grant") => FixtureHost.Json("""{"access_token":"temporary","expires_in":30}"""),
+            _ => throw new InvalidOperationException($"Unexpected Deepgram request: {request.Method} {request.Path}")
+        }, media: true);
+        using var speech = await host.PostAsync("/api/speech", """{"model":"deepgram/aura-2-asteria-en","text":"hello"}""", DeepgramKey);
+        Assert.Equal("AQID", (string?)JsonNode.Parse(await GatewayTests.Success(speech))!["audio"]!["base64"]);
         using var form = new MultipartFormDataContent();
         form.Add(new StringContent("deepgram/nova-3"), "model");
         form.Add(new ByteArrayContent([4, 5]) { Headers = { ContentType = new MediaTypeHeaderValue("audio/wav") } }, "file", "sample.wav");
-        using var transcription = await host.PostFormAsync("/v1/audio/transcriptions", form, headers);
+        using var transcription = await host.PostFormAsync("/v1/audio/transcriptions", form, DeepgramKey);
         Assert.Contains("hello", await GatewayTests.Success(transcription));
-        using var token = await host.PostAsync("/api/realtime/token/deepgram/nova-3", "{}", headers);
+        using var token = await host.PostAsync("/api/realtime/token/deepgram/nova-3", "{}", DeepgramKey);
         Assert.Contains("temporary", await GatewayTests.Success(token));
         Assert.True(token.Headers.CacheControl?.NoStore);
-        Assert.All(host.Requests, r => Assert.Equal("Token deep-secret", r.Headers["Authorization"]));
+        Assert.Equal(3, host.Requests.Count);
+        Assert.All(host.Requests, r => Assert.Equal($"Token {DeepgramKey.Item2}", r.Headers["Authorization"]));
+    }
+
+    [Fact]
+    public async Task Deepgram_Aura_streams_WebSocket_audio_and_finishes_after_flush()
+    {
+        Uri? loopback = null;
+        await using var host = await FixtureHost.StartAsync(media: true,
+            configure: services => services.AddHttpClient("deepgram").ConfigurePrimaryHttpMessageHandler(() => new DeepgramLoopbackSocket(() => loopback!)),
+            configureApp: app =>
+            {
+                app.UseWebSockets();
+                app.MapGet("/v1/speak", async (HttpContext context) =>
+                {
+                    Assert.True(context.WebSockets.IsWebSocketRequest);
+                    Assert.Equal($"Token {DeepgramKey.Item2}", context.Request.Headers.Authorization.ToString());
+                    Assert.Equal("aura-2-asteria-en", context.Request.Query["model"].ToString());
+                    Assert.Equal("linear16", context.Request.Query["encoding"].ToString());
+                    using var socket = await context.WebSockets.AcceptWebSocketAsync();
+                    var ct = context.RequestAborted;
+                    var buffer = new byte[1024];
+
+                    var speak = await Receive();
+                    Assert.Equal("Speak", (string?)speak["type"]);
+                    Assert.Equal("hello", (string?)speak["text"]);
+                    Assert.Equal("Flush", (string?)(await Receive())["type"]);
+                    await Send("""{"type":"Metadata","request_id":"speech-fixture"}""");
+                    await socket.SendAsync(new byte[] { 1, 2, 3, 4 }.AsMemory(), WebSocketMessageType.Binary, true, ct);
+                    await Send("""{"type":"Flushed","sequence_id":1}""");
+                    Assert.Equal(WebSocketMessageType.Close, (await socket.ReceiveAsync(buffer.AsMemory(), ct)).MessageType);
+
+                    async Task<JsonNode> Receive()
+                    {
+                        var frame = await socket.ReceiveAsync(buffer.AsMemory(), ct);
+                        Assert.Equal(WebSocketMessageType.Text, frame.MessageType);
+                        Assert.True(frame.EndOfMessage);
+                        return JsonNode.Parse(buffer.AsSpan(0, frame.Count))!;
+                    }
+
+                    ValueTask Send(string value) => socket.SendAsync(Encoding.UTF8.GetBytes(value).AsMemory(), WebSocketMessageType.Text, true, ct);
+                });
+            });
+        loopback = host.Client.BaseAddress;
+        host.Client.Timeout = TimeSpan.FromSeconds(30);
+
+        using var speech = await host.PostAsync("/api/speech/stream", """
+            {"model":"deepgram/aura-2-asteria-en","outputFormat":{"type":"pcm"},
+             "text":[{"type":"text","text":"he"},{"type":"text","text":"llo"}]}
+            """, DeepgramKey);
+        Assert.Equal("text/event-stream", speech.Content.Headers.ContentType?.MediaType);
+        var frames = (await GatewayTests.Success(speech)).Split('\n').Where(line => line.StartsWith("data: ", StringComparison.Ordinal))
+            .Select(line => JsonNode.Parse(line[6..])!).ToArray();
+        Assert.Equal("stream-start", (string?)frames[0]["type"]);
+        var audio = Assert.Single(frames, frame => (string?)frame["type"] == "audio");
+        Assert.Equal("AQIDBA==", (string?)audio["audio"]);
+        var finish = Assert.Single(frames, frame => (string?)frame["type"] == "finish");
+        Assert.Same(finish, frames[^1]);
+        var events = finish["providerMetadata"]!["deepgram"]!["events"]!.AsArray();
+        Assert.Equal("speech-fixture", (string?)events[0]!["request_id"]);
+        Assert.Equal("Flushed", (string?)events[1]!["type"]);
+    }
+
+    private sealed class DeepgramLoopbackSocket(Func<Uri> address) : DelegatingHandler(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Contains(request.RequestUri!.Scheme, new[] { "wss", "https" });
+            Assert.Equal("api.deepgram.com", request.RequestUri.Host);
+            request.RequestUri = new UriBuilder(new Uri(address(), request.RequestUri.PathAndQuery)) { Scheme = "ws" }.Uri;
+            return base.SendAsync(request, ct);
+        }
     }
 
     [Fact]
