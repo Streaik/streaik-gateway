@@ -37,7 +37,7 @@ internal static partial class ProtocolAdapters
         var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId),
             agentFiles: providerId is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
                 or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
-                or Streaik.Providers.Runtype.RuntypeProvider.Id or PawaAIProvider.Id
+                or Streaik.Providers.Runtype.RuntypeProvider.Id or PawaAIProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
                 || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel), groupUserText: providerId == MireyeProvider.Id);
         // Messages requires max_tokens even for agents whose generation limits are configured upstream.
         if (providerId is ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id) native.MaxOutputTokens = null;
@@ -74,7 +74,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
         or Streaik.Providers.Softref.SoftrefProvider.Id or UpiviaProvider.Id or TeamDayProvider.Id or WAYSCloudProvider.Id
         or Streaik.Providers.Octen.OctenProvider.Id or HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
-        or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id;
+        or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
@@ -92,6 +92,7 @@ internal static partial class ProtocolAdapters
         Streaik.Providers.Ainvented.AinventedProvider.Id => Streaik.Providers.Ainvented.AinventedProvider.ReceiptPrefix,
         AmpersandProvider.Id => AmpersandProvider.ReceiptPrefix,
         AgentSkyProvider.Id => AgentSkyProvider.ReceiptPrefix,
+        Streaik.Providers.NaceAI.NaceAIProvider.Id => Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix,
         ParelProvider.Id => ParelProvider.ReceiptPrefix,
         UpiviaProvider.Id => UpiviaProvider.ReceiptPrefix,
         TeamDayProvider.Id => TeamDayProvider.ReceiptPrefix,
@@ -124,6 +125,8 @@ internal static partial class ProtocolAdapters
             HyperresearchProvider.Id => name == HyperresearchProvider.RunTool && id.StartsWith(HyperresearchProvider.ReceiptPrefix, StringComparison.Ordinal),
             SproutsDataProvider.Id => name == SproutsDataProvider.RunTool && id.StartsWith(SproutsDataProvider.ReceiptPrefix, StringComparison.Ordinal),
             SundayPyjamasProvider.Id => name == SundayPyjamasProvider.SessionTool && id.StartsWith(SundayPyjamasProvider.ReceiptPrefix, StringComparison.Ordinal),
+            Streaik.Providers.NaceAI.NaceAIProvider.Id => name == Streaik.Providers.NaceAI.NaceAIProvider.BrowserTool
+                && id.StartsWith(Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix, StringComparison.Ordinal),
             Streaik.Providers.Nolgia.NolgiaProvider.Id => name == Streaik.Providers.Nolgia.NolgiaProvider.SessionTool
                 && id.StartsWith(Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix, StringComparison.Ordinal),
             Streaik.Providers.Octen.OctenProvider.Id => name == Streaik.Providers.Octen.OctenProvider.AgentReceipt
@@ -134,7 +137,7 @@ internal static partial class ProtocolAdapters
     private static Dictionary<string, JsonElement>? TakeAgentOptions(Dictionary<string, JsonElement>? properties, string provider)
     {
         var selected = TakeScopedOptions(properties, provider);
-        if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id or MireyeProvider.Id
+        if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
             && properties?.Remove("providerMetadata", out var replay) == true)
         {
             if (replay.ValueKind != JsonValueKind.Object) throw new ContractException("providerMetadata must be an object.");
@@ -177,11 +180,11 @@ internal static partial class ProtocolAdapters
                         { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } } => new InputTextPart(block.Text ?? ""),
                         _ when IsAudioDocument(block) => ResponseAudio(block.Source!),
                         { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "base64", Data: { Length: > 0 } data } source }
-                            when receiptPrefix is Agent37Provider.ReceiptPrefix or AgentSkyProvider.ReceiptPrefix or BrowserUseProvider.ReceiptPrefix or "agentcontainer-" or "ellipsis-create-session-" => new InputFilePart { Filename = block.Title,
+                            when receiptPrefix is Agent37Provider.ReceiptPrefix or AgentSkyProvider.ReceiptPrefix or BrowserUseProvider.ReceiptPrefix or "agentcontainer-" or "ellipsis-create-session-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix => new InputFilePart { Filename = block.Title,
                                 FileData = !data.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && source.MediaType is { Length: > 0 } mime
                                     ? $"data:{mime};base64,{data}" : data },
                         { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "url", Url: { Length: > 0 } url } }
-                            when receiptPrefix is AgentSkyProvider.ReceiptPrefix or "agentcontainer-" => block.Type == "image" ? new InputImagePart { ImageUrl = url }
+                            when receiptPrefix is AgentSkyProvider.ReceiptPrefix or "agentcontainer-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix => block.Type == "image" ? new InputImagePart { ImageUrl = url }
                                 : new InputFilePart { FileUrl = url, Filename = block.Title },
                         { Type: "document" or "image", Title: { Length: > 0 } title, CacheControl: null, AdditionalProperties: null,
                             Source: { Type: "base64", Data: { Length: > 0 } data } } => new InputFilePart { FileData = data, Filename = title },

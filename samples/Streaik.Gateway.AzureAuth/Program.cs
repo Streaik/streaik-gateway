@@ -149,7 +149,9 @@ using Streaik.Providers.Situra;
 using Streaik.Providers.SovereignEG;
 using Streaik.Providers.Loynd;
 using Streaik.Providers.Nataris;
+using Streaik.Providers.NaceAI;
 using Streaik.Providers.NEARAI;
+using Streaik.Providers.NetMind;
 using Streaik.Providers.Nexusify;
 using Streaik.Providers.Noiz;
 using Streaik.Providers.NousResearch;
@@ -302,6 +304,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse().AddStorkAI().AddPlori()
     .AddAgentDiscuss().AddCamelAI().AddBlink()
     .AddTinfoil().AddWaveSpeed().AddWaslo()
+    .AddUnbound().AddNetMind().AddNaceAI()
     .AddZeroG().AddSandAI()
     .AddJenova().AddModelSync().AddOnlyPixAI()
     .AddHaimaker().AddInfermatic().AddVapi()

@@ -222,7 +222,7 @@ internal static partial class VercelAdapter
                             (nativeAttachments ??= new(ReferenceEqualityComparer.Instance)).Add(attachment);
                         }
                         else if (ChatAttachments.IsLink(file.Url))
-                            attachment = call.ProviderId is EphoProvider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or "agentcontainer" || call.ProviderId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
+                            attachment = call.ProviderId is EphoProvider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or "agentcontainer" or Streaik.Providers.NaceAI.NaceAIProvider.Id || call.ProviderId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
                                 || call.ProviderId == UpstageProvider.Id && UpstageProvider.IsDocumentParseModel(call.NativeModel)
                                 ? new InputFilePart { FileUrl = file.Url, Filename = file.Filename }
                                 : ChatAttachments.IsImage(file.MediaType) ? new InputImagePart { ImageUrl = file.Url }

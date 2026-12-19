@@ -387,7 +387,7 @@ public static partial class StreaikGateway
             : call.ProviderId == GlioProvider.Id ? options is not null && options.TryGetValue(GlioProvider.Id, out var native) ? new() { [GlioProvider.Id] = native } : null
             : call.ProviderId == XVoiceProvider.Id ? SelectedOptions(call, options, "model", "input")
             : call.Get<INativeAudioSpeechProvider>() is not null ? SelectedOptions(call, options, "model", "input", "stream_format")
-            : call.ProviderId is XiaomiMIMOProvider.Id or Streaik.Providers.Nabrah.NabrahProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id
+            : call.ProviderId is XiaomiMIMOProvider.Id or Streaik.Providers.Nabrah.NabrahProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.NetMind.NetMindProvider.Id
             ? SelectedOptions(call, options, "model", "input", "stream_format", "stream")
             : call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" or WavenAIProvider.Id or TTSReaderProvider.Id or EverypixelLabsProvider.Id or CrazyrouterProvider.Id or BreadTTSProvider.Id || call.Get<IStreamingSpeechProvider>() is not null
             ? SelectedOptions(call, options, "model", "input", "response_format", "stream_format", "stream")

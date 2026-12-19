@@ -113,6 +113,7 @@ public static partial class StreaikGateway
                         GlioProvider.Id or "providerOptions" or "params" when glio => JsonNode.Parse(value.ToString()),
                         LumenfallProvider.Id or "providerOptions" or "providerMetadata" when lumenfall => JsonNode.Parse(value.ToString()),
                         ParasailProvider.Id or "providerOptions" or "providerMetadata" when parasail => JsonNode.Parse(value.ToString()),
+                        "netmind" or "providerOptions" or "providerMetadata" when form["model"].ToString().StartsWith("netmind/", StringComparison.OrdinalIgnoreCase) => JsonNode.Parse(value.ToString()),
                         WAIProvider.Id or "providerOptions" or "providerMetadata" when wai => JsonNode.Parse(value.ToString()),
                         _ => JsonValue.Create(value.ToString())
                     };
@@ -158,7 +159,7 @@ public static partial class StreaikGateway
                 if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion" or "ecoia" or "cheaperinference" or "callmissed" or EuqaiProvider.Id or "electronhub" or "modelscope" or AppNZProvider.Id
                     or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id or "porten" or "synexa"
                     or Streaik.Providers.ZyloAPI.ZyloAPIProvider.Id or PiAPIProvider.Id or GlioProvider.Id or Streaik.Providers.Simplismart.SimplismartProvider.Id or LumenfallProvider.Id
-                    or Streaik.Providers.RewindAI.RewindAIProvider.Id)) return;
+                     or Streaik.Providers.RewindAI.RewindAIProvider.Id or Streaik.Providers.NetMind.NetMindProvider.Id)) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }
@@ -252,6 +253,7 @@ public static partial class StreaikGateway
             result = provider switch
             {
                 DeepInfraProvider deepInfra => await deepInfra.EditPrimitiveImageAsync(edit, call.Headers, call.Ct),
+                Streaik.Providers.NetMind.NetMindProvider netMind => await netMind.EditPrimitiveImageAsync(edit, call.Headers, call.Ct),
                 Streaik.Providers.MumeAI.MumeAIProvider mume => await mume.GenerateWithReferencesAsync(edit, call.Headers, call.Ct),
                 _ => await provider.EditImageAsync(edit, call.Headers, call.Ct)
             };

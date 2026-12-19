@@ -61,6 +61,11 @@ internal sealed class GatewayCall
         if (ProviderId == BlackForestLabsProvider.Id && NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Video, StringComparison.OrdinalIgnoreCase))
             throw new ContractException("Use the video endpoint for FLUX 3.1 Video.", 422);
         if (CatalogModelType is not null) return;
+        if (ProviderId == Streaik.Providers.NetMind.NetMindProvider.Id && Get<IModelListingProvider>() is Streaik.Providers.NetMind.NetMindProvider netMind)
+        {
+            CatalogModelType = await netMind.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (ProviderId == FlexAIProvider.Id && Get<IModelListingProvider>() is FlexAIProvider flex)
         {
             CatalogModelType = await flex.ResolveModelTypeAsync(NativeModel, Ct);
