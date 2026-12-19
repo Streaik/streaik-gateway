@@ -32,6 +32,10 @@ internal static partial class GatewayPricing
             "gladia" when call.NativeModel is "solaria-1" or "solaria-3" => Scale(
                 Amount(Property(Property(native, "metadata"), "billing_time")), CatalogInput(call.ProviderId, call.NativeModel)),
             "openrouter" => Reported(call.ProviderId, native), // Transcription adapter stores the usage object directly.
+            // Voxtral's catalog rate is per audio minute; the API reports seconds.
+            "mistral" when call.NativeModel is "voxtral-mini-transcribe-3-0" or "voxtral-small-transcribe-3-0"
+                => Scale(Meter(Property(Property(native, "usage"), "prompt_audio_seconds")) / 60m, CatalogInput(call.ProviderId, call.NativeModel)),
+            "openai" => OpenAiTranscription(call.NativeModel, native),
             _ => null
         };
         return Attach(metadata, cost);
@@ -39,6 +43,17 @@ internal static partial class GatewayPricing
 
     private static decimal? CatalogInput(string provider, string model)
         => RateCard(provider, model)?["input"] is { } rate ? Amount(JsonSerializer.SerializeToElement(rate, Json)) : null;
+
+    private static decimal? Meter(JsonElement value) => value.ValueKind == JsonValueKind.Number ? Amount(value) : null;
+
+    private static GatewayPrice? OpenAiTranscription(string model, JsonElement native)
+    {
+        if (model != "gpt-transcribe") return null;
+        var usage = Property(native, "usage");
+        var seconds = Property(usage, "type") is { ValueKind: JsonValueKind.String } type && type.GetString() == "duration"
+            ? Meter(Property(usage, "seconds")) : null;
+        return Scale(seconds, CatalogInput("openai", model));
+    }
 
     public static Dictionary<string, JsonElement>? Decision(GatewayCall call, DecisionResponse result)
     {
@@ -158,8 +173,46 @@ internal static partial class GatewayPricing
         => Attach(metadata, Reported(provider, Property(Native(metadata, provider), "usage")));
 
     public static Dictionary<string, JsonElement>? Speech(GatewayCall call, Dictionary<string, JsonElement>? metadata, int? characters)
-        => call.ProviderId == "openai" && call.NativeModel is "tts-1" or "tts-1-hd" or "tts-1-1106" or "tts-1-hd-1106"
-            ? Attach(metadata, Scale(characters, CatalogInput(call.ProviderId, call.NativeModel))) : metadata;
+    {
+        if (Cost(metadata) is not null) return metadata;
+        var native = Native(metadata, call.ProviderId);
+        var cost = call.ProviderId switch
+        {
+            "openai" when call.NativeModel is "tts-1" or "tts-1-hd" or "tts-1-1106" or "tts-1-hd-1106"
+                => Scale(characters, CatalogInput(call.ProviderId, call.NativeModel)),
+            "google" => GoogleSpeechCost(call, native),
+            "mistral" => MistralSpeechCost(call.NativeModel, native),
+            _ => null
+        };
+        return Attach(metadata, cost);
+    }
+
+    private static GatewayPrice? MistralSpeechCost(string model, JsonElement native)
+    {
+        // A voice suffix is an adapter shortcut, not a distinct billable model.
+        model = model.Split('/', 2)[0];
+        if (model is not ("voxtral-mini-tts-3-0" or "voxtral-mini-tts-2603" or "voxtral-mini-tts-latest")) return null;
+        var meter = Property(Property(native, "usage"), "input_characters");
+        return meter.ValueKind == JsonValueKind.Number && meter.TryGetInt64(out var count)
+            ? Scale(count, CatalogInput("mistral", model)) : null;
+    }
+
+    private static GatewayPrice? GoogleSpeechCost(GatewayCall call, JsonElement native)
+    {
+        var model = call.NativeModel.Split(':', 2)[0];
+        if (model.StartsWith("models/", StringComparison.Ordinal)) model = model[7..];
+        if (model is not ("gemini-2.5-flash-preview-tts" or "gemini-2.5-pro-preview-tts" or "gemini-3.1-flash-tts-preview"
+            or "gemini-3.8-flash-tts" or "gemini-3.8-flash-lite-tts")) return null;
+        var tier = Property(native, "service_tier");
+        if (tier.ValueKind is JsonValueKind.String ? !GoogleGeminiProvider.StandardMediaTier(tier.GetString())
+            : tier.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)) return null;
+        if (!GoogleGeminiProvider.TryMediaTokens(Property(native, "usage"), "text", "audio", out var input, out var output)) return null;
+
+        if (RateCard("google", model) is not { } rates) return null;
+        var inputRate = Amount(JsonSerializer.SerializeToElement(rates["input"], Json));
+        var outputRate = Amount(JsonSerializer.SerializeToElement(rates["output"], Json));
+        return inputRate is { } i && outputRate is { } o ? new GatewayPrice(input * i + output * o) : null;
+    }
 
     public static Dictionary<string, JsonElement>? Embedding(GatewayCall call, OpenAIEmbeddingResponse result)
         => CostMetadata(EmbeddingCost(call, result));

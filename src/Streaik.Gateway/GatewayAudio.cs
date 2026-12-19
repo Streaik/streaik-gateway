@@ -129,9 +129,10 @@ public static partial class StreaikGateway
             else if (call.ProviderId is TTSReaderProvider.Id or PreAPIProvider.Id) NativeMediaOptions.Set(options ??= new(), "language", language);
             else (options ??= new())["language"] = JsonSerializer.SerializeToElement(language, Web);
         }
-        using var upstream = await SpeakAsync(call, new() { Model = call.NativeModel, Input = request.Text,
+        var nativeRequest = new AudioSpeechRequest { Model = call.NativeModel, Input = request.Text,
             Voice = request.Voice, ResponseFormat = request.OutputFormat, Instructions = request.Instructions, Speed = request.Speed,
-            AdditionalProperties = options });
+            AdditionalProperties = options };
+        using var upstream = await SpeakAsync(call, nativeRequest);
         var type = AudioType(upstream, allowZip: call.ProviderId == "edgespeak");
         await using var stream = await upstream.Content.ReadAsStreamAsync(call.Ct);
         using var buffer = new MemoryStream();
@@ -141,8 +142,9 @@ public static partial class StreaikGateway
             if (buffer.Length + length > MaxMediaBytes) throw new IOException("Audio output is too large.");
             buffer.Write(chunk, 0, length);
         }
-        var metadata = (upstream as SpeechProviderResponse)?.ProviderMetadata;
-        var format = call.ProviderId is "google" or "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or "synexa" or GlioProvider.Id or LOVOProvider.Id or EverypixelLabsProvider.Id or PreAPIProvider.Id
+        var captured = upstream as SpeechProviderResponse;
+        var metadata = captured?.ProviderMetadata;
+        var format = call.ProviderId is "google" or "mistral" or "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or "synexa" or GlioProvider.Id or LOVOProvider.Id or EverypixelLabsProvider.Id or PreAPIProvider.Id
             or VoiceMakerProvider.Id or RewindAIProvider.Id ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
         if (call.ProviderId is "rime" or "neuphonic" or "gradium" or "casedev" or KugelAudioProvider.Id or UVoiceAIProvider.Id or SonexLabsRegistration.Id
             && metadata?.TryGetValue(call.ProviderId, out var native) == true
@@ -255,11 +257,14 @@ public static partial class StreaikGateway
             if (!string.IsNullOrWhiteSpace(request.Language)) warnings.Add(new { type = "unsupported", feature = "language" });
             if (!string.IsNullOrWhiteSpace(request.OutputFormat)) warnings.Add(new { type = "unsupported", feature = "outputFormat" });
         }
+        metadata = GatewayPricing.Speech(call, metadata, request.Text?.Length);
+        var requestBody = captured?.RequestBody ?? (call.ProviderId == "openai" ? JsonSerializer.SerializeToElement(nativeRequest, MediaHttp.Json) : null);
         await context.Response.WriteAsJsonAsync(new SpeechResponse { Audio = new() {
             Base64 = Convert.ToBase64String(buffer.GetBuffer(), 0, (int)buffer.Length), MimeType = type, Format = format },
             Warnings = warnings,
-            ProviderMetadata = GatewayPricing.Speech(call, metadata, request.Text?.Length),
-            Response = new() { ModelId = call.Model, Timestamp = DateTime.UtcNow } }, Web, call.Ct);
+            ProviderMetadata = metadata, Request = requestBody is null ? null : new() { Body = requestBody },
+            Response = SpeechDetails(call, upstream) }, Web, call.Ct);
+        if (GatewayPricing.Cost(metadata) is { } cost) call.ObserveUsage(null, cost);
     }
 
     private static async Task SpeechStreamAsync(HttpContext context)
@@ -273,7 +278,9 @@ public static partial class StreaikGateway
             await foreach (var part in events.StreamSpeechAsync(request, call.Headers, call.Ct).WithCancellation(call.Ct))
             {
                 if (part is SpeechStreamStartPart) StartMediaStream(call);
-                if (part is SpeechResponseMetadataPart metadata) metadata.ModelId = call.Model;
+                if (part is SpeechResponseMetadataPart responseMetadata) responseMetadata.ModelId = call.Model;
+                if (call.ProviderId == "mistral" && part is SpeechFinishPart completed)
+                    completed.ProviderMetadata = GatewayPricing.Speech(call, completed.ProviderMetadata, null);
                 await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(part, Web), null, call.Ct);
                 if (part is SpeechFinishPart finish)
                     call.ObserveUsage(finish.Usage, GatewayPricing.Cost(finish.ProviderMetadata));
@@ -298,10 +305,12 @@ public static partial class StreaikGateway
         StartMediaStream(call);
         await Part(new SpeechStreamStartPart { Warnings = sonex && request.OutputFormat?.Type is { } requested && requested is not ("wav" or "audio/wav")
             ? [new { type = "unsupported", feature = "outputFormat", details = "Panini streams WAV audio." }] : [] });
-        await Part(new SpeechResponseMetadataPart { ModelId = call.Model, Timestamp = DateTime.UtcNow });
+        var response = SpeechDetails(call, upstream);
+        await Part(new SpeechResponseMetadataPart { ModelId = response.ModelId, Timestamp = response.Timestamp,
+            Headers = response.Headers, Body = response.Body });
         await using var stream = await upstream.Content.ReadAsStreamAsync(call.Ct);
         var chunk = new byte[16384];
-        var format = call.ProviderId is "unrealspeech" or "bineric" or "cambai" or "addisai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or LOVOProvider.Id or ElizaProvider.Id ? AudioFormatName(type) : request.OutputFormat?.Type ?? AudioFormatName(type);
+        var format = call.ProviderId is "google" or "unrealspeech" or "bineric" or "cambai" or "addisai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or LOVOProvider.Id or ElizaProvider.Id ? AudioFormatName(type) : request.OutputFormat?.Type ?? AudioFormatName(type);
         if (call.ProviderId is "casedev" or KugelAudioProvider.Id or UVoiceAIProvider.Id
             && (upstream as SpeechProviderResponse)?.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
             && native.TryGetProperty("audioFormat", out var nativeFormat) && nativeFormat.ValueKind == JsonValueKind.String)
@@ -311,9 +320,18 @@ public static partial class StreaikGateway
         if (sonex) format = "wav";
         while (await stream.ReadAsync(chunk, call.Ct) is > 0 and var length)
             await Part(new SpeechAudioPart { Audio = Convert.ToBase64String(chunk, 0, length), AudioFormat = new() { Type = format } });
-        await Part(new SpeechFinishPart { ProviderMetadata = GatewayPricing.Speech(call, (upstream as SpeechProviderResponse)?.ProviderMetadata, text.Length) });
+        var metadata = GatewayPricing.Speech(call, (upstream as SpeechProviderResponse)?.ProviderMetadata, text.Length);
+        await Part(new SpeechFinishPart { ProviderMetadata = metadata });
+        if (GatewayPricing.Cost(metadata) is { } cost) call.ObserveUsage(null, cost);
 
         Task Part(StreamingSpeechPart part) => GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(part, Web), null, call.Ct);
+    }
+
+    private static ResponseData SpeechDetails(GatewayCall call, HttpResponseMessage upstream)
+    {
+        var captured = upstream as SpeechProviderResponse;
+        return new() { ModelId = call.Model, Timestamp = DateTime.UtcNow, Body = captured?.ResponseBody,
+            Headers = captured?.ResponseHeaders ?? (call.ProviderId == "openai" ? NativeHttp.SafeResponseMetadataHeaders(upstream) : null) };
     }
 
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
@@ -564,7 +582,7 @@ public static partial class StreaikGateway
         }
         result.Response ??= new();
         result.Response.ModelId = call.Model;
-        result.Response.Timestamp = DateTime.UtcNow;
+        if (result.Response.Timestamp == default) result.Response.Timestamp = DateTime.UtcNow;
         result.ProviderMetadata = GatewayPricing.Transcription(call, result.ProviderMetadata);
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
         if (GatewayPricing.Cost(result.ProviderMetadata) is { } cost) call.ObserveUsage(null, cost);

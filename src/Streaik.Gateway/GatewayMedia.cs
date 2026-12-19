@@ -319,16 +319,32 @@ public static partial class StreaikGateway
             if (!string.IsNullOrWhiteSpace(request.AspectRatio) && string.IsNullOrWhiteSpace(request.Size))
                 providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
         }
+        var (responseBody, responseHeaders) = ImageProviderUsage.Details(result);
+        var googleUsage = call.ProviderId == "google" ? ImageProviderUsage.Get(result) : default;
+        var metadata = GatewayPricing.Image(call, result, editImage);
+        // The Vercel Images response only has a headers slot, not a response body slot.
+        if (responseBody.ValueKind == JsonValueKind.Object)
+        {
+            var native = responseBody.EnumerateObject().ToDictionary(field => field.Name, field => field.Value);
+            if (metadata?.GetValueOrDefault(call.ProviderId) is { ValueKind: JsonValueKind.Object } prior)
+                foreach (var field in prior.EnumerateObject()) native[field.Name] = field.Value;
+            (metadata ??= [])[call.ProviderId] = JsonSerializer.SerializeToElement(native, Web);
+        }
         var outbound = new ImageResponse
         {
             Images = result.Data?.Select(item => VercelImageData(item, result.OutputFormat, call.ProviderId == "digitalocean")).ToArray(),
-            ProviderMetadata = GatewayPricing.Image(call, result, editImage),
+            ProviderMetadata = metadata,
             Warnings = providerWarnings,
-            Response = new() { ModelId = call.Model, Timestamp = DateTime.UtcNow },
-            Usage = result.Usage is { } usage ? new() { InputTokens = usage.InputTokens, OutputTokens = usage.OutputTokens, TotalTokens = usage.TotalTokens } : null
+            Response = new() { ModelId = call.Model, Timestamp = DateTime.UtcNow, Headers = responseHeaders },
+            Usage = result.Usage is { } usage ? new() { InputTokens = usage.InputTokens, OutputTokens = usage.OutputTokens, TotalTokens = usage.TotalTokens }
+                : googleUsage.ValueKind == JsonValueKind.Object ? new() { InputTokens = GoogleCount("total_input_tokens"),
+                    OutputTokens = GoogleCount("total_output_tokens"), TotalTokens = GoogleCount("total_tokens") } : null
         };
         await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
         call.ObserveUsage(outbound.Usage, GatewayPricing.Cost(outbound.ProviderMetadata));
+
+        int? GoogleCount(string name) => MediaHttp.Property(googleUsage, name) is { ValueKind: JsonValueKind.Number } value
+            && value.TryGetInt32(out var count) && count >= 0 ? count : null;
     }
 
     private static string VercelImageData(OpenAIImageData item, string? format, bool allowUrl)

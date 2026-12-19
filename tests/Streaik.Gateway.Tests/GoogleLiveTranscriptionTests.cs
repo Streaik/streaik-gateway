@@ -112,7 +112,12 @@ public sealed class GoogleLiveTranscriptionTests
             Assert.All(metadata["gateway"]!.AsObject(), field => Assert.True(field.Key == "cost" || chat && field.Key == "ttft"));
         }
         else Assert.Null(metadata["gateway"]);
-        if (!chat) Assert.Equal(0.1, (double?)result["segments"]![0]!["startSecond"]);
+        if (!chat)
+        {
+            Assert.Equal(0.1, (double?)result["segments"]![0]!["startSecond"]);
+            Assert.Equal("model_output", (string?)result["response"]!["body"]!["steps"]![0]!["type"]);
+            Assert.Contains(result["response"]!["headers"]!.AsObject(), field => field.Key.Equals("content-type", StringComparison.OrdinalIgnoreCase));
+        }
         var body = Assert.Single(host.Requests).Body!;
         Assert.Equal("gemini-transcribe-1", (string?)body["model"]);
         Assert.Equal("audio", (string?)Assert.Single(body["input"]!.AsArray())!["type"]);
