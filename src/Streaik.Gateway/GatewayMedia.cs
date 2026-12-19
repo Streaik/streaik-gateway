@@ -248,8 +248,12 @@ public static partial class StreaikGateway
             var edit = BindImageSettings<OpenAIImageEditRequest>(body);
             edit.Images = files;
             edit.Mask = request.Mask is null || warnOnUnusedMask ? null : ImageReference(request.Mask);
-            result = provider is DeepInfraProvider deepInfra ? await deepInfra.EditPrimitiveImageAsync(edit, call.Headers, call.Ct)
-                : await provider.EditImageAsync(edit, call.Headers, call.Ct);
+            result = provider switch
+            {
+                DeepInfraProvider deepInfra => await deepInfra.EditPrimitiveImageAsync(edit, call.Headers, call.Ct),
+                Streaik.Providers.MumeAI.MumeAIProvider mume => await mume.GenerateWithReferencesAsync(edit, call.Headers, call.Ct),
+                _ => await provider.EditImageAsync(edit, call.Headers, call.Ct)
+            };
         }
         else
         {

@@ -185,6 +185,7 @@ internal static partial class ProtocolAdapters
             or Streaik.Providers.Fikra.FikraProvider.Id or Streaik.Providers.Keyplex.KeyplexProvider.Id
             or Streaik.Providers.MatterAI.MatterAIProvider.Id or "situra" or "sovereigneg" or "simplismart" or "heabsy" or "picklyone"
             or "miromind" or "redpill" or "impossibl" or Streaik.Providers.LangbasePipe.LangbasePipeProvider.Id
+            or Streaik.Providers.GeekAI.GeekAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id
             or Streaik.Providers.ReByteModels.ReByteModelsProvider.Id or Streaik.Providers.RewindAI.RewindAIProvider.Id && extensions is not null)
         {
             var scoped = new Dictionary<string, JsonElement>(StringComparer.Ordinal);

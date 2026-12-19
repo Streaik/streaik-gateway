@@ -205,7 +205,8 @@ public static partial class StreaikGateway
                 warnings.Add(new { type = "unsupported", feature = "outputFormat", details = "OVHcloud returns WAV audio." });
             if (request.Speed is not null) warnings.Add(new { type = "unsupported", feature = "speed" });
         }
-        if (call.ProviderId is WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id && !string.IsNullOrWhiteSpace(request.Instructions))
+        if (call.ProviderId is WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id
+            && !string.IsNullOrWhiteSpace(request.Instructions))
             warnings.Add(new { type = "unsupported", feature = "instructions" });
         if (call.ProviderId == NLPCloudProvider.Id)
         {

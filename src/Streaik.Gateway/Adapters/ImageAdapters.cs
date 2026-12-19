@@ -141,10 +141,11 @@ internal static class ImageAdapters
             await Task.CompletedTask;
             yield return new StartStepUIPart();
             var metadata = ProviderMetadata(result, call.ProviderId);
-            if (provider is FlexAIProvider or HelmcodeProvider)
+            if (provider is FlexAIProvider or HelmcodeProvider or Streaik.Providers.MumeAI.MumeAIProvider)
             {
-                var name = files.Length == 0 ? "generate_image" : "edit_image";
-                var title = files.Length == 0 ? "Generate image" : "Edit image";
+                var generate = files.Length == 0 || provider is Streaik.Providers.MumeAI.MumeAIProvider;
+                var name = generate ? "generate_image" : "edit_image";
+                var title = generate ? "Generate image" : "Edit image";
                 foreach (var part in StreaikGateway.MediaResult(name, title, new { model = call.NativeModel, prompt },
                     images.Select(image => new { type = "image", mimeType = Mime(result), data = image.B64Json }), metadata)) yield return part;
             }
@@ -189,8 +190,12 @@ internal static class ImageAdapters
         {
             var edit = options.Deserialize<OpenAIImageEditRequest>(Json) ?? throw MissingPrompt();
             edit.Images = files;
-            result = await (provider is DeepInfraProvider deep ? deep.EditPrimitiveImageAsync(edit, call.Headers, call.Ct)
-                : provider.EditImageAsync(edit, call.Headers, call.Ct));
+            result = await (provider switch
+            {
+                DeepInfraProvider deep => deep.EditPrimitiveImageAsync(edit, call.Headers, call.Ct),
+                Streaik.Providers.MumeAI.MumeAIProvider mume => mume.GenerateWithReferencesAsync(edit, call.Headers, call.Ct),
+                _ => provider.EditImageAsync(edit, call.Headers, call.Ct)
+            });
         }
         if (provider is ApertisProvider apertis) await apertis.InlineImagesAsync(result, call.Ct);
         return result;

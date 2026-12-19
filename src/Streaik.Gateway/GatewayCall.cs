@@ -126,6 +126,27 @@ internal sealed class GatewayCall
             CatalogModelType = await runware.ResolveModelTypeAsync(NativeModel, Ct);
             return;
         }
+        if (ProviderId == Streaik.Providers.MumeAI.MumeAIProvider.Id && Get<IModelListingProvider>() is { } mume)
+        {
+            try
+            {
+                await foreach (var model in mume.ListModelsAsync(Ct).WithCancellation(Ct))
+                {
+                    if (model.Id != NativeModel) continue;
+                    GatewayModelMetadata.Normalize(model, ProviderId);
+                    CatalogModelType = model.Type;
+                    return;
+                }
+            }
+            catch (Exception ex) when (!Ct.IsCancellationRequested && ex is HttpRequestException or JsonException or OperationCanceledException)
+            {
+                // Discovery is best effort; a catalog failure must not block an explicitly selected model.
+            }
+            var fallback = new Streaik.OpenAI.Models.Model { Id = NativeModel };
+            GatewayModelMetadata.Normalize(fallback, ProviderId);
+            CatalogModelType = fallback.Type;
+            return;
+        }
         var evoLinkMedia = vercel && ProviderId == EvoLinkAIProvider.Id;
         var volinkMedia = vercel && ProviderId == VolinkProvider.Id;
         if (!evoLinkMedia && !volinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml" or GlioProvider.Id or LiteRouterProvider.Id or GetimgProvider.Id or SynexaProvider.Id or ThalamProvider.Id
@@ -165,7 +186,7 @@ internal sealed class GatewayCall
         || ProviderId is "groq" or "nebius" or "mixedbread" or "tetrate" or "upstage" or "akashml" or "coralbricks" or "doubleword" or "clarifai" or "tensorblock" or "aichixia" or "edgespeak" or "cognitivessai" or "baseapi" or "agnesai" or "aether" or "anyrouter" or "ambient" or "mistral" or "wafer" or "darkbloom" or "aicredits" or "aionlabs" or "aibadgr" or "aisa" or "depaza" or "byteplus" or "apipass" or "edgee"
             or "chainhub" or "aki" or "ai302" or "cheaperinference" or "antbase" or "hostyourai" or "callmissed" or "lutheos" or "mangoboost" or "hush"
             or "heabsy" or "picklyone" or "miromind" or "impossibl"
-            or Streaik.Providers.ILMU.ILMUProvider.Id or LongCatProvider.Id or EvoLinkAIProvider.Id;
+            or Streaik.Providers.ILMU.ILMUProvider.Id or LongCatProvider.Id or EvoLinkAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id;
     public bool PreferResponsesForTranslatedChat => ProviderId is "bananapeel" or LumecoderProvider.Id;
     public T? Get<T>() where T : class
     {
