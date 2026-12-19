@@ -24,8 +24,10 @@ internal static partial class ProtocolAdapters
             request.Messages.RemoveAll(message => message.Role == "assistant" && message.Content.Blocks is { } blocks
                 && blocks.RemoveAll(block => (block.Type == "mcp_tool_use" && block.ServerName == InterfazeProvider.Id && InterfazePrecontext.IsActivity(block.Id))
                     || (block.Type == "mcp_tool_result" && InterfazePrecontext.IsActivity(block.ToolUseId))) > 0 && blocks.Count == 0);
-        var native = ChatCompletionsBridge.Request(request, request.MaxTokens, preserveDocuments: ChatAttachments.PreserveDocuments(call),
-            preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider);
+        // Messages has a mandatory max_tokens field; Zoom's native summarizer has no token limit option.
+        var native = ChatCompletionsBridge.Request(request, provider is Streaik.Providers.Zoom.ZoomProvider ? null : request.MaxTokens,
+            preserveDocuments: ChatAttachments.PreserveDocuments(call),
+            preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider);
         native.AdditionalProperties = options;
         if (request.Stream == true)
             await call.WriteMessagesStreamAsync(ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), metadataProvider is not null, metadataProvider));
@@ -42,9 +44,9 @@ internal static partial class ProtocolAdapters
                 || !InterfazePrecontext.IsActivity(activity.Id)).ToList());
         var preserveDocuments = ChatAttachments.PreserveDocuments(call);
         var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments, googleInteractions: googleInteractions,
-                preserveImages: provider is PerceptronProvider or GrundenProvider or HelmcodeProvider), request.MaxOutputTokens,
+                preserveImages: provider is PerceptronProvider or GrundenProvider or HelmcodeProvider or Streaik.Providers.TencentHunyuan.TencentHunyuanProvider), request.MaxOutputTokens,
             preserveDocuments: preserveDocuments, googleInteractions: googleInteractions,
-            preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider);
+            preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider);
         if (call.ProviderId == "google" && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
             native.ToolChoice = "none";
         native.AdditionalProperties = options;

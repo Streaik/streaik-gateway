@@ -133,7 +133,10 @@ using Streaik.Providers.OpenAI;
 using Streaik.Providers.OpenRouter;
 using Streaik.Providers.VoyageAI;
 using Streaik.Providers.Sluis;
+using Streaik.Providers.StrikeAI;
+using Streaik.Providers.TencentHunyuan;
 using Streaik.Providers.ZeroEntropy;
+using Streaik.Providers.Zoom;
 using Streaik.Providers.Zyphra;
 using Streaik.Providers.AI21;
 using Streaik.Providers.RekaAI;
@@ -324,6 +327,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddEmberCloud().AddEuGPT().AddAIgateway()
     .AddStandardCompute().AddSamtal().AddMintRouter()
     .AddVerda().AddVocalStack().AddZebracat()
+    .AddTencentHunyuan().AddStrikeAI().AddZoom()
     .AddWAYSCloud().AddTeamDay().AddThalam()
     .AddCircuitNotion().AddTwelveLabs().AddAIML()
     .AddCreeksideCompute().AddEuqai().AddLOVO()
