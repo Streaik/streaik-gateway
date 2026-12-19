@@ -223,6 +223,19 @@ public sealed class AderraSpekoDitfaTests
         Assert.Equal(0.1, (double?)result["segments"]![0]!["startSecond"]);
     }
 
+    [Theory]
+    [InlineData("/v1/chat/completions", """{"model":"speko/complete","messages":[{"role":"user","content":"Hi"}]}""")]
+    [InlineData("/v1/chat/completions", """{"model":"speko/complete","messages":[{"role":"user","content":"Hi"}],"speko":{"intent":{"region":"global"}}}""")]
+    [InlineData("/v1/audio/speech", """{"model":"speko/synthesize","input":"Hi"}""")]
+    [InlineData("/api/transcriptions", """{"model":"speko/transcribe","audio":"AQID","mediaType":"audio/wav"}""")]
+    public async Task Speko_requires_explicit_intent_language(string route, string body)
+    {
+        await using var host = await Start(_ => throw new InvalidOperationException("Missing language must not reach Speko."));
+        using var response = await host.PostAsync(route, body, Speko);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("intent.language", await response.Content.ReadAsStringAsync());
+    }
+
     private static Task<FixtureHost> Start(Func<FixtureHost.UpstreamRequest, HttpResponseMessage> handler)
         => FixtureHost.StartAsync(handler, configure: services => services.AddAderra().AddSpeko().AddDitfa(),
             additionalHttpClients: ["aderra", "aderra-assets", "speko", "speko-assets", "ditfa"]);
