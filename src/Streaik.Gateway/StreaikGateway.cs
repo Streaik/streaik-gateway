@@ -80,7 +80,6 @@ public static partial class StreaikGateway
                     : capabilities.IsKeyedService(typeof(IHostAuthenticatedModelProvider), id)
                         ? credentials is not IHeaderProviderCredentials && context.User.Identity?.IsAuthenticated == true
                         : !string.IsNullOrWhiteSpace(credentials?.GetApiKey(id))
-                            || id == EvomLabsRegistration.Id && !string.IsNullOrWhiteSpace(credentials?.GetApiKey(EvomLabsRegistration.TranscriptionCredentialId))
                             || configuration.GetValue<bool>($"Providers:{id}:AllowKeylessModelListing");
                 if (!include) continue;
                 var provider = context.RequestServices.GetRequiredKeyedService<IModelListingProvider>(id);

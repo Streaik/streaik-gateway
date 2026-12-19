@@ -7,23 +7,47 @@ namespace Streaik.Gateway.Tests;
 
 public sealed class EvomLabsZeligateTests
 {
-    private static readonly (string, string) Evom = ("x-evomlabs-key", "vc_sk_live_fixture");
-    private static readonly (string, string) Stt = ("x-evomlabs-stt-key", "stt_sk_live_fixture");
+    private static readonly (string, string) Evom = ("x-evomlabs-key", "vc_ak_live_fixture");
     private static readonly (string, string) Zeli = ("x-zeligate-key", "zsk_live_fixture");
     private const string EvomTokenBody = """{"sessionConfig":{"providerOptions":{"evomlabs":{"text_length":5,"voice_id":"voice-1"}}}}""";
+    private const string EvomTranscriptionBody = """{"model":"evomlabs/loli-2.0","audio":"AQIDBA==","mediaType":"audio/wav"}""";
 
     [Fact]
-    public async Task Discovery_does_not_offer_live_Evom_transcription()
+    public async Task Discovery_offers_Evom_speech_and_recorded_transcription_with_one_account_key()
     {
         await using var host = await Start(request => request.Path == "/v1/models" && request.Host == "voice.zeligate.com"
             ? FixtureHost.Json("""[{"model_id":"zeli-turbo","name":"Zeli Turbo"}]""") : throw new InvalidOperationException(request.Path));
-        using var response = await host.GetAsync("/v1/models", Evom, Stt, Zeli);
+        using var response = await host.GetAsync("/v1/models", Evom, Zeli);
         var catalog = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray();
         JsonNode Entry(string id) => catalog.Single(item => (string?)item?["id"] == id)!;
         Assert.Equal("transcription", (string?)Entry("evomlabs/loli-2.0")["type"]);
         Assert.DoesNotContain("realtime", Entry("evomlabs/loli-2.0")["tags"]?.ToJsonString() ?? "");
+        Assert.Equal("speech", (string?)Entry("evomlabs/loly-3.5")["type"]);
         Assert.Contains("realtime", Entry("evomlabs/loly-3.5")["tags"]!.ToJsonString());
         Assert.Contains("realtime", Entry("zeligate/zeli-turbo")["tags"]!.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("vc_sk_live_fixture", "evomlabs/loly-3.5")]
+    [InlineData("stt_sk_live_fixture", "evomlabs/loli-2.0")]
+    public async Task Discovery_keeps_scoped_Evom_keys_working_in_the_standard_slot(string key, string model)
+    {
+        await using var host = await Start(request => throw new InvalidOperationException(request.Path));
+        using var response = await host.GetAsync("/v1/models", (Evom.Item1, key));
+        var catalog = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray();
+        Assert.Equal(model, (string?)Assert.Single(catalog)?["id"]);
+    }
+
+    [Fact]
+    public async Task Legacy_Evom_STT_header_does_not_authorize_discovery_or_transcription()
+    {
+        var legacy = ("x-evomlabs-stt-key", "stt_sk_live_fixture");
+        await using var host = await Start(request => throw new InvalidOperationException(request.Path));
+        using var models = await host.GetAsync("/v1/models", legacy);
+        Assert.Empty(JsonNode.Parse(await GatewayTests.Success(models))!["data"]!.AsArray());
+        using var transcription = await host.PostAsync("/api/transcriptions", EvomTranscriptionBody, legacy);
+        Assert.Equal(HttpStatusCode.Unauthorized, transcription.StatusCode);
+        Assert.Empty(host.Requests);
     }
 
     [Fact]
@@ -47,7 +71,7 @@ public sealed class EvomLabsZeligateTests
         Assert.Contains("zsk_temp_fixture", zeliWire);
         Assert.DoesNotContain(Zeli.Item2, zeliWire);
         Assert.True(zeli.Headers.CacheControl?.NoStore);
-        using var stt = await host.PostAsync("/api/realtime/token/evomlabs/loli-2.0", "{}", Stt);
+        using var stt = await host.PostAsync("/api/realtime/token/evomlabs/loli-2.0", "{}", Evom);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, stt.StatusCode);
         Assert.Equal(2, host.Requests.Count);
         var tts = host.Requests.First();
@@ -61,6 +85,7 @@ public sealed class EvomLabsZeligateTests
     [Theory]
     [InlineData("wss://other.invalid/ws/tts/stream", "fixture")]
     [InlineData("wss://studio.evomlabs.com/ws/tts/stream", "vc_sk_live_fixture")]
+    [InlineData("wss://studio.evomlabs.com/ws/tts/stream", "vc_ak_live_other_fixture")]
     public async Task Rejects_untrusted_Evom_socket_URL_or_credential(string url, string value)
     {
         await using var host = await Start(_ => FixtureHost.Json($$$"""{"ok":true,"data":{"stream_token":"{{{value}}}","ws_url":"{{{url}}}","max_length":5,"expires_in":60}}"""));
@@ -97,6 +122,8 @@ public sealed class EvomLabsZeligateTests
         Assert.Contains("audio/pcm", wire);
         Assert.Contains("24000", wire);
         Assert.Contains("elapsed_ms", wire);
+        Assert.Equal(2, host.Requests.Count);
+        Assert.All(host.Requests, request => Assert.Equal("Bearer " + Evom.Item2, request.Headers["Authorization"]));
         using var zeli = await host.PostAsync("/api/speech/stream", """{"model":"zeligate/zeli-turbo","voice":"custom-1","speed":1.1,"text":[{"type":"text","text":"Hi"}],"providerOptions":{"zeligate":{"voice_settings":{"style":0.3}}}}""", Zeli);
         Assert.Contains("x-zeli-voice", await GatewayTests.Success(zeli));
         Assert.Equal(0.3, (double?)host.Requests.Last().Body!["voice_settings"]!["style"]);
@@ -104,11 +131,11 @@ public sealed class EvomLabsZeligateTests
     }
 
     [Fact]
-    public async Task Evom_transcription_uploads_audio_with_the_STT_key_and_preserves_the_final_transcript()
+    public async Task Evom_transcription_uploads_audio_with_the_same_account_key_as_speech_and_preserves_the_final_transcript()
     {
         await using var host = await Start(request =>
         {
-            Assert.Equal("Bearer " + Stt.Item2, request.Headers["Authorization"]);
+            Assert.Equal("Bearer " + Evom.Item2, request.Headers["Authorization"]);
             Assert.Contains("name=audio", request.RawBody!.Replace("\"", "", StringComparison.Ordinal));
             return request.Path switch
             {
@@ -122,9 +149,9 @@ public sealed class EvomLabsZeligateTests
                 _ => throw new InvalidOperationException(request.Path)
             };
         });
-        using var batch = await host.PostAsync("/api/transcriptions", """{"model":"evomlabs/loli-2.0","audio":"AQIDBA==","mediaType":"audio/wav"}""", Evom, Stt);
+        using var batch = await host.PostAsync("/api/transcriptions", EvomTranscriptionBody, Evom);
         Assert.Contains("duration_ms", await GatewayTests.Success(batch));
-        using var progressive = await host.PostAsync("/api/transcriptions/stream", """{"model":"evomlabs/loli-2.0","audio":"AQIDBA==","inputAudioFormat":{"type":"audio/wav"}}""", Evom, Stt);
+        using var progressive = await host.PostAsync("/api/transcriptions/stream", """{"model":"evomlabs/loli-2.0","audio":"AQIDBA==","inputAudioFormat":{"type":"audio/wav"}}""", Evom);
         var result = await GatewayTests.Success(progressive);
         Assert.Contains("\"delta\":\" world\"", result);
         Assert.Contains("Hello world!", result);
