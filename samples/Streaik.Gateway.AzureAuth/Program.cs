@@ -226,7 +226,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddMoonshot().AddJina().AddBlackForestLabs().AddChutes().AddPinecone().AddRecraft()
     .AddMiniMax().AddScaleway().AddMorph()
     .AddArliAI().AddCartesia().AddCeleris().AddBaseten().AddCohere().AddBria().AddShunyaLabs().AddTrelis()
-    .AddCencori().AddDecart().AddElevenLabs()
+    .AddCencori().AddDecart().AddElevenLabs().AddEvomLabs().AddZeligate()
     .AddNebius().AddNomic().AddIdeogram().AddMistral()
     .AddTetrate().AddUpstage().AddTypecast()
     .AddHuggingFace().AddMixedbread().AddSegmind()

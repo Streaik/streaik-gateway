@@ -197,7 +197,7 @@ internal static class HeaderAuthProviders
             .AddMiniMax().AddScaleway().AddMorph()
             .AddArliAI().AddCartesia().AddCeleris().AddShunyaLabs().AddTrelis()
             .AddBaseten().AddCohere().AddBria()
-            .AddCencori().AddDecart().AddElevenLabs()
+            .AddCencori().AddDecart().AddElevenLabs().AddEvomLabs().AddZeligate()
             .AddNebius().AddNomic().AddIdeogram().AddMistral()
             .AddTetrate().AddUpstage().AddTypecast()
             .AddHuggingFace().AddMixedbread().AddSegmind()

@@ -481,10 +481,10 @@ public static partial class StreaikGateway
 
     private static async Task RealtimeTokenAsync(HttpContext context)
     {
+        context.Response.Headers.CacheControl = "no-store";
         var call = new GatewayCall(context, (string?)context.Request.RouteValues["model"]);
         var request = await ReadAsync<RealtimeTokenRequest>(context, Web);
         var result = await call.Require<IRealtimeTokenProvider>().CreateRealtimeTokenAsync(call.NativeModel, request, call.Headers, call.Ct);
-        context.Response.Headers.CacheControl = "no-store";
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
     }
 
