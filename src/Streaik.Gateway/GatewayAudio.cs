@@ -56,9 +56,11 @@ public static partial class StreaikGateway
         {
             if (request.StreamFormat != "sse")
             {
-                Need(request.Input, "input");
+                if (nativeSpeech is not Streaik.Providers.NeuronAI.NeuronAIProvider) Need(request.Input, "input");
                 using var response = await nativeSpeech.SpeakNativeAsync(call.NativeModel, body, call.Headers, call.Ct);
-                await WriteRawAudioResponseAsync(context, response, call.Ct);
+                var captured = nativeSpeech is Streaik.Providers.Hoppou.HoppouProvider or Streaik.Providers.NeuronAI.NeuronAIProvider
+                    ? (response as SpeechProviderResponse)?.ResponseHeaders : null;
+                await WriteRawAudioResponseAsync(context, response, call.Ct, captured);
                 return;
             }
             if (nativeSpeech is not IStreamingSpeechProvider)
@@ -126,6 +128,8 @@ public static partial class StreaikGateway
             }
             _ = AudioType(binary);
             if (call.ProviderId == SonexLabsRegistration.Id) ForwardSonexSpeechHeaders(context, binary);
+            if (binary is SpeechProviderResponse { ResponseHeaders: { } captured } && call.ProviderId == Streaik.Providers.Hoppou.HoppouProvider.Id)
+                ForwardMediaHeaders(context, captured, includeDisposition: false);
             StartMediaStream(call);
             context.Response.Headers["X-Content-Type-Options"] = "nosniff";
             await using var source = await binary.Content.ReadAsStreamAsync(call.Ct);
@@ -192,6 +196,8 @@ public static partial class StreaikGateway
             && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         var warnings = new List<object>();
+        if (call.ProviderId is Streaik.Providers.Hoppou.HoppouProvider.Id or Streaik.Providers.NeuronAI.NeuronAIProvider.Id)
+            format = AudioFormatName(type);
         if (call.ProviderId == Streaik.Providers.InferexAI.InferexAIProvider.Id)
         {
             if (metadata?.TryGetValue(call.ProviderId, out var inferex) == true) format = MediaHttp.String(inferex, "format") ?? format;
@@ -319,6 +325,7 @@ public static partial class StreaikGateway
         var request = await ReadAsync<StreamingSpeechRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
         if (call.ProviderId == WavenAIProvider.Id) throw new ContractException("WavenAI does not support HTTP speech SSE.", 422);
+        if (call.ProviderId == Streaik.Providers.NeuronAI.NeuronAIProvider.Id) throw new ContractException("NeuronAI does not support HTTP speech streaming.", 422);
         if (call.Get<IStreamingSpeechEventsProvider>() is { } events)
         {
             request.Model = call.NativeModel;
@@ -363,7 +370,8 @@ public static partial class StreaikGateway
             && native.TryGetProperty("audioFormat", out var nativeFormat) && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         if (call.ProviderId is "bytez" or Streaik.Providers.SunoAPI.SunoAPIProvider.Id) format = BytezSpeechFormat(type);
-        if (call.ProviderId is TTSReaderProvider.Id or PawaAIProvider.Id or RewindAIProvider.Id) format = AudioFormatName(type);
+        if (call.ProviderId is TTSReaderProvider.Id or PawaAIProvider.Id or RewindAIProvider.Id or Streaik.Providers.Hoppou.HoppouProvider.Id)
+            format = AudioFormatName(type);
         if (sonex) format = "wav";
         while (await stream.ReadAsync(chunk, call.Ct) is > 0 and var length)
             await Part(new SpeechAudioPart { Audio = Convert.ToBase64String(chunk, 0, length), AudioFormat = new() { Type = format } });
@@ -476,7 +484,8 @@ public static partial class StreaikGateway
         if (call.Get<IRawAudioTranscriptionProvider>() is { } rawTranscription)
         {
             using var response = await rawTranscription.TranscribeNativeAsync(call.NativeModel, form, call.Headers, call.Ct);
-            await WriteRawAudioResponseAsync(context, response, call.Ct);
+            await WriteRawAudioResponseAsync(context, response, call.Ct,
+                rawTranscription is Streaik.Providers.NeuronAI.NeuronAIProvider neuron ? neuron.NativeMediaHeaders(response) : null);
             return;
         }
         var file = form.Files.GetFile("file") ?? throw new ContractException("'file' is required.");
@@ -624,7 +633,8 @@ public static partial class StreaikGateway
         await response.Content.CopyToAsync(context.Response.Body, ct);
     }
 
-    private static async Task WriteRawAudioResponseAsync(HttpContext context, HttpResponseMessage response, CancellationToken ct)
+    private static async Task WriteRawAudioResponseAsync(HttpContext context, HttpResponseMessage response, CancellationToken ct,
+        Dictionary<string, string>? headers = null)
     {
         var type = response.Content.Headers.ContentType;
         context.Response.ContentType = type?.MediaType is "application/json" or "text/plain" or "text/vtt" or "application/x-subrip"
@@ -633,9 +643,16 @@ public static partial class StreaikGateway
         context.Response.StatusCode = (int)response.StatusCode;
         context.Response.Headers.CacheControl = "no-store";
         context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-        foreach (var (header, value) in NativeHttp.SafeResponseMetadataHeaders(response))
-            if (!header.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) context.Response.Headers[header] = value;
+        ForwardMediaHeaders(context, headers ?? NativeHttp.SafeResponseMetadataHeaders(response));
         await response.Content.CopyToAsync(context.Response.Body, ct);
+    }
+
+    private static void ForwardMediaHeaders(HttpContext context, Dictionary<string, string> headers, bool includeDisposition = true)
+    {
+        foreach (var (header, value) in headers)
+            if (!header.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)
+                && (includeDisposition || !header.Equals("Content-Disposition", StringComparison.OrdinalIgnoreCase)))
+                context.Response.Headers[header] = value;
     }
 
     private static async Task TranscriptionAsync(HttpContext context)

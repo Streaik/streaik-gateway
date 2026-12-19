@@ -437,7 +437,15 @@ public static partial class StreaikGateway
             && Streaik.Providers.Octen.OctenProvider.IsVlEmbedding(call.NativeModel);
         if (!octenVlContents && request.Input.ValueKind is not (JsonValueKind.Array or JsonValueKind.String)) throw new ContractException("'input' is required.");
         request.Model = call.NativeModel;
-        var result = await call.Require<IEmbeddingsProvider>().EmbedAsync(request, call.Headers, call.Ct);
+        var provider = call.Require<IEmbeddingsProvider>();
+        OpenAIEmbeddingResponse result;
+        if (provider is Streaik.Providers.NeuronAI.NeuronAIProvider neuron)
+        {
+            var (embedding, _, headers) = await neuron.EmbedWithMetadataAsync(request, call.Headers, call.Ct);
+            result = embedding;
+            ForwardMediaHeaders(context, headers.Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value!));
+        }
+        else result = await provider.EmbedAsync(request, call.Headers, call.Ct);
         var cost = GatewayPricing.EmbeddingCost(call, result);
         result.Model = call.Model;
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
