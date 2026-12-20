@@ -71,12 +71,13 @@ public sealed class AderraSpekoDitfaTests
         {
             Assert.Equal("/v1/images/edits", request.Path);
             Assert.Equal("100000000", (string?)request.Body!["maxPriceMicro"]);
+            Assert.Equal("[false,0,null]", request.Body["future_option"]?["values"]?.ToJsonString());
             Assert.Equal(new[] { "data:image/png;base64,AQID", "https://media.example.com/second.png" },
                 request.Body!["images"]!.AsArray().Select(image => (string?)image));
             return FixtureHost.Json("""{"created":1,"data":[{"b64_json":"AQID"}],"served_model":"actual","billed_micro":"100000000"}""");
         });
         using var response = await host.PostAsync("/v1/images/edits", """
-            {"model":"aderra/seedream-v5.5","prompt":"Combine","maxPriceMicro":"100000000",
+            {"model":"aderra/seedream-v5.5","prompt":"Combine","maxPriceMicro":"100000000","future_option":{"values":[false,0,null]},
              "images":[{"image_url":"data:image/png;base64,AQID"},{"image_url":"https://media.example.com/second.png"}]}
             """, Aderra);
         var result = JsonNode.Parse(await GatewayTests.Success(response))!;
@@ -158,6 +159,7 @@ public sealed class AderraSpekoDitfaTests
             Assert.Equal("openai/gpt-4o-mini", (string?)request.Body!["model"]);
             Assert.Null(request.Body!["stream_options"]);
             Assert.Equal(true, (bool?)request.Body!["ditfa"]!["allow_paid"]);
+            Assert.Equal("[false,0,null]", request.Body["ditfa"]!["future_option"]?.ToJsonString());
             var result = FixtureHost.Sse("""{"id":"chunk","model":"openai/gpt-4o-mini","choices":[{"index":0,"delta":{"content":"Hi"},"finish_reason":"stop"}]}""",
                 """{"id":"chunk","model":"openai/gpt-4o-mini","choices":[],"usage":{"prompt_tokens":4,"completion_tokens":1,"total_tokens":5}}""", "[DONE]");
             result.Headers.Add("x-ditfa-generation-id", "gen-fixture");
@@ -169,11 +171,17 @@ public sealed class AderraSpekoDitfaTests
         var model = Assert.Single(models, model => (string?)model!["id"] == "ditfa/openai/gpt-4o-mini");
         Assert.Equal(0.000000155m, (decimal?)model!["pricing"]!["input"]);
         using var response = await host.PostAsync("/v1/chat/completions", """
-            {"model":"ditfa/openai/gpt-4o-mini","messages":[{"role":"user","content":"Hi"}],"stream":true,"stream_options":{"include_usage":true},"ditfa":{"allow_paid":true}}
+            {"model":"ditfa/openai/gpt-4o-mini","messages":[{"role":"user","content":"Hi"}],"stream":true,"stream_options":{"include_usage":true},"ditfa":{"allow_paid":true,"future_option":[false,0,null]}}
             """, Ditfa);
         var stream = await GatewayTests.Success(response);
         Assert.Contains("gen-fixture", stream);
         Assert.Contains("total_tokens", stream);
+        using var compatible = await host.PostAsync("/api/chat", """
+            {"model":"ditfa/openai/gpt-4o-mini","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"Hi"}]}],
+             "providerMetadata":{"ditfa":{"allow_paid":true,"future_option":[false,0,null]}}}
+            """, Ditfa);
+        Assert.Contains("Hi", await GatewayTests.Success(compatible));
+        Assert.Equal("[false,0,null]", host.Requests.Last().Body?["ditfa"]?["future_option"]?.ToJsonString());
     }
 
     [Fact]

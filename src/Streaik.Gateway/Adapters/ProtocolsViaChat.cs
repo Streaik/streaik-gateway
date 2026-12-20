@@ -23,7 +23,7 @@ internal static partial class ProtocolAdapters
     public static async Task MessagesViaChatAsync(GatewayCall call, MessagesRequest request, IChatCompletionsProvider provider)
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
-        var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
+        var options = TakeChatOptions(call, metadataProvider, request.AdditionalProperties);
         if (metadataProvider == InterfazeProvider.Id)
             request.Messages.RemoveAll(message => message.Role == "assistant" && message.Content.Blocks is { } blocks
                 && blocks.RemoveAll(block => (block.Type == "mcp_tool_use" && block.ServerName == InterfazeProvider.Id && InterfazePrecontext.IsActivity(block.Id))
@@ -42,7 +42,7 @@ internal static partial class ProtocolAdapters
         bool googleInteractions = false)
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
-        var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
+        var options = TakeChatOptions(call, metadataProvider, request.AdditionalProperties);
         if (metadataProvider == InterfazeProvider.Id && request.Input?.Items is { } history)
             request.Input = new ResponseInput(history.Where(item => item is not ResponseMcpCallItem { ServerLabel: InterfazeProvider.Id } activity
                 || !InterfazePrecontext.IsActivity(activity.Id)).ToList());
@@ -102,7 +102,7 @@ internal static partial class ProtocolAdapters
         try
         {
             request.AdditionalProperties = extensions is null ? null : new(extensions);
-            var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
+            var options = TakeChatOptions(call, metadataProvider, request.AdditionalProperties);
             var google = call.ProviderId == "google" && GoogleModelIds.IsConversationalImage(call.NativeModel);
             var native = ChatCompletionsBridge.Request(ToMessages(request, googleInteractions: google,
                 preserveImages: PreservesChatImageInput(chat) || chat is GrundenProvider or HelmcodeProvider), request.MaxOutputTokens, googleInteractions: google);
@@ -128,7 +128,7 @@ internal static partial class ProtocolAdapters
         try
         {
             request.AdditionalProperties = extensions is null ? null : new(extensions);
-            var options = TakeChatOptions(metadataProvider, request.AdditionalProperties);
+            var options = TakeChatOptions(call, metadataProvider, request.AdditionalProperties);
             var google = call.ProviderId == "google" && GoogleModelIds.IsConversationalImage(call.NativeModel);
             var native = ChatCompletionsBridge.Request(ToMessages(request, googleInteractions: google,
                 preserveImages: PreservesChatImageInput(chat) || chat is GrundenProvider or HelmcodeProvider), request.MaxOutputTokens, googleInteractions: google);
@@ -182,18 +182,19 @@ internal static partial class ProtocolAdapters
         return result;
     }
 
-    private static Dictionary<string, JsonElement>? TakeChatOptions(string? provider, Dictionary<string, JsonElement>? extensions)
+    private static Dictionary<string, JsonElement>? TakeChatOptions(GatewayCall call, string? provider, Dictionary<string, JsonElement>? extensions)
     {
         if (provider is Streaik.Providers.TextSynth.TextSynthProvider.Id or Streaik.Providers.Porten.PortenProvider.Id)
             return TakeAgentOptions(extensions, provider);
-        if (provider is PerceptronProvider.Id or PaxaLabsProvider.Id or MunitoProvider.Id or ZyloAPIProvider.Id or "plamo" or InterfazeProvider.Id or OPInferenceProvider.Id
+        if (provider is not null && extensions is not null && (call.Get<INativeChatOptionsProvider>()?.UsesScopedChatOptions == true ||
+            provider is PerceptronProvider.Id or PaxaLabsProvider.Id or MunitoProvider.Id or ZyloAPIProvider.Id or "plamo" or InterfazeProvider.Id or OPInferenceProvider.Id
             or ZeaburProvider.Id or ZenlayerProvider.Id or WiseRouterProvider.Id or XpersonaProvider.Id
             or Streaik.Providers.JuiceFactory.JuiceFactoryProvider.Id or Streaik.Providers.HorayAI.HorayAIProvider.Id
             or Streaik.Providers.Fikra.FikraProvider.Id or Streaik.Providers.Keyplex.KeyplexProvider.Id
             or Streaik.Providers.MatterAI.MatterAIProvider.Id or "situra" or "sovereigneg" or "simplismart" or "heabsy" or "picklyone"
             or "miromind" or "redpill" or "impossibl" or Streaik.Providers.LangbasePipe.LangbasePipeProvider.Id
             or Streaik.Providers.GeekAI.GeekAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id
-            or Streaik.Providers.ReByteModels.ReByteModelsProvider.Id or Streaik.Providers.RewindAI.RewindAIProvider.Id or "speko" or "ditfa" && extensions is not null)
+            or Streaik.Providers.ReByteModels.ReByteModelsProvider.Id or Streaik.Providers.RewindAI.RewindAIProvider.Id))
         {
             var scoped = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
             foreach (var name in new[] { "providerMetadata", "providerOptions" })

@@ -107,7 +107,7 @@ internal static partial class ProtocolAdapters
         if (call.GetChatBridge() is not { } chat) throw UnsupportedHostedRoute();
         if (google is not null) chat = google.InteractionChat(null, GoogleMcp.Tools(tools.Provider));
         var provider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
-        var options = TakeChatOptions(provider, request.AdditionalProperties);
+        var options = TakeChatOptions(call, provider, request.AdditionalProperties);
         var native = ChatCompletionsBridge.Request(request, request.MaxTokens);
         native.AdditionalProperties = options;
         var (completion, updates) = await HostedChatRoundsAsync(call, chat, native, tools.Local);

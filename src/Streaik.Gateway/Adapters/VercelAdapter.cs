@@ -496,11 +496,8 @@ internal static partial class VercelAdapter
     {
         if (request.ProviderMetadata?.TryGetValue(call.ProviderId, out var options) != true) return null;
         if (options.ValueKind != JsonValueKind.Object) throw new ContractException("Provider-specific chat options must be an object.");
-        if (typeof(T) == typeof(ChatCompletionOptions) && call.ProviderId == "ditfa")
-            return options.TryGetProperty("allow_paid", out var allowPaid) && allowPaid.ValueKind is JsonValueKind.True or JsonValueKind.False
-                ? new() { ["ditfa"] = JsonSerializer.SerializeToElement(new { allow_paid = allowPaid }, Web) } : null;
-        if (typeof(T) == typeof(ChatCompletionOptions) && call.ProviderId == "speko")
-            return new() { ["speko"] = options }; // Native tool declarations are separate from translated client tools.
+        if (typeof(T) == typeof(ChatCompletionOptions) && call.Get<INativeChatOptionsProvider>()?.UsesScopedChatOptions == true)
+            return new() { [call.ProviderId] = options };
         if (typeof(T) == typeof(ChatCompletionOptions) && call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id && !hostedChat)
             return new() { [call.ProviderId] = options };
         if (typeof(T) == typeof(ChatCompletionOptions) && call.ProviderId == OPInferenceProvider.Id)
