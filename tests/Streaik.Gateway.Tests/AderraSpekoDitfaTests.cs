@@ -102,7 +102,7 @@ public sealed class AderraSpekoDitfaTests
         Assert.DoesNotContain(models, model => (string?)model!["id"] == "speko/other:model");
         using var response = await host.PostAsync("/v1/audio/speech", """
             {"model":"speko/cartesia:sonic/abc","input":"Hi","speko":{"intent":{"language":"en-US"},"delivery":"link",
-             "providerOptions":{"cartesia":{"test":true}}}}
+             "providerOptions":{"cartesia":{"test":true}},"future_option":{"items":[0,false,null]},"authorization":"ignored","MODEL":"ignored","text":"ignored"}}
             """, Speko);
         var result = JsonNode.Parse(await GatewayTests.Success(response))!;
         Assert.Equal("https://media.example.com/result.wav", (string?)result["url"]);
@@ -113,8 +113,31 @@ public sealed class AderraSpekoDitfaTests
             Assert.Equal("abc", (string?)request.Body!["voice"]);
             Assert.Equal("Hi", (string?)request.Body!["text"]);
             Assert.True((bool?)request.Body!["providerOptions"]!["cartesia"]!["test"]);
+            Assert.Equal("[0,false,null]", request.Body["future_option"]?["items"]?.ToJsonString());
+            Assert.False(request.Body.AsObject().ContainsKey("authorization"));
+            Assert.False(request.Body.AsObject().ContainsKey("MODEL"));
             return FixtureHost.Json("""{"url":"https://media.example.com/result.wav","contentType":"audio/wav","sizeBytes":3}""");
         }
+    }
+
+    [Fact]
+    public async Task Speko_compatibility_speech_preserves_future_fields_inside_the_selected_native_request()
+    {
+        await using var host = await Start(request =>
+        {
+            Assert.Equal("/v1/synthesize", request.Path);
+            Assert.Equal("Read me", (string?)request.Body!["text"]);
+            Assert.Equal("en-US", (string?)request.Body!["intent"]!["language"]);
+            Assert.Equal("[0,false,null]", request.Body["future_option"]?["values"]?.ToJsonString());
+            Assert.False(request.Body.AsObject().ContainsKey("language"));
+            Assert.False(request.Body.AsObject().ContainsKey("input"));
+            return Audio("audio/wav");
+        });
+        using var response = await host.PostAsync("/api/speech", """
+            {"model":"speko/synthesize","text":"Read me","language":"en-US","providerOptions":{
+              "speko":{"future_option":{"values":[0,false,null]},"input":"ignored"},"other":{"ignored":true}}}
+            """, Speko);
+        _ = await GatewayTests.Success(response);
     }
 
     [Fact]
