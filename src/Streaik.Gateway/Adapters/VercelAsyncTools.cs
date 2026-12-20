@@ -41,6 +41,7 @@ internal static partial class VercelAdapter
     private sealed class AsyncReplay(GatewayCall call, string dialect)
     {
         private readonly Dictionary<string, (bool Approved, bool Async, int Round)> calls = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, ToolInvocationPart> memoryReads = new(StringComparer.Ordinal);
         private readonly HashSet<string> finished = new(StringComparer.Ordinal);
         private readonly HashSet<string> running = new(StringComparer.Ordinal);
         private readonly HashSet<UIMessage> consumed = new(ReferenceEqualityComparer.Instance);
@@ -63,8 +64,13 @@ internal static partial class VercelAdapter
                         Register(message, function.CallId, function.Name, JsonSerializer.Deserialize<JsonElement>(function.Arguments), function.Async == true);
                         output.Add(function);
                         break;
-                    case ResponseFunctionCallOutputItem { CallId: { } id, Caller: null, StructuredOutput: null } result:
-                        if (!Answer(id, false, messages: false)) result.Output = "The user declined to run this tool.";
+                    case ResponseFunctionCallOutputItem { CallId: { } id, Caller: null } result when result.StructuredOutput is null || memoryReads.ContainsKey(id):
+                        if (!Answer(id, false, messages: false)) { result.Output = "The user declined to run this tool."; result.StructuredOutput = null; }
+                        else if (memoryReads.TryGetValue(id, out var memory) && result.StructuredOutput is not null)
+                        {
+                            result.StructuredOutput = MemoryResponsesContent(memory) ?? throw InvalidAsyncHistory();
+                            result.Output = "";
+                        }
                         output.Add(result);
                         break;
                     default: throw InvalidAsyncHistory();
@@ -131,6 +137,7 @@ internal static partial class VercelAdapter
                 || invocation.Approval is not { Approved: { } approved } || ToolName(invocation) != name
                 || !JsonElement.DeepEquals(input, ToolInput(invocation.Input)) || !calls.TryAdd(id, (approved, asyncCall, round)))
                 throw InvalidAsyncHistory();
+            if (name is "memory" or "local_memory_view") memoryReads.Add(id, invocation);
         }
 
         private bool Answer(string id, bool live, bool messages)

@@ -302,7 +302,8 @@ internal static partial class VercelAdapter
                                 function = saved;
                             input.Add(function);
                         }
-                        results.Add(new ResponseFunctionCallOutputItem { CallId = tool.ToolCallId, Output = output, Caller = caller });
+                        var structured = call.ProviderId == "openai" ? MemoryResponsesContent(tool) : null;
+                        results.Add(new ResponseFunctionCallOutputItem { CallId = tool.ToolCallId, Output = structured is null ? output : "", StructuredOutput = structured, Caller = caller });
                         break;
                     case StepStartUIPart or StartStepUIPart or SourceUIPart or SourceDocumentPart or MessageMetadataUIPart: break;
                     default: throw new ContractException($"Vercel part '{part.Type}' has no Responses translation.");

@@ -443,6 +443,7 @@ internal static partial class VercelAdapter
             if (responses ? type is "function" or "namespace" : type is null or "custom") return true;
             if (call.ProviderId == "openai" && responses && type == "apply_patch"
                 || call.ProviderId == "anthropic" && !responses && type is ("text_editor_20250124" or "text_editor_20250429" or "text_editor_20250728")) return true;
+            if (call.ProviderId == "anthropic" && !responses && type == NativeMemoryType && StringField(entry, "name") == "memory") return true;
             if (responses && type == "video_read") return true;
             if (responses && type == "tool_search" && entry.TryGetProperty("execution", out var mode)
                 && mode.ValueKind == JsonValueKind.String && mode.ValueEquals("client")) return true;

@@ -108,7 +108,7 @@ internal static partial class VercelAdapter
                 var (text, error) = ClientToolResult(tool);
                 var references = !ProgrammaticCall(block) && block.Name == ClientToolSearch && !error
                     ? AnthropicToolSearch.References(text, deferred, wrapped: true) : null;
-                results.Add((id, references ?? new MessagesContent(text), error));
+                results.Add((id, references ?? (!error ? MemoryMessagesContent(tool) : null) ?? new MessagesContent(text), error));
             }
             else if (block.Type is not ("text" or "thinking" or "redacted_thinking" or "server_tool_use" or "mcp_tool_use" or "mcp_tool_listing")
                 && !IsServerResult(block.Type))

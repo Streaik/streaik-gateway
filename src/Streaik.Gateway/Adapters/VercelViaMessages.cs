@@ -163,7 +163,7 @@ internal static partial class VercelAdapter
                             history.Add("assistant", nativeTool);
                         else history.Tool(tool.ToolCallId, name, arguments);
                         var references = name == ClientToolSearch && !isError ? AnthropicToolSearch.References(output, deferred, wrapped: true) : null;
-                        results.Add((tool.ToolCallId, references ?? new MessagesContent(output), isError));
+                        results.Add((tool.ToolCallId, references ?? (anthropic && !isError ? MemoryMessagesContent(tool) : null) ?? new MessagesContent(output), isError));
                         break;
                     case StepStartUIPart or StartStepUIPart or SourceUIPart or SourceDocumentPart or MessageMetadataUIPart: break;
                     default: throw new ContractException($"Vercel part '{part.Type}' has no Messages translation.");
