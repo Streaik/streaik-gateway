@@ -323,6 +323,7 @@ internal sealed class FixtureHost : IAsyncDisposable
     {
         public bool Stream => Headers.GetValueOrDefault("Accept") == "text/event-stream";
         public string? RawBody { get; init; }
+        public string? ContentType { get; init; }
         public long? ContentLength { get; init; }
         public string Method { get; init; } = "GET";
     }
@@ -337,7 +338,7 @@ internal sealed class FixtureHost : IAsyncDisposable
             var record = new UpstreamRequest(request.RequestUri!.Host, request.RequestUri.PathAndQuery,
                 request.Content?.Headers.ContentType?.MediaType == "application/json" ? JsonNode.Parse(body!) : null,
                 request.Headers.ToDictionary(pair => pair.Key, pair => string.Join(",", pair.Value), StringComparer.OrdinalIgnoreCase))
-                { RawBody = body, ContentLength = contentLength, Method = request.Method.Method };
+                { RawBody = body, ContentLength = contentLength, ContentType = request.Content?.Headers.ContentType?.ToString(), Method = request.Method.Method };
             requests.Enqueue(record);
             return reply(record);
         }

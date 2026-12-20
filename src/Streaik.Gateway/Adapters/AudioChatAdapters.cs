@@ -42,7 +42,7 @@ public static partial class StreaikGateway
             if (parts?.Any(part => part is not ChatMessageTextPart) == true)
                 throw new ContractException("Speech turns require text input only.", 422);
             var format = request.Audio?.Format;
-            var nativeSpeechOptions = route is CompatibleInferenceProvider or INativeAudioSpeechProvider || call.ProviderId is "casedev" or "cometapi" or "azerion" or "nagaai" or "synexa" or LOVOProvider.Id or TTSReaderProvider.Id
+            var nativeSpeechOptions = HttpSpeechProvider(call) || route is CompatibleInferenceProvider or INativeAudioSpeechProvider || call.ProviderId is "casedev" or "cometapi" or "azerion" or "nagaai" or "synexa" or LOVOProvider.Id or TTSReaderProvider.Id
                 or EverypixelLabsProvider.Id or KugelAudioProvider.Id or UVoiceAIProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or "xvoice"
                 or Streaik.Providers.Noiz.NoizProvider.Id or XiaomiMIMOProvider.Id or NabrahProvider.Id or ILMUProvider.Id
                 or SamtalProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or SonexLabsRegistration.Id or StorkAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.SurplusIntelligence.SurplusIntelligenceProvider.Id
@@ -86,7 +86,7 @@ public static partial class StreaikGateway
             var inputType = audio.Format switch { "wav" => "audio/wav", "mp3" => "audio/mpeg", _ => throw new ContractException("Use wav or mp3 input audio.", 422) };
             var (bytes, mediaType) = ReadAudio(audio.Data, inputType);
             using var input = new MemoryStream(bytes, writable: false);
-            var options = route is CompatibleInferenceProvider || call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "deapi" or "soniox" or "yourvoic" or "gradium" or "aicredits" or "aibadgr" or "smallestai" or "casedev" or "nagaai" or "sambanova" or "synexa" or EverypixelLabsProvider.Id or EvrocProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id
+            var options = HttpFileTranscriptionProvider(call) || route is CompatibleInferenceProvider || call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "deapi" or "soniox" or "yourvoic" or "gradium" or "aicredits" or "aibadgr" or "smallestai" or "casedev" or "nagaai" or "sambanova" or "synexa" or EverypixelLabsProvider.Id or EvrocProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id
                 or "xvoice" or Streaik.Providers.Noiz.NoizProvider.Id or Streaik.Providers.NEARAI.NEARAIProvider.Id or XiaomiMIMOProvider.Id or ILMUProvider.Id or BreadTTSProvider.Id or SonexLabsRegistration.Id or SimplismartProvider.Id or VoiceMakerProvider.Id
                 or Streaik.Providers.RewindAI.RewindAIProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id
                 or Streaik.Providers.Hoppou.HoppouProvider.Id or Streaik.Providers.NeuronAI.NeuronAIProvider.Id
@@ -219,6 +219,7 @@ public static partial class StreaikGateway
         else
         {
             if (user.Parts.OfType<FileUIPart>().ToArray() is not [{ } file] || (file.Url?.StartsWith("data:audio/", StringComparison.OrdinalIgnoreCase) != true
+                    && !(call.ProviderId == "khayaai" && file.Url?.StartsWith("data:video/", StringComparison.OrdinalIgnoreCase) == true)
                     && !(call.ProviderId == VoiceMakerProvider.Id && file.MediaType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true && file.Url is { } url && ChatAttachments.IsLink(url)))
                 || user.Parts.Any(part => part is not (FileUIPart or TextUIPart)))
                 throw new ContractException("Transcription turns require one inline audio file.", 422);
@@ -261,7 +262,7 @@ public static partial class StreaikGateway
                     : SpeechOptions(call, request.ProviderMetadata) }, stream: call.ProviderId is "casedev" or SamtalProvider.Id,
                 googleChatOptions: call.ProviderId == "google" ? googleOptions ?? default(JsonElement) : null);
             yield return new StartStepUIPart();
-            if (route is CompatibleInferenceProvider or INativeAudioSpeechProvider || call.ProviderId is SonexLabsRegistration.Id or PawaAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.NetMind.NetMindProvider.Id)
+            if (HttpSpeechProvider(call) || route is CompatibleInferenceProvider or INativeAudioSpeechProvider || call.ProviderId is SonexLabsRegistration.Id or PawaAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.NetMind.NetMindProvider.Id)
             {
                 foreach (var part in MediaResult("synthesize_speech", "Synthesize speech", new { text = input },
                     [new { type = "audio", mimeType = mediaType, data = audio }], metadata)) yield return part;
@@ -275,7 +276,7 @@ public static partial class StreaikGateway
             await Task.CompletedTask;
             const string id = "transcript";
             yield return new StartStepUIPart();
-            if (route is CompatibleInferenceProvider or IRawAudioTranscriptionProvider || call.ProviderId is SonexLabsRegistration.Id or PawaAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id)
+            if (HttpFileTranscriptionProvider(call) || route is CompatibleInferenceProvider or IRawAudioTranscriptionProvider || call.ProviderId is SonexLabsRegistration.Id or PawaAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id)
             {
                 foreach (var part in MediaResult("transcribe_audio", "Transcribe audio", new { model = call.NativeModel },
                     [new { type = "text", text = result.Text }], result.ProviderMetadata)) yield return part;
@@ -329,6 +330,7 @@ public static partial class StreaikGateway
     }
 
     private static bool UseSpeechFileAdapter(GatewayCall call) => call.CatalogModelType == "speech"
+        || HttpSpeechProvider(call) && call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true
         || call.Get<IChatAudioRoutingProvider>() is { } native && native is INativeAudioSpeechProvider && native.IsSpeechModel(call.NativeModel)
         || call.ProviderId is "typecast" or "async" or "audixa" or "deepdub" or "astica" or "unrealspeech" or "speechmatics" or "bineric" or "rime" or "stabilityai" or "fishaudio" or "wellsaid" or "neuphonic" or "murfai" or "resembleai" or "soniox" or "runway" or "mistral" or "yourvoic" or "humeai" or "gradium" or "aicredits" or "vidu" or "voiceai" or "aibadgr" or "apipie" or "smallestai" or "verbatik" or "narakeet" or "nagaai" or "arklabs" or LOVOProvider.Id or TTSReaderProvider.Id
         or "synexa" or ElizaProvider.Id or EverypixelLabsProvider.Id or KugelAudioProvider.Id or UVoiceAIProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.Blink.BlinkProvider.Id or AgenticsRegistration.Id or Streaik.Providers.Gnani.GnaniProvider.Id or Streaik.Providers.PaxaLabs.PaxaLabsProvider.Id
@@ -339,6 +341,7 @@ public static partial class StreaikGateway
         && (GoogleModelIds.IsBatchTranscription(call.NativeModel) || GoogleGeminiProvider.IsLiveTranscriptionModel(call.NativeModel));
 
     private static bool UseTranscriptionFileAdapter(GatewayCall call) => GoogleTranscription(call) || call.CatalogModelType == "transcription"
+        || HttpFileTranscriptionProvider(call) && call.Get<IChatAudioRoutingProvider>()?.IsTranscriptionModel(call.NativeModel) == true
         || call.Get<IChatAudioRoutingProvider>() is { } native && native is IRawAudioTranscriptionProvider && native.IsTranscriptionModel(call.NativeModel)
         || call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "addisai" or "resembleai" or "soniox" or "mistral" or "yourvoic" or "gradium" or "aicredits" or "regoloai" or "aibadgr" or "apipie" or "smallestai" or "cortecs" or "nagaai" or "sambanova" or "arklabs" or "electronhub" or TogetherProvider.Id
         or "synexa" or ElizaProvider.Id or EverypixelLabsProvider.Id or ZaiProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or ScalewayProvider.Id or AgenticsRegistration.Id or Streaik.Providers.Gnani.GnaniProvider.Id or Streaik.Providers.Munito.MunitoProvider.Id
@@ -381,7 +384,7 @@ public static partial class StreaikGateway
             return await nlp.TranscribeUrlAsync(call.NativeModel, data, null, options, call.Headers, call.Ct);
         if (call.Get<ITranscriptionProvider>() is VoiceMakerProvider maker && ChatAttachments.IsLink(data))
             return await maker.TranscribeUrlAsync(call.NativeModel, data, null, options, call.Headers, call.Ct);
-        var (bytes, mime) = ReadAudio(data, mediaType, allowVideo: call.ProviderId == NLPCloudProvider.Id);
+        var (bytes, mime) = ReadAudio(data, mediaType, allowVideo: call.ProviderId is NLPCloudProvider.Id or "khayaai");
         using var audio = new MemoryStream(bytes, writable: false);
         return await call.Require<ITranscriptionProvider>().TranscribeAsync(call.NativeModel, audio, mime, filename ?? "audio",
             null, options, call.Headers, call.Ct);
@@ -459,6 +462,7 @@ public static partial class StreaikGateway
         AudioSpeechRequest request, bool stream = false, JsonElement? googleChatOptions = null)
     {
         if (googleChatOptions is not null) Need(request.Input, "input");
+        if (call.ProviderId is "mayaresearch" or "navana" && request.ResponseFormat is null) request.ResponseFormat = "wav";
         using var upstream = googleChatOptions is { } options && call.Get<ISpeechProvider>() is GoogleGeminiProvider google
             ? await google.SpeakChatAsync(request, options, call.Ct) : await SpeakAsync(call, request, stream);
         var mediaType = AudioType(upstream);
@@ -471,6 +475,7 @@ public static partial class StreaikGateway
             buffer.Write(chunk, 0, size);
         }
         if (buffer.Length == 0) throw new IOException("The upstream returned no audio.");
+        if (call.ProviderId == "khayaai" && mediaType == "audio/mp3") mediaType = "audio/mpeg";
         return (Convert.ToBase64String(buffer.GetBuffer(), 0, (int)buffer.Length), mediaType, (upstream as SpeechProviderResponse)?.ProviderMetadata);
     }
 }
