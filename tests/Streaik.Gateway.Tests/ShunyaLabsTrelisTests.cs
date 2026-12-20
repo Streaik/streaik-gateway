@@ -13,11 +13,13 @@ public sealed class ShunyaLabsTrelisTests
     private static readonly (string, string) Trelis = ("X-Trelis-Key", "fixture-trelis-key");
 
     [Fact]
-    public async Task Lists_only_HTTP_models_without_disclosing_a_credential()
+    public async Task Lists_models_through_public_catalogs_without_disclosing_credentials()
     {
         await using var host = await Start(request => request switch
         {
-            { Host: "asrv2prod.shunyalabs.ai", Path: "/languages" } => FixtureHost.Json("""{"models":[{"id":"horizon-indic","name":"Horizon Indic"}]}"""),
+            { Host: "asrv2prod.shunyalabs.ai", Path: "/languages" } => FixtureHost.Json("""
+                {"models":[{"id":"horizon-indic","name":"Horizon Indic","languages":[{"streaming":true}]}]}
+                """),
             { Host: "ttsv2.shunyalabs.ai", Path: "/v1/models" } => FixtureHost.Json("""{"data":[{"id":"radiance-indic","batch":true}]}"""),
             { Host: "api.trelis.com", Path: "/v1/models" } => FixtureHost.Json("""
                 {"data":[{"id":"tts","latest_version":"tts-1"},{"id":"streaming-transcription","latest_version":"streaming-transcription-1"},
@@ -30,19 +32,56 @@ public sealed class ShunyaLabsTrelisTests
         var models = (await Json(response))["data"]!.AsArray().ToDictionary(card => (string)card!["id"]!);
         Assert.Equal("speech", (string?)models["shunyalabs/radiance-indic"]!["type"]);
         Assert.Equal("transcription", (string?)models["shunyalabs/horizon-indic"]!["type"]);
+        Assert.Equal("realtime", (string?)Assert.Single(models["shunyalabs/horizon-indic"]!["tags"]!.AsArray()));
         Assert.Equal("speech", (string?)models["trelis/tts-1"]!["type"]);
         Assert.Equal("transcription", (string?)models["trelis/streaming-transcription-1"]!["type"]);
         Assert.Equal("language", (string?)models["trelis/gemma-4-e4b-conversational"]!["type"]);
         Assert.DoesNotContain("trelis/streaming-multispeaker-transcription", models.Keys);
         Assert.DoesNotContain("trelis/streaming-text", models.Keys);
         Assert.DoesNotContain("trelis/speaker-separation", models.Keys);
-        Assert.DoesNotContain(models.Values, card => card?["tags"]?.ToJsonString().Contains("realtime") == true);
-        using var shunyaToken = await host.PostAsync("/api/realtime/token/shunyalabs/horizon-indic", "{}", Shunya);
-        using var trelisToken = await host.PostAsync("/api/realtime/token/trelis/streaming-transcription", "{}", Trelis);
-        Assert.False(shunyaToken.IsSuccessStatusCode);
-        Assert.False(trelisToken.IsSuccessStatusCode);
-        Assert.Equal(3, host.Requests.Count);
-        Assert.All(host.Requests, request => Assert.Empty(request.Headers));
+        Assert.DoesNotContain(models, entry => entry.Key != "shunyalabs/horizon-indic"
+            && entry.Value?["tags"]?.AsArray().Any(tag => (string?)tag == "realtime") == true);
+        Assert.Equal([("api.trelis.com", "/v1/models"), ("asrv2prod.shunyalabs.ai", "/languages"), ("ttsv2.shunyalabs.ai", "/v1/models")],
+            host.Requests.Select(request => (request.Host, request.Path)).Order());
+        Assert.All(host.Requests, request =>
+        {
+            Assert.Equal("GET", request.Method);
+            Assert.Empty(request.Headers);
+        });
+    }
+
+    [Fact]
+    public async Task Shunya_mints_a_short_lived_Horizon_realtime_token_without_returning_the_API_key()
+    {
+        var expiresAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 300;
+        await using var host = await Start(_ => FixtureHost.Json($$"""
+            {"token":"ephemeral-horizon","expires_at":{{expiresAt}},"expires_in":300}
+            """));
+        using var response = await host.PostAsync("/api/realtime/token/shunyalabs/horizon-indic", """
+            {"sessionConfig":{"providerOptions":{"shunyalabs":{"expires_in":300}}}}
+            """, Shunya);
+        var wire = await GatewayTests.Success(response);
+        var token = JsonNode.Parse(wire)!;
+        Assert.Equal("ephemeral-horizon", (string?)token["token"]);
+        Assert.Equal(expiresAt, (long?)token["expiresAt"]);
+        Assert.Equal("wss://asrv2prod.shunyalabs.ai/v1/realtime", (string?)token["url"]);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.DoesNotContain(Shunya.Item2, wire);
+
+        var upstream = Assert.Single(host.Requests);
+        Assert.Equal(("POST", "asrv2prod.shunyalabs.ai", "/auth/token"), (upstream.Method, upstream.Host, upstream.Path));
+        Assert.Equal($"Bearer {Shunya.Item2}", upstream.Headers["Authorization"]);
+        Assert.Equal(300, (int?)upstream.Body!["expires_in"]);
+        Assert.Single(upstream.Body.AsObject());
+    }
+
+    [Fact]
+    public async Task Trelis_rejects_realtime_token_requests_without_an_upstream_call()
+    {
+        await using var host = await Start(request => throw new InvalidOperationException(request.Path));
+        using var response = await host.PostAsync("/api/realtime/token/trelis/streaming-transcription", "{}", Trelis);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(host.Requests);
     }
 
     [Fact]

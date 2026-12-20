@@ -11,10 +11,18 @@ public sealed class MoonshotJinaBlackForestLabsTests
     private static readonly (string, string) BflKey = ("x-blackforestlabs-key", "test-bfl");
 
     [Fact]
-    public async Task Models_combine_live_Moonshot_and_static_Jina_and_FLUX_catalogs()
+    public async Task Models_combine_live_Moonshot_and_Jina_with_legacy_Jina_and_static_FLUX_catalogs()
     {
         await using var host = await FixtureHost.StartAsync(request =>
         {
+            Assert.Equal("GET", request.Method);
+            if (request is { Host: "api.jina.ai", Path: "/v1/models" })
+            {
+                Assert.Empty(request.Headers);
+                return FixtureHost.Json("""
+                    {"data":[{"id":"jina-ai/jina-embeddings-fixture","name":"jina-ai/Jina Embeddings Fixture","context_length":4096}]}
+                    """);
+            }
             Assert.Equal("api.moonshot.ai", request.Host);
             Assert.Equal("Bearer test-moonshot", request.Headers["Authorization"]);
             if (request.Path == "/v1/agents")
@@ -30,11 +38,16 @@ public sealed class MoonshotJinaBlackForestLabsTests
         var moonshot = Assert.Single(models, model => (string?)model?["id"] == "moonshot/kimi-fixture")!;
         Assert.Equal(256000, (int?)moonshot["context_window"]);
         Assert.Equal("0.000001", moonshot["pricing"]!["input"]!.ToString());
+        var jina = Assert.Single(models, model => (string?)model?["id"] == "jina/jina-embeddings-fixture")!;
+        Assert.Equal("embedding", (string?)jina["type"]);
+        Assert.Equal("Jina Embeddings Fixture", (string?)jina["name"]);
+        Assert.Equal(4096, (int?)jina["context_window"]);
         Assert.Contains(models, model => (string?)model?["id"] == "jina/jina-embeddings-v4" && (string?)model?["type"] == "embedding");
         Assert.Contains(models, model => (string?)model?["id"] == "blackforestlabs/flux-3.1-image" && (string?)model?["type"] == "image");
         Assert.Contains(models, model => (string?)model?["id"] == "blackforestlabs/flux-3.1-video" && (string?)model?["type"] == "video");
         Assert.Contains(models, model => (string?)model?["id"] == "blackforestlabs/flux-tools/video-edit-v1" && (string?)model?["type"] == "video");
-        Assert.Equal(["/v1/models", "/v1/agents"], host.Requests.Select(r => r.Path));
+        Assert.Equal([("api.jina.ai", "/v1/models"), ("api.moonshot.ai", "/v1/agents"), ("api.moonshot.ai", "/v1/models")],
+            host.Requests.Select(request => (request.Host, request.Path)).Order());
     }
 
     [Fact]
