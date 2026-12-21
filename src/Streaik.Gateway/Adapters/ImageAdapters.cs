@@ -6,6 +6,7 @@ using Streaik.OpenAI.Models;
 using Streaik.Providers;
 using Streaik.Providers.BlackForestLabs;
 using Streaik.Providers.DeepInfra;
+using Streaik.Providers.SovereignEG;
 using Streaik.Responses;
 using Streaik.Responses.Output;
 using Streaik.Responses.Streaming;
@@ -143,7 +144,7 @@ internal static class ImageAdapters
             yield return new StartStepUIPart();
             var metadata = ProviderMetadata(result, call.ProviderId);
             if (provider is FlexAIProvider or HelmcodeProvider or Streaik.Providers.MumeAI.MumeAIProvider or MonicaProvider
-                or Streaik.Providers.Routeway.RoutewayProvider or Streaik.Providers.Requesty.RequestyProvider)
+                or Streaik.Providers.Routeway.RoutewayProvider or Streaik.Providers.Requesty.RequestyProvider or SovereignEGProvider)
             {
                 var generate = provider is Streaik.Providers.MumeAI.MumeAIProvider
                     || files.Length == 0 && !(provider is MonicaProvider && MonicaProvider.IsImageTool(call.NativeModel));

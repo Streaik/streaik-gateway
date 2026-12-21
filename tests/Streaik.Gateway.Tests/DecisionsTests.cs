@@ -73,6 +73,23 @@ public sealed class DecisionsTests
     }
 
     [Theory]
+    [InlineData("null", """[{"value":"billing","probability":0.9},{"value":"shipping","probability":0.1}]""")]
+    [InlineData("0.9", "null")]
+    public async Task SovereignEG_nullable_answer_fields_do_not_relax_OpenAI_validation(string confidence, string probabilities)
+    {
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json($$$"""
+            {"model":"gpt-6-luna","answers":[{"type":"choice","name":"route","choice":"billing",
+             "confidence":{{{confidence}}},"probabilities":{{{probabilities}}}}],"usage":{"input_tokens":4,"output_tokens":0,"total_tokens":4}}
+            """), decisions: true);
+        using var response = await host.PostAsync(Native, """
+            {"model":"openai/gpt-6-luna","input":"A duplicate charge","questions":[
+             {"type":"choice","name":"route","instructions":"Which route?","choices":[{"value":"billing"},{"value":"shipping"}]}]}
+            """, ("X-OpenAI-Key", "fixture"));
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Single(host.Requests);
+    }
+
+    [Theory]
     [InlineData("""[{"id":"gpt-6-luna","owned_by":"openai","context_window":32000}]""", 2)]
     [InlineData("""[{"id":"gpt-6-luna","type":"decision","description":"Native Decision"},{"id":"gpt-6-luna","type":"language","description":"Native Language"}]""", 2)]
     [InlineData("""[{"id":"gpt-6-luna","type":"decision","description":"Native Decision"}]""", 1)]

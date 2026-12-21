@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Streaik.OpenAI.Models.Decisions;
 using Streaik.Providers;
+using Streaik.Providers.SovereignEG;
 using Streaik.Vercel.Models;
 
 namespace Streaik.Gateway;
@@ -22,7 +23,16 @@ public static partial class StreaikGateway
         var request = await ReadAsync<OpenAIDecisionRequest>(context, JsonSerializerOptions.Web);
         var call = new GatewayCall(context, request.Model);
         request.Model = call.NativeModel;
-        var result = await call.Require<IDecisionsProvider>().DecideAsync(request, call.Headers, call.Ct);
+        var provider = call.Require<IDecisionsProvider>();
+        if (provider is SovereignEGProvider sovereign)
+        {
+            var native = await sovereign.DecideNativeAsync(request, call.Headers, call.Ct);
+            call.ObserveUsage(native.GetProperty("usage").Deserialize<OpenAIDecisionUsage>(JsonSerializerOptions.Web));
+            await context.Response.WriteAsJsonAsync(native, JsonSerializerOptions.Web, call.Ct);
+            return;
+        }
+
+        var result = await provider.DecideAsync(request, call.Headers, call.Ct);
         var cost = GatewayPricing.NativeDecisionCost(call, result.Model, result.Usage?.InputTokens);
         GatewayPricing.RemoveNativeCost(result.AdditionalProperties);
         if (call.ProviderId == "google" && GatewayPricing.CostMetadata(cost) is { } metadata)

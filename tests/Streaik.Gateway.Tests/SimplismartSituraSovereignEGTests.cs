@@ -50,6 +50,17 @@ public sealed class SimplismartSituraSovereignEGTests
             AssertBearer(request, request.Host == "api.situra.ai" ? "situra" : "sovereigneg", "/v1/models");
     }
 
+    [Fact]
+    public async Task SovereignEG_chat_still_works_when_model_discovery_fails()
+    {
+        await using var host = await Start(sent => sent.Path == "/v1/models"
+            ? FixtureHost.Json("{}", HttpStatusCode.ServiceUnavailable) : Reply(sent));
+        using var response = await host.PostAsync(Vercel, GatewayTests.Request(Vercel, "sovereigneg/vendor/Model", true).ToJsonString(), Key("sovereigneg"));
+        Assert.Contains("hello", await GatewayTests.Success(response));
+        Assert.Collection(host.Requests, model => AssertBearer(model, "sovereigneg", "/v1/models"),
+            chat => AssertBearer(chat, "sovereigneg", Chat));
+    }
+
     [Theory]
     [InlineData("situra", Chat, false, "future_response")]
     [InlineData("situra", Responses, true, "response.completed")]
@@ -76,7 +87,9 @@ public sealed class SimplismartSituraSovereignEGTests
         Assert.Contains("hello", wire);
         Assert.Contains(terminal, wire);
         Assert.Contains("future_response", wire);
-        var sent = Assert.Single(host.Requests);
+        foreach (var lookup in host.Requests.Where(request => request.Path == "/v1/models"))
+            AssertBearer(lookup, "sovereigneg", "/v1/models");
+        var sent = Assert.Single(host.Requests.Where(request => request.Path != "/v1/models"));
         AssertBearer(sent, provider, provider == "simplismart" ? "/chat/completions" : Chat);
         Assert.Equal("vendor/Model", (string?)sent.Body!["model"]);
         Assert.Equal(stream, sent.Stream);
