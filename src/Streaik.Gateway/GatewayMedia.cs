@@ -265,6 +265,7 @@ public static partial class StreaikGateway
                 DeepInfraProvider deepInfra => await deepInfra.EditPrimitiveImageAsync(edit, call.Headers, call.Ct),
                 Streaik.Providers.NetMind.NetMindProvider netMind => await netMind.EditPrimitiveImageAsync(edit, call.Headers, call.Ct),
                 Streaik.Providers.MumeAI.MumeAIProvider mume => await mume.GenerateWithReferencesAsync(edit, call.Headers, call.Ct),
+                Streaik.Providers.Melious.MeliousProvider melious => await melious.GenerateWithReferencesAsync(edit, call.Headers, call.Ct),
                 TokenLabProvider tokenLab => await tokenLab.EditPrimitiveImageAsync(edit, call.Headers, call.Ct),
                 _ => await provider.EditImageAsync(edit, call.Headers, call.Ct)
             };

@@ -38,6 +38,9 @@ using Streaik.Providers.Thalam;
 using Streaik.Providers.WAYSCloud;
 using Streaik.Providers.JassieAI;
 using Streaik.Providers.Krutrim;
+using Streaik.Providers.Lyceum;
+using Streaik.Providers.Melious;
+using Streaik.Providers.MonsterGaming;
 using Streaik.Providers.TigerCity;
 using Streaik.Providers.TokenFlux;
 using Streaik.Providers.VIABLELab;
@@ -361,6 +364,7 @@ internal static class HeaderAuthProviders
             .AddSUFY().AddTrustedRouter().AddVivgrid()
             .AddTiarina().AddMaxlayer().AddKiosapi()
             .AddTheOldAPI().AddSynthetic().AddTokenLab()
+            .AddMonsterGaming().AddMelious().AddLyceum()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (configuration.GetValue<bool>("Providers:edgespeak:Enabled")) services.AddEdgeSpeak();
         // CondenseChat receives the selected upstream provider credential as well as its own.

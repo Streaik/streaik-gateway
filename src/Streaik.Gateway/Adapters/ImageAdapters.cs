@@ -199,6 +199,7 @@ internal static class ImageAdapters
             {
                 DeepInfraProvider deep => deep.EditPrimitiveImageAsync(edit, call.Headers, call.Ct),
                 Streaik.Providers.MumeAI.MumeAIProvider mume => mume.GenerateWithReferencesAsync(edit, call.Headers, call.Ct),
+                Streaik.Providers.Melious.MeliousProvider melious => melious.GenerateWithReferencesAsync(edit, call.Headers, call.Ct),
                 _ => provider.EditImageAsync(edit, call.Headers, call.Ct)
             });
         }
