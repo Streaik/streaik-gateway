@@ -250,7 +250,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (tikHubAIWellSaidYollomi) ids.AddRange(["tikhubai", "wellsaid", "yollomi", "yollomi-assets"]);
         if (commonstackLeonardoNeuphonic) ids.AddRange(["commonstack", "leonardo", "leonardo-assets", "neuphonic"]);
         if (baseApiByteSpaceCambai) ids.AddRange(["baseapi", "bytespace", "cambai", "cambai-assets"]);
-        if (aiBramhaReveAddisAI) ids.AddRange(["aibramha", "reve", "addisai"]);
+        if (aiBramhaReveAddisAI) ids.AddRange(["aibramha", "reve", "addisai", "addisai-assets"]);
         if (antimatterMurfAIPicsart) ids.AddRange(["antimatter", "murfai", "picsart"]);
         if (inceptionRavenResemble) ids.AddRange(["inceptionlabs", "raven", "resembleai"]);
         if (aivaraApekeyDeapi) ids.AddRange(["aivara", "apekey", "deapi", "deapi-assets"]);

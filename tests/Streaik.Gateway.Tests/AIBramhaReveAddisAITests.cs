@@ -29,8 +29,14 @@ public sealed class AIBramhaReveAddisAITests
         Assert.Contains("reve/latest", models.Keys);
         Assert.Contains("reve/reve-v2-create@260601", models.Keys);
         Assert.Contains("addisai/addis-1-alef", models.Keys);
-        Assert.Contains("addisai/stt/om", models.Keys);
-        Assert.Contains("addisai/tts/am", models.Keys);
+        foreach (var language in new[] { "am", "om", "ti", "sw", "ha", "sid", "wal", "en", "fr" })
+        {
+            Assert.Contains("realtime", models[$"addisai/stt/{language}"]!["tags"]!.AsArray().Select(t => t!.GetValue<string>()));
+            if (language is not ("en" or "fr"))
+                Assert.Contains("realtime", models[$"addisai/tts/{language}"]!["tags"]!.AsArray().Select(t => t!.GetValue<string>()));
+        }
+        Assert.DoesNotContain("addisai/tts/en", models.Keys);
+        Assert.DoesNotContain("addisai/tts/fr", models.Keys);
         string[] expectedTranslations =
         [
             "addisai/translate/am/en", "addisai/translate/am/om", "addisai/translate/am/ti",
@@ -98,7 +104,7 @@ public sealed class AIBramhaReveAddisAITests
             Assert.Equal("addis-fixture", native.Headers["x-api-key"]);
             Assert.Equal("hi", native.Body["prompt"]!.GetValue<string>());
             Assert.Equal("am", native.Body["target_language"]!.GetValue<string>());
-            Assert.False(native.Body["generation_config"]!["stream"]!.GetValue<bool>());
+            Assert.Equal(stream, native.Body["generation_config"]!["stream"]!.GetValue<bool>());
             Assert.True(native.Body["generation_config"]!["future"]!.AsObject().ContainsKey("nested"));
         }
     }
@@ -187,35 +193,36 @@ public sealed class AIBramhaReveAddisAITests
     }
 
     [Fact]
-    public async Task AddisAI_speech_preserves_metadata_and_frames_buffered_WAV()
+    public async Task AddisAI_speech_downloads_the_clip_without_credentials_and_streams_MP3_frames()
     {
         await using var host = await FixtureHost.StartAsync(Reply, aiBramhaReveAddisAI: true);
         using var response = await host.PostAsync("/api/speech", """
             {"model":"addisai/tts/am","text":"hi","outputFormat":"mp3",
-             "providerOptions":{"addisai":{"language":"om","stream":true,"opaque":{"value":null}}}}
+             "providerOptions":{"addisai":{"language":"om","stream":true,"client_request_id":"my-voice","opaque":{"value":null}}}}
             """, Addis);
         var json = JsonNode.Parse(await GatewayTests.Success(response))!;
-        Assert.Equal("wav", json["audio"]!["format"]!.GetValue<string>());
+        Assert.Equal("mp3", json["audio"]!["format"]!.GetValue<string>());
         Assert.Equal("aGVsbG8=", json["audio"]!["base64"]!.GetValue<string>());
-        Assert.True(json["providerMetadata"]!["addisai"]!["response"]!["extra"]!["flag"]!.GetValue<bool>());
-        Assert.Null(json["providerMetadata"]!["addisai"]!["response"]!["audio"]);
+        Assert.Equal("clip_fixture", json["providerMetadata"]!["addisai"]!["response"]!["data"]!["id"]!.GetValue<string>());
+        Assert.Equal("ETB", json["providerMetadata"]!["addisai"]!["usage"]!["currency"]!.GetValue<string>());
         using var stream = await host.PostAsync("/v1/audio/speech", """
-            {"model":"addisai/tts/om","input":"hi","voice":"alloy","stream_format":"sse"}
+            {"model":"addisai/tts/om","input":"hi","voice":"om-bikila","stream_format":"sse"}
             """, Addis);
         var wire = await GatewayTests.Success(stream);
         Assert.Contains("speech.audio.delta", wire);
         Assert.Contains("speech.audio.done", wire);
         Assert.Contains("aGVsbG8=", wire);
         var requests = host.Requests.ToArray();
-        Assert.Equal(2, requests.Length);
+        Assert.Equal(3, requests.Length);
+        Assert.Equal("/api/v1/voice/generations", requests[0].Path);
         Assert.Equal("am", requests[0].Body!["language"]!.GetValue<string>());
         Assert.True(requests[0].Body!["opaque"]!.AsObject().ContainsKey("value"));
-        Assert.Equal("om", requests[1].Body!["language"]!.GetValue<string>());
-        Assert.All(requests, request =>
-        {
-            Assert.Equal("/api/v1/audio", request.Path);
-            Assert.False(request.Body!["stream"]!.GetValue<bool>());
-        });
+        Assert.Equal("my-voice", requests[0].Body!["client_request_id"]!.GetValue<string>());
+        Assert.Equal("/fixture-clip", requests[1].Path);
+        Assert.DoesNotContain("x-api-key", requests[1].Headers.Keys, StringComparer.OrdinalIgnoreCase);
+        Assert.Equal("/api/v1/voice/generations/stream", requests[2].Path);
+        Assert.Equal("om", requests[2].Body!["language"]!.GetValue<string>());
+        Assert.Equal("om-bikila", requests[2].Body!["voice_id"]!.GetValue<string>());
     }
 
     [Fact]
@@ -229,20 +236,20 @@ public sealed class AIBramhaReveAddisAITests
         var json = JsonNode.Parse(await GatewayTests.Success(response))!;
         Assert.Equal("heard", json["text"]!.GetValue<string>());
         Assert.Equal("om", json["language"]!.GetValue<string>());
-        Assert.Equal(0.8, json["providerMetadata"]!["addisai"]!["confidence"]!.GetValue<double>());
+        Assert.True(json["providerMetadata"]!["addisai"]!["usage"]!["settled"]!.GetValue<bool>());
         Assert.True(json["providerMetadata"]!["addisai"]!["response"]!["data"]!["extra"]!.GetValue<bool>());
         var native = Assert.Single(host.Requests);
-        Assert.Equal("/api/v2/stt", native.Path);
+        Assert.StartsWith("/api/v1/scribe/transcribe?", native.Path);
         Assert.Equal("addis-fixture", native.Headers["x-api-key"]);
         Assert.Contains("name=audio;", native.RawBody);
         Assert.Contains("hello", native.RawBody);
-        Assert.Contains("name=request_data", native.RawBody);
-        Assert.Contains("\"language_code\":\"om\"", native.RawBody);
-        Assert.Contains("\"future\":{\"values\":[null,1]}", native.RawBody);
+        Assert.DoesNotContain("name=request_data", native.RawBody);
+        Assert.Contains("language=om", native.Path);
+        Assert.Contains("future=", native.Path);
     }
 
     [Fact]
-    public async Task AddisAI_OpenAI_transcription_can_frame_buffered_text_without_changing_the_wire()
+    public async Task AddisAI_OpenAI_transcription_forwards_native_Scribe_stream()
     {
         await using var host = await FixtureHost.StartAsync(Reply, aiBramhaReveAddisAI: true);
         using var form = new MultipartFormDataContent();
@@ -254,8 +261,8 @@ public sealed class AIBramhaReveAddisAITests
         Assert.Contains("transcript.text.delta", wire);
         Assert.Contains("transcript.text.done", wire);
         Assert.Contains("heard", wire);
-        Assert.DoesNotContain("providerMetadata", wire);
-        Assert.Equal("/api/v2/stt", Assert.Single(host.Requests).Path);
+        Assert.Contains("providerMetadata", wire);
+        Assert.Contains("stream=true", Assert.Single(host.Requests).Path);
     }
 
     [Fact]
@@ -269,10 +276,31 @@ public sealed class AIBramhaReveAddisAITests
             """, Addis);
         var json = JsonNode.Parse(await GatewayTests.Success(response))!;
         Assert.Equal("heard", json["output"]![0]!["content"]![0]!["text"]!.GetValue<string>());
-        Assert.Equal(0.8, json["metadata"]!["addisai"]!["confidence"]!.GetValue<double>());
+        Assert.True(json["metadata"]!["addisai"]!["usage"]!["settled"]!.GetValue<bool>());
         var request = Assert.Single(host.Requests);
-        Assert.Equal("/api/v2/stt", request.Path);
-        Assert.Contains("\"future\":{\"enabled\":true}", request.RawBody);
+        Assert.StartsWith("/api/v1/scribe/transcribe?", request.Path);
+        Assert.Contains("future=", request.Path);
+    }
+
+    [Theory]
+    [InlineData("tts/wal", "/api/v1/realtime/sessions", "/api/v1/realtime/voice", "wal")]
+    [InlineData("stt/fr", "/api/v1/scribe/sessions", "/api/v1/scribe/stream", "fr")]
+    public async Task AddisAI_ticket_uses_scoped_provider_session_and_is_not_cacheable(string model, string endpoint, string socket, string language)
+    {
+        await using var host = await FixtureHost.StartAsync(request => FixtureHost.Json(new JsonObject { ["data"] = new JsonObject
+        {
+            ["token"] = "one-use-fixture", ["websocket_url"] = "wss://api.addisassistant.com" + socket,
+            ["expires_at"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 60
+        } }.ToJsonString()), aiBramhaReveAddisAI: true);
+        using var result = await host.PostAsync($"/api/realtime/token/addisai/{model}", "{}", Addis);
+        var wire = JsonNode.Parse(await GatewayTests.Success(result))!;
+        Assert.Equal("one-use-fixture", wire["token"]!.GetValue<string>());
+        Assert.Equal("wss://api.addisassistant.com" + socket, wire["url"]!.GetValue<string>());
+        Assert.True(result.Headers.CacheControl!.NoStore);
+        var upstream = Assert.Single(host.Requests);
+        Assert.Equal(endpoint, upstream.Path);
+        Assert.Equal(language, upstream.Body!["language"]!.GetValue<string>());
+        Assert.Equal("addis-fixture", upstream.Headers["x-api-key"]);
     }
 
     [Fact]
@@ -311,8 +339,26 @@ public sealed class AIBramhaReveAddisAITests
             ["data"] = new JsonObject { ["translation"] = $"translated {request.Body!["text"]!.GetValue<string>()}" },
             ["raw_text"] = request.Body!["text"]!.DeepClone()
         }.ToJsonString()),
-        "/api/v1/audio" => FixtureHost.Json("""{"audio":"aGVsbG8=","extra":{"flag":true}}"""),
-        "/api/v2/stt" => FixtureHost.Json("""{"data":{"transcription":"heard","extra":true},"confidence":0.8}"""),
+        "/api/v1/voice/generations" => FixtureHost.Json(VoiceClip),
+        "/api/v1/voice/generations/stream" => VoiceFrames(),
+        "/fixture-clip" => new(HttpStatusCode.OK) { Content = new ByteArrayContent("hello"u8.ToArray()) { Headers = { ContentType = new("audio/mpeg") } } },
+        var path when path.StartsWith("/api/v1/scribe/transcribe?", StringComparison.Ordinal) => path.Contains("stream=true", StringComparison.Ordinal)
+            ? new(HttpStatusCode.OK) { Content = new StringContent("{\"type\":\"transcript.partial\",\"text\":\"heard\"}\n" + ScribeResult, System.Text.Encoding.UTF8, "application/x-ndjson") }
+            : FixtureHost.Json(ScribeResult),
         _ => FixtureHost.Reply(request)
     };
+
+    private const string VoiceClip = """{"data":{"id":"clip_fixture","audio_url":"https://assets.example.com/fixture-clip","usage":{"currency":"ETB","credits_used":0.1}}}""";
+    private const string ScribeResult = """{"type":"transcript.completed","data":{"text":"heard","seconds":1,"extra":true,"usage":{"settled":true,"currency":"ETB","credits_used":0.01}}}""";
+
+    private static HttpResponseMessage VoiceFrames()
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent([0, 0, 0, 5, .. "hello"u8, 0, 0, 0, 0, .. System.Text.Encoding.UTF8.GetBytes(VoiceClip)])
+                { Headers = { ContentType = new("application/octet-stream") } }
+        };
+        response.Headers.Add("x-addis-audio-protocol", "mp3-frames-v1");
+        return response;
+    }
 }
