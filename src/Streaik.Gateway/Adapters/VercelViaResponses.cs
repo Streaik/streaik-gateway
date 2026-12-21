@@ -21,16 +21,17 @@ internal static partial class VercelAdapter
     {
         var nativeOptions = call.Get<INativeChatOptionsProvider>() is not null;
         var quiver = call.ProviderId == QuiverAIProvider.Id;
+        var optionalReasoningInclude = quiver || call.ProviderId == TrustedRouterProvider.Id;
         var rawReasoning = Option(request, call.ProviderId, "reasoning", ignoreCase: nativeOptions);
         var persistent = call.ProviderId == "openai" && HasPersistentReasoning(rawReasoning ?? default);
         // The outgoing options and replay checks must use the same include setting.
         var rawInclude = Option(request, call.ProviderId, "include", ignoreCase: call.ProviderId == "openai");
         List<string>? include = rawInclude is { ValueKind: JsonValueKind.Array } value
             ? ReadNativeOption<List<string>>(value, ResponseJson.Default, "include") ?? []
-            : quiver || call.ProviderId == "openai" && rawInclude is not null ? null : [EncryptedReasoningInclude];
+            : optionalReasoningInclude || call.ProviderId == "openai" && rawInclude is not null ? null : [EncryptedReasoningInclude];
         var includeEncryptedReasoning = include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true;
         var clientWait = HasClientWait(call, request);
-        if (!quiver && (call.ProviderId != "openai" || clientWait) && !includeEncryptedReasoning)
+        if (!optionalReasoningInclude && (call.ProviderId != "openai" || clientWait) && !includeEncryptedReasoning)
         {
             (include ??= []).Add(EncryptedReasoningInclude);
             includeEncryptedReasoning = true;
@@ -304,7 +305,8 @@ internal static partial class VercelAdapter
                                 Namespace = tool.ToolMetadata?.TryGetValue("namespace", out var space) == true && space.ValueKind == JsonValueKind.String
                                     ? space.GetString() : null, Arguments = ToolInput(tool.Input).GetRawText() };
                             var callMetadata = tool.CallProviderMetadata?.GetValueOrDefault(call.ProviderId);
-                            if (quiver && callMetadata?.GetValueOrDefault("model") is JsonElement { ValueKind: JsonValueKind.String } scope && scope.ValueEquals(call.Model)
+                            if ((quiver || call.ProviderId == TrustedRouterProvider.Id)
+                                && callMetadata?.GetValueOrDefault("model") is JsonElement { ValueKind: JsonValueKind.String } scope && scope.ValueEquals(call.Model)
                                 && Replay<ResponseInputItem>(tool.CallProviderMetadata, call.ProviderId, NativeItem, ResponseJson.Default)
                                     is ResponseFunctionCallItem { Id.Length: > 0 } saved
                                 && saved.CallId == function.CallId && saved.Name == function.Name && saved.Namespace == function.Namespace
@@ -522,7 +524,7 @@ internal static partial class VercelAdapter
         Dictionary<string, Dictionary<string, object>?> SearchMetadata(string id, ResponseInputItem item) => new()
             { [call.ProviderId] = new() { [NativeItem] = Serialize(item), ["itemId"] = id } };
 
-        Dictionary<string, Dictionary<string, object>?> QuiverFunctionMetadata(JsonElement item) => new()
+        Dictionary<string, Dictionary<string, object>?> NativeFunctionMetadata(JsonElement item) => new()
             { [call.ProviderId] = new() { [NativeItem] = item, ["model"] = call.Model } };
 
         if (call.VideoUploads.Length != 0)
@@ -601,7 +603,8 @@ internal static partial class VercelAdapter
                 case ResponseOutputItemDone { Item: { Type: "function_call", CallId: { } handle } item } when sentCalls.Add(handle):
                     yield return new ToolCallPart { ToolCallId = handle, ToolName = item.Name!, Dynamic = true, ProviderExecuted = false,
                         ToolMetadata = item.Namespace is { } space ? new() { ["namespace"] = JsonSerializer.SerializeToElement(space) } : null,
-                        ProviderMetadata = call.ProviderId == QuiverAIProvider.Id ? QuiverFunctionMetadata(JsonSerializer.SerializeToElement(item, ResponseJson.Default)) : null,
+                        ProviderMetadata = call.ProviderId is QuiverAIProvider.Id or TrustedRouterProvider.Id
+                            ? NativeFunctionMetadata(JsonSerializer.SerializeToElement(item, ResponseJson.Default)) : null,
                         Input = item.Arguments is { ValueKind: JsonValueKind.String } args ? MessagesHistory.ParseArguments(args.GetString()!) : ToolInput(item.Arguments) };
                     break;
                 case ResponseError error: throw new UpstreamStreamException(GatewayCall.ResponseErrorMessage(error));
@@ -657,7 +660,7 @@ internal static partial class VercelAdapter
                     case ResponseFunctionCallItem function when sentCalls.Add(function.CallId):
                         yield return new ToolCallPart { ToolCallId = function.CallId, ToolName = function.Name, Dynamic = true,
                             ProviderExecuted = false, Input = MessagesHistory.ParseArguments(function.Arguments),
-                            ProviderMetadata = call.ProviderId == QuiverAIProvider.Id ? QuiverFunctionMetadata(Serialize(function)) : null,
+                             ProviderMetadata = call.ProviderId is QuiverAIProvider.Id or TrustedRouterProvider.Id ? NativeFunctionMetadata(Serialize(function)) : null,
                             ToolMetadata = function.Namespace is { } functionSpace ? new() { ["namespace"] = JsonSerializer.SerializeToElement(functionSpace) } : null }; break;
                     case ResponseMcpApprovalRequestItem approval:
                         if (approval.Id is { } approvalId && sentCalls.Contains(approvalId)) break;
@@ -794,7 +797,7 @@ internal static partial class VercelAdapter
                 result.Usage, result.AdditionalProperties, result.CreatedAt,
                 GatewayPricing.Cost(result) ?? await GatewayPricing.EstimateAsync(call, result.Model, result.Usage),
                 nativeMetadata: deadlineExceeded ? new() { ["incomplete_details"] = result.IncompleteDetails!.Value }
-                    : call.ProviderId is "carouter" or "edenai" or BazaarLinkProvider.Id or ClankieProvider.Id
+                    : call.ProviderId is "carouter" or "edenai" or BazaarLinkProvider.Id or ClankieProvider.Id or TrustedRouterProvider.Id
                      or Streaik.Providers.Haimaker.HaimakerProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.SailResearch.SailResearchProvider.Id
                     && result.Metadata?.Count > 0 ? result.Metadata : null,
                 total: usage?.TotalTokens);

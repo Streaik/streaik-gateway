@@ -216,7 +216,7 @@ public static partial class StreaikGateway
         var captured = upstream as SpeechProviderResponse;
         var metadata = captured?.ProviderMetadata;
         var format = call.ProviderId is "google" or "mistral" or "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or "synexa" or GlioProvider.Id or EverypixelLabsProvider.Id or PreAPIProvider.Id
-            or VoiceMakerProvider.Id or RewindAIProvider.Id or EvomLabsRegistration.Id or ZeligateRegistration.Id ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
+            or VoiceMakerProvider.Id or RewindAIProvider.Id or EvomLabsRegistration.Id or ZeligateRegistration.Id or VivgridProvider.Id ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
         if (HttpSpeechProvider(call) && metadata?.GetValueOrDefault(call.ProviderId) is { } actual)
             format = MediaHttp.String(actual, "audioFormat") ?? format;
         if (call.ProviderId is "rime" or "neuphonic" or "gradium" or "casedev" or KugelAudioProvider.Id or UVoiceAIProvider.Id or SonexLabsRegistration.Id
@@ -394,7 +394,7 @@ public static partial class StreaikGateway
             Headers = response.Headers, Body = response.Body });
         await using var stream = await upstream.Content.ReadAsStreamAsync(call.Ct);
         var chunk = new byte[16384];
-        var format = call.ProviderId is "google" or "unrealspeech" or "bineric" or "cambai" or "addisai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or ElizaProvider.Id ? AudioFormatName(type) : request.OutputFormat?.Type ?? AudioFormatName(type);
+        var format = call.ProviderId is "google" or "unrealspeech" or "bineric" or "cambai" or "addisai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or ElizaProvider.Id or VivgridProvider.Id ? AudioFormatName(type) : request.OutputFormat?.Type ?? AudioFormatName(type);
         if (call.ProviderId is "casedev" or KugelAudioProvider.Id or UVoiceAIProvider.Id
             && (upstream as SpeechProviderResponse)?.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
             && native.TryGetProperty("audioFormat", out var nativeFormat) && nativeFormat.ValueKind == JsonValueKind.String)
@@ -434,7 +434,7 @@ public static partial class StreaikGateway
             : call.ProviderId == GlioProvider.Id ? options is not null && options.TryGetValue(GlioProvider.Id, out var native) ? new() { [GlioProvider.Id] = native } : null
             : call.ProviderId == XVoiceProvider.Id ? SelectedOptions(call, options, "model", "input")
             : call.Get<INativeAudioSpeechProvider>() is not null ? SelectedOptions(call, options, "model", "input", "stream_format")
-            : call.ProviderId is XiaomiMIMOProvider.Id or Streaik.Providers.Nabrah.NabrahProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.NetMind.NetMindProvider.Id
+             : call.ProviderId is XiaomiMIMOProvider.Id or Streaik.Providers.Nabrah.NabrahProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.NetMind.NetMindProvider.Id or VivgridProvider.Id
             ? SelectedOptions(call, options, "model", "input", "stream_format", "stream")
             : call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" or WavenAIProvider.Id or TTSReaderProvider.Id or EverypixelLabsProvider.Id or CrazyrouterProvider.Id or BreadTTSProvider.Id || call.Get<IStreamingSpeechProvider>() is not null
             ? SelectedOptions(call, options, "model", "input", "response_format", "stream_format", "stream")

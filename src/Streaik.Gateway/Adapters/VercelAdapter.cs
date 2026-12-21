@@ -51,7 +51,7 @@ internal static partial class VercelAdapter
         var preserveNativeChatMetadata = call.ProviderId is UltraSafeProvider.Id or XALENProvider.Id or WAIProvider.Id
             or FlexAIProvider.Id or GrundenProvider.Id or HelmcodeProvider.Id
             or Streaik.Providers.GeekAI.GeekAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id
-            or Streaik.Providers.NeuronAI.NeuronAIProvider.Id;
+             or Streaik.Providers.NeuronAI.NeuronAIProvider.Id or SUFYProvider.Id or VivgridProvider.Id;
         var preservePortMetadata = call.ProviderId is Streaik.Providers.TokenFlux.TokenFluxProvider.Id or Streaik.Providers.VIABLELab.VIABLELabProvider.Id
             or Streaik.Providers.Nextbit.NextbitProvider.Id or Streaik.Providers.Lingvanex.LingvanexProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id
             or Streaik.Providers.Thaura.ThauraProvider.Id or Streaik.Providers.VLMRun.VLMRunProvider.Id

@@ -82,6 +82,7 @@ internal static partial class GatewayModelMetadata
             or "deepseek" or "finora" or "foureverland" or "getgoapi" or "groq" or "huggingface" or "inceptron" or Streaik.Providers.Keyplex.KeyplexProvider.Id
             or "llm7" or "lutheos" or "nebius" or "particle" or "plamo" or "publicai" or "qiniu" or "runapi"
             or "sealion" or "situra" or "sovereigneg" or "tensorblock" or FiveDockProvider.Id or LiteRouterProvider.Id or MintRouterProvider.Id or CloudflareProvider.Id or OPInferenceProvider.Id
+            or SUFYProvider.Id or TrustedRouterProvider.Id or VivgridProvider.Id
             or Streaik.Providers.RewindAI.RewindAIProvider.Id ? "language" : "other";
     }
 
