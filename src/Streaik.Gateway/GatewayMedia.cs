@@ -89,6 +89,8 @@ public static partial class StreaikGateway
             var parasail = form["model"].ToString().StartsWith(ParasailProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var quiver = form["model"].ToString().StartsWith(QuiverAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var monica = form["model"].ToString().StartsWith(MonicaProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
+            var router = form["model"].ToString().Split('/', 2)[0].ToLowerInvariant();
+            var routerEdit = router is Streaik.Providers.Routeway.RoutewayProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id;
             var wai = form["model"].ToString().StartsWith(WAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var flux31 = form["model"].ToString().Trim().Equals($"{BlackForestLabsProvider.Id}/{BlackForestLabsProvider.Flux31Image}", StringComparison.OrdinalIgnoreCase);
             try
@@ -104,6 +106,7 @@ public static partial class StreaikGateway
                         "quiverai" or "providerOptions" or "svg_source" or "attributes" or "stroke" or "settings" or "references" or "reference_images"
                             when quiver => JsonNode.Parse(value.ToString()),
                         MonicaProvider.Id or "providerOptions" or "providerMetadata" or "images" when monica => JsonNode.Parse(value.ToString()),
+                        _ when routerEdit && (key == router || key is "providerOptions" or "providerMetadata") => JsonNode.Parse(value.ToString()),
                         "scale" when monica && int.TryParse(value, out var scale) => JsonValue.Create(scale),
                         "max_review_steps" when quiver && int.TryParse(value, out var steps) => JsonValue.Create(steps),
                         "width" or "height" or "safety_tolerance" when flux31 && int.TryParse(value, out var fluxNumber) => JsonValue.Create(fluxNumber),

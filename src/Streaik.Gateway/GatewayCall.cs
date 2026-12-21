@@ -9,10 +9,13 @@ using Streaik.Providers.Octen;
 using Streaik.Providers.BlackForestLabs;
 using Streaik.Providers.DeepInfra;
 using Streaik.Providers.EvoLinkAI;
+using Streaik.Providers.Helicone;
 using Streaik.Providers.InferexAI;
 using Streaik.Providers.Nexusify;
 using Streaik.Providers.OVHcloud;
+using Streaik.Providers.Requesty;
 using Streaik.Providers.RewindAI;
+using Streaik.Providers.Routeway;
 using Streaik.Providers.Synexa;
 using Streaik.Providers.Thalam;
 using Streaik.Providers.WAYSCloud;
@@ -61,6 +64,20 @@ internal sealed class GatewayCall
         if (ProviderId == BlackForestLabsProvider.Id && NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Video, StringComparison.OrdinalIgnoreCase))
             throw new ContractException("Use the video endpoint for FLUX 3.1 Video.", 422);
         if (CatalogModelType is not null) return;
+        if (ProviderId is RoutewayProvider.Id or RequestyProvider.Id && Get<IModelListingProvider>() is { } router)
+        {
+            // Catalog labels, rather than a model-name guess, select the media adapter.
+            // A discovery outage must not block an explicitly qualified model.
+            if (string.IsNullOrWhiteSpace(Context.RequestServices.GetService<IProviderCredentials>()?.GetApiKey(ProviderId))) return;
+            try
+            {
+                await foreach (var model in router.ListModelsAsync(Ct))
+                    if (model.Id == NativeModel) { CatalogModelType = model.Type; return; }
+            }
+            catch (Exception ex) when (!Ct.IsCancellationRequested && ex is HttpRequestException or JsonException or OperationCanceledException) { }
+            if (ProviderId == RoutewayProvider.Id && RoutewayProvider.IsDefaultImageModel(NativeModel)) CatalogModelType = "image";
+            return;
+        }
         if (Get<IModelListingProvider>() is Streaik.Providers.Aderra.AderraProvider aderra)
         {
             CatalogModelType = await aderra.ResolveMediaTypeAsync(NativeModel, Ct);
@@ -177,6 +194,7 @@ internal sealed class GatewayCall
 
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
     public bool PreferChatBridge => ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id
+        or HeliconeProvider.Id or RoutewayProvider.Id or RequestyProvider.Id
         || ProviderId == Streaik.Providers.Situra.SituraProvider.Id
         || ProviderId == AppNZProvider.Id
         || ProviderId == HicapProvider.Id

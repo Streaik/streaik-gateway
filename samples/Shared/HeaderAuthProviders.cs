@@ -190,6 +190,9 @@ using Streaik.Providers.LevantoLabs;
 using Streaik.Providers.GeekAI;
 using Streaik.Providers.MumeAI;
 using Streaik.Providers.SailResearch;
+using Streaik.Providers.Helicone;
+using Streaik.Providers.Routeway;
+using Streaik.Providers.Requesty;
 
 namespace Streaik.Gateway.Sample;
 
@@ -349,6 +352,7 @@ internal static class HeaderAuthProviders
             .AddMiroMind().AddRedPill().AddImpossibl()
             .AddGeekAI().AddSailResearch().AddMumeAI()
             .AddHetzner().AddLucidQuery().AddMonica()
+            .AddHelicone().AddRouteway().AddRequesty()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
         if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();

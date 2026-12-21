@@ -142,7 +142,8 @@ internal static class ImageAdapters
             await Task.CompletedTask;
             yield return new StartStepUIPart();
             var metadata = ProviderMetadata(result, call.ProviderId);
-            if (provider is FlexAIProvider or HelmcodeProvider or Streaik.Providers.MumeAI.MumeAIProvider or MonicaProvider)
+            if (provider is FlexAIProvider or HelmcodeProvider or Streaik.Providers.MumeAI.MumeAIProvider or MonicaProvider
+                or Streaik.Providers.Routeway.RoutewayProvider or Streaik.Providers.Requesty.RequestyProvider)
             {
                 var generate = provider is Streaik.Providers.MumeAI.MumeAIProvider
                     || files.Length == 0 && !(provider is MonicaProvider && MonicaProvider.IsImageTool(call.NativeModel));

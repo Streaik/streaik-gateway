@@ -100,7 +100,8 @@ public static partial class StreaikGateway
                 {
                     var done = new AudioSpeechStreamDone();
                     if (call.ProviderId == XiaomiMIMOProvider.Id) done.Usage = XiaomiMIMOProvider.OpenAISpeechUsage(finish.Usage);
-                    else if (call.ProviderId is "edgespeak" or "aihubmix" or "hostyourai" or Streaik.Providers.InferexAI.InferexAIProvider.Id && finish.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
+                    else if (call.ProviderId is "edgespeak" or "aihubmix" or "hostyourai" or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id
+                        && finish.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
                         && native.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                         done.Usage = usage.Deserialize<AudioSpeechUsage>(Web);
                     await GatewayCall.WriteFrameAsync(context.Response, SerializeSpeechEvent(done, finish.ProviderMetadata), null, call.Ct);
@@ -111,7 +112,8 @@ public static partial class StreaikGateway
 
             string SerializeSpeechEvent<T>(T frame, Dictionary<string, JsonElement>? metadata)
             {
-                if (call.ProviderId != Streaik.Providers.InferexAI.InferexAIProvider.Id || metadata?.GetValueOrDefault(call.ProviderId) is not { ValueKind: JsonValueKind.Object } raw)
+                if (call.ProviderId is not (Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id)
+                    || metadata?.GetValueOrDefault(call.ProviderId) is not { ValueKind: JsonValueKind.Object } raw)
                     return JsonSerializer.Serialize(frame, Web);
                 var wire = JsonSerializer.SerializeToNode(frame, Web)!.AsObject();
                 foreach (var field in raw.EnumerateObject())
