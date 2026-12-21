@@ -22,6 +22,7 @@ public static class StreaikReferences
         services.TryAddScoped<IPloriSessionReceipts, PloriSessionReceipts>();
         services.TryAddScoped<IEverrunsSessionReceipts, EverrunsSessionReceipts>();
         services.TryAddScoped<IT0SessionReceipts, T0SessionReceipts>();
+        services.TryAddScoped<ISessionAgentReceipts, SessionAgentReceipts>();
         return services;
     }
 }
@@ -41,6 +42,21 @@ internal sealed class T0SessionReceipts(IHttpContextAccessor accessor) : IT0Sess
     private GatewayReferences References() => accessor.HttpContext is { } context
         ? new(new GatewayCall(context, "t0/session", activateProvider: false), "t0-session")
         : throw new ProviderRequestException("T0 session protection requires an active gateway request.", 501);
+}
+
+internal sealed class SessionAgentReceipts(IHttpContextAccessor accessor) : ISessionAgentReceipts
+{
+    public void EnsureAvailable(string provider) => _ = References(provider);
+    public string Write(string provider, SessionAgentReference reference) => References(provider).Protect(reference, historical: true);
+    public SessionAgentReference Read(string provider, string token)
+    {
+        try { return References(provider).Read<SessionAgentReference>(token, historical: true); }
+        catch (ContractException) { throw new ProviderRequestException("Invalid or unavailable agent session receipt.", 403); }
+    }
+
+    private GatewayReferences References(string provider) => accessor.HttpContext is { } context
+        ? new(new GatewayCall(context, provider + "/agent", activateProvider: false), provider + "-session")
+        : throw new ProviderRequestException("Agent session protection requires an active gateway request.", 501);
 }
 
 internal sealed class EverrunsSessionReceipts(IHttpContextAccessor accessor) : IEverrunsSessionReceipts

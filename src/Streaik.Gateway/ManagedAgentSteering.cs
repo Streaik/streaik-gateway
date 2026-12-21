@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Streaik.Providers;
 
 namespace Streaik.Gateway;
 
@@ -12,6 +14,19 @@ internal static class ManagedAgentSteering
     // A false acknowledgment always means no provider input was sent. Errors
     // from an attempted submission are deliberately not a signal to resend.
     private sealed record ManagedAgentAcceptance(bool Accepted);
+
+    internal static Task<bool> TryCancelLatentStackAsync(GatewayCall call, Dictionary<string, JsonElement>? scoped)
+    {
+        if (call.ProviderId != LatentStackProvider.Id || scoped is null) return Task.FromResult(false);
+        var options = NativeMediaOptions.Read(call.ProviderId, scoped.Where(pair => pair.Key == call.ProviderId || pair.Key == "providerOptions").ToDictionary(),
+            new HashSet<string>(StringComparer.Ordinal));
+        if (!options.ContainsKey("session_input")) return Task.FromResult(false);
+        return TrySubmitAsync(call, JsonSerializer.SerializeToElement(options, JsonSerializerOptions.Web), async (current, token, _, text) =>
+        {
+            if (text is not null) throw new ContractException("Only run cancellation is supported by this LatentStack session control.", 422);
+            return await current.Context.RequestServices.GetRequiredService<LatentStackProvider>().CancelAsync(token, current.NativeModel, current.Ct);
+        });
+    }
 
     public static async Task<bool> TrySubmitAsync(GatewayCall call, JsonElement options,
         Func<GatewayCall, string, Guid, string?, Task<bool>> submit)

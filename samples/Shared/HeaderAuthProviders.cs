@@ -333,7 +333,7 @@ internal static class HeaderAuthProviders
             .AddAgencyOSX()
             .AddClawLite().AddAinvented().AddBaguetteBot().AddOcten()
             .AddBlade().AddAgentCommons().AddClawHub()
-            .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse().AddStorkAI().AddPlori().AddEverruns().AddT0()
+            .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse().AddStorkAI().AddPlori().AddEverruns().AddT0().AddLatentStack().AddCloudeCodes()
             .AddAgentDiscuss().AddCamelAI().AddBlink()
             .AddTinfoil().AddWaveSpeed().AddWaslo()
             .AddUnbound().AddNetMind().AddNaceAI()

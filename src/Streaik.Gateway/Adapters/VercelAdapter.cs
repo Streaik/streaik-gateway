@@ -120,7 +120,7 @@ internal static partial class VercelAdapter
         try { hostedReplay = await hostedApproval.ResolveAsync(); }
         catch (ToolApprovalSignatureException error) { throw new ContractException(error.Message); }
 
-        var nativeApprovals = call.ProviderId is DustRegistration.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or EverrunsProvider.Id;
+        var nativeApprovals = call.ProviderId is DustRegistration.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or EverrunsProvider.Id or LatentStackProvider.Id;
         Func<Streaik.Responses.ResponseMcpApprovalRequestItem, Task<IReadOnlyList<UIMessagePart>>>? ConvertReview(
             Streaik.Responses.ResponseRequest native) => nativeResponses && !signingUnavailable && (upstreamReviews || providerMcp is { Length: > 0 } || nativeApprovals)
             ? item => Task.FromResult(nativeApprovals

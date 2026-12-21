@@ -51,7 +51,7 @@ internal static partial class ProtocolAdapters
         {
             var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
             var result = ToMessages(response, agent: HostedAgentResponse(providerId), showAgentTools: true,
-                approvalNotice: providerId == EverrunsProvider.Id ? EverrunsProvider.ApprovalNotice : null);
+                approvalNotice: SessionApprovalNotice(providerId));
             if (providerId is not null) result.Metadata = ResponseBridgeMetadata(response, providerId);
             await call.WriteAsync(result);
         }
@@ -73,6 +73,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
         or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id or PloriProvider.Id
         or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or EverrunsProvider.Id or T0Provider.Id
+        or LatentStackProvider.Id or CloudeCodesProvider.Id
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
         or ExaProvider.Id or MireyeProvider.Id
@@ -116,6 +117,8 @@ internal static partial class ProtocolAdapters
         DustRegistration.Id => DustRegistration.ReceiptPrefix,
         EverrunsProvider.Id => EverrunsProvider.ReceiptPrefix,
         T0Provider.Id => T0Provider.ReceiptPrefix,
+        LatentStackProvider.Id => LatentStackProvider.ReceiptPrefix,
+        CloudeCodesProvider.Id => CloudeCodesProvider.ReceiptPrefix,
         Streaik.Providers.Cursor.CursorProvider.Id => Streaik.Providers.Cursor.CursorProvider.ReceiptPrefix,
         Streaik.Providers.DevicAI.DevicAIProvider.Id => Streaik.Providers.DevicAI.DevicAIProvider.ReceiptPrefix,
         Streaik.Providers.Buildprint.BuildprintProvider.Id => Streaik.Providers.Buildprint.BuildprintProvider.ReceiptPrefix,
@@ -130,6 +133,8 @@ internal static partial class ProtocolAdapters
             PloriProvider.Id => name == PloriProvider.SessionTool && id.StartsWith(PloriProvider.ReceiptPrefix, StringComparison.Ordinal),
             EverrunsProvider.Id => name == EverrunsProvider.SessionTool && id.StartsWith(EverrunsProvider.ReceiptPrefix, StringComparison.Ordinal),
             T0Provider.Id => name == T0Provider.SessionTool && id.StartsWith(T0Provider.ReceiptPrefix, StringComparison.Ordinal),
+            LatentStackProvider.Id => name == LatentStackProvider.SessionTool && id.StartsWith(LatentStackProvider.ReceiptPrefix, StringComparison.Ordinal),
+            CloudeCodesProvider.Id => name == CloudeCodesProvider.SessionTool && id.StartsWith(CloudeCodesProvider.ReceiptPrefix, StringComparison.Ordinal),
             FoundenProvider.Id => name == FoundenProvider.ReceiptTool && id.StartsWith(FoundenProvider.ReceiptPrefix, StringComparison.Ordinal),
             KiosapiProvider.Id => name == KiosapiProvider.ReceiptTool && id.StartsWith(KiosapiProvider.ReceiptPrefix, StringComparison.Ordinal),
             TeamDayProvider.Id => name == TeamDayProvider.SessionTool && id.StartsWith(TeamDayProvider.ReceiptPrefix, StringComparison.Ordinal),
@@ -169,6 +174,22 @@ internal static partial class ProtocolAdapters
 
     internal static bool HostedAgentResponse(string? provider)
         => provider is "allternit" or "amnt" or AgDevProvider.Id or Streaik.Providers.TigerCity.TigerCityProvider.Id || PortedAgent(provider);
+
+    private static (string Provider, string Tool)? ProtectedAgentSession(string? prefix) => prefix switch
+    {
+        EverrunsProvider.ReceiptPrefix => (EverrunsProvider.Id, EverrunsProvider.SessionTool),
+        T0Provider.ReceiptPrefix => (T0Provider.Id, T0Provider.SessionTool),
+        LatentStackProvider.ReceiptPrefix => (LatentStackProvider.Id, LatentStackProvider.SessionTool),
+        CloudeCodesProvider.ReceiptPrefix => (CloudeCodesProvider.Id, CloudeCodesProvider.SessionTool),
+        _ => null
+    };
+
+    private static string? SessionApprovalNotice(string? provider) => provider switch
+    {
+        EverrunsProvider.Id => EverrunsProvider.ApprovalNotice,
+        LatentStackProvider.Id => LatentStackProvider.ApprovalNotice,
+        _ => null
+    };
 
     private static ResponseRequest ToResponses(MessagesRequest request, bool agent = false, string? receiptPrefix = null, bool agentFiles = false,
         bool groupUserText = false, bool vlmFiles = false)
@@ -211,7 +232,8 @@ internal static partial class ProtocolAdapters
                 }
                 if ((groupUserText || receiptPrefix is (AgencyOSXProvider.ReceiptPrefix or FoundenProvider.ReceiptPrefix or EphoProvider.ReceiptPrefix or AgenProvider.ReceiptPrefix or ParelProvider.ReceiptPrefix
                     or Streaik.Providers.Softref.SoftrefProvider.ReceiptPrefix or UpiviaProvider.ReceiptPrefix or HyperresearchProvider.ReceiptPrefix
-                    or SproutsDataProvider.ReceiptPrefix or PloriProvider.ReceiptPrefix or Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix or EverrunsProvider.ReceiptPrefix or T0Provider.ReceiptPrefix)) && role == ResponseRole.User
+                    or SproutsDataProvider.ReceiptPrefix or PloriProvider.ReceiptPrefix or Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix or EverrunsProvider.ReceiptPrefix or T0Provider.ReceiptPrefix
+                    or LatentStackProvider.ReceiptPrefix or CloudeCodesProvider.ReceiptPrefix)) && role == ResponseRole.User
                     && blocks.Count > 0 && blocks.All(b => b is { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } }))
                 {
                     input.Add(ResponseTextMessage(role, string.Join('\n', blocks.Select(b => b.Text))));
@@ -225,11 +247,10 @@ internal static partial class ProtocolAdapters
                         { Type: "mcp_tool_result", ToolUseId: { } receipt, Content.Text: { } result, IsError: not true }
                         && receipt.StartsWith(receiptPrefix, StringComparison.Ordinal))
                     {
-                        if (receiptPrefix is EverrunsProvider.ReceiptPrefix or T0Provider.ReceiptPrefix)
+                        if (ProtectedAgentSession(receiptPrefix) is { } session)
                         {
-                            var everruns = receiptPrefix == EverrunsProvider.ReceiptPrefix;
-                            input.Add(new ResponseMcpCallItem { Id = receipt, Name = everruns ? EverrunsProvider.SessionTool : T0Provider.SessionTool,
-                                ServerLabel = everruns ? EverrunsProvider.Id : T0Provider.Id, Status = "completed", Arguments = "{}", Output = JsonSerializer.Deserialize<JsonElement>(result) });
+                            input.Add(new ResponseMcpCallItem { Id = receipt, Name = session.Tool,
+                                ServerLabel = session.Provider, Status = "completed", Arguments = "{}", Output = JsonSerializer.Deserialize<JsonElement>(result) });
                         }
                         else input.Add(new ResponseFunctionCallOutputItem { CallId = receipt, Output = result });
                         continue;
@@ -353,7 +374,8 @@ internal static partial class ProtocolAdapters
 
     private static string MessageStop(ResponseResult result, bool tools)
         => result.Status == "incomplete" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
-            && metadata.TryGetProperty(EverrunsProvider.Id, out var everruns) && MediaHttp.String(everruns, "status") is "tool_approval" or "user_input" or "requires_action"
+            && (metadata.TryGetProperty(EverrunsProvider.Id, out var everruns) && MediaHttp.String(everruns, "status") is "tool_approval" or "user_input" or "requires_action"
+                || metadata.TryGetProperty(LatentStackProvider.Id, out var latent) && MediaHttp.String(latent, "status") == "tool_approval")
                 ? (tools ? "tool_use" : "pause_turn")
             : result.Status == "incomplete" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } providerMetadata
             && (AwaitingInput(providerMetadata, CamelAIProvider.Id) || AwaitingInput(providerMetadata, WrenAIProvider.Id) || AwaitingInput(providerMetadata, UpiviaProvider.Id)
@@ -444,9 +466,9 @@ internal static partial class ProtocolAdapters
                         Input = JsonSerializer.SerializeToElement(new { }) }); break;
                 case ResponseOutputItemAdded { Item.Type: "mcp_call" } when HostedAgentResponse(provider): break;
                 case ResponseOutputItemAdded { Item.Type: "mcp_approval_request" } or ResponseOutputItemDone { Item.Type: "mcp_approval_request" }
-                    when provider == EverrunsProvider.Id: break;
+                    when SessionApprovalNotice(provider) is not null: break;
                 case ResponseOutputItemDone { Item: { Type: "mcp_call" } agentItem }
-                    when HostedAgentResponse(provider) && (showAgentTools || provider is EverrunsProvider.Id or T0Provider.Id):
+                    when HostedAgentResponse(provider) && (showAgentTools || ProtectedAgentSession(AgentReceiptPrefix(provider)) is not null):
                     var agentCall = JsonSerializer.SerializeToElement(agentItem, ResponseJson.Default).Deserialize<ResponseInputItem>(ResponseJson.Default) as ResponseMcpCallItem
                         ?? throw new IOException("Invalid provider-executed agent tool event.");
                     if (!showAgentTools && !IsPortedSessionReceipt(provider, agentCall.Name, agentCall.Id)) break;
@@ -512,11 +534,11 @@ internal static partial class ProtocolAdapters
             if (!started)
                 yield return new MessageStreamPart { Type = "message_start", Message = new MessagesResponse { Id = result.Id, Type = "message", Role = "assistant" } };
             foreach (var i in blocks.Values.Concat(summaries.Values).Order()) if (closed.Add(i)) yield return End(i);
-            if (provider == EverrunsProvider.Id && result.OutputItems.OfType<ResponseMcpApprovalRequestItem>().Any())
+            if (SessionApprovalNotice(provider) is { } approvalNotice && result.OutputItems.OfType<ResponseMcpApprovalRequestItem>().Any())
             {
                 var i = NextIndex();
                 yield return new MessageStreamPart { Type = "content_block_start", Index = i,
-                    ContentBlock = new MessageContentBlock { Type = "text", Text = EverrunsProvider.ApprovalNotice } };
+                    ContentBlock = new MessageContentBlock { Type = "text", Text = approvalNotice } };
                 yield return End(i);
             }
             yield return new MessageStreamPart { Type = "message_delta", Delta = new MessageStreamDelta { StopReason = MessageStop(result, toolCalls) },

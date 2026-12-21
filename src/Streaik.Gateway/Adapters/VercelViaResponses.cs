@@ -374,6 +374,7 @@ internal static partial class VercelAdapter
         else if (call.ProviderId is QuiverAIProvider.Id or Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or FoundenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
             or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id or PloriProvider.Id
             or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or EverrunsProvider.Id or T0Provider.Id
+            or LatentStackProvider.Id or CloudeCodesProvider.Id
             or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
             or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id
@@ -671,7 +672,7 @@ internal static partial class VercelAdapter
                             ToolMetadata = function.Namespace is { } functionSpace ? new() { ["namespace"] = JsonSerializer.SerializeToElement(functionSpace) } : null }; break;
                     case ResponseMcpApprovalRequestItem approval:
                         if (approval.Id is { } approvalId && sentCalls.Contains(approvalId)) break;
-                        if (convertReview is null || result.Status != "completed" && !EverrunsAwaitingAction(call.ProviderId, result))
+                        if (convertReview is null || result.Status != "completed" && !SessionAgentAwaitingAction(call.ProviderId, result))
                         {
                             yield return new ErrorUIPart { ErrorText = "This provider tool requires execution approval, which API Chat does not support." };
                             yield break;
@@ -798,7 +799,7 @@ internal static partial class VercelAdapter
             var filtered = incompleteReason == "content_filter";
             var deadlineExceeded = call.ProviderId == "openai" && incompleteReason == "reasoning_deadline_exceeded";
             yield return Finish(call, refusal || filtered ? "content-filter" : call.ProviderId == UpiviaProvider.Id && ProtocolAdapters.UpiviaAwaitingInput(result)
-                || EverrunsAwaitingAction(call.ProviderId, result) && sentCalls.Count > 0 ? "tool-calls"
+                || SessionAgentAwaitingAction(call.ProviderId, result) && sentCalls.Count > 0 ? "tool-calls"
                 : deadlineExceeded ? "other"
                 : result.Status == "incomplete" ? "length"
                 : sentCalls.Count > 0 || hostedApproval is not null ? "tool-calls" : "stop", usage?.InputTokens, usage?.OutputTokens, call.ProviderId,
@@ -814,7 +815,7 @@ internal static partial class VercelAdapter
         throw new IOException("Responses ended without a terminal event.");
     }
 
-    private static bool EverrunsAwaitingAction(string provider, ResponseResult result) => provider == EverrunsProvider.Id
+    private static bool SessionAgentAwaitingAction(string provider, ResponseResult result) => provider is EverrunsProvider.Id or LatentStackProvider.Id
         && result.Status == "incomplete" && result.IncompleteDetails is { } details && StringField(details, "reason") == "requires_action";
 
     private static bool StreamsProviderProgress(string provider) => provider is
@@ -822,7 +823,8 @@ internal static partial class VercelAdapter
         or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
         or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Softref.SoftrefProvider.Id or Streaik.Providers.WrenAI.WrenAIProvider.Id
-        or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or Streaik.Providers.Exa.ExaProvider.Id;
+        or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or Streaik.Providers.Exa.ExaProvider.Id
+        or LatentStackProvider.Id or CloudeCodesProvider.Id;
 
     private static object ApplyPatchInput(ResponseApplyPatchCallItem item) => new
     {

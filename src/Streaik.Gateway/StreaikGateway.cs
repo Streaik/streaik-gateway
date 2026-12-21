@@ -106,6 +106,7 @@ public static partial class StreaikGateway
     {
         var request = await ReadAsync<ChatCompletionOptions>(context, JsonSerializerOptions.Web, Protocol.Chat);
         var call = new GatewayCall(context, request.Model);
+        if (await ManagedAgentSteering.TryCancelLatentStackAsync(call, request.AdditionalProperties)) return;
         if (request.Messages is null) throw new ContractException("'messages' is required.");
         if (request.Store == true) throw new ContractException("Streaik does not store Chat Completions.");
         var hosted = GatewayHostedTools.Extract(request);
@@ -162,6 +163,7 @@ public static partial class StreaikGateway
     {
         var request = await ReadAsync<ResponseRequest>(context, ResponseJson.Default, Protocol.Responses);
         var call = new GatewayCall(context, request.Model);
+        if (await ManagedAgentSteering.TryCancelLatentStackAsync(call, request.AdditionalProperties)) return;
         if (request.PreviousResponseId is not null || request.Conversation is not null || request.Store == true || request.Background == true
             || request.Input?.Items?.Any(item => item is ResponseItemReference) == true)
             throw new ContractException("Streaik Responses require inline history and do not support stored or background responses.");
@@ -268,6 +270,7 @@ public static partial class StreaikGateway
         }
         catch (JsonException) { throw new ContractException("Invalid request for this protocol."); }
         var call = new GatewayCall(context, request.Model);
+        if (await ManagedAgentSteering.TryCancelLatentStackAsync(call, request.AdditionalProperties)) return;
         var hosted = GatewayHostedTools.Extract(request, raw, out var retainedWireTools);
         if (hosted.Selection is { } selection)
         {
@@ -383,6 +386,7 @@ public static partial class StreaikGateway
         if (request.Reasoning is not (null or "low" or "medium" or "high"))
             throw new ContractException("reasoning must be null, low, medium, or high.");
         var call = new GatewayCall(context, request.Model);
+        if (await ManagedAgentSteering.TryCancelLatentStackAsync(call, request.ProviderMetadata)) return;
         if (GatewayHostedTools.ExtractSelection(request) is { } selection)
         {
             HostedMcpForms.RejectReselection(context);
