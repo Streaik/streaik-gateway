@@ -163,7 +163,6 @@ using Streaik.Providers.Nataris;
 using Streaik.Providers.NaceAI;
 using Streaik.Providers.NEARAI;
 using Streaik.Providers.NetMind;
-using Streaik.Providers.Nexusify;
 using Streaik.Providers.Noiz;
 using Streaik.Providers.NousResearch;
 using Streaik.Providers.Tinfoil;
@@ -370,7 +369,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAgent37().AddSEALION()
     .AddAlibaba().AddDevicAI().AddCursor()
     .AddPerceptron().AddPaxaLabs().AddMunito()
-    .AddNabrah().AddNataris().AddNexusify().AddVoraCompute().AddVoiceMaker()
+    .AddNabrah().AddNataris().AddVoraCompute().AddVoiceMaker()
     .AddSimplismart().AddSitura().AddSovereignEG()
     .AddLightcone().AddSenseNova().AddSecrypt()
     .AddGoogleTranslate().AddReGraph().AddRuntype()

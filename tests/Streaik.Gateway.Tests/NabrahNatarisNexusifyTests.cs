@@ -2,7 +2,6 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Streaik.Providers.Nabrah;
 using Streaik.Providers.Nataris;
-using Streaik.Providers.Nexusify;
 
 namespace Streaik.Gateway.Tests;
 
@@ -12,7 +11,7 @@ public sealed class NabrahNatarisNexusifyTests
     private const string Speech = "/v1/audio/speech", Transcription = "/v1/audio/transcriptions";
     private const string Synth = "/api/ext/tts/generations", Upload = "/api/ext/stt/async-transcribe", Poll = "/api/ext/stt/jobs/job_7";
     private static readonly (string Name, string Value) Nabrah = ("X-Nabrah-Key", "fixture-nabrah"),
-        Nataris = ("X-Nataris-Key", "fixture-nataris"), Nexusify = ("X-Nexusify-Key", "fixture-nexusify");
+        Nataris = ("X-Nataris-Key", "fixture-nataris");
 
     [Fact]
     public async Task Discovery_combines_Nataris_live_and_static_models_and_advertises_only_implemented_modalities()
@@ -24,7 +23,7 @@ public sealed class NabrahNatarisNexusifyTests
             Assert.Equal("Bearer " + Nataris.Value, request.Headers["Authorization"]);
             return FixtureHost.Json("""{"data":[{"id":"native/model","contextLength":16384,"name":"Live Model"},{"id":"nataris-fast"}]}""");
         });
-        using var response = await host.GetAsync("/v1/models", Nabrah, Nataris, Nexusify);
+        using var response = await host.GetAsync("/v1/models", Nabrah, Nataris);
         var models = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray()
             .ToDictionary(item => (string)item!["id"]!);
 
@@ -35,8 +34,6 @@ public sealed class NabrahNatarisNexusifyTests
         Assert.Contains("nataris/nataris-quality", models.Keys);
         Assert.Equal("speech", (string?)models["nabrah/nabrah_tts_v1"]!["type"]);
         Assert.Equal("transcription", (string?)models["nabrah/transcription"]!["type"]);
-        Assert.Equal("language", (string?)models["nexusify/gpt-5"]!["type"]);
-        Assert.DoesNotContain(models.Values, item => ((string)item!["id"]!).StartsWith("nexusify/") && (string?)item["type"] == "image");
         Assert.Single(host.Requests);
     }
 
@@ -61,31 +58,6 @@ public sealed class NabrahNatarisNexusifyTests
         Assert.Contains("first", (string)sent.Body["messages"]![0]!["content"]!);
         Assert.Contains("second", (string)sent.Body["messages"]![0]!["content"]!);
         AssertNativeOptions(sent, "nataris");
-    }
-
-    [Theory]
-    [InlineData(Responses, false, Responses)]
-    [InlineData(Responses, true, Responses)]
-    [InlineData(Chat, false, Chat)]
-    [InlineData(Messages, false, Chat)]
-    [InlineData(Messages, true, Chat)]
-    [InlineData(Vercel, true, Chat)]
-    public async Task Nexusify_uses_native_Responses_and_Chat_based_compatibility(string route, bool stream, string upstream)
-    {
-        await using var host = await Start(FixtureHost.Reply);
-        var body = TextRequest(route, "nexusify/gpt-5", stream);
-        AddOptions(body, route, "nexusify");
-        using var response = await host.PostAsync(route, body.ToJsonString(), Nexusify);
-        var wire = await GatewayTests.Success(response);
-        Assert.Contains("hello", wire);
-        if (route == Responses) Assert.Contains("future_response", wire);
-        var sent = Assert.Single(host.Requests);
-        Assert.Equal("api.nexusify.co", sent.Host);
-        Assert.Equal(upstream, sent.Path);
-        Assert.Equal(stream, (bool?)sent.Body!["stream"]);
-        Assert.Equal("gpt-5", (string?)sent.Body["model"]);
-        Assert.Equal("Bearer " + Nexusify.Value, sent.Headers["Authorization"]);
-        AssertNativeOptions(sent, "nexusify");
     }
 
     [Theory]
@@ -230,6 +202,6 @@ public sealed class NabrahNatarisNexusifyTests
         """);
 
     private static Task<FixtureHost> Start(Func<FixtureHost.UpstreamRequest, HttpResponseMessage> upstream)
-        => FixtureHost.StartAsync(upstream, services => services.AddNabrah().AddNataris().AddNexusify(),
-            additionalHttpClients: ["nabrah", "nataris", "nexusify"]);
+        => FixtureHost.StartAsync(upstream, services => services.AddNabrah().AddNataris(),
+            additionalHttpClients: ["nabrah", "nataris"]);
 }

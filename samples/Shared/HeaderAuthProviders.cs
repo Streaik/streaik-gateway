@@ -150,7 +150,6 @@ using Streaik.Providers.Nataris;
 using Streaik.Providers.NaceAI;
 using Streaik.Providers.NEARAI;
 using Streaik.Providers.NetMind;
-using Streaik.Providers.Nexusify;
 using Streaik.Providers.Noiz;
 using Streaik.Providers.NousResearch;
 using Streaik.Providers.Tinfoil;
@@ -337,7 +336,7 @@ internal static class HeaderAuthProviders
             .AddMaritacaAI().AddGnani().AddGMICloud()
             .AddAlibaba().AddDevicAI().AddCursor()
             .AddPerceptron().AddPaxaLabs().AddMunito()
-            .AddNabrah().AddNataris().AddNexusify().AddVoraCompute().AddVoiceMaker()
+            .AddNabrah().AddNataris().AddVoraCompute().AddVoiceMaker()
             .AddSimplismart().AddSitura().AddSovereignEG()
             .AddWiseRouter().AddXpersona().AddXiaomiMIMO()
             .AddVikasit().AddPuter().AddPiAPI()

@@ -11,7 +11,6 @@ using Streaik.Providers.DeepInfra;
 using Streaik.Providers.EvoLinkAI;
 using Streaik.Providers.Helicone;
 using Streaik.Providers.InferexAI;
-using Streaik.Providers.Nexusify;
 using Streaik.Providers.OVHcloud;
 using Streaik.Providers.Requesty;
 using Streaik.Providers.RewindAI;
@@ -213,7 +212,6 @@ internal sealed class GatewayCall
         || ProviderId == Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id
         || ProviderId == Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id
         || ProviderId == PuterProvider.Id
-        || ProviderId == NexusifyProvider.Id
         || ProviderId == WAIProvider.Id
         || ProviderId == Streaik.Providers.SurplusIntelligence.SurplusIntelligenceProvider.Id
         || ProviderId == Streaik.Providers.TokenFlux.TokenFluxProvider.Id
