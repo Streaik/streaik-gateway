@@ -11,20 +11,22 @@ internal static class ManagedAgentSteering
     private sealed record ManagedAgentInput([property: JsonPropertyName("submission_id")] Guid SubmissionId,
         string? Text, bool Cancel = false);
 
-    // A false acknowledgment always means no provider input was sent. Errors
-    // from an attempted submission are deliberately not a signal to resend.
+    // A false steering acknowledgment means no provider input was sent; a false
+    // cancellation acknowledgment means it was not confirmed. Do not retry an ambiguous submission.
     private sealed record ManagedAgentAcceptance(bool Accepted);
 
-    internal static Task<bool> TryCancelLatentStackAsync(GatewayCall call, Dictionary<string, JsonElement>? scoped)
+    internal static Task<bool> TryCancelSessionRunAsync(GatewayCall call, Dictionary<string, JsonElement>? scoped)
     {
-        if (call.ProviderId != LatentStackProvider.Id || scoped is null) return Task.FromResult(false);
+        if (call.ProviderId is not (LatentStackProvider.Id or SciSpaceProvider.Id) || scoped is null) return Task.FromResult(false);
         var options = NativeMediaOptions.Read(call.ProviderId, scoped.Where(pair => pair.Key == call.ProviderId || pair.Key == "providerOptions").ToDictionary(),
             new HashSet<string>(StringComparer.Ordinal));
         if (!options.ContainsKey("session_input")) return Task.FromResult(false);
         return TrySubmitAsync(call, JsonSerializer.SerializeToElement(options, JsonSerializerOptions.Web), async (current, token, _, text) =>
         {
-            if (text is not null) throw new ContractException("Only run cancellation is supported by this LatentStack session control.", 422);
-            return await current.Context.RequestServices.GetRequiredService<LatentStackProvider>().CancelAsync(token, current.NativeModel, current.Ct);
+            if (text is not null) throw new ContractException($"Only run cancellation is supported by this {current.ProviderId} session control.", 422);
+            return current.ProviderId == SciSpaceProvider.Id
+                ? await current.Context.RequestServices.GetRequiredService<SciSpaceProvider>().CancelAsync(token, current.NativeModel, current.Ct)
+                : await current.Context.RequestServices.GetRequiredService<LatentStackProvider>().CancelAsync(token, current.NativeModel, current.Ct);
         });
     }
 

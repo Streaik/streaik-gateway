@@ -84,7 +84,7 @@ internal static partial class ProtocolAdapters
             or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.Exa.ExaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id;
         var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
             or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
-            || everruns || vlmFiles || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
+            || everruns || vlmFiles || metadataProvider == SciSpaceProvider.Id || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var ampersand = metadataProvider == AmpersandProvider.Id;
         var upivia = metadataProvider == UpiviaProvider.Id;
         var sessionProvider = hostedSession || metadataProvider is FoundenProvider.Id or UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
@@ -107,9 +107,9 @@ internal static partial class ProtocolAdapters
         }
         var native = ToResponses(ToMessages(request, structuredAgent, agentFiles,
             metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis",
-            everruns || vlmFiles || metadataProvider is AgentSkyProvider.Id or "agentcontainer" or Streaik.Providers.NaceAI.NaceAIProvider.Id, ampersand, viaResponses: true,
+            everruns || vlmFiles || metadataProvider is AgentSkyProvider.Id or "agentcontainer" or Streaik.Providers.NaceAI.NaceAIProvider.Id or SciSpaceProvider.Id, ampersand, viaResponses: true,
             preserveTurns: hostedSession || metadataProvider is SproutsDataProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or MireyeProvider.Id,
-            textSeparator: mireye ? "\n" : ""),
+            textSeparator: mireye ? "\n" : "", scispace: metadataProvider == SciSpaceProvider.Id),
             agent: HostedAgentResponse(metadataProvider),
             receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles, groupUserText: mireye || valyu, vlmFiles: vlmFiles);
         if (receipts.Count != 0)
@@ -127,15 +127,18 @@ internal static partial class ProtocolAdapters
             native.Text = new { format = new { type = "json_schema", name = schema.Name, schema = schema.Schema, strict = schema.Strict } };
         if (request.Stream == true)
             await call.WriteChatStreamAsync(ChatUpdates(call, MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), metadataProvider,
-                    showAgentTools: metadataProvider is PloriProvider.Id or FoundenProvider.Id, includeDownloads: vlmFiles || valyu),
+                    showAgentTools: metadataProvider is PloriProvider.Id or FoundenProvider.Id, includeDownloads: vlmFiles || valyu || metadataProvider == SciSpaceProvider.Id),
                 request.StreamOptions?.IncludeUsage == true, metadataProvider));
         else
         {
             var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
-            var result = ChatResult(ToMessages(response, agent: HostedAgentResponse(metadataProvider), approvalNotice: SessionApprovalNotice(metadataProvider)));
-            if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider, includeDownloads: vlmFiles || valyu);
+            var result = ChatResult(ToMessages(response, agent: HostedAgentResponse(metadataProvider), approvalNotice: SessionApprovalNotice(metadataProvider),
+                scispace: metadataProvider == SciSpaceProvider.Id), scispace: metadataProvider == SciSpaceProvider.Id);
+            if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider, includeDownloads: vlmFiles || valyu || metadataProvider == SciSpaceProvider.Id);
             if ((mireye || valyu) && result.Choices?.FirstOrDefault()?.Message is { } answer)
                 answer.Annotations = MireyeChatCitations(response);
+            if (metadataProvider == SciSpaceProvider.Id && result.Choices?.FirstOrDefault()?.Message is { } research)
+                research.Annotations = SciSpaceOutput.Annotations(response).Select(SciSpaceOutput.ChatCitation).OfType<ChatCompletionMessageAnnotation>().ToArray();
             if (sessionProvider is not null && result.Choices?.FirstOrDefault() is { } choice)
             {
                 if (upivia && UpiviaAwaitingInput(response)) choice.FinishReason = "tool_calls";
@@ -184,7 +187,7 @@ internal static partial class ProtocolAdapters
             : IsPortedSessionReceipt(provider, item.Name, item.Id);
 
     private static MessagesRequest ToMessages(ChatCompletionOptions request, bool maestro = false, bool agentFiles = false, bool agent37 = false,
-        bool agentSky = false, bool ampersand = false, bool viaResponses = false, bool preserveTurns = false, string textSeparator = "")
+        bool agentSky = false, bool ampersand = false, bool viaResponses = false, bool preserveTurns = false, string textSeparator = "", bool scispace = false)
     {
         if (request.NumberOfChoices is not (null or 1) || request.Functions is not null
             || request.ResponseFormat is not null && !ampersand && !(maestro && request.ResponseFormat is ChatCompletionResponseFormatText or ChatCompletionResponseFormatJsonSchema)
@@ -231,7 +234,8 @@ internal static partial class ProtocolAdapters
                         case ChatMessageFilePart { PromptCacheBreakpoint: null, AdditionalProperties: null,
                             File: { FileId: null, FileData: { Length: > 0 } data, AdditionalProperties: null } file }
                             when agentFiles && (agent37 || agentSky || !string.IsNullOrEmpty(file.Filename)):
-                            history.Add("user", new() { Type = "document", Title = file.Filename, Source = new() { Type = "base64", Data = data } });
+                            history.Add("user", new() { Type = "document", Title = file.Filename, Source = scispace && ChatAttachments.IsLink(data)
+                                ? new() { Type = "url", Url = data } : new() { Type = "base64", Data = data } });
                             break;
                         default: throw new ContractException("This application accepts text and supported file attachments.", 422);
                     }
@@ -273,9 +277,9 @@ internal static partial class ProtocolAdapters
         return native;
     }
 
-    private static ChatCompletion ChatResult(MessagesResponse result)
+    private static ChatCompletion ChatResult(MessagesResponse result, bool scispace = false)
     {
-        if (result.Content.Any(b => b.Type is not ("text" or "tool_use" or "thinking" or "redacted_thinking") || b.Citations?.Count > 0))
+        if (result.Content.Any(b => b.Type is not ("text" or "tool_use" or "thinking" or "redacted_thinking") || !scispace && b.Citations?.Count > 0))
             throw new IOException("This Messages result cannot be represented as Chat Completions.");
         var text = string.Concat(result.Content.Where(b => b.Type == "text").Select(b => b.Text));
         var reasoning = string.Concat(result.Content.Where(b => b.Type == "thinking").Select(b => b.Thinking));
@@ -350,12 +354,18 @@ internal static partial class ProtocolAdapters
                     yield return Chunk(ToolDelta(toolIndex, input != "{}" ? input : "", block.Id, block.Name)); break;
                 case { Type: "content_block_delta", Delta.Text: { } text }:
                     yield return Chunk(new ChatCompletionDelta { Content = text }); break;
+                case { Type: "content_block_delta", Delta: { Type: "citations_delta", Citation: { } citation } } when metadataProvider == SciSpaceProvider.Id:
+                    if (citation.AdditionalProperties?.TryGetValue("raw", out var annotated) == true && SciSpaceOutput.ChatCitation(annotated) is { } link)
+                        yield return Chunk(new() { AdditionalProperties = new() { ["annotations"] = JsonSerializer.SerializeToElement(new[] { link }) } });
+                    break;
                 case { Type: "content_block_delta", Delta.PartialJson: { } arguments } when tools.TryGetValue(index, out var tool):
                     tools[index] = (tool.Index, true);
                     yield return Chunk(ToolDelta(tool.Index, arguments)); break;
                 case { Type: "content_block_stop" } when tools.TryGetValue(index, out var empty) && !empty.HasInput:
                     yield return Chunk(ToolDelta(empty.Index, "{}")); break;
                 case { Type: "message_delta" }:
+                    if (metadataProvider == SciSpaceProvider.Id && part.Metadata?.TryGetValue(metadataProvider, out var progress) == true)
+                        yield return Chunk(new() { AdditionalProperties = new() { ["metadata"] = JsonSerializer.SerializeToElement(new Dictionary<string, JsonElement> { [metadataProvider] = progress }) } });
                     cost = GatewayPricing.Cost(part.Metadata) ?? cost;
                     stop = part.Delta?.StopReason ?? stop;
                     MessagesHistory.MergeUsage(usage, part.Usage); break;

@@ -39,7 +39,7 @@ internal static partial class ProtocolAdapters
         var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId),
             agentFiles: providerId is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
                 or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
-                or Streaik.Providers.Runtype.RuntypeProvider.Id or PawaAIProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or EverrunsProvider.Id
+                or Streaik.Providers.Runtype.RuntypeProvider.Id or PawaAIProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or EverrunsProvider.Id or SciSpaceProvider.Id
                 || vlmFiles || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel),
             groupUserText: providerId is MireyeProvider.Id or Streaik.Providers.Valyu.ValyuProvider.Id, vlmFiles: vlmFiles);
         // Messages requires max_tokens even for agents whose generation limits are configured upstream.
@@ -51,7 +51,7 @@ internal static partial class ProtocolAdapters
         {
             var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
             var result = ToMessages(response, agent: HostedAgentResponse(providerId), showAgentTools: true,
-                approvalNotice: SessionApprovalNotice(providerId));
+                approvalNotice: SessionApprovalNotice(providerId), scispace: providerId == SciSpaceProvider.Id);
             if (providerId is not null) result.Metadata = ResponseBridgeMetadata(response, providerId);
             await call.WriteAsync(result);
         }
@@ -73,7 +73,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
         or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id or PloriProvider.Id
         or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or EverrunsProvider.Id or T0Provider.Id
-        or LatentStackProvider.Id or CloudeCodesProvider.Id
+        or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
         or ExaProvider.Id or MireyeProvider.Id
@@ -119,6 +119,7 @@ internal static partial class ProtocolAdapters
         T0Provider.Id => T0Provider.ReceiptPrefix,
         LatentStackProvider.Id => LatentStackProvider.ReceiptPrefix,
         CloudeCodesProvider.Id => CloudeCodesProvider.ReceiptPrefix,
+        SciSpaceProvider.Id => SciSpaceProvider.ReceiptPrefix,
         Streaik.Providers.Cursor.CursorProvider.Id => Streaik.Providers.Cursor.CursorProvider.ReceiptPrefix,
         Streaik.Providers.DevicAI.DevicAIProvider.Id => Streaik.Providers.DevicAI.DevicAIProvider.ReceiptPrefix,
         Streaik.Providers.Buildprint.BuildprintProvider.Id => Streaik.Providers.Buildprint.BuildprintProvider.ReceiptPrefix,
@@ -135,6 +136,7 @@ internal static partial class ProtocolAdapters
             T0Provider.Id => name == T0Provider.SessionTool && id.StartsWith(T0Provider.ReceiptPrefix, StringComparison.Ordinal),
             LatentStackProvider.Id => name == LatentStackProvider.SessionTool && id.StartsWith(LatentStackProvider.ReceiptPrefix, StringComparison.Ordinal),
             CloudeCodesProvider.Id => name == CloudeCodesProvider.SessionTool && id.StartsWith(CloudeCodesProvider.ReceiptPrefix, StringComparison.Ordinal),
+            SciSpaceProvider.Id => name == SciSpaceProvider.SessionTool && id.StartsWith(SciSpaceProvider.ReceiptPrefix, StringComparison.Ordinal),
             FoundenProvider.Id => name == FoundenProvider.ReceiptTool && id.StartsWith(FoundenProvider.ReceiptPrefix, StringComparison.Ordinal),
             KiosapiProvider.Id => name == KiosapiProvider.ReceiptTool && id.StartsWith(KiosapiProvider.ReceiptPrefix, StringComparison.Ordinal),
             TeamDayProvider.Id => name == TeamDayProvider.SessionTool && id.StartsWith(TeamDayProvider.ReceiptPrefix, StringComparison.Ordinal),
@@ -181,6 +183,7 @@ internal static partial class ProtocolAdapters
         T0Provider.ReceiptPrefix => (T0Provider.Id, T0Provider.SessionTool),
         LatentStackProvider.ReceiptPrefix => (LatentStackProvider.Id, LatentStackProvider.SessionTool),
         CloudeCodesProvider.ReceiptPrefix => (CloudeCodesProvider.Id, CloudeCodesProvider.SessionTool),
+        SciSpaceProvider.ReceiptPrefix => (SciSpaceProvider.Id, SciSpaceProvider.SessionTool),
         _ => null
     };
 
@@ -215,11 +218,11 @@ internal static partial class ProtocolAdapters
                         { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } } => new InputTextPart(block.Text ?? ""),
                         _ when IsAudioDocument(block) => ResponseAudio(block.Source!),
                         { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "base64", Data: { Length: > 0 } data } source }
-                            when vlmFiles || receiptPrefix is Agent37Provider.ReceiptPrefix or AgentSkyProvider.ReceiptPrefix or BrowserUseProvider.ReceiptPrefix or "agentcontainer-" or "ellipsis-create-session-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix or EverrunsProvider.ReceiptPrefix => new InputFilePart { Filename = block.Title,
+                            when vlmFiles || receiptPrefix is Agent37Provider.ReceiptPrefix or AgentSkyProvider.ReceiptPrefix or BrowserUseProvider.ReceiptPrefix or "agentcontainer-" or "ellipsis-create-session-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix or EverrunsProvider.ReceiptPrefix or SciSpaceProvider.ReceiptPrefix => new InputFilePart { Filename = block.Title,
                                 FileData = !data.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && source.MediaType is { Length: > 0 } mime
                                     ? $"data:{mime};base64,{data}" : data },
                         { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "url", Url: { Length: > 0 } url } }
-                            when vlmFiles || receiptPrefix is AgentSkyProvider.ReceiptPrefix or "agentcontainer-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix or EverrunsProvider.ReceiptPrefix => block.Type == "image" ? new InputImagePart { ImageUrl = url }
+                            when vlmFiles || receiptPrefix is AgentSkyProvider.ReceiptPrefix or "agentcontainer-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix or EverrunsProvider.ReceiptPrefix or SciSpaceProvider.ReceiptPrefix => block.Type == "image" ? new InputImagePart { ImageUrl = url }
                                 : new InputFilePart { FileUrl = url, Filename = block.Title },
                         { Type: "document", Source: { Type: "file", FileId: { Length: > 0 } id } } when vlmFiles => new InputFilePart { FileId = id },
                         { Type: "document" or "image", Title: { Length: > 0 } title, CacheControl: null, AdditionalProperties: null,
@@ -256,6 +259,7 @@ internal static partial class ProtocolAdapters
                         continue;
                     }
                     if (agent && role == ResponseRole.Assistant && block.Type is "mcp_tool_use" or "mcp_tool_result") continue;
+                    if (receiptPrefix == SciSpaceProvider.ReceiptPrefix && role == ResponseRole.Assistant && block.Type == "text") continue;
                     if (block.CacheControl is not null || block.AdditionalProperties?.Count > 0)
                         throw new ContractException("This Messages block has no Responses translation.");
                     if (audioTurn is not null)
@@ -332,9 +336,9 @@ internal static partial class ProtocolAdapters
         return new ResponseToolDefinition { Type = "function", Extra = fields };
     }
 
-    private static MessagesResponse ToMessages(ResponseResult result, bool agent = false, bool showAgentTools = false, string? approvalNotice = null)
+    private static MessagesResponse ToMessages(ResponseResult result, bool agent = false, bool showAgentTools = false, string? approvalNotice = null, bool scispace = false)
     {
-        if (result.Status is "failed" or "cancelled" || result.Error is not null)
+        if (!scispace && (result.Status is "failed" or "cancelled" || result.Error is not null))
             throw new UpstreamStreamException(result.Error?.Message);
         var content = new List<MessageContentBlock>();
         foreach (var item in result.OutputItems)
@@ -344,7 +348,8 @@ internal static partial class ProtocolAdapters
                 case ResponseInputMessage message:
                     if (message.Content.Text is { } value) content.Add(new MessageContentBlock { Type = "text", Text = value });
                     foreach (var part in message.Content.Parts ?? [])
-                        content.Add(part is OutputTextPart text ? new MessageContentBlock { Type = "text", Text = text.Text }
+                        content.Add(part is OutputTextPart text ? new MessageContentBlock { Type = "text", Text = text.Text,
+                            Citations = scispace ? text.Annotations?.Select(annotation => SciSpaceOutput.MessageCitation(JsonSerializer.SerializeToElement(annotation))).ToList() : null }
                             : throw new IOException("This Responses content cannot be represented as Messages."));
                     break;
                 case ResponseFunctionCallItem function:
@@ -373,7 +378,8 @@ internal static partial class ProtocolAdapters
             && native.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String && status.GetString() == "input_required";
 
     private static string MessageStop(ResponseResult result, bool tools)
-        => result.Status == "incomplete" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
+        => SciSpaceOutput.Status(result) is "cancelled" or "failed" ? "pause_turn"
+            : result.Status == "incomplete" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
             && (metadata.TryGetProperty(EverrunsProvider.Id, out var everruns) && MediaHttp.String(everruns, "status") is "tool_approval" or "user_input" or "requires_action"
                 || metadata.TryGetProperty(LatentStackProvider.Id, out var latent) && MediaHttp.String(latent, "status") == "tool_approval")
                 ? (tools ? "tool_use" : "pause_turn")
@@ -406,7 +412,8 @@ internal static partial class ProtocolAdapters
             if (includeDownloads && raw.ValueKind == JsonValueKind.Object)
             {
                 var downloads = response.OutputItems.OfType<ResponseMcpCallItem>().Where(item => item.ServerLabel == provider
-                    && item.Name == GatewayFileArtifacts.ToolName && item.Output is not null).Cast<ResponseInputItem>().ToArray();
+                    && (item.Name == GatewayFileArtifacts.ToolName || provider == SciSpaceProvider.Id && item.Name == SciSpaceProvider.ArtifactTool)
+                    && item.Output is not null).Cast<ResponseInputItem>().ToArray();
                 if (downloads.Length != 0)
                 {
                     var fields = raw.EnumerateObject().ToDictionary(p => p.Name, p => p.Value);
@@ -457,6 +464,9 @@ internal static partial class ProtocolAdapters
                     started = true;
                     yield return new MessageStreamPart { Type = "message_start", Message = new MessagesResponse
                     { Id = evt.Response.Id, Role = "assistant", Type = "message", Usage = MessageUsage(evt.Response.NormalizedUsage) } };
+                    break;
+                case ResponseInProgress progress when provider == SciSpaceProvider.Id && progress.Response is { } current:
+                    yield return new MessageStreamPart { Type = "message_delta", Delta = new(), Metadata = ResponseBridgeMetadata(current, provider) };
                     break;
                 case ResponseOutputItemAdded { Item: { Type: "function_call", Id: { } id } item }:
                     var functionIndex = NextIndex();
@@ -520,6 +530,9 @@ internal static partial class ProtocolAdapters
                 case ResponseFunctionCallArgumentsDone evt when blocks.TryGetValue((evt.ItemId, tool), out var i) && argumentDeltas.Add(i):
                     yield return Delta(i, new MessageStreamDelta { Type = "input_json_delta", PartialJson = evt.Arguments }); break;
                 case ResponseContentPartDone evt when blocks.TryGetValue((evt.ItemId, evt.ContentIndex), out var i) && closed.Add(i):
+                    if (provider == SciSpaceProvider.Id)
+                        foreach (var annotation in evt.Part.Annotations ?? [])
+                            yield return Delta(i, new() { Type = "citations_delta", Citation = SciSpaceOutput.MessageCitation(JsonSerializer.SerializeToElement(annotation)) });
                     yield return End(i); break;
                 case ResponseOutputItemDone { Item: { Type: "function_call", Id: { } id } done } when blocks.TryGetValue((id, tool), out var i) && closed.Add(i):
                     if (argumentDeltas.Add(i) && done.Arguments is { } arguments)
@@ -527,9 +540,10 @@ internal static partial class ProtocolAdapters
                             ? arguments.GetString() : arguments.GetRawText() });
                     yield return End(i); break;
                 case ResponseError error: throw new UpstreamStreamException(GatewayCall.ResponseErrorMessage(error));
-                case ResponseFailed failed: throw new UpstreamStreamException(failed.Response?.Error?.Message);
+                case ResponseFailed failed when provider != SciSpaceProvider.Id: throw new UpstreamStreamException(failed.Response?.Error?.Message);
             }
-            var result = ev switch { ResponseCompleted completed => completed.Response, ResponseIncompleteEvent incomplete => incomplete.Response, _ => null };
+            var result = ev switch { ResponseCompleted completed => completed.Response, ResponseIncompleteEvent incomplete => incomplete.Response,
+                ResponseFailed failed when provider == SciSpaceProvider.Id => failed.Response, _ => null };
             if (result is null) continue;
             if (!started)
                 yield return new MessageStreamPart { Type = "message_start", Message = new MessagesResponse { Id = result.Id, Type = "message", Role = "assistant" } };
