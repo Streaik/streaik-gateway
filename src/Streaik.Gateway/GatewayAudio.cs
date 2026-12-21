@@ -193,7 +193,7 @@ public static partial class StreaikGateway
         CheckStructuredSpeech(call, structured);
         var options = SpeechOptions(call, request.ProviderOptions);
         if (request.Language is { } language && call.ProviderId is not (ElizaProvider.Id or FeatherlessProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id) && (call.ProviderId is "deapi" or "evolinkai" or PreAPIProvider.Id or TokenLabProvider.Id || call.Get<IStreamingSpeechEventsProvider>() is not null
-                || call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true))
+                || call.ProviderId == Streaik.Providers.InferenceClub.InferenceClubProvider.Id || call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true))
         {
             if (call.ProviderId == NavanaProvider.Id) NativeVideoMedia.Default(options ??= new(), "lang", language);
             else if (call.ProviderId == VoiceMakerProvider.Id || HttpSpeechProvider(call)) NativeVideoMedia.Default(options ??= new(), "language", language);
@@ -216,7 +216,8 @@ public static partial class StreaikGateway
         var captured = upstream as SpeechProviderResponse;
         var metadata = captured?.ProviderMetadata;
         var format = call.ProviderId is "google" or "mistral" or "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or "synexa" or GlioProvider.Id or EverypixelLabsProvider.Id or PreAPIProvider.Id
-            or VoiceMakerProvider.Id or RewindAIProvider.Id or EvomLabsRegistration.Id or ZeligateRegistration.Id or VivgridProvider.Id ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
+            or VoiceMakerProvider.Id or RewindAIProvider.Id or EvomLabsRegistration.Id or ZeligateRegistration.Id or VivgridProvider.Id
+            or Streaik.Providers.InferenceClub.InferenceClubProvider.Id ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
         if (HttpSpeechProvider(call) && metadata?.GetValueOrDefault(call.ProviderId) is { } actual)
             format = MediaHttp.String(actual, "audioFormat") ?? format;
         if (call.ProviderId is "rime" or "neuphonic" or "gradium" or "casedev" or KugelAudioProvider.Id or UVoiceAIProvider.Id or SonexLabsRegistration.Id
@@ -670,6 +671,14 @@ public static partial class StreaikGateway
             await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(new OpenAITranscriptionTextDone { Text = result.Text }, Web), null, call.Ct);
         }
         else if (format == "text") { context.Response.ContentType = "text/plain; charset=utf-8"; await context.Response.WriteAsync(result.Text, call.Ct); }
+        else if (provider is AddisAIProvider && result.Response?.Body is JsonElement scribe && scribe.TryGetProperty("data", out var scribeData))
+        {
+            var verbose = format == "verbose_json";
+            await context.Response.WriteAsJsonAsync(new { text = result.Text, providerMetadata = result.ProviderMetadata,
+                duration = verbose ? result.DurationInSeconds : null, language = verbose ? result.Language : null,
+                segments = verbose && scribeData.TryGetProperty("segments", out var segments) ? (JsonElement?)segments : null,
+                words = verbose && scribeData.TryGetProperty("words", out var words) ? (JsonElement?)words : null }, Web, call.Ct);
+        }
         else if (format == "verbose_json") await context.Response.WriteAsJsonAsync(new { text = result.Text, duration = result.DurationInSeconds,
             language = result.Language, segments = result.Segments.Select((x, i) => new { id = i, start = x.StartSecond, end = x.EndSecond, text = x.Text }) }, Web, call.Ct);
         else await context.Response.WriteAsJsonAsync(new { text = result.Text }, Web, call.Ct);
