@@ -538,7 +538,7 @@ internal static partial class VercelAdapter
                     yield return Finish(call, stop switch { "tool_use" => "tool-calls", "max_tokens" or "model_context_window_exceeded" => "length",
                         "refusal" => "content-filter", "pause_turn" => "other", _ => "stop" }, MessagesHistory.TotalInput(usage), usage.OutputTokens,
                         call.ProviderId, JsonSerializer.SerializeToElement(usage, MessagesJson.Default), metadata,
-                        cost: parseCost ?? await GatewayPricing.EstimateAsync(call, upstreamModel, usage));
+                        cost: parseCost ?? await GatewayPricing.EstimateAsync(call, upstreamModel, usage), upstreamModel: upstreamModel);
                     yield break;
                 case { Type: "error" }: throw new UpstreamStreamException(part.Error?.Message);
             }

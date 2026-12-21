@@ -69,6 +69,16 @@ internal sealed class GatewayCall
         if (ProviderId == BlackForestLabsProvider.Id && NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Video, StringComparison.OrdinalIgnoreCase))
             throw new ContractException("Use the video endpoint for FLUX 3.1 Video.", 422);
         if (CatalogModelType is not null) return;
+        if (Get<IModelListingProvider>() is StellarBaseProvider stellar)
+        {
+            CatalogModelType = await stellar.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
+        if (Get<IChatAudioRoutingProvider>() is MenaVoiceProvider mena)
+        {
+            CatalogModelType = mena.IsSpeechModel(NativeModel) ? "speech" : mena.IsTranscriptionModel(NativeModel) ? "transcription" : null;
+            return;
+        }
         if (Get<IModelListingProvider>() is VivgridProvider vivgrid)
         {
             var model = await vivgrid.FindModelAsync(NativeModel, Ct) ?? new Streaik.OpenAI.Models.Model { Id = NativeModel };
@@ -297,12 +307,17 @@ internal sealed class GatewayCall
         error.Type = SafeProviderMessage(Context, error.Type);
     }
 
+    internal string ResponseModel(string? upstreamModel)
+        => ProviderId == StellarBaseProvider.Id && StellarBaseProvider.IsPolicy(NativeModel) && !string.IsNullOrWhiteSpace(upstreamModel)
+            ? upstreamModel.StartsWith(ProviderId + "/", StringComparison.Ordinal) ? upstreamModel : $"{ProviderId}/{upstreamModel}"
+            : Model;
+
     public async Task WriteAsync(ChatCompletion result)
     {
         var cost = await GatewayPricing.EstimateAsync(this, result.Model, result.Usage);
         if (result.Metadata?.ContainsKey("gateway") != true)
             result.MetadataExtensions = GatewayPricing.Attach(result.MetadataExtensions, cost);
-        result.Model = Model;
+        result.Model = ResponseModel(result.Model);
         await Context.Response.WriteAsJsonAsync(result, Ct);
         ObserveUsage(result.Usage, GatewayPricing.Cost(result.MetadataExtensions) ?? cost);
     }
@@ -320,7 +335,7 @@ internal sealed class GatewayCall
             await foreach (var artifact in artifacts.DownloadAsync(result)) output.Add(artifact.ToResponse());
             result.Output = output;
         }
-        result.Model = Model;
+        result.Model = ResponseModel(result.Model);
         await Context.Response.WriteAsJsonAsync(result, ResponseJson.Default, Ct);
         ObserveUsage(EndpointResponseUsage(result), GatewayPricing.Cost(result) ?? cost, ResponseJson.Default);
     }
@@ -329,7 +344,7 @@ internal sealed class GatewayCall
     {
         var cost = await GatewayPricing.EstimateAsync(this, result.Model, result.Usage);
         result.Metadata = GatewayPricing.Attach(result.Metadata, cost);
-        result.Model = Model;
+        result.Model = ResponseModel(result.Model);
         await Context.Response.WriteAsJsonAsync(result, MessagesJson.Default, Ct);
         ObserveUsage(result.Usage, GatewayPricing.Cost(result.Metadata) ?? cost, MessagesJson.Default);
     }
@@ -365,7 +380,7 @@ internal sealed class GatewayCall
 
         Task WritePartAsync(ChatCompletionUpdate part)
         {
-            part.Model = Model;
+            part.Model = ResponseModel(upstreamModel);
             return WriteFrameAsync(Context.Response, JsonSerializer.Serialize(part, JsonSerializerOptions.Web), null, Ct);
         }
     }
@@ -433,7 +448,7 @@ internal sealed class GatewayCall
                         _ => outbound
                     };
                 }
-                response.Model = Model;
+                response.Model = ResponseModel(response.Model);
             }
             performance.Observe(part, response);
             await WriteResponseEventAsync(outbound);
@@ -503,7 +518,7 @@ internal sealed class GatewayCall
                 upstreamModel = message.Model;
                 MessagesHistory.MergeUsage(usage, message.Usage);
                 reportedCost = GatewayPricing.Cost(message.Metadata) ?? GatewayPricing.Reported(ProviderId, message.Usage) ?? reportedCost;
-                message.Model = Model;
+                message.Model = ResponseModel(message.Model);
             }
             MessagesHistory.MergeUsage(usage, part.Usage);
             reportedCost = GatewayPricing.Cost(part.Metadata) ?? GatewayPricing.Reported(ProviderId, part.Usage) ?? reportedCost;

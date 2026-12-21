@@ -476,8 +476,9 @@ public static partial class StreaikGateway
 
     private static Task<HttpResponseMessage> SpeakAsync(GatewayCall call, AudioSpeechRequest request, bool stream = false)
     {
-        // EdgeSpeak and Crazyrouter Suno can use provider-native inputs instead.
-        if (call.ProviderId != "edgespeak" && !(call.ProviderId == CrazyrouterProvider.Id && CrazyrouterProvider.IsSuno(call.NativeModel))) Need(request.Input, "input");
+        // These providers can use provider-native inputs instead.
+        if (call.ProviderId is not ("edgespeak" or MenaVoiceProvider.Id)
+            && !(call.ProviderId == CrazyrouterProvider.Id && CrazyrouterProvider.IsSuno(call.NativeModel))) Need(request.Input, "input");
         if (stream && call.Get<IStreamingSpeechProvider>() is { } streaming)
             return streaming.SpeakStreamingAsync(request, call.Headers, call.Ct);
         return call.Require<ISpeechProvider>().SpeakAsync(request, call.Headers, call.Ct);

@@ -269,6 +269,7 @@ internal static class HeaderAuthProviders
             .AddKilo().AddLectoAI().AddInfomaniak()
             .AddAPIPod().AddBytePlus().AddSmallestAI()
             .AddDocketRouter().AddQuiverAI().AddVerbatik()
+            .AddStellarBase().AddMenaVoice()
             .AddAPIPASS().AddEntrim().AddAlphaNeural()
             .AddOpenference().AddOPInference().AddParel()
             .AddBaidu().AddNagaAI().AddSambaNova()

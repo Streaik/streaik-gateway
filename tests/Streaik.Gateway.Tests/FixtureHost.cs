@@ -95,6 +95,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool deepbricksRegoloHedra = false, bool mammouthRespeecherLtx = false, bool clodViduVoiceAI = false,
         bool aionLabsHyperbolicAIBadgr = false, bool apiPieCanRouterClaudible = false, bool embyAIAIsaDepaza = false, bool apiYiChainGptAbacusAI = false,
         bool apiPodBytePlusSmallestAI = false, bool docketRouterQuiverVerbatik = false, bool apiPassEntrimAlphaNeural = false,
+        bool stellarBaseMenaVoice = false,
         bool edgeeEagmBytez = false, bool brainiallIonosNarakeet = false, bool aiApiWorldCaseDevCometApi = false,
         bool concentrateClauddyAzerion = false, bool dedalusAssistersAIHubMix = false, bool caRouterDatabricksDeepInfra = false,
         bool emberCloudEuGPTAIgateway = false, bool verdaVocalStackZebracat = false, bool chainHubAkiAI302 = false,
@@ -176,6 +177,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (apiYiChainGptAbacusAI) builder.Services.AddAPIyi().AddChainGPT().AddAbacusAI();
         if (apiPodBytePlusSmallestAI) builder.Services.AddAPIPod().AddBytePlus().AddSmallestAI();
         if (docketRouterQuiverVerbatik) builder.Services.AddDocketRouter().AddQuiverAI().AddVerbatik();
+        if (stellarBaseMenaVoice) builder.Services.AddStellarBase().AddMenaVoice();
         if (apiPassEntrimAlphaNeural) builder.Services.AddAPIPASS().AddEntrim().AddAlphaNeural();
         if (edgeeEagmBytez) builder.Services.AddEdgee().AddEAGM().AddBytez();
         if (brainiallIonosNarakeet) builder.Services.AddBrainiall().AddIONOS().AddNarakeet();
@@ -198,6 +200,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (apiYiChainGptAbacusAI) ids.AddRange(["apiyi", "chaingpt", "abacusai", "abacusai-assets"]);
         if (apiPodBytePlusSmallestAI) ids.AddRange(["apipod", "byteplus", "byteplus-delivery", "smallestai"]);
         if (docketRouterQuiverVerbatik) ids.AddRange(["docketrouter", "quiverai", "quiverai-assets", "verbatik", "verbatik-assets"]);
+        if (stellarBaseMenaVoice) ids.AddRange(["stellarbase", "menavoice"]);
         if (apiPassEntrimAlphaNeural) ids.AddRange(["apipass", "entrim", "alphaneural", "alphaneural-assets"]);
         if (edgeeEagmBytez) ids.AddRange(["edgee", "eagm", "bytez", "bytez-assets"]);
         if (brainiallIonosNarakeet) ids.AddRange(["brainiall", "ionos", "ionos-media-delivery", "narakeet", "narakeet-media-delivery"]);
