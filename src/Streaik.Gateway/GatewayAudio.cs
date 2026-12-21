@@ -231,6 +231,9 @@ public static partial class StreaikGateway
         if (call.ProviderId == Streaik.Providers.InferexAI.InferexAIProvider.Id)
         {
             if (metadata?.TryGetValue(call.ProviderId, out var inferex) == true) format = MediaHttp.String(inferex, "format") ?? format;
+        }
+        if (call.ProviderId is Streaik.Providers.InferexAI.InferexAIProvider.Id or LibertAIProvider.Id)
+        {
             if (!string.IsNullOrWhiteSpace(request.Instructions)) warnings.Add(new { type = "unsupported", feature = "instructions" });
             if (!string.IsNullOrWhiteSpace(request.Language)) warnings.Add(new { type = "unsupported", feature = "language" });
         }
@@ -426,7 +429,7 @@ public static partial class StreaikGateway
             Headers = captured?.ResponseHeaders ?? (call.ProviderId == "openai" ? NativeHttp.SafeResponseMetadataHeaders(upstream) : null) };
     }
 
-    private static bool HttpSpeechProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id;
+    private static bool HttpSpeechProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id;
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id;
 
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)

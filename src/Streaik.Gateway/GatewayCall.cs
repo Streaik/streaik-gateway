@@ -199,11 +199,11 @@ internal sealed class GatewayCall
             CatalogModelType = await runware.ResolveModelTypeAsync(NativeModel, Ct);
             return;
         }
-        if (ProviderId == Streaik.Providers.MumeAI.MumeAIProvider.Id && Get<IModelListingProvider>() is { } mume)
+        if (ProviderId is Streaik.Providers.MumeAI.MumeAIProvider.Id or LibertAIProvider.Id && Get<IModelListingProvider>() is { } listing)
         {
             try
             {
-                await foreach (var model in mume.ListModelsAsync(Ct).WithCancellation(Ct))
+                await foreach (var model in listing.ListModelsAsync(Ct).WithCancellation(Ct))
                 {
                     if (model.Id != NativeModel) continue;
                     GatewayModelMetadata.Normalize(model, ProviderId);

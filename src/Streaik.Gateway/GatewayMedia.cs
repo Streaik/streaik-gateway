@@ -219,6 +219,7 @@ public static partial class StreaikGateway
         var ovhcloud = call.ProviderId == "ovhcloud";
         var wai = call.ProviderId == WAIProvider.Id;
         var senseNova = call.ProviderId == Streaik.Providers.SenseNova.SenseNovaProvider.Id;
+        var libertAI = call.ProviderId == LibertAIProvider.Id;
         var simplismart = call.ProviderId == Streaik.Providers.Simplismart.SimplismartProvider.Id;
         var redPill = call.ProviderId == Streaik.Providers.RedPill.RedPillProvider.Id;
         var impossibl = call.ProviderId == Streaik.Providers.Impossibl.ImpossiblProvider.Id;
@@ -254,8 +255,8 @@ public static partial class StreaikGateway
         var nativeImageAspect = call.ProviderId is "segmind" or MonicaProvider.Id || call.ProviderId == BlackForestLabsProvider.Id
             && call.NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Image, StringComparison.OrdinalIgnoreCase);
         if (aisa && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("AIsa image editing requires at least one image.");
-        if (!redPill && !impossibl && !clarifai && !aisa && !electronHub && !senseNova && !simplismart && !usesSizeOnly && !inferenceClub && !wai && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
-        if (!redPill && !impossibl && !clarifai && !aisa && !electronHub && !senseNova && !usesSizeOnly && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
+        if (!libertAI && !redPill && !impossibl && !clarifai && !aisa && !electronHub && !senseNova && !simplismart && !usesSizeOnly && !inferenceClub && !wai && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
+        if (!libertAI && !redPill && !impossibl && !clarifai && !aisa && !electronHub && !senseNova && !usesSizeOnly && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
         OpenAIImagesResponse result;
         var editImage = quiver ? quiverEdit : IsMonicaImageTool(call) || !warnOnUnusedFiles && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
         if (editImage)
@@ -314,9 +315,9 @@ public static partial class StreaikGateway
             if (request.N is > 1) providerWarnings.Add(new { type = "unsupported", feature = "n" });
             if (files is { Length: > 1 }) providerWarnings.Add(new { type = "unsupported", feature = "files", details = "Only the first file is used." });
         }
-        if ((clarifai || aisa || electronHub || call.ProviderId == EuqaiProvider.Id || ovhcloud || frontiere || senseNova) && request.Seed.HasValue)
+        if ((libertAI || clarifai || aisa || electronHub || call.ProviderId == EuqaiProvider.Id || ovhcloud || frontiere || senseNova) && request.Seed.HasValue)
             providerWarnings.Add(new { type = "unsupported", feature = "seed" });
-        if ((clarifai || electronHub || frontiere || senseNova || aisa && string.IsNullOrWhiteSpace(request.Size)) && !string.IsNullOrWhiteSpace(request.AspectRatio))
+        if ((libertAI || clarifai || electronHub || frontiere || senseNova || aisa && string.IsNullOrWhiteSpace(request.Size)) && !string.IsNullOrWhiteSpace(request.AspectRatio))
             providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
         if (call.ProviderId == "aether")
         {
@@ -452,6 +453,15 @@ public static partial class StreaikGateway
             var (embedding, _, headers) = await neuron.EmbedWithMetadataAsync(request, call.Headers, call.Ct);
             result = embedding;
             ForwardMediaHeaders(context, headers.Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value!));
+        }
+        else if (provider is LibertAIProvider libertAI)
+        {
+            var (embedding, body, _) = await libertAI.EmbedWithMetadataAsync(request, call.Headers, call.Ct);
+            var wire = MediaHttp.ToObject(body);
+            wire["model"] = call.Model;
+            await context.Response.WriteAsJsonAsync(wire, Web, call.Ct);
+            call.ObserveUsage(embedding.Usage, GatewayPricing.EmbeddingCost(call, embedding));
+            return;
         }
         else result = await provider.EmbedAsync(request, call.Headers, call.Ct);
         var cost = GatewayPricing.EmbeddingCost(call, result);
