@@ -106,7 +106,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
         builder.Services.AddOpenAI().AddAnthropic();
-        if (creeksideComputeEuqaiLOVO) builder.Services.AddCreeksideCompute().AddEuqai().AddLOVO();
+        if (creeksideComputeEuqaiLOVO) builder.Services.AddCreeksideCompute().AddEuqai();
         if (blackboxElectronHubHostYourAI) builder.Services.AddBlackbox().AddElectronHub().AddHostYourAI();
         if (media) builder.Services.AddImageRouter().AddDeepgram();
         if (media || decisions) builder.Services.AddOpenRouter();
@@ -190,7 +190,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (baiduNagaAISambaNova) builder.Services.AddBaidu().AddNagaAI().AddSambaNova();
         if (authorization is null) builder.Services.AddStreaikHeaderAuth();
         var ids = new List<string> { "openai", "anthropic" };
-        if (creeksideComputeEuqaiLOVO) ids.AddRange(["creeksidecompute", "euqai", "euqai-assets", "lovo", "lovo-assets"]);
+        if (creeksideComputeEuqaiLOVO) ids.AddRange(["creeksidecompute", "euqai", "euqai-assets"]);
         if (blackboxElectronHubHostYourAI) ids.AddRange(["blackbox", "blackbox-cloud", "electronhub", "electronhub-assets", "hostyourai"]);
         if (apiYiChainGptAbacusAI) ids.AddRange(["apiyi", "chaingpt", "abacusai", "abacusai-assets"]);
         if (apiPodBytePlusSmallestAI) ids.AddRange(["apipod", "byteplus", "byteplus-delivery", "smallestai"]);

@@ -350,7 +350,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddTencentHunyuan().AddStrikeAI().AddZoom()
     .AddWAYSCloud().AddTeamDay().AddThalam()
     .AddCircuitNotion().AddTwelveLabs().AddAIML()
-    .AddCreeksideCompute().AddEuqai().AddLOVO()
+    .AddCreeksideCompute().AddEuqai()
     .AddTierUp().AddToAPIs().AddVolink()
     .AddBlackbox().AddElectronHub().AddHostYourAI()
     .AddSovinfra().AddUncloseAI().AddTapas()

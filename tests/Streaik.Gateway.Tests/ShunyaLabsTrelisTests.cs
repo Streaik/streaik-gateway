@@ -163,9 +163,17 @@ public sealed class ShunyaLabsTrelisTests
         Assert.Contains("synthesize_speech", events);
         Assert.Contains("AQID", events);
         Assert.DoesNotContain("ephemeral", events);
-        Assert.Contains("https://example.test/clip.wav", host.Requests.ElementAt(1).RawBody);
-        Assert.Contains("[\"greeting\"]", host.Requests.ElementAt(2).RawBody);
-        Assert.Equal("Meera", (string?)host.Requests.Last().Body!["voice"]);
+        var transcriptions = host.Requests.Where(request => request.Path == "/v1/audio/transcriptions").ToArray();
+        Assert.Equal(2, transcriptions.Length);
+        Assert.Contains("name=url\r\n\r\nhttps://example.test/clip.wav\r\n", transcriptions[0].RawBody);
+        var sdkForm = transcriptions[1].RawBody;
+        Assert.Contains("name=file; filename=", sdkForm);
+        Assert.Contains("name=language_code\r\n\r\nhi\r\n", sdkForm);
+        Assert.Contains("name=intent_choices\r\n\r\n[\"greeting\"]\r\n", sdkForm);
+        Assert.Contains("name=emotion\r\n\r\ntrue\r\n", sdkForm);
+        Assert.Contains("name=response_format\r\n\r\nverbose_json\r\n", sdkForm);
+        var speech = Assert.Single(host.Requests, request => request.Path == "/v1/audio/speech");
+        Assert.Equal("Meera", (string?)speech.Body!["voice"]);
     }
 
     [Fact]

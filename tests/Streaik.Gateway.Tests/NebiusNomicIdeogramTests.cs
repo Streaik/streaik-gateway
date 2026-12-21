@@ -148,20 +148,9 @@ public sealed class NebiusNomicIdeogramTests
     [InlineData("upscale", "/upscale", "image_file", "image_request")]
     public async Task Ideogram_routes_workflows_with_multipart_options_and_safe_raw_metadata(string model, string path, string? fileField, string option)
     {
-        await using var host = await FixtureHost.StartAsync(request =>
-        {
-            if (request.Method == "GET") return IdeogramAsset(request);
-            Assert.Equal("api.ideogram.ai", request.Host);
-            Assert.Equal(path, request.Path);
-            Assert.Equal("ideogram-fixture", request.Headers["Api-Key"]);
-            var raw = request.RawBody!;
-            Assert.Contains("name=" + option, raw);
-            if (fileField is not null) Assert.Contains("name=" + fileField + "; filename=", raw);
-            Assert.DoesNotContain("name=mask;", raw);
-            Assert.DoesNotContain("name=api_key", raw);
-            Assert.Contains("name=future_setting", raw);
-            return IdeogramResult();
-        }, nebiusNomicIdeogram: true);
+        await using var host = await FixtureHost.StartAsync(request => request.Method == "GET" ? IdeogramAsset(request) : IdeogramResult(),
+            nebiusNomicIdeogram: true);
+        var maskedEdit = path == "/v1/edit";
         var options = JsonNode.Parse("""{"future_setting":{"mode":true},"api_key":"not-the-key"}""")!.AsObject();
         if (option == "json_prompt") options[option] = new JsonObject { ["subject"] = "tree" };
         if (option == "image_weight") options[option] = 50;
@@ -172,15 +161,29 @@ public sealed class NebiusNomicIdeogramTests
         if (option == "resolution") data["size"] = "1024x1024";
         if (option == "aspect_ratio") data["aspectRatio"] = "3:2";
         if (fileField is not null) data["files"] = new JsonArray(new JsonObject { ["type"] = "url", ["url"] = ImageUrl, ["mediaType"] = "image/png" });
-        if (path == "/v1/edit") data["mask"] = new JsonObject { ["type"] = "url", ["url"] = ImageUrl, ["mediaType"] = "image/png" };
+        if (maskedEdit) data["mask"] = new JsonObject { ["type"] = "url", ["url"] = ImageUrl, ["mediaType"] = "image/png" };
         using var response = await host.PostAsync("/api/images", data.ToJsonString(), Ideogram);
         var json = await Json(response);
+
+        var upstream = Assert.Single(host.Requests, request => request.Method == "POST");
+        Assert.Equal("api.ideogram.ai", upstream.Host);
+        Assert.Equal(path, upstream.Path);
+        Assert.Equal("ideogram-fixture", upstream.Headers["Api-Key"]);
+        var raw = upstream.RawBody!;
+        Assert.Contains("name=" + option, raw);
+        if (fileField is not null) Assert.Contains("name=" + fileField + "; filename=", raw);
+        if (maskedEdit) Assert.Contains("name=mask; filename=", raw);
+        else Assert.DoesNotContain("name=mask;", raw);
+        Assert.DoesNotContain("name=api_key", raw);
+        Assert.Contains("name=future_setting", raw);
+
         Assert.Equal("data:image/webp;base64,AQID", (string?)json["images"]![0]);
         Assert.Equal(42, (int?)json["providerMetadata"]!["ideogram"]!["data"]![0]!["seed"]);
         Assert.True((bool)json["providerMetadata"]!["ideogram"]!["future"]!["enabled"]!);
         Assert.DoesNotContain("download-token", json.ToJsonString());
         Assert.DoesNotContain("hidden-token", json.ToJsonString());
-        if (path == "/v1/edit") Assert.Equal("mask", (string?)json["warnings"]![0]!["feature"]);
+        if (maskedEdit && json["warnings"] is JsonArray warnings)
+            Assert.DoesNotContain(warnings, warning => (string?)warning?["feature"] == "mask");
         Assert.Equal(2, host.Requests.Count);
     }
 

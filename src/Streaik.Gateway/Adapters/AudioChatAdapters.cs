@@ -42,7 +42,7 @@ public static partial class StreaikGateway
             if (parts?.Any(part => part is not ChatMessageTextPart) == true)
                 throw new ContractException("Speech turns require text input only.", 422);
             var format = request.Audio?.Format;
-            var nativeSpeechOptions = HttpSpeechProvider(call) || route is CompatibleInferenceProvider or INativeAudioSpeechProvider || call.ProviderId is "casedev" or "cometapi" or "azerion" or "nagaai" or "synexa" or LOVOProvider.Id or TTSReaderProvider.Id
+            var nativeSpeechOptions = HttpSpeechProvider(call) || route is CompatibleInferenceProvider or INativeAudioSpeechProvider || call.ProviderId is "casedev" or "cometapi" or "azerion" or "nagaai" or "synexa" or TTSReaderProvider.Id
                 or EverypixelLabsProvider.Id or KugelAudioProvider.Id or UVoiceAIProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or "xvoice"
                 or Streaik.Providers.Noiz.NoizProvider.Id or XiaomiMIMOProvider.Id or NabrahProvider.Id or ILMUProvider.Id
                 or SamtalProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or SonexLabsRegistration.Id or StorkAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.SurplusIntelligence.SurplusIntelligenceProvider.Id
@@ -334,7 +334,7 @@ public static partial class StreaikGateway
     private static bool UseSpeechFileAdapter(GatewayCall call) => call.CatalogModelType == "speech"
         || HttpSpeechProvider(call) && call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true
         || call.Get<IChatAudioRoutingProvider>() is { } native && native is INativeAudioSpeechProvider && native.IsSpeechModel(call.NativeModel)
-        || call.ProviderId is "typecast" or "async" or "audixa" or "deepdub" or "astica" or "unrealspeech" or "speechmatics" or "bineric" or "rime" or "stabilityai" or "fishaudio" or "wellsaid" or "neuphonic" or "murfai" or "resembleai" or "soniox" or "runway" or "mistral" or "yourvoic" or "humeai" or "gradium" or "aicredits" or "vidu" or "voiceai" or "aibadgr" or "apipie" or "smallestai" or "verbatik" or "narakeet" or "nagaai" or "arklabs" or LOVOProvider.Id or TTSReaderProvider.Id
+        || call.ProviderId is "typecast" or "async" or "audixa" or "deepdub" or "astica" or "unrealspeech" or "speechmatics" or "bineric" or "rime" or "stabilityai" or "fishaudio" or "wellsaid" or "neuphonic" or "murfai" or "resembleai" or "soniox" or "runway" or "mistral" or "yourvoic" or "humeai" or "gradium" or "aicredits" or "vidu" or "voiceai" or "aibadgr" or "apipie" or "smallestai" or "verbatik" or "narakeet" or "nagaai" or "arklabs" or TTSReaderProvider.Id
         or "synexa" or ElizaProvider.Id or EverypixelLabsProvider.Id or KugelAudioProvider.Id or UVoiceAIProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.Blink.BlinkProvider.Id or AgenticsRegistration.Id or Streaik.Providers.Gnani.GnaniProvider.Id or Streaik.Providers.PaxaLabs.PaxaLabsProvider.Id
         or Streaik.Providers.Noiz.NoizProvider.Id or XiaomiMIMOProvider.Id or NabrahProvider.Id or Streaik.Providers.Thalam.ThalamProvider.Id or ILMUProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or SonexLabsRegistration.Id or PawaAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id or EvomLabsRegistration.Id or ZeligateRegistration.Id
         && call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true;
@@ -401,7 +401,7 @@ public static partial class StreaikGateway
             throw new ContractException("Speech turns require text input only.", 422);
         var text = request.Input?.Text ?? content?.Text ?? string.Concat((content?.Parts ?? []).OfType<InputTextPart>().Select(x => x.Text));
         var (audio, mime, metadata) = await ReadInlineSpeechAsync(call, new() { Model = call.NativeModel, Input = text,
-            AdditionalProperties = call.ProviderId is LOVOProvider.Id or TTSReaderProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or VogentProvider.Id ? SpeechOptions(call, request.AdditionalProperties) : request.AdditionalProperties });
+            AdditionalProperties = call.ProviderId is TTSReaderProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or VogentProvider.Id ? SpeechOptions(call, request.AdditionalProperties) : request.AdditionalProperties });
         var id = $"resp_{Guid.NewGuid():N}";
         var itemId = $"msg_{Guid.NewGuid():N}";
         var created = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -437,7 +437,7 @@ public static partial class StreaikGateway
             throw new ContractException("Speech turns require text input only.", 422);
         var text = content.Text ?? string.Concat((content.Blocks ?? []).Select(x => x.Text));
         var (audio, mime, metadata) = await ReadInlineSpeechAsync(call, new() { Model = call.NativeModel, Input = text,
-            AdditionalProperties = call.ProviderId is LOVOProvider.Id or TTSReaderProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or VogentProvider.Id ? SpeechOptions(call, request.AdditionalProperties) : request.AdditionalProperties });
+            AdditionalProperties = call.ProviderId is TTSReaderProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or VogentProvider.Id ? SpeechOptions(call, request.AdditionalProperties) : request.AdditionalProperties });
         var id = $"msg_{Guid.NewGuid():N}";
         // Match the legacy attachment representation rather than introducing a Messages audio block type.
         var file = new MessageContentBlock { Type = "document", Title = SpeechFileName(mime),

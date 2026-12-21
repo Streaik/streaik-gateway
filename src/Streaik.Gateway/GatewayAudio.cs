@@ -207,7 +207,7 @@ public static partial class StreaikGateway
         }
         var captured = upstream as SpeechProviderResponse;
         var metadata = captured?.ProviderMetadata;
-        var format = call.ProviderId is "google" or "mistral" or "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or "synexa" or GlioProvider.Id or LOVOProvider.Id or EverypixelLabsProvider.Id or PreAPIProvider.Id
+        var format = call.ProviderId is "google" or "mistral" or "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or "synexa" or GlioProvider.Id or EverypixelLabsProvider.Id or PreAPIProvider.Id
             or VoiceMakerProvider.Id or RewindAIProvider.Id or EvomLabsRegistration.Id or ZeligateRegistration.Id ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
         if (HttpSpeechProvider(call) && metadata?.GetValueOrDefault(call.ProviderId) is { } actual)
             format = MediaHttp.String(actual, "audioFormat") ?? format;
@@ -313,12 +313,10 @@ public static partial class StreaikGateway
             if (!string.IsNullOrWhiteSpace(request.Instructions)) warnings.Add(new { type = "unsupported", feature = "instructions" });
             if (!string.IsNullOrWhiteSpace(request.Language)) warnings.Add(new { type = "unsupported", feature = "language" });
         }
-        if (call.ProviderId is "casedev" or LOVOProvider.Id)
+        if (call.ProviderId is "casedev" )
         {
             if (!string.IsNullOrWhiteSpace(request.Instructions)) warnings.Add(new { type = "unsupported", feature = "instructions" });
             if (call.ProviderId == "casedev" && request.Speed is not null) warnings.Add(new { type = "unsupported", feature = "speed" });
-            if (call.ProviderId == LOVOProvider.Id && !string.IsNullOrWhiteSpace(request.Language))
-                warnings.Add(new { type = "ignored", feature = "language", reason = "language is derived from selected speaker model" });
             if (!string.IsNullOrWhiteSpace(request.Voice) && call.NativeModel.Split('/', 2) is [_, var voice] && voice != request.Voice.Trim())
                 warnings.Add(new { type = "ignored", feature = "voice", reason = "voice is derived from model id" });
         }
@@ -388,7 +386,7 @@ public static partial class StreaikGateway
             Headers = response.Headers, Body = response.Body });
         await using var stream = await upstream.Content.ReadAsStreamAsync(call.Ct);
         var chunk = new byte[16384];
-        var format = call.ProviderId is "google" or "unrealspeech" or "bineric" or "cambai" or "addisai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or LOVOProvider.Id or ElizaProvider.Id ? AudioFormatName(type) : request.OutputFormat?.Type ?? AudioFormatName(type);
+        var format = call.ProviderId is "google" or "unrealspeech" or "bineric" or "cambai" or "addisai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or ElizaProvider.Id ? AudioFormatName(type) : request.OutputFormat?.Type ?? AudioFormatName(type);
         if (call.ProviderId is "casedev" or KugelAudioProvider.Id or UVoiceAIProvider.Id
             && (upstream as SpeechProviderResponse)?.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
             && native.TryGetProperty("audioFormat", out var nativeFormat) && nativeFormat.ValueKind == JsonValueKind.String)
