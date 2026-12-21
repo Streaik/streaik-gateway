@@ -513,7 +513,7 @@ internal static partial class VercelAdapter
                     }
                     if (listings.Count != 0) yield return new MessageMetadataUIPart { MessageMetadata = new() { [McpListingsMetadata] = listings } };
                     if ((call.ProviderId is "paxalabs" or "perceptron" or "plamo" or Streaik.Providers.Interfaze.InterfazeProvider.Id
-                        or Streaik.Providers.Loynd.LoyndProvider.Id || ChatAttachments.IsMunitoOcr(call))
+                        or Streaik.Providers.Loynd.LoyndProvider.Id || ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsDocumentOnlyOcr(call))
                         && part.Metadata?.ContainsKey(call.ProviderId) == true)
                     {
                         var scoped = metadata[call.ProviderId];
@@ -530,8 +530,8 @@ internal static partial class VercelAdapter
                             }
                         }
                         metadata["providerMetadata"] = JsonSerializer.SerializeToElement(new Dictionary<string, JsonElement> { [call.ProviderId] = scoped }, Web);
-                        if (ChatAttachments.IsMunitoOcr(call))
-                            foreach (var card in MunitoOcrCards(call, scoped)) yield return card;
+                        if (ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsDocumentOnlyOcr(call))
+                            foreach (var card in OcrCards(call, scoped)) yield return card;
                     }
                     var parseCost = ChatAttachments.IsCohereParse(call) ? GatewayPricing.Cost(part.Metadata) : null;
                     if (parseCost is not null) metadata.Remove("gateway");

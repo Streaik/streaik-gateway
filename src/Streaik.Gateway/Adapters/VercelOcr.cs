@@ -1,5 +1,8 @@
 using System.Text.Json;
 using Streaik.Providers;
+using Streaik.Providers.OpenOCR;
+using Streaik.Providers.PennyOCR;
+using Streaik.Tools;
 using Streaik.Vercel.Models;
 using static Streaik.Providers.MediaHttp;
 
@@ -12,17 +15,26 @@ internal static partial class VercelAdapter
     private static bool IsMunitoOcrCard(ToolInvocationPart tool) => tool is { ProviderExecuted: true, Approval: null, State: "output-available" }
         && ToolName(tool) == MunitoOcrTool && tool.ToolCallId.StartsWith("munito-ocr-", StringComparison.Ordinal);
 
-    private static IEnumerable<UIMessagePart> MunitoOcrCards(GatewayCall call, JsonElement ocr)
+    private static IEnumerable<UIMessagePart> OcrCards(GatewayCall call, JsonElement ocr)
     {
+        var (tool, title, textField) = call.ProviderId switch
+        {
+            OpenOCRProvider.Id => ("openocr_ocr", "OpenOCR", "extracted_text"),
+            PennyOCRProvider.Id => ("pennyocr_ocr", "PennyOCR", "text"),
+            _ => (MunitoOcrTool, "Munito OCR", null)
+        };
         foreach (var file in Array(Property(ocr, "files")))
         {
             var raw = Property(file, "response");
             if (raw.ValueKind != JsonValueKind.Object) continue;
-            var id = $"munito-ocr-{Guid.NewGuid():N}";
-            yield return new ToolCallPart { ToolCallId = id, ToolName = MunitoOcrTool, Title = "Munito OCR", ProviderExecuted = true, Dynamic = true,
+            var id = $"{call.ProviderId}-ocr-{Guid.NewGuid():N}";
+            yield return new ToolCallPart { ToolCallId = id, ToolName = tool, Title = title, ProviderExecuted = true, Dynamic = true,
+                ToolMetadata = textField is null ? null : new() { [HostedToolActivity.UiMetadataKey] = JsonSerializer.SerializeToElement(true) },
                 Input = new { model = call.NativeModel, filename = String(file, "filename"), media_type = String(file, "mediaType") } };
+            object[] content = textField is null ? OcrImages(raw) : String(raw, textField) is { Length: > 0 } text
+                ? [new { type = "text", text }] : [];
             yield return new ToolOutputAvailablePart { ToolCallId = id, ProviderExecuted = true, Dynamic = true,
-                Output = new { isError = false, content = OcrImages(raw), structuredContent = raw } };
+                Output = new { isError = false, content, structuredContent = raw } };
         }
     }
 

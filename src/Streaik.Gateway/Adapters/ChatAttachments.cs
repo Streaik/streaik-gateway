@@ -2,7 +2,9 @@ using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Providers.DocsRouter;
 using Streaik.Providers.Munito;
+using Streaik.Providers.OpenOCR;
 using Streaik.Providers.PaxaLabs;
+using Streaik.Providers.PennyOCR;
 using Streaik.Vercel.Models;
 
 namespace Streaik.Gateway;
@@ -16,10 +18,12 @@ internal static class ChatAttachments
         || call.ProviderId == Streaik.Providers.RekaAI.RekaAIProvider.Id
         || call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id
         || call.ProviderId == Streaik.Providers.Interfaze.InterfazeProvider.Id
-        || IsCohereParse(call) || IsMunitoOcr(call)
+        || IsCohereParse(call) || IsMunitoOcr(call) || IsDocumentOnlyOcr(call)
         || call.ProviderId == PaxaLabsProvider.Id && PaxaLabsProvider.IsOcr(call.NativeModel);
 
     public static bool IsMunitoOcr(GatewayCall call) => call.ProviderId == MunitoProvider.Id && MunitoProvider.IsOcr(call.NativeModel);
+
+    public static bool IsDocumentOnlyOcr(GatewayCall call) => call.ProviderId is OpenOCRProvider.Id or PennyOCRProvider.Id;
 
     public static bool IsCohereParse(GatewayCall call) => call.ProviderId == CohereProvider.Id && CohereProvider.IsParseModel(call.NativeModel);
 

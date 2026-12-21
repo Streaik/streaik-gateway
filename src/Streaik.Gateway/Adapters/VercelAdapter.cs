@@ -348,7 +348,8 @@ internal static partial class VercelAdapter
             var translatePresentation = call.ProviderId is "cohere" or "mistral" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id;
             var googleInteractions = call.ProviderId == "google";
             // These native text tasks use only the last user turn; the Messages adapter can coalesce consecutive turns.
-            if (chat is Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider
+            if ((chat is Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider
+                    || ChatAttachments.IsDocumentOnlyOcr(call))
                 && request.Messages.LastOrDefault(message => message.Role == Role.user) is { } lastUser)
                 request.Messages.RemoveAll(message => message.Role == Role.user && !ReferenceEquals(message, lastUser));
             var native = ChatCompletionsBridge.Request(MessagesRequestFrom(call, request, viaChat: true), request.MaxOutputTokens,
@@ -371,7 +372,7 @@ internal static partial class VercelAdapter
                     or Streaik.Providers.JassieAI.JassieAIProvider.Id or Streaik.Providers.Krutrim.KrutrimProvider.Id or Streaik.Providers.FrontiereAI.FrontiereAIProvider.Id
                     or OpenCodeGoProvider.Id or StepFunProvider.Id or PaxaLabsProvider.Id or PerceptronProvider.Id or TierUpProvider.Id or ToAPIsProvider.Id or VoraComputeProvider.Id or VoiceMakerProvider.Id
                     or "plamo" or Streaik.Providers.Interfaze.InterfazeProvider.Id or Streaik.Providers.Loynd.LoyndProvider.Id or SonexLabsRegistration.Id
-                    || ChatAttachments.IsMunitoOcr(call) ? call.ProviderId : null,
+                    || ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsDocumentOnlyOcr(call) ? call.ProviderId : null,
                 translatePresentation: translatePresentation, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
                 includeBraveActivity: call.ProviderId == "brave", includeAinventedActivity: call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id,
                 includeGoogleMedia: googleBridge is not null));
