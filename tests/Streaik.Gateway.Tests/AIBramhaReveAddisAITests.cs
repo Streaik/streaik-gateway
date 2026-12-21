@@ -304,6 +304,80 @@ public sealed class AIBramhaReveAddisAITests
     }
 
     [Fact]
+    public async Task AddisAI_clip_recovery_never_starts_another_generation()
+    {
+        await using var host = await FixtureHost.StartAsync(Reply, aiBramhaReveAddisAI: true);
+        using var result = await host.PostAsync("/api/speech", """
+            {"model":"addisai/tts/am","text":"recover","providerOptions":{"addisai":{"clip_id":"clip_fixture","client_request_id":"my-voice"}}}
+            """, Addis);
+        var wire = JsonNode.Parse(await GatewayTests.Success(result))!;
+        Assert.Equal("aGVsbG8=", wire["audio"]!["base64"]!.GetValue<string>());
+        Assert.Equal(new[] { "/api/v1/voice/clips/clip_fixture", "/fixture-clip" }, host.Requests.Select(r => r.Path));
+        Assert.All(host.Requests, request => Assert.Equal("GET", request.Method));
+    }
+
+    [Fact]
+    public async Task AddisAI_chat_streams_native_deltas_and_keeps_system_and_persona_separate()
+    {
+        await using var host = await FixtureHost.StartAsync(_ => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent("data: {\"text\":\"one\"}\n\ndata: {\"text\":\" two\",\"finish_reason\":\"stop\",\"usage_metadata\":{\"total_token_count\":5}}\n\ndata: [DONE]\n\n",
+                System.Text.Encoding.UTF8, "text/event-stream")
+        }, aiBramhaReveAddisAI: true);
+        using var result = await host.PostAsync("/v1/chat/completions", """
+            {"model":"addisai/addis-1-alef","stream":true,"stream_options":{"include_usage":true},
+             "messages":[{"role":"system","content":"Concise"},{"role":"user","content":"Start"}],
+             "addisai":{"target_language":"ti","persona":"Local guide"}}
+            """, Addis);
+        var wire = await GatewayTests.Success(result);
+        Assert.Contains("\"content\":\"one\"", wire);
+        Assert.Contains("\"content\":\" two\"", wire);
+        Assert.Contains("\"total_tokens\":5", wire);
+        var request = Assert.Single(host.Requests).Body!;
+        Assert.Equal("ti", request["target_language"]!.GetValue<string>());
+        Assert.Equal("Concise", request["system"]!.GetValue<string>());
+        Assert.Equal("Local guide", request["persona"]!.GetValue<string>());
+        Assert.True(request["generation_config"]!["stream"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task AddisAI_chat_sends_native_multipart_and_preserves_returned_file_references()
+    {
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""
+            {"data":{"response_text":"image", "uploaded_attachments":[{"fileUri":"addis://files/test","mimeType":"image/png"}]}}
+            """), aiBramhaReveAddisAI: true);
+        using var result = await host.PostAsync("/v1/chat/completions", """
+            {"model":"addisai/addis-1-alef","messages":[{"role":"user","content":[{"type":"text","text":"Describe"},
+              {"type":"image_url","image_url":{"url":"data:image/png;base64,aGVsbG8="}}]}]}
+            """, Addis);
+        Assert.Contains("addis://files/test", await GatewayTests.Success(result));
+        var native = Assert.Single(host.Requests);
+        Assert.StartsWith("multipart/form-data", native.ContentType);
+        Assert.Contains("name=attachment_0", native.RawBody);
+        Assert.Contains("name=request_data", native.RawBody);
+        Assert.Contains("\"attachment_field_names\":[\"attachment_0\"]", native.RawBody);
+    }
+
+    [Fact]
+    public async Task AddisAI_chat_passes_function_definitions_and_preserves_opaque_tool_state()
+    {
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""
+            {"data":{"finish_reason":"tool_calls","tool_calls":[{"id":"call_1","type":"function",
+              "function":{"name":"lookup","arguments":"{}"},"addis_tool_state":"fixture-opaque-state"}]}}
+            """), aiBramhaReveAddisAI: true);
+        using var result = await host.PostAsync("/v1/chat/completions", """
+            {"model":"addisai/addis-1-alef","messages":[{"role":"user","content":"Look up the weather"}],
+              "tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}],"tool_choice":"auto"}
+            """, Addis);
+        var wire = JsonNode.Parse(await GatewayTests.Success(result))!;
+        Assert.Equal("tool_calls", wire["choices"]![0]!["finish_reason"]!.GetValue<string>());
+        Assert.Equal("fixture-opaque-state", wire["choices"]![0]!["message"]!["tool_calls"]![0]!["addis_tool_state"]!.GetValue<string>());
+        var native = Assert.Single(host.Requests).Body!;
+        Assert.Equal("lookup", native["tools"]![0]!["function"]!["name"]!.GetValue<string>());
+        Assert.Equal("auto", native["tool_choice"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task Invalid_native_options_do_not_send_requests_and_bad_upstream_results_fail()
     {
         await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""{"no_image":true}"""), aiBramhaReveAddisAI: true);
@@ -340,6 +414,7 @@ public sealed class AIBramhaReveAddisAITests
             ["raw_text"] = request.Body!["text"]!.DeepClone()
         }.ToJsonString()),
         "/api/v1/voice/generations" => FixtureHost.Json(VoiceClip),
+        "/api/v1/voice/clips/clip_fixture" => FixtureHost.Json(VoiceClip),
         "/api/v1/voice/generations/stream" => VoiceFrames(),
         "/fixture-clip" => new(HttpStatusCode.OK) { Content = new ByteArrayContent("hello"u8.ToArray()) { Headers = { ContentType = new("audio/mpeg") } } },
         var path when path.StartsWith("/api/v1/scribe/transcribe?", StringComparison.Ordinal) => path.Contains("stream=true", StringComparison.Ordinal)

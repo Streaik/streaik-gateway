@@ -89,6 +89,9 @@ using Streaik.Providers.APIpie;
 using Streaik.Providers.CanRouter;
 using Streaik.Providers.Claudible;
 using Streaik.Providers.CARouter;
+using Streaik.Providers.InferenceClub;
+using Streaik.Providers.LightOn;
+using Streaik.Providers.LovelyRouter;
 using Streaik.Providers.Databricks;
 using Streaik.Providers.DeepInfra;
 using Streaik.Providers.LTX;
@@ -370,6 +373,7 @@ internal static class HeaderAuthProviders
             .AddMonsterGaming().AddMelious().AddLyceum()
             .AddTokenHub().AddUniAPI().AddToken360()
             .AddFounden().AddJouleCloud().AddGrooveDev()
+            .AddLovelyRouter().AddLightOn().AddInferenceClub()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (configuration.GetValue<bool>("Providers:edgespeak:Enabled")) services.AddEdgeSpeak();
         // CondenseChat receives the selected upstream provider credential as well as its own.

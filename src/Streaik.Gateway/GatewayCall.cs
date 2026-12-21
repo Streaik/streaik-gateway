@@ -222,7 +222,8 @@ internal sealed class GatewayCall
         var evoLinkMedia = vercel && ProviderId == EvoLinkAIProvider.Id;
         var volinkMedia = vercel && ProviderId == VolinkProvider.Id;
         if (!evoLinkMedia && !volinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml" or GlioProvider.Id or LiteRouterProvider.Id or GetimgProvider.Id or SynexaProvider.Id or ThalamProvider.Id
-            or MintRouterProvider.Id or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id or RewindAIProvider.Id or InferexAIProvider.Id)) return;
+            or MintRouterProvider.Id or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id or RewindAIProvider.Id or InferexAIProvider.Id
+            or Streaik.Providers.InferenceClub.InferenceClubProvider.Id)) return;
         if (string.IsNullOrWhiteSpace(Context.RequestServices.GetService<IProviderCredentials>()?.GetApiKey(ProviderId)))
             throw new ProviderCredentialException(ProviderId);
         await foreach (var model in Require<IModelListingProvider>().ListModelsAsync(Ct).WithCancellation(Ct))
@@ -239,6 +240,7 @@ internal sealed class GatewayCall
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
     public bool PreferChatBridge => ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id
         or Streaik.Providers.Melious.MeliousProvider.Id
+        or Streaik.Providers.LovelyRouter.LovelyRouterProvider.Id
         or HeliconeProvider.Id or RoutewayProvider.Id or RequestyProvider.Id or VivgridProvider.Id
         or TheOldAPIProvider.Id or SyntheticProvider.Id or TokenLabProvider.Id or UniAPIProvider.Id
         || ProviderId == Streaik.Providers.Situra.SituraProvider.Id
@@ -264,6 +266,9 @@ internal sealed class GatewayCall
     public bool PreferResponsesForTranslatedChat => ProviderId is "bananapeel" or LumecoderProvider.Id;
     public T? Get<T>() where T : class
     {
+        if (ProviderId == Streaik.Providers.LovelyRouter.LovelyRouterProvider.Id &&
+            (typeof(T) == typeof(IMessagesProvider) && !Streaik.Providers.LovelyRouter.LovelyRouterProvider.UsesMessages(NativeModel)
+             || typeof(T) == typeof(IResponsesProvider) && !Streaik.Providers.LovelyRouter.LovelyRouterProvider.UsesResponses(NativeModel))) return null;
         if (ProviderId == QuiverAIProvider.Id && typeof(T) == typeof(IResponsesProvider) && CatalogModelType != "language") return null;
         if (ProviderId == QuiverAIProvider.Id && typeof(T) == typeof(IImageProvider) && CatalogModelType == "other") return null;
         if (ProviderId == WAYSCloudProvider.Id && (WAYSCloudProvider.IsBot(NativeModel)

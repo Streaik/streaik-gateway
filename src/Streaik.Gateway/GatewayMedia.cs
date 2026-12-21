@@ -90,7 +90,8 @@ public static partial class StreaikGateway
             var quiver = form["model"].ToString().StartsWith(QuiverAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var monica = form["model"].ToString().StartsWith(MonicaProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var router = form["model"].ToString().Split('/', 2)[0].ToLowerInvariant();
-            var routerEdit = router is Streaik.Providers.Routeway.RoutewayProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id or TokenLabProvider.Id;
+            var scopedEdit = router is Streaik.Providers.Routeway.RoutewayProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id or TokenLabProvider.Id
+                or Streaik.Providers.InferenceClub.InferenceClubProvider.Id;
             var wai = form["model"].ToString().StartsWith(WAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var flux31 = form["model"].ToString().Trim().Equals($"{BlackForestLabsProvider.Id}/{BlackForestLabsProvider.Flux31Image}", StringComparison.OrdinalIgnoreCase);
             try
@@ -106,7 +107,7 @@ public static partial class StreaikGateway
                         "quiverai" or "providerOptions" or "svg_source" or "attributes" or "stroke" or "settings" or "references" or "reference_images"
                             when quiver => JsonNode.Parse(value.ToString()),
                         MonicaProvider.Id or "providerOptions" or "providerMetadata" or "images" when monica => JsonNode.Parse(value.ToString()),
-                        _ when routerEdit && (key == router || key is "providerOptions" or "providerMetadata") => JsonNode.Parse(value.ToString()),
+                        _ when scopedEdit && (key == router || key is "providerOptions" or "providerMetadata") => JsonNode.Parse(value.ToString()),
                         "scale" when monica && int.TryParse(value, out var scale) => JsonValue.Create(scale),
                         "max_review_steps" when quiver && int.TryParse(value, out var steps) => JsonValue.Create(steps),
                         "width" or "height" or "safety_tolerance" when flux31 && int.TryParse(value, out var fluxNumber) => JsonValue.Create(fluxNumber),
@@ -169,7 +170,7 @@ public static partial class StreaikGateway
                 if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion" or "ecoia" or "cheaperinference" or "callmissed" or EuqaiProvider.Id or "electronhub" or "modelscope" or AppNZProvider.Id
                     or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id or "porten" or "synexa"
                     or Streaik.Providers.ZyloAPI.ZyloAPIProvider.Id or PiAPIProvider.Id or GlioProvider.Id or Streaik.Providers.Simplismart.SimplismartProvider.Id or LumenfallProvider.Id
-                     or Streaik.Providers.RewindAI.RewindAIProvider.Id or Streaik.Providers.NetMind.NetMindProvider.Id or TokenLabProvider.Id
+                     or Streaik.Providers.RewindAI.RewindAIProvider.Id or Streaik.Providers.NetMind.NetMindProvider.Id or TokenLabProvider.Id or Streaik.Providers.InferenceClub.InferenceClubProvider.Id
                      or Streaik.Providers.JouleCloud.JouleCloudProvider.Id)) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
@@ -226,6 +227,7 @@ public static partial class StreaikGateway
         var lumenfall = call.ProviderId == LumenfallProvider.Id;
         var parasail = call.ProviderId == ParasailProvider.Id;
         var usesSizeOnly = lumenfall || parasail;
+        var inferenceClub = call.ProviderId == Streaik.Providers.InferenceClub.InferenceClubProvider.Id;
         var warnOnUnusedMask = warnOnUnusedFiles || call.ProviderId == "apiairforce" || parasail || lumenfall && files is not { Length: > 0 };
         if (!warnOnUnusedMask && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("A mask requires an image.");
         // Bind the same typed fields as the native endpoints, while preserving provider extensions.
@@ -252,7 +254,7 @@ public static partial class StreaikGateway
         var nativeImageAspect = call.ProviderId is "segmind" or MonicaProvider.Id || call.ProviderId == BlackForestLabsProvider.Id
             && call.NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Image, StringComparison.OrdinalIgnoreCase);
         if (aisa && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("AIsa image editing requires at least one image.");
-        if (!redPill && !impossibl && !clarifai && !aisa && !electronHub && !senseNova && !simplismart && !usesSizeOnly && !wai && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
+        if (!redPill && !impossibl && !clarifai && !aisa && !electronHub && !senseNova && !simplismart && !usesSizeOnly && !inferenceClub && !wai && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
         if (!redPill && !impossibl && !clarifai && !aisa && !electronHub && !senseNova && !usesSizeOnly && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
         OpenAIImagesResponse result;
         var editImage = quiver ? quiverEdit : IsMonicaImageTool(call) || !warnOnUnusedFiles && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
@@ -329,7 +331,7 @@ public static partial class StreaikGateway
             providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
         if (redPill && request.N is < 1) providerWarnings.Add(new { type = "clamped", feature = "n", details = "RedPill requires at least one image." });
         if (usesSizeOnly && request.Seed.HasValue) providerWarnings.Add(new { type = "unsupported", feature = "seed" });
-        if (usesSizeOnly && !string.IsNullOrWhiteSpace(request.AspectRatio))
+        if ((usesSizeOnly || inferenceClub) && !string.IsNullOrWhiteSpace(request.AspectRatio))
             providerWarnings.Add(new { type = "unsupported", feature = parasail ? "aspect_ratio" : "aspectRatio" });
         if (lumenfall && request.N is (< 1 or > 10))
             providerWarnings.Add(new { type = "clamped", feature = "n", details = "Lumenfall supports 1 to 10 images per request." });
