@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Streaik.Catalog;
 using Streaik.Providers;
 using Streaik.Providers.Loynd;
 
@@ -17,6 +18,7 @@ public static class GatewayHeaderAuth
         services.AddHttpContextAccessor();
         services.AddDataProtection(); // Authenticated, client-held continuation references also work in BYOK hosts.
         services.Replace(ServiceDescriptor.Scoped<IProviderCredentials, HeaderCredentials>());
+        services.TryAddSingleton<IProviderRequestSettings, HeaderSettings>();
         return services;
     }
 
@@ -28,6 +30,26 @@ public static class GatewayHeaderAuth
         var values = headers[$"x-{providerId}-key"];
         if (values.Count == 0 && providerId == "ai302") values = headers["x-302ai-key"];
         return values.Count == 1 && !string.IsNullOrWhiteSpace(values[0]) ? values[0]!.Trim() : null;
+    }
+
+    internal static void RequireSettings(HttpContext context, string providerId)
+    {
+        foreach (var name in ProviderCatalog.RequiredHeaders(providerId)) ReadSetting(context, name);
+    }
+
+    private static string ReadSetting(HttpContext? context, string name)
+    {
+        var values = context is null ? default : context.Request.Headers[name];
+        if (values.Count == 1 && values[0]?.Trim() is { Length: > 0 and <= 256 } value
+            && value.All(c => c is >= ' ' and <= '~' && c != ',')) return value;
+        throw new ProviderRequestException($"Provide one non-empty '{name}' header for HeaderAuth.");
+    }
+
+    // IHttpClientFactory's client configuration uses the root provider. Only the accessor is
+    // singleton; the values are read from the current request and never retained on a handler.
+    private sealed class HeaderSettings(IHttpContextAccessor accessor) : IProviderRequestSettings
+    {
+        public string Require(string providerId, string field) => ReadSetting(accessor.HttpContext, $"X-{providerId}-{field}");
     }
 
     private sealed class HeaderCredentials(IHttpContextAccessor accessor) : IHeaderProviderCredentials
@@ -82,7 +104,8 @@ internal static class GatewayHeaders
                 && registration.AdditionalHeaders.Contains(name, StringComparer.OrdinalIgnoreCase);
             var loyndStorage = registration.Id == LoyndProvider.Id && values.Count == 1
                 && name.Equals(LoyndProvider.StorageKeyHeader, StringComparison.OrdinalIgnoreCase);
-            if (Blocked.Contains(name) || connection.Contains(name) || name.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase)
+            if (Blocked.Contains(name) || ProviderCatalog.HeaderProvider(name) is not null
+                || connection.Contains(name) || name.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase)
                 || !idempotency && !loyndStorage && name.EndsWith("-key", StringComparison.OrdinalIgnoreCase) || name.EndsWith("-token", StringComparison.OrdinalIgnoreCase)
                 || name.EndsWith("-secret", StringComparison.OrdinalIgnoreCase) || name.EndsWith("-authorization", StringComparison.OrdinalIgnoreCase)
                 || name.EndsWith("-cookie", StringComparison.OrdinalIgnoreCase)) continue;

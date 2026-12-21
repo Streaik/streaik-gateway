@@ -82,6 +82,7 @@ public static partial class StreaikGateway
                         : !string.IsNullOrWhiteSpace(credentials?.GetApiKey(id))
                             || configuration.GetValue<bool>($"Providers:{id}:AllowKeylessModelListing");
                 if (!include) continue;
+                if (credentials is IHeaderProviderCredentials) GatewayHeaderAuth.RequireSettings(context, id);
                 var provider = context.RequestServices.GetRequiredKeyedService<IModelListingProvider>(id);
                 var listing = GatewayModelCatalog.ListAsync(provider, GatewayHeaders.Select(context.Request.Headers, registration), ct);
                 await foreach (var model in listing.WithCancellation(ct))
@@ -92,7 +93,8 @@ public static partial class StreaikGateway
                         models.Add(GatewayModelCatalog.Describe(model, id, "speech"));
                 }
             }
-            catch (Exception error) when (!ct.IsCancellationRequested && error is HttpRequestException or JsonException or OperationCanceledException)
+            catch (Exception error) when (!ct.IsCancellationRequested && (error is HttpRequestException or JsonException or OperationCanceledException
+                || error is ProviderRequestException && credentials is IHeaderProviderCredentials))
             {
                 logs.CreateLogger("Streaik.Models").LogWarning("Model listing failed for {ProviderId}.", id);
             }

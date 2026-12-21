@@ -138,11 +138,11 @@ public sealed class CARouterDatabricksDeepInfraTests
     }
 
     [Fact]
-    public async Task Databricks_workspace_must_be_configured_by_the_host()
+    public async Task Databricks_rejects_a_workspace_that_is_not_a_hostname_label()
     {
         await using var host = await Start(_ => throw new InvalidOperationException("No upstream request expected."), "workspace.example/other");
         using var response = await host.PostAsync(Chat, GatewayTests.Request(Chat, "databricks/text", false).ToJsonString(), Key("databricks"));
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Empty(host.Requests);
     }
 

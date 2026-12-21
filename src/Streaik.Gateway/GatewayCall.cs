@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Streaik.Catalog;
 using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Providers;
@@ -42,7 +43,12 @@ internal sealed class GatewayCall
         NativeModel = Model[(slash + 1)..];
         var registration = Get<ProviderRegistration>() ?? throw new ContractException("Unknown provider.", 404);
         Headers = GatewayHeaders.Select(context.Request.Headers, registration);
-        if (activateProvider) context.Items[GatewayHeaderAuth.ActiveProvider] = ProviderId;
+        if (activateProvider)
+        {
+            context.Items[GatewayHeaderAuth.ActiveProvider] = ProviderId;
+            if (context.RequestServices.GetService<IProviderCredentials>() is IHeaderProviderCredentials credentials
+                && credentials.GetApiKey(ProviderId) is not null) GatewayHeaderAuth.RequireSettings(context, ProviderId);
+        }
         Ct = cancellationToken ?? context.RequestAborted;
         CatalogModelType = catalogModelType;
     }
@@ -261,7 +267,8 @@ internal sealed class GatewayCall
     internal static string? SafeProviderMessage(HttpContext context, string? message)
     {
         if (message is null) return null;
-        var credentials = context.Request.Headers.Where(header => ProviderErrorText.IsCredentialHeader(header.Key))
+        var credentials = context.Request.Headers.Where(header => ProviderErrorText.IsCredentialHeader(header.Key)
+            || ProviderCatalog.HeaderProvider(header.Key) is not null)
             .SelectMany(header => header.Value).OfType<string>().SelectMany(ProviderErrorText.CredentialValues);
         if (context.Items.TryGetValue(GatewayHeaderAuth.ActiveProvider, out var active) && active is string provider
             && context.RequestServices.GetService<IProviderCredentials>()?.GetApiKey(provider) is { } key)

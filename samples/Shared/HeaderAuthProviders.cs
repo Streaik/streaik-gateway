@@ -356,9 +356,8 @@ internal static class HeaderAuthProviders
             .AddGeekAI().AddSailResearch().AddMumeAI()
             .AddHetzner().AddLucidQuery().AddMonica()
             .AddHelicone().AddRouteway().AddRequesty()
+            .AddCloudflare().AddWatsonX()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
-        if (!string.IsNullOrWhiteSpace(configuration["Providers:cloudflare:AccountId"])) services.AddCloudflare();
-        if (!string.IsNullOrWhiteSpace(configuration["Providers:watsonx:Endpoint"])) services.AddWatsonX();
         if (configuration.GetValue<bool>("Providers:edgespeak:Enabled")) services.AddEdgeSpeak();
         // CondenseChat receives the selected upstream provider credential as well as its own.
         if (configuration.GetValue<bool>("Providers:condensechat:Enabled")) services.AddCondenseChat();

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Streaik.Providers;
@@ -60,10 +61,11 @@ internal sealed class FixtureHost : IAsyncDisposable
 {
     private readonly WebApplication _app;
 
-    private FixtureHost(WebApplication app, ConcurrentQueue<UpstreamRequest> requests)
+    private FixtureHost(WebApplication app, ConcurrentQueue<UpstreamRequest> requests, bool fixtureProviderSettings)
     {
         _app = app;
-        Client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        Client = new HttpClient(fixtureProviderSettings ? new ProviderSettingsFixture(app.Configuration) : new HttpClientHandler())
+            { BaseAddress = new Uri(app.Urls.Single()) };
         Requests = requests;
     }
 
@@ -99,7 +101,8 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool circuitNotionTwelveLabsAiml = false, bool cheapGrokEcoiaCheaperInference = false, bool aurikoBeastLabEden = false,
         bool baiduNagaAISambaNova = false, bool allternitAmntApertis = false, bool antbaseARKLabsApiAirforce = false, bool tierUpToAPIsVolink = false,
         bool creeksideComputeEuqaiLOVO = false, IEnumerable<string>? additionalHttpClients = null, bool blackboxElectronHubHostYourAI = false,
-        bool botVerseByteITEvoLinkAI = false, bool airouterDocsRouterModelScope = false, bool evidenceMDEvrocEverypixelLabs = false)
+        bool botVerseByteITEvoLinkAI = false, bool airouterDocsRouterModelScope = false, bool evidenceMDEvrocEverypixelLabs = false,
+        bool fixtureProviderSettings = true, bool headerAuth = true)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -188,7 +191,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (circuitNotionTwelveLabsAiml) builder.Services.AddCircuitNotion().AddTwelveLabs().AddAIML();
         if (cheapGrokEcoiaCheaperInference) builder.Services.AddCheapGrok().AddEcoia().AddCheaperInference();
         if (baiduNagaAISambaNova) builder.Services.AddBaidu().AddNagaAI().AddSambaNova();
-        if (authorization is null) builder.Services.AddStreaikHeaderAuth();
+        if (authorization is null && headerAuth) builder.Services.AddStreaikHeaderAuth();
         var ids = new List<string> { "openai", "anthropic" };
         if (creeksideComputeEuqaiLOVO) ids.AddRange(["creeksidecompute", "euqai", "euqai-assets"]);
         if (blackboxElectronHubHostYourAI) ids.AddRange(["blackbox", "blackbox-cloud", "electronhub", "electronhub-assets", "hostyourai"]);
@@ -289,7 +292,38 @@ internal sealed class FixtureHost : IAsyncDisposable
         else app.MapStreaikGateway();
         configureApp?.Invoke(app);
         await app.StartAsync();
-        return new FixtureHost(app, requests);
+        return new FixtureHost(app, requests, fixtureProviderSettings && headerAuth && authorization is null);
+    }
+
+    // Existing protocol fixtures send their usual endpoint settings explicitly on the client wire.
+    // Tests of the HeaderAuth contract itself opt out and supply their own headers.
+    private sealed class ProviderSettingsFixture(IConfiguration config) : DelegatingHandler(new HttpClientHandler())
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Add("cloudflare", "AccountId", "abcdef0123456789abcdef0123456789");
+            Add("byteplus", "Region", "ap-southeast");
+            Add("speechmatics", "Region", "eu1");
+            Add("amazonbedrock", "Region", "eu-west-1");
+            Add("databricks", "Workspace", config["Providers:databricks:Endpoint"] ?? "fixture-workspace");
+            Add("flexai", "Region", config["Providers:flexai:Region"] ?? "US");
+            Add("gladia", "Region", config["Providers:gladia:Region"] ?? "eu");
+            Add("watsonx", "Region", "us-south");
+            Add("dust", "WorkspaceId", "work");
+            Add("agenticworkforceme", "TenantId", "tenant");
+            Add("alibaba", "Region", "ap-southeast-1");
+            Add("requesty", "Region", "eu");
+            Add("assemblyai", "Region", "us");
+            Add("gradium", "Region", "eu");
+            return base.SendAsync(request, ct);
+
+            void Add(string provider, string field, string value)
+            {
+                var name = $"X-{provider}-{field}";
+                if (request.Headers.Contains($"X-{provider}-Key") && !request.Headers.Contains(name))
+                    request.Headers.Add(name, value);
+            }
+        }
     }
 
     public Task<HttpResponseMessage> PostAsync(string path, string body, params (string Name, string Value)[] headers)
