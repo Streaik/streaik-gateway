@@ -38,7 +38,7 @@ internal static partial class VercelAdapter
             || call.NativeModel.StartsWith("qwen", StringComparison.OrdinalIgnoreCase));
         // API Chat keeps the same inference dialect for ordinary and gateway-hosted turns,
         // independently of which protocols the provider exposes on native ingress routes.
-        var useChatCompletions = call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi" or "aihubmix" or CrazyrouterProvider.Id or OpenferenceProvider.Id
+        var useChatCompletions = call.OpenAIAudioChat || call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi" or "aihubmix" or CrazyrouterProvider.Id or OpenferenceProvider.Id
             or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub" or "boundless" or "empiriolabsai" or "alibaba" or StepFunProvider.Id or FriendliProvider.Id or ToAPIsProvider.Id or CloudflareProvider.Id
             or Streaik.Providers.MatterAI.MatterAIProvider.Id or LiteRouterProvider.Id or LogitsProvider.Id or "situra" or "sovereigneg" or "simplismart" or VoraComputeProvider.Id
             || ChatAttachments.IsMunitoOcr(call)
@@ -188,18 +188,19 @@ internal static partial class VercelAdapter
                     }
                     var native = ChatCompletionsBridge.Request(round, request.MaxOutputTokens, translatePresentation: mistralChat,
                         documentUrls: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
-                        preserveDocuments: ChatAttachments.PreserveDocuments(call));
+                        preserveDocuments: ChatAttachments.PreserveDocuments(call), openAIAudio: call.OpenAIAudioChat);
                     if (request.Reasoning is { } effort) native.ReasoningEffort = new(effort);
                     if (call.ProviderId == VoraComputeProvider.Id) native.StreamOptions = new() { IncludeUsage = true };
                     if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web, hostedChat: true);
                     if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
+                    var audioFormat = call.OpenAIAudioChat ? OpenAIAudioBridge.OutputFormat(native) : null;
                     return await ProtocolAdapters.ReadHostedMessageUpdatesAsync(call,
                         ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), preserveNativeFields: nativeOptions,
                             metadataProvider: preserveNativeChatMetadata || preserveRouterMetadata || preservePortMetadata || call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.GMICloud.GMICloudProvider.Id
                                 or Streaik.Providers.Fikra.FikraProvider.Id or Streaik.Providers.Keyplex.KeyplexProvider.Id or "situra" or "sovereigneg" or "simplismart"
                                 or Streaik.Providers.Tinfoil.TinfoilProvider.Id or Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id or Streaik.Providers.ZeroG.ZeroGProvider.Id or VoraComputeProvider.Id ? call.ProviderId : null,
                             translatePresentation: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
-                            includeGoogleMedia: googleInteractions),
+                            includeGoogleMedia: googleInteractions, openAIAudioFormat: audioFormat),
                         captureChat: parts => events = parts);
                 }, clientFunctionNames: (initial.Tools ?? []).Select(tool => tool.Name).Append(googleClientSearch ? googleSearch!.Name : null),
                     clientHistoryNames: clientHistoryNames);
@@ -343,6 +344,7 @@ internal static partial class VercelAdapter
             if ((!nativeOptions && google is null && request.ProviderMetadata?.ContainsKey(call.ProviderId) == true)
                 || request.Messages.SelectMany(message => message.Parts).OfType<ToolInvocationPart>()
                     .Any(tool => tool.ProviderExecuted == true && (googleBridge is null || !IsGoogleReplayMediaCard(tool))
+                        && !(call.OpenAIAudioChat && OpenAIAudioBridge.IsReceipt(tool.ToolCallId, tool.ToolName))
                         && !(ChatAttachments.IsMunitoOcr(call) && IsMunitoOcrCard(tool))))
                 throw new ContractException("Provider-specific Vercel options require a native adapter.");
             var translatePresentation = call.ProviderId is "cohere" or "mistral" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id;
@@ -354,12 +356,14 @@ internal static partial class VercelAdapter
                 request.Messages.RemoveAll(message => message.Role == Role.user && !ReferenceEquals(message, lastUser));
             var native = ChatCompletionsBridge.Request(MessagesRequestFrom(call, request, viaChat: true), request.MaxOutputTokens,
                 translatePresentation, documentUrls: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
-                preserveDocuments: ChatAttachments.PreserveDocuments(call),
-                preserveTextParts: chat is Streaik.Providers.LectoAI.LectoAIProvider or PaxaLabsProvider or Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
+                 preserveDocuments: ChatAttachments.PreserveDocuments(call),
+                 openAIAudio: call.OpenAIAudioChat,
+                 preserveTextParts: chat is Streaik.Providers.LectoAI.LectoAIProvider or PaxaLabsProvider or Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
             if (call.ProviderId == VoraComputeProvider.Id) native.StreamOptions = new() { IncludeUsage = true };
             if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);
             if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
+            var audioFormat = call.OpenAIAudioChat ? OpenAIAudioBridge.OutputFormat(native) : null;
             var updates = chat is Streaik.Providers.Loynd.LoyndProvider loynd
                 ? loynd.StreamWithHeadersAsync(native, call.Headers, call.Ct, headers => GatewayHeaders.ForwardLoyndResponseHeaders(call.Context.Response, headers))
                 : (googleBridge ?? chat).StreamChatAsync(native, call.Headers, call.Ct);
@@ -372,10 +376,10 @@ internal static partial class VercelAdapter
                     or Streaik.Providers.JassieAI.JassieAIProvider.Id or Streaik.Providers.Krutrim.KrutrimProvider.Id or Streaik.Providers.FrontiereAI.FrontiereAIProvider.Id
                     or OpenCodeGoProvider.Id or StepFunProvider.Id or PaxaLabsProvider.Id or PerceptronProvider.Id or TierUpProvider.Id or ToAPIsProvider.Id or VoraComputeProvider.Id or VoiceMakerProvider.Id
                     or "plamo" or Streaik.Providers.Interfaze.InterfazeProvider.Id or Streaik.Providers.Loynd.LoyndProvider.Id or SonexLabsRegistration.Id
-                    || ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsDocumentOnlyOcr(call) ? call.ProviderId : null,
+                    || call.OpenAIAudioChat || ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsDocumentOnlyOcr(call) ? call.ProviderId : null,
                 translatePresentation: translatePresentation, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
                 includeBraveActivity: call.ProviderId == "brave", includeAinventedActivity: call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id,
-                includeGoogleMedia: googleBridge is not null));
+                 includeGoogleMedia: googleBridge is not null, openAIAudioFormat: audioFormat));
             if (call.ProviderId == Streaik.Providers.JassieAI.JassieAIProvider.Id && StructuredFormat(request.ResponseFormat) is { } jassieFormat)
                 stream = JassieStructuredOutput(stream, jassieFormat);
         }

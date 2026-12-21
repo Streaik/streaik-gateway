@@ -51,6 +51,7 @@ internal static partial class ProtocolAdapters
         bool googleInteractions = false)
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
+        var audioOptions = call.OpenAIAudioChat ? OpenAIAudioBridge.TakeOptions(request.AdditionalProperties) : null;
         var options = TakeChatOptions(call, metadataProvider, request.AdditionalProperties);
         if (metadataProvider == InterfazeProvider.Id && request.Input?.Items is { } history)
             request.Input = new ResponseInput(history.Where(item => item is not ResponseMcpCallItem { ServerLabel: InterfazeProvider.Id } activity
@@ -62,22 +63,23 @@ internal static partial class ProtocolAdapters
         var preserveDocuments = ChatAttachments.PreserveDocuments(call);
         var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments, googleInteractions: googleInteractions,
                 preserveImages: PreservesChatImageInput(provider) || provider is PerceptronProvider or GrundenProvider or HelmcodeProvider
-                    or Streaik.Providers.TencentHunyuan.TencentHunyuanProvider), request.MaxOutputTokens,
-            preserveDocuments: preserveDocuments, googleInteractions: googleInteractions,
+                    or Streaik.Providers.TencentHunyuan.TencentHunyuanProvider, openAIAudio: call.OpenAIAudioChat), request.MaxOutputTokens,
+            preserveDocuments: preserveDocuments, googleInteractions: googleInteractions, openAIAudio: call.OpenAIAudioChat,
             preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
         if (call.ProviderId == "google" && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
             native.ToolChoice = "none";
         native.AdditionalProperties = options;
+        var audioFormat = call.OpenAIAudioChat ? OpenAIAudioBridge.ApplyOutputOptions(native, audioOptions) : null;
         if (request.Stream == true)
             await call.WriteResponsesStreamAsync(ResponseUpdates(ChatCompletionsBridge.Updates(provider is LingvanexProvider translator
                 ? translator.StreamTranslationAsync(native, call.Headers, batch: true, call.Ct) : provider.StreamChatAsync(native, call.Headers, call.Ct),
-                metadataProvider is not null, metadataProvider, googleInteractions: googleInteractions), metadataProvider,
-                nativeMcp: metadataProvider is InterfazeProvider.Id or Streaik.Providers.VLMRun.VLMRunProvider.Id));
+                metadataProvider is not null, metadataProvider, googleInteractions: googleInteractions, openAIAudioFormat: audioFormat), metadataProvider,
+                nativeMcp: call.OpenAIAudioChat || metadataProvider is InterfazeProvider.Id or Streaik.Providers.VLMRun.VLMRunProvider.Id));
         else
         {
             var completion = provider is LingvanexProvider translator ? await translator.TranslateAsync(native, call.Headers, batch: true, call.Ct)
                 : await provider.CompleteChatAsync(native, call.Headers, call.Ct);
-            var message = ChatCompletionsBridge.Result(completion, metadataProvider, googleInteractions);
+            var message = ChatCompletionsBridge.Result(completion, metadataProvider, googleInteractions, audioFormat);
             await WriteMessageAsResponseAsync(call, message, completion.Created, metadataProvider);
         }
     }
@@ -115,13 +117,16 @@ internal static partial class ProtocolAdapters
         try
         {
             request.AdditionalProperties = extensions is null ? null : new(extensions);
+            var audioOptions = call.OpenAIAudioChat ? OpenAIAudioBridge.TakeOptions(request.AdditionalProperties) : null;
             var options = TakeChatOptions(call, metadataProvider, request.AdditionalProperties);
             var google = call.ProviderId == "google" && GoogleModelIds.IsConversationalImage(call.NativeModel);
             var native = ChatCompletionsBridge.Request(ToMessages(request, googleInteractions: google,
-                preserveImages: PreservesChatImageInput(chat) || chat is GrundenProvider or HelmcodeProvider), request.MaxOutputTokens, googleInteractions: google);
+                preserveImages: PreservesChatImageInput(chat) || chat is GrundenProvider or HelmcodeProvider, openAIAudio: call.OpenAIAudioChat),
+                request.MaxOutputTokens, googleInteractions: google, openAIAudio: call.OpenAIAudioChat);
             native.AdditionalProperties = options;
+            var audioFormat = call.OpenAIAudioChat ? OpenAIAudioBridge.ApplyOutputOptions(native, audioOptions) : null;
             var completion = await chat.CompleteChatAsync(native, call.Headers, call.Ct);
-            return MessageAsResponse(call, ChatCompletionsBridge.Result(completion, metadataProvider, google), completion.Created, metadataProvider);
+            return MessageAsResponse(call, ChatCompletionsBridge.Result(completion, metadataProvider, google, audioFormat), completion.Created, metadataProvider);
         }
         finally { request.AdditionalProperties = extensions; }
     }
@@ -141,13 +146,16 @@ internal static partial class ProtocolAdapters
         try
         {
             request.AdditionalProperties = extensions is null ? null : new(extensions);
+            var audioOptions = call.OpenAIAudioChat ? OpenAIAudioBridge.TakeOptions(request.AdditionalProperties) : null;
             var options = TakeChatOptions(call, metadataProvider, request.AdditionalProperties);
             var google = call.ProviderId == "google" && GoogleModelIds.IsConversationalImage(call.NativeModel);
             var native = ChatCompletionsBridge.Request(ToMessages(request, googleInteractions: google,
-                preserveImages: PreservesChatImageInput(chat) || chat is GrundenProvider or HelmcodeProvider), request.MaxOutputTokens, googleInteractions: google);
+                preserveImages: PreservesChatImageInput(chat) || chat is GrundenProvider or HelmcodeProvider, openAIAudio: call.OpenAIAudioChat),
+                request.MaxOutputTokens, googleInteractions: google, openAIAudio: call.OpenAIAudioChat);
             native.AdditionalProperties = options;
+            var audioFormat = call.OpenAIAudioChat ? OpenAIAudioBridge.ApplyOutputOptions(native, audioOptions) : null;
             return ResponseUpdates(ChatCompletionsBridge.Updates(chat.StreamChatAsync(native, call.Headers, call.Ct), metadataProvider is not null,
-                metadataProvider, googleInteractions: google), metadataProvider);
+                metadataProvider, googleInteractions: google, openAIAudioFormat: audioFormat), metadataProvider, nativeMcp: call.OpenAIAudioChat);
         }
         finally { request.AdditionalProperties = extensions; }
     }
@@ -180,7 +188,7 @@ internal static partial class ProtocolAdapters
 
     private static ResponseResult MessageAsResponse(GatewayCall call, MessagesResponse message, long created, string? metadataProvider)
     {
-        var mcp = metadataProvider == InterfazeProvider.Id ? McpItems(message.Content).ToDictionary(item => item.Id!) : null;
+        var mcp = call.OpenAIAudioChat || metadataProvider == InterfazeProvider.Id ? McpItems(message.Content).ToDictionary(item => item.Id!) : null;
         var items = message.Content.Select((block, index) => mcp is null ? OutputItem(message.Id!, index, block) : block.Type switch
         {
             "mcp_tool_use" => mcp.GetValueOrDefault(block.Id!),

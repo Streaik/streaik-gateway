@@ -15,7 +15,7 @@ internal static class ChatCompletionsBridge
 
     public static ChatCompletionOptions Request(MessagesRequest request, int? maxTokens, bool translatePresentation = false,
         bool documentUrls = false, bool googleInteractions = false, bool replayReasoning = false, bool preserveDocuments = false,
-        bool preserveTextParts = false)
+        bool preserveTextParts = false, bool openAIAudio = false)
     {
         if (request.CacheControl is not null || request.Container is not null || request.InferenceGeo is not null
             || request.Metadata is not null || request.ServiceTier is not null
@@ -40,6 +40,8 @@ internal static class ChatCompletionsBridge
             var calls = new List<ChatCompletionToolCall>();
             var parts = new List<ChatMessageContentPart>();
             var replayMedia = new List<object>();
+            ChatMessageAudio? audio = null;
+            string? expiredTranscript = null;
             Dictionary<string, JsonElement>? extensions = null;
             void FlushText()
             {
@@ -51,13 +53,17 @@ internal static class ChatCompletionsBridge
                 if (replayMedia.Count > 0 && extensions?.ContainsKey(GoogleGeminiProvider.InteractionReplayKey) == true)
                     extensions[GoogleGeminiProvider.InteractionReplayMediaKey] = JsonSerializer.SerializeToElement(replayMedia);
                 replayMedia.Clear();
-                if (text.Length == 0 && calls.Count == 0 && parts.Count == 0
+                if (audio is null && text.Length == 0 && parts.Count == 0 && expiredTranscript is { Length: > 0 })
+                    text.Append(expiredTranscript);
+                expiredTranscript = null;
+                if (audio is null && text.Length == 0 && calls.Count == 0 && parts.Count == 0
                     && (!googleInteractions || extensions?.ContainsKey(GoogleGeminiProvider.InteractionReplayKey) != true)) return;
                 ChatMessageContent content;
                 if (parts.Count > 0) { FlushText(); content = new ChatMessageContent(parts); }
                 else content = text.Length == 0 ? ChatMessageContent.Null : text.ToString();
                 messages.Add(new() { Role = message.Role, Content = content,
-                    ToolCalls = calls.Count == 0 ? null : calls.ToArray(), AdditionalProperties = extensions });
+                    ToolCalls = calls.Count == 0 ? null : calls.ToArray(), AdditionalProperties = extensions, Audio = audio });
+                audio = null;
                 text.Clear();
                 calls.Clear();
                 parts.Clear();
@@ -74,8 +80,23 @@ internal static class ChatCompletionsBridge
                 }
                 if (block.CacheControl is not null || block.Citations?.Count > 0 || block.AdditionalProperties?.Count > 0)
                     throw Unsupported("content block");
+                if (openAIAudio && message.Role == "assistant" && (block.Type switch
+                    {
+                        OpenAIAudioBridge.ReplayBlock => block.Data,
+                        "mcp_tool_result" when OpenAIAudioBridge.IsReceipt(block.ToolUseId) => block.Content?.Text,
+                        _ => null
+                    }) is { } payload)
+                {
+                    if (audio is not null || expiredTranscript is not null) Flush();
+                    var (reference, transcript) = OpenAIAudioBridge.ReadReplay(payload);
+                    audio = reference;
+                    if (reference is null) expiredTranscript = transcript;
+                    continue;
+                }
                 switch (block)
                 {
+                    case { Type: "mcp_tool_use", ServerName: OpenAIAudioBridge.Provider } when openAIAudio && OpenAIAudioBridge.IsReceipt(block.Id, block.Name):
+                        break;
                     case { Type: "text", Text: { } value } when preserveTextParts && message.Role == "user":
                         parts.Add(new ChatMessageTextPart { Text = value }); break;
                     case { Type: "text", Text: { } value }: text.Append(value); break;
@@ -168,12 +189,13 @@ internal static class ChatCompletionsBridge
                 ? new() { ["defer_loading"] = JsonSerializer.SerializeToElement(deferred) } : null } };
     }
 
-    public static MessagesResponse Result(ChatCompletion result, string? metadataProvider = null, bool googleInteractions = false)
+    public static MessagesResponse Result(ChatCompletion result, string? metadataProvider = null, bool googleInteractions = false,
+        string? openAIAudioFormat = null)
     {
         if (result.AdditionalProperties?.TryGetValue("error", out var error) == true)
             throw new UpstreamStreamException(ProviderErrorText.Message(error));
         if (result.Choices?.FirstOrDefault(choice => choice.Index == 0) is not { } choice
-            || choice.Message is not { } message || message.FunctionCall is not null || message.Audio is not null)
+            || choice.Message is not { } message || message.FunctionCall is not null || message.Audio is not null && openAIAudioFormat is null)
             throw new IOException("Invalid Chat Completions result.");
         List<MessageContentBlock> blocks = [];
         var interfaze = metadataProvider == Streaik.Providers.Interfaze.InterfazeProvider.Id;
@@ -197,6 +219,9 @@ internal static class ChatCompletionsBridge
                     else blocks.Add(new() { Type = "text", Text = piece.Text });
             }
         }
+        if (openAIAudioFormat is not null && message.Audio is { Data.Length: > 0 } audio)
+            blocks.AddRange(OpenAIAudioBridge.Blocks(openAIAudioFormat, audio.Id, audio.ExpiresAt, audio.Transcript,
+                OpenAIAudioBridge.Decode(audio.Data), audio.AdditionalProperties));
         if (googleInteractions) blocks.AddRange(GoogleImages(message.AdditionalProperties));
         foreach (var tool in message.ToolCalls ?? [])
         {
@@ -236,9 +261,11 @@ internal static class ChatCompletionsBridge
 
     public static async IAsyncEnumerable<MessageStreamPart> Updates(IAsyncEnumerable<ChatCompletionUpdate> source,
         bool preserveNativeFields = false, string? metadataProvider = null, bool translatePresentation = false, bool googleInteractions = false,
-        bool replayReasoning = false, bool includeBraveActivity = false, bool includeAinventedActivity = false, bool includeGoogleMedia = false)
+        bool replayReasoning = false, bool includeBraveActivity = false, bool includeAinventedActivity = false, bool includeGoogleMedia = false,
+        string? openAIAudioFormat = null)
     {
         var tools = new Dictionary<int, ToolState>();
+        using var audio = openAIAudioFormat is null ? null : new OpenAIAudioBridge.StreamAudio();
         var next = 0;
         int? textIndex = null;
         int? reasoningIndex = null;
@@ -298,7 +325,8 @@ internal static class ChatCompletionsBridge
                 foreach (var frame in PrecontextPart(new(Task: task))) yield return frame;
             finish = choice?.FinishReason ?? finish;
             if (choice?.Delta is not { } delta) continue;
-            if (delta.FunctionCall is not null || delta.Audio is not null) throw new IOException("Unsupported Chat Completions delta.");
+            if (delta.FunctionCall is not null || delta.Audio is not null && audio is null) throw new IOException("Unsupported Chat Completions delta.");
+            if (delta.Audio is { } audioDelta) audio!.Add(audioDelta);
             refusal |= delta.Refusal is { Length: > 0 };
             if (ReasoningBridge.ChatText(delta.AdditionalProperties) is { } reasoning)
             {
@@ -395,6 +423,13 @@ internal static class ChatCompletionsBridge
                 foreach (var frame in PrecontextPart(piece)) yield return frame;
         for (var index = 0; index < next; index++)
             if (!closed.Contains(index)) yield return new MessageStreamPart { Type = "content_block_stop", Index = index };
+        if (audio is not null)
+            foreach (var block in audio.Finish(openAIAudioFormat!))
+            {
+                var index = next++;
+                yield return Start(index, block);
+                yield return new MessageStreamPart { Type = "content_block_stop", Index = index };
+            }
         if (metadataProvider == Streaik.Providers.VLMRun.VLMRunProvider.Id)
             foreach (var file in Streaik.Providers.VLMRun.VLMRunProvider.ChatDownloads(nativeFields))
                 foreach (var block in ProtocolAdapters.AgentToolBlocks(file))

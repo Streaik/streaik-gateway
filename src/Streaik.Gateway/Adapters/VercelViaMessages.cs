@@ -125,6 +125,10 @@ internal static partial class VercelAdapter
                         break;
                     case ToolInvocationPart { ProviderExecuted: true } tool when GatewayMessagesArtifacts.IsDownload(tool.ToolCallId, ToolName(tool)):
                         break;
+                    case ToolInvocationPart { ProviderExecuted: true } tool when viaChat && call.OpenAIAudioChat
+                        && message.Role == Role.assistant && OpenAIAudioBridge.IsReceipt(tool.ToolCallId, ToolName(tool)):
+                        if (tool.Output is not null) history.Add("assistant", OpenAIAudioBridge.Replay(JsonSerializer.SerializeToElement(tool.Output, Web)));
+                        break;
                     case ToolInvocationPart tool when googleInteractions && message.Role == Role.assistant && IsGoogleReplayMediaCard(tool):
                         if (googleMedia) history.Add("assistant", ReadGoogleMediaCard(tool));
                         break;
@@ -477,7 +481,9 @@ internal static partial class VercelAdapter
                             yield return new ToolCallPart { ToolCallId = toolId, ToolName = AnthropicProvider.CodeExecutionName,
                                 Input = new { }, ProviderExecuted = true, Dynamic = true };
                         }
-                        yield return new ToolOutputAvailablePart { ToolCallId = toolId, Output = WireBlock(output),
+                        var result = call.OpenAIAudioChat && OpenAIAudioBridge.IsReceipt(toolId)
+                            && output.Content?.Text is { } audioResult ? JsonSerializer.Deserialize<JsonElement>(audioResult) : WireBlock(output);
+                        yield return new ToolOutputAvailablePart { ToolCallId = toolId, Output = result,
                             ProviderExecuted = true, Dynamic = true, ProviderMetadata = Meta(output) };
                     }
                     else if (output.Type == "mcp_tool_listing") listings.Add(WireBlock(output));

@@ -45,7 +45,7 @@ internal static partial class ProtocolAdapters
     }
 
     private static MessagesRequest ToMessages(ResponseRequest request, McpToolDefinition[]? mcp = null, bool listings = false, bool anthropic = false,
-        bool preserveDocuments = false, bool googleInteractions = false, bool preserveImages = false)
+        bool preserveDocuments = false, bool googleInteractions = false, bool preserveImages = false, bool openAIAudio = false)
     {
         if (request.Text is not null || request.Prompt is not null
             || request.Include?.Any(include => !googleInteractions || include != "reasoning.encrypted_content") == true
@@ -72,6 +72,17 @@ internal static partial class ProtocolAdapters
                     {
                         if (part.AdditionalProperties?.Any(p => p.Key != "annotations" || p.Value.ValueKind != JsonValueKind.Array || p.Value.GetArrayLength() != 0) == true)
                             throw new ContractException("This Responses content has no Messages translation.");
+                        if (openAIAudio && role == "user" && part is InputAudioPart { FileId: null, Format: null, PromptCacheBreakpoint: null } audio)
+                        {
+                            history.Add(role, OpenAIAudioBridge.Attachment(audio.AudioUrl));
+                            continue;
+                        }
+                        if (openAIAudio && role == "user" && part is InputFilePart { FileId: null, FileUrl: null, FileData: { } fileData }
+                            && fileData.StartsWith("data:audio/", StringComparison.Ordinal))
+                        {
+                            history.Add(role, OpenAIAudioBridge.Attachment(fileData));
+                            continue;
+                        }
                         if ((googleInteractions || preserveImages) && role == "user" && part is InputImagePart { FileId: null, ImageUrl: { } url })
                         {
                             if (ChatAttachments.IsLink(url)) history.Add(role, new() { Type = "image", Source = new() { Type = "url", Url = url } });
@@ -122,6 +133,10 @@ internal static partial class ProtocolAdapters
                     when listings && labels.Contains(listingLabel):
                     history.Add("assistant", new MessageContentBlock { Type = "mcp_tool_listing", AdditionalProperties = new()
                     { ["mcp_server_name"] = JsonSerializer.SerializeToElement(listingLabel), ["tools"] = tools } });
+                    break;
+                case ResponseMcpCallItem { ServerLabel: OpenAIAudioBridge.Provider, Status: "completed", Output: { } outputAudio } audioCall
+                    when openAIAudio && OpenAIAudioBridge.IsReceipt(audioCall.Id, audioCall.Name):
+                    history.Add("assistant", OpenAIAudioBridge.Replay(outputAudio));
                     break;
                 case ResponseMcpCallItem { Id: { Length: > 0 } id, ServerLabel: { } label, Name: { Length: > 0 } name,
                     Arguments: { } args, Status: "failed" or "completed" } call when labels.Contains(label):
@@ -333,7 +348,9 @@ internal static partial class ProtocolAdapters
 
     private static ResponseMcpCallItem McpCall(MessageContentBlock call, MessageContentBlock? result)
     {
-        var content = result is null ? (JsonElement?)null : JsonSerializer.SerializeToElement(result.Content, MessagesJson.Default);
+        var content = result is null ? (JsonElement?)null
+            : call.ServerName == OpenAIAudioBridge.Provider && OpenAIAudioBridge.IsReceipt(call.Id, call.Name) && result.Content?.Text is { } audio
+                ? JsonSerializer.Deserialize<JsonElement>(audio) : JsonSerializer.SerializeToElement(result.Content, MessagesJson.Default);
         return new() { Id = call.Id, Name = call.Name, ServerLabel = call.ServerName,
             Status = result is null ? "incomplete" : result.IsError == true ? "failed" : "completed", Arguments = call.Input?.GetRawText() ?? "{}",
             Output = result?.IsError == true ? null : content, Error = result?.IsError == true ? content : null };

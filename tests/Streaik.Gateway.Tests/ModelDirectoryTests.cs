@@ -12,7 +12,7 @@ public sealed class ModelDirectoryTests
             ? FixtureHost.Json("""
                 {"data":[
                   {"id":"org/vision-reader","architecture":{"input_modalities":["text","image"],"output_modalities":["text"]}},
-                  {"id":"org/multimodal","created":1700000000,"tags":["agent","voice","translate","realtime","tools"],"architecture":{"input_modalities":["text"],"output_modalities":["text","image"]},"top_provider":{"max_completion_tokens":2048}},
+                  {"id":"org/multimodal","name":"Model 2.5 · Voice","created":1700000000,"tags":["agent","voice","translate","realtime","tools"],"architecture":{"input_modalities":["text"],"output_modalities":["text","image"]},"top_provider":{"max_completion_tokens":2048}},
                   {"id":"org/speech-to-text","architecture":{"input_modalities":["audio"],"output_modalities":["text"]}}
                 ]}
                 """) : new HttpResponseMessage(HttpStatusCode.NotFound), media: true);
@@ -25,6 +25,7 @@ public sealed class ModelDirectoryTests
         Assert.Equal(new[] { "image", "language" }, multimodal.Select(item => (string)item["type"]!).Order());
         Assert.All(multimodal, item =>
         {
+            Assert.Equal("Model 2.5 Voice", (string)item["name"]!);
             Assert.Equal(1700000000L, (long)item["created"]!);
             Assert.Equal(2048, (int)item["max_tokens"]!);
             Assert.Null(item["tags"]);
@@ -47,7 +48,7 @@ public sealed class ModelDirectoryTests
                   {"id":"gpt-realtime-2.1-mini","tags":["realtime-speech","realtime-token","realtime-secret","tools"]}, {"id":"gpt-realtime-2.1"}, {"id":"gpt-realtime-2"},
                   {"id":"gpt-realtime-1.5"}, {"id":"gpt-realtime-2.1-mini-2026-10-01"},
                   {"id":"gpt-realtime-transcribe","type":"transcription","tags":["asr"]},
-                  {"id":"gpt-live-1"}, {"id":"gpt-live-1-2026-10-01","type":"language"},
+                  {"id":"gpt-audio-1.5","type":"audio"}, {"id":"gpt-live-1"}, {"id":"gpt-live-1-2026-10-01","type":"language"},
                   {"id":"gpt-live-1.1"}, {"id":"gpt-live-1.2"}, {"id":"gpt-live-1.2-2026-12-18","owned_by":"openai-fixture","context_window":128000},
                   {"id":"gpt-live-transcribe"}, {"id":"gpt-live-transcribe-2026-10-01"}, {"id":"gpt-realtime-whisper"},
                   {"id":"gpt-transcribe","tags":["transcription-file","transcription-file-stream"]},
@@ -92,6 +93,8 @@ public sealed class ModelDirectoryTests
         Assert.False(models.ContainsKey(("openai/gpt-realtime/yomna", "audio")));
         Assert.False(models.ContainsKey(("openai/gpt-realtime-whisper", "speech")));
         Check("openai/gpt-realtime-transcribe", "transcription", "realtime");
+        Check("openai/gpt-audio-1.5", "language");
+        Assert.False(models.ContainsKey(("openai/gpt-audio-1.5", "audio")));
         Check("openai/gpt-live-1", "audio", "realtime");
         Check("openai/gpt-live-1-2026-10-01", "audio", "realtime");
         Check("openai/gpt-live-1.2", "audio", "realtime", "video");
@@ -101,7 +104,7 @@ public sealed class ModelDirectoryTests
         Check("openai/gpt-live-1.2-2026-12-18/luciernaga", "audio", "realtime", "video", "voice");
         Assert.Equal(48, models.Keys.Count(key => key.Item1.StartsWith("openai/gpt-live-1.2/", StringComparison.Ordinal)));
         var liveVoice = models[("openai/gpt-live-1.2-2026-12-18/luciernaga", "audio")];
-        Assert.Contains("Luciérnaga", (string)liveVoice["name"]!);
+        Assert.Equal("gpt-live-1.2-2026-12-18 Luciérnaga", (string)liveVoice["name"]!);
         Assert.Equal("openai-fixture", (string?)liveVoice["owned_by"]);
         Assert.Equal(128000, (int?)liveVoice["context_window"]);
         Assert.False(models.ContainsKey(("openai/gpt-live-1.2", "video")));

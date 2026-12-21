@@ -5,6 +5,7 @@ using Streaik.Catalog;
 using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Providers;
+using Streaik.Providers.OpenAI;
 using Streaik.Providers.Ainvented;
 using Streaik.Providers.Octen;
 using Streaik.Providers.BlackForestLabs;
@@ -237,8 +238,10 @@ internal sealed class GatewayCall
         if (evoLinkMedia) CatalogModelType = EvoLinkAIProvider.ModelType(NativeModel);
     }
 
+    internal bool OpenAIAudioChat => ProviderId == OpenAIProvider.Id && OpenAIProvider.IsAudioChatModel(NativeModel);
+
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
-    public bool PreferChatBridge => ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id
+    public bool PreferChatBridge => OpenAIAudioChat || ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id
         or Streaik.Providers.Melious.MeliousProvider.Id
         or Streaik.Providers.LovelyRouter.LovelyRouterProvider.Id
         or HeliconeProvider.Id or RoutewayProvider.Id or RequestyProvider.Id or VivgridProvider.Id
@@ -295,7 +298,7 @@ internal sealed class GatewayCall
     }
     public IChatCompletionsProvider? GetChatBridge() => Get<IChatBridgeProvider>()?.ChatBridge ?? Get<IChatCompletionsProvider>();
     public IResponsesProvider? GetNativeResponses(bool stream)
-        => ProviderId == CloudflareProvider.Id && (stream || !CloudflareProvider.SupportsResponses(NativeModel))
+        => OpenAIAudioChat || ProviderId == CloudflareProvider.Id && (stream || !CloudflareProvider.SupportsResponses(NativeModel))
             ? null : Get<IResponsesProvider>();
     public T Require<T>() where T : class => Get<T>() ?? throw new ContractException("Provider does not support this protocol.");
     private GatewayPerformance Measure() => new(Context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System);

@@ -28,7 +28,7 @@ internal static class GatewayModelCatalog
         GatewayModelMetadata.Normalize(model, provider);
         if (type is not null) model.Type = type;
         model.Id = $"{provider}/{model.Id}";
-        model.Name ??= model.Id;
+        model.Name = (model.Name ?? model.Id).Replace(" · ", " ", StringComparison.Ordinal);
         model.Pricing ??= GatewayPricing.Rates(provider, model.Id, model.Type);
         return model;
     }
