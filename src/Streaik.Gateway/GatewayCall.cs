@@ -212,6 +212,7 @@ internal sealed class GatewayCall
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
     public bool PreferChatBridge => ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id
         or HeliconeProvider.Id or RoutewayProvider.Id or RequestyProvider.Id or VivgridProvider.Id
+        or TheOldAPIProvider.Id or SyntheticProvider.Id or TokenLabProvider.Id
         || ProviderId == Streaik.Providers.Situra.SituraProvider.Id
         || ProviderId == AppNZProvider.Id
         || ProviderId == HicapProvider.Id

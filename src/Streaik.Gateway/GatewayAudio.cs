@@ -192,7 +192,7 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         CheckStructuredSpeech(call, structured);
         var options = SpeechOptions(call, request.ProviderOptions);
-        if (request.Language is { } language && call.ProviderId is not (ElizaProvider.Id or FeatherlessProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id) && (call.ProviderId is "deapi" or "evolinkai" or PreAPIProvider.Id || call.Get<IStreamingSpeechEventsProvider>() is not null
+        if (request.Language is { } language && call.ProviderId is not (ElizaProvider.Id or FeatherlessProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id) && (call.ProviderId is "deapi" or "evolinkai" or PreAPIProvider.Id or TokenLabProvider.Id || call.Get<IStreamingSpeechEventsProvider>() is not null
                 || call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true))
         {
             if (call.ProviderId == NavanaProvider.Id) NativeVideoMedia.Default(options ??= new(), "lang", language);

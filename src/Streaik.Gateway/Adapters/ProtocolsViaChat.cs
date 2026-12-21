@@ -200,7 +200,8 @@ internal static partial class ProtocolAdapters
         if (provider is Streaik.Providers.TextSynth.TextSynthProvider.Id or Streaik.Providers.Porten.PortenProvider.Id)
             return TakeAgentOptions(extensions, provider);
         if (provider is not null && extensions is not null && (call.Get<INativeChatOptionsProvider>()?.UsesScopedChatOptions == true ||
-            provider is PerceptronProvider.Id or PaxaLabsProvider.Id or MunitoProvider.Id or ZyloAPIProvider.Id or "plamo" or InterfazeProvider.Id or OPInferenceProvider.Id
+            provider is TheOldAPIProvider.Id or SyntheticProvider.Id or TokenLabProvider.Id
+            or PerceptronProvider.Id or PaxaLabsProvider.Id or MunitoProvider.Id or ZyloAPIProvider.Id or "plamo" or InterfazeProvider.Id or OPInferenceProvider.Id
             or ZeaburProvider.Id or ZenlayerProvider.Id or WiseRouterProvider.Id or XpersonaProvider.Id
             or Streaik.Providers.JuiceFactory.JuiceFactoryProvider.Id or Streaik.Providers.HorayAI.HorayAIProvider.Id
             or Streaik.Providers.Fikra.FikraProvider.Id or Streaik.Providers.Keyplex.KeyplexProvider.Id
