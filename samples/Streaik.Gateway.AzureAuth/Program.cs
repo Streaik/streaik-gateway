@@ -333,6 +333,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddHicap().AddMixlayer().AddVogent()
     .AddAllternit().AddAmnt().AddApertis()
     .AddAderra().AddSpeko().AddDitfa()
+    .AddDeProcess().AddMihuAI()
     .AddConway().AddCoze().AddEliza()
     .AddZyloAPI().AddXVoice().AddWrenAI()
     .AddReByteModels().AddLangbasePipe().AddRewindAI()

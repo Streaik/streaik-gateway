@@ -58,7 +58,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.TencentHunyuan.TencentHunyuanProvider.Id or Streaik.Providers.Zoom.ZoomProvider.Id or "khayaai";
         var replayChatReasoning = preserveNativeChatMetadata || call.ProviderId is "deepseek" or "together" or "alibaba" or LogitsProvider.Id
             or Streaik.Providers.ZeroG.ZeroGProvider.Id or VoraComputeProvider.Id or Streaik.Providers.Nextbit.NextbitProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id;
-        var preserveRouterMetadata = call.ProviderId is Streaik.Providers.Fal.FalProvider.Id or Streaik.Providers.Runware.RunwareProvider.Id or "ditfa" or "speko";
+        var preserveRouterMetadata = call.ProviderId is Streaik.Providers.Fal.FalProvider.Id or Streaik.Providers.Runware.RunwareProvider.Id or "ditfa" or "speko" or DeProcessProvider.Id;
         var nativeResponses = !useChatCompletions && !goMessages && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
         var openAIHistory = nativeResponses && call.ProviderId == "openai";
         var multiAgent = openAIHistory && OpenAIMultiAgent(call, request);

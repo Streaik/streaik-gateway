@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Streaik.Core.Models;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
@@ -55,6 +56,13 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         CheckStructuredSpeech(call, structured);
         request.Model = call.NativeModel;
+        if (call.Get<ISpeechProvider>() is MihuAIProvider mihu)
+        {
+            Need(request.Input, "input");
+            using var mihuSpeech = await mihu.SpeakNativeAsync(call.NativeModel, body, call.Headers, call.Ct);
+            await WriteRawAudioResponseAsync(context, mihuSpeech, call.Ct, (mihuSpeech as SpeechProviderResponse)?.ResponseHeaders);
+            return;
+        }
         if (call.Get<INativeAudioSpeechProvider>() is { } nativeSpeech)
         {
             if (request.StreamFormat != "sse")
@@ -372,7 +380,7 @@ public static partial class StreaikGateway
             if (rate <= 0 || rate > int.MaxValue || rate != Math.Truncate(rate)) throw new ContractException("Sample rate must be a positive integer.");
             (options ??= new()).TryAdd("sample_rate", JsonSerializer.SerializeToElement((int)rate));
         }
-        if (HttpSpeechProvider(call) && request.Language is { } language)
+        if ((HttpSpeechProvider(call) || call.ProviderId == MihuAIProvider.Id) && request.Language is { } language)
             NativeVideoMedia.Default(options ??= new(), call.ProviderId == NavanaProvider.Id ? "lang" : "language", language);
         using var upstream = await SpeakAsync(call, new() { Model = call.NativeModel, Input = text,
             Voice = request.Text[0].Voice ?? request.Voice, ResponseFormat = sonex ? null : request.OutputFormat?.Type, Instructions = request.Instructions, Speed = request.Speed,
@@ -396,7 +404,7 @@ public static partial class StreaikGateway
             format = AudioFormatName(type);
         if (sonex) format = "wav";
         double? actualRate = null;
-        if (HttpSpeechProvider(call) && (upstream as SpeechProviderResponse)?.ProviderMetadata?.GetValueOrDefault(call.ProviderId) is { } actual)
+        if ((HttpSpeechProvider(call) || call.ProviderId == MihuAIProvider.Id) && (upstream as SpeechProviderResponse)?.ProviderMetadata?.GetValueOrDefault(call.ProviderId) is { } actual)
         {
             format = MediaHttp.String(actual, "audioFormat") ?? format;
             if (MediaHttp.Property(actual, "sampleRate") is { ValueKind: JsonValueKind.Number } nativeRate && nativeRate.TryGetDouble(out var hz)) actualRate = hz;
@@ -497,6 +505,19 @@ public static partial class StreaikGateway
     private static async Task NativeTranscriptionAsync(HttpContext context)
     {
         var requested = context.Request.Query["model"].ToString();
+        if (context.Request.HasJsonContentType()
+            && context.RequestServices.GetKeyedService<IRawAudioTranscriptionProvider>(DeProcessProvider.Id) is DeProcessProvider deprocess)
+        {
+            using var document = await ReadAsync<JsonDocument>(context, Web);
+            var body = document.RootElement;
+            var qualified = MediaHttp.String(body, "model") ?? requested;
+            if (!qualified.StartsWith(DeProcessProvider.Id + "/", StringComparison.OrdinalIgnoreCase))
+                throw new ContractException("Expected multipart/form-data.", 415);
+            var urlCall = new GatewayCall(context, qualified);
+            using var urlResult = await deprocess.TranscribeUrlAsync(urlCall.NativeModel, body, urlCall.Headers, urlCall.Ct);
+            await WriteRawAudioResponseAsync(context, urlResult, urlCall.Ct);
+            return;
+        }
         if (!context.Request.HasFormContentType && requested.StartsWith(BreadTTSProvider.Id + "/", StringComparison.Ordinal))
         {
             var raw = new GatewayCall(context, requested);
