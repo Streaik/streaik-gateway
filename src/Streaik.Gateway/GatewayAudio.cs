@@ -585,7 +585,7 @@ public static partial class StreaikGateway
                     catch (JsonException) { throw new ContractException($"'{key}' must be valid JSON."); }
                 }
         }
-        else if (HttpFileTranscriptionProvider(call) || call.ProviderId is "speko" or "soniox" or "aether" or "depaza" or "smallestai" or "casedev" or "apiairforce" or "synexa" or XiaomiMIMOProvider.Id
+        else if (HttpFileTranscriptionProvider(call) || call.ProviderId is "speko" or "addisai" or "soniox" or "aether" or "depaza" or "smallestai" or "casedev" or "apiairforce" or "synexa" or XiaomiMIMOProvider.Id
             or Streaik.Providers.TextSynth.TextSynthProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
             or Streaik.Providers.LelapaAI.LelapaAIProvider.Id or RewindAIProvider.Id)
         {
@@ -603,10 +603,12 @@ public static partial class StreaikGateway
         }
         await using var audio = file.OpenReadStream();
         var provider = call.Require<ITranscriptionProvider>();
-        if (stream && provider is EvomLabsProvider evom)
+        if (stream && provider is EvomLabsProvider or AddisAIProvider)
         {
-            await foreach (var part in evom.StreamUploadAsync(call.NativeModel, audio, file.ContentType, file.FileName,
-                form["language"], options, false, call.Headers, call.Ct))
+            var parts = provider is EvomLabsProvider evom
+                ? evom.StreamUploadAsync(call.NativeModel, audio, file.ContentType, file.FileName, form["language"], options, false, call.Headers, call.Ct)
+                : ((AddisAIProvider)provider).StreamUploadAsync(call.NativeModel, audio, file.ContentType, file.FileName, options, false, call.Headers, call.Ct);
+            await foreach (var part in parts)
             {
                 if (part is TranscriptionStreamStartPart) StartMediaStream(call);
                 else if (part is TranscriptionDeltaPart chunk) await GatewayCall.WriteFrameAsync(context.Response,
