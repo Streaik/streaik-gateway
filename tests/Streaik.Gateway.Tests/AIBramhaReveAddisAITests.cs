@@ -377,6 +377,62 @@ public sealed class AIBramhaReveAddisAITests
         Assert.Equal("auto", native["tool_choice"]!.GetValue<string>());
     }
 
+    [Theory]
+    [InlineData("/v1/chat/completions")]
+    [InlineData("/api/chat")]
+    public async Task AddisAI_keeps_the_complete_native_tool_call_even_when_the_client_protocol_projects_it(string path)
+    {
+        const string args = "{ \"amount\": 1.00 }";
+        var tool = new JsonObject { ["id"] = "call_fixture", ["type"] = "function", ["addis_tool_state"] = "opaque-state.+/=-_",
+            ["function"] = new JsonObject { ["name"] = "lookup", ["arguments"] = args }, ["future"] = JsonNode.Parse("""{"nested":[null,true]}""") };
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json(new JsonObject { ["data"] = new JsonObject
+        {
+            ["finish_reason"] = "tool_calls", ["tool_calls"] = new JsonArray(tool.DeepClone())
+        } }.ToJsonString()), aiBramhaReveAddisAI: true);
+        var body = new JsonObject { ["model"] = "addisai/addis-1-alef", ["messages"] = path == "/api/chat" ?
+            JsonNode.Parse("""[{"id":"u","role":"user","parts":[{"type":"text","text":"hi"}]}]""") :
+            JsonNode.Parse("""[{"role":"user","content":"hi"}]""") };
+        if (path == "/api/chat") body["providerMetadata"] = JsonNode.Parse("""
+            {"addisai":{"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}]}}
+            """);
+        using var result = await host.PostAsync(path, body.ToJsonString(), Addis);
+        var wire = await GatewayTests.Success(result);
+        if (path == "/v1/chat/completions")
+        {
+            var raw = JsonNode.Parse(wire)!;
+            Assert.True(JsonNode.DeepEquals(tool, raw["choices"]?[0]?["message"]?["tool_calls"]?[0]));
+            Assert.True(JsonNode.DeepEquals(tool, raw["providerMetadata"]?["addisai"]?["data"]?["tool_calls"]?[0]));
+        }
+        else
+        {
+            var frames = wire.Split('\n').Where(line => line.StartsWith("data: {", StringComparison.Ordinal))
+                .Select(line => JsonNode.Parse(line[6..])!).ToArray();
+            Assert.Contains(frames, frame => frame["messageMetadata"] is JsonObject md && md.ToJsonString().Contains("opaque-state", StringComparison.Ordinal)
+                && md.ToJsonString().Contains("nested", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public async Task AddisAI_requires_explicit_native_history_for_tool_continuation_and_passes_it_unchanged()
+    {
+        await using var host = await FixtureHost.StartAsync(Reply, aiBramhaReveAddisAI: true);
+        var body = JsonNode.Parse("""
+            {"model":"addisai/addis-1-alef","messages":[{"role":"user","content":"lookup"},
+              {"role":"assistant","tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{}"},"addis_tool_state":"opaque"}]},
+              {"role":"tool","tool_call_id":"call_1","content":"result"}]}
+            """)!;
+        using var refused = await host.PostAsync("/v1/chat/completions", body.ToJsonString(), Addis);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Empty(host.Requests);
+
+        // This fixture only tests passthrough. It does not assert an upstream tool result schema.
+        var native = JsonNode.Parse("""[{"role":"assistant","unknown_provider_field":{"state":"opaque","nested":[null,true]}}]""")!;
+        body["addisai"] = new JsonObject { ["conversation_history"] = native.DeepClone() };
+        using var supplied = await host.PostAsync("/v1/chat/completions", body.ToJsonString(), Addis);
+        await GatewayTests.Success(supplied);
+        Assert.True(JsonNode.DeepEquals(native, Assert.Single(host.Requests).Body!["conversation_history"]));
+    }
+
     [Fact]
     public async Task Invalid_native_options_do_not_send_requests_and_bad_upstream_results_fail()
     {
