@@ -11,6 +11,9 @@ using Streaik.Providers.Lingvanex;
 using Streaik.Providers.Nextbit;
 using Streaik.Providers.Interfaze;
 using Streaik.Providers.PrunaAI;
+using Streaik.Providers.ParallelAI;
+using Streaik.Providers.Poolside;
+using Streaik.Providers.RelaxAI;
 using Streaik.Providers.Alibaba;
 using Streaik.Providers.Cursor;
 using Streaik.Providers.DevicAI;
@@ -405,6 +408,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddLovelyRouter().AddLightOn().AddInferenceClub()
     .AddPoe().AddOpenCodeZen().AddVercel()
     .AddLexiCo().AddMia21().AddLibertAI()
+    .AddPoolside().AddRelaxAI().AddParallel()
     .AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 // CondenseChat receives the selected upstream provider credential as well as its own.

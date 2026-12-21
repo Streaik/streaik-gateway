@@ -61,13 +61,16 @@ internal static partial class ProtocolAdapters
                 { ServerLabel: Streaik.Providers.VLMRun.VLMRunProvider.Id, Name: "download_file" } file
                 || !Streaik.Providers.VLMRun.VLMRunProvider.IsDownload(file.Id)).ToList());
         var preserveDocuments = ChatAttachments.PreserveDocuments(call);
+        var parallel = provider is Streaik.Providers.ParallelAI.ParallelProvider;
+        var nativeFormat = parallel ? ParallelResponseFormat(request.Text) : null;
         var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments, googleInteractions: googleInteractions,
                 preserveImages: PreservesChatImageInput(provider) || provider is PerceptronProvider or GrundenProvider or HelmcodeProvider
-                    or Streaik.Providers.TencentHunyuan.TencentHunyuanProvider, openAIAudio: call.OpenAIAudioChat), request.MaxOutputTokens,
+                    or Streaik.Providers.TencentHunyuan.TencentHunyuanProvider, openAIAudio: call.OpenAIAudioChat, translatedTextFormat: parallel), request.MaxOutputTokens,
             preserveDocuments: preserveDocuments, googleInteractions: googleInteractions, openAIAudio: call.OpenAIAudioChat,
             preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
         if (call.ProviderId == "google" && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
             native.ToolChoice = "none";
+        if (nativeFormat is not null) native.ResponseFormat = nativeFormat;
         native.AdditionalProperties = options;
         var audioFormat = call.OpenAIAudioChat ? OpenAIAudioBridge.ApplyOutputOptions(native, audioOptions) : null;
         if (request.Stream == true)
@@ -82,6 +85,15 @@ internal static partial class ProtocolAdapters
             var message = ChatCompletionsBridge.Result(completion, metadataProvider, googleInteractions, audioFormat);
             await WriteMessageAsResponseAsync(call, message, completion.Created, metadataProvider);
         }
+    }
+
+    private static ChatCompletionResponseFormat? ParallelResponseFormat(object? text)
+    {
+        if (text is null) return null;
+        var value = JsonSerializer.SerializeToElement(text, ResponseJson.Default);
+        if (value.ValueKind != JsonValueKind.Object || value.EnumerateObject().Any(field => field.Name != "format"))
+            throw new ContractException("Parallel's Chat Completions bridge only translates the Responses text.format setting.");
+        return value.TryGetProperty("format", out var format) ? VercelAdapter.StructuredChatFormat(format) : null;
     }
 
     internal static async Task<GatewayHostedTools.Round> ReadGoogleHostedResponsesAsync(GatewayCall call, ResponseRequest request,
@@ -189,7 +201,8 @@ internal static partial class ProtocolAdapters
     private static ResponseResult MessageAsResponse(GatewayCall call, MessagesResponse message, long created, string? metadataProvider)
     {
         var mcp = call.OpenAIAudioChat || metadataProvider == InterfazeProvider.Id ? McpItems(message.Content).ToDictionary(item => item.Id!) : null;
-        var items = message.Content.Select((block, index) => mcp is null ? OutputItem(message.Id!, index, block) : block.Type switch
+        var parallel = metadataProvider == Streaik.Providers.ParallelAI.ParallelProvider.Id;
+        var items = message.Content.Select((block, index) => mcp is null ? OutputItem(message.Id!, index, block, parallel: parallel) : block.Type switch
         {
             "mcp_tool_use" => mcp.GetValueOrDefault(block.Id!),
             "mcp_tool_result" => null,

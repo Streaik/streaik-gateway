@@ -51,6 +51,7 @@ internal static partial class VercelAdapter
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
         var preserveNativeChatMetadata = call.ProviderId is UltraSafeProvider.Id or XALENProvider.Id or WAIProvider.Id
+            or Streaik.Providers.Poolside.PoolsideProvider.Id or Streaik.Providers.RelaxAI.RelaxAIProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id
             or PoeProvider.Id or OpenCodeZenProvider.Id or VercelGatewayProvider.Id
             or TokenHubProvider.Id or UniAPIProvider.Id or Token360Provider.Id
             or FlexAIProvider.Id or GrundenProvider.Id or HelmcodeProvider.Id

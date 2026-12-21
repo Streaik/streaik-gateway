@@ -69,6 +69,7 @@ internal static partial class ProtocolAdapters
         var hostedSession = ProtectedAgentSession(AgentReceiptPrefix(metadataProvider)) is not null;
         var mireye = metadataProvider == MireyeProvider.Id;
         var valyu = metadataProvider == Streaik.Providers.Valyu.ValyuProvider.Id;
+        var parallel = metadataProvider == Streaik.Providers.ParallelAI.ParallelProvider.Id;
         var vlmFiles = metadataProvider == Streaik.Providers.VLMRun.VLMRunProvider.Id;
         if (mireye && (request.Tools?.Any() == true || request.ToolChoice is not (null or "none" or "auto")))
             throw new ContractException("Mireye Ask does not accept client tools.", 422);
@@ -78,10 +79,11 @@ internal static partial class ProtocolAdapters
             : PortedAgent(metadataProvider) || metadataProvider is JigsawStackProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id
                 or Streaik.Providers.TigerCity.TigerCityProvider.Id
                 ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
+            : parallel ? TakeChatOptions(call, metadataProvider, request.AdditionalProperties)
             : metadataProvider is not null ? TakeScopedOptions(request.AdditionalProperties, metadataProvider) : null;
         var structuredAgent = metadataProvider is Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
             or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or "ellipsis"
-            or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.Exa.ExaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id;
+            or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.Exa.ExaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id || parallel;
         var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
             or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
             || everruns || vlmFiles || metadataProvider == SciSpaceProvider.Id || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
@@ -125,6 +127,8 @@ internal static partial class ProtocolAdapters
         native.MaxOutputTokens = request.MaxCompletionTokens ?? request.MaxTokens;
         if (structuredAgent && request.ResponseFormat is ChatCompletionResponseFormatJsonSchema { JsonSchema: { } schema })
             native.Text = new { format = new { type = "json_schema", name = schema.Name, schema = schema.Schema, strict = schema.Strict } };
+        else if (parallel && request.ResponseFormat is ChatCompletionResponseFormatText or ChatCompletionResponseFormatJsonObject)
+            native.Text = new { format = request.ResponseFormat };
         if (request.Stream == true)
             await call.WriteChatStreamAsync(ChatUpdates(call, MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), metadataProvider,
                     showAgentTools: metadataProvider is PloriProvider.Id or FoundenProvider.Id, includeDownloads: vlmFiles || valyu || metadataProvider == SciSpaceProvider.Id),
@@ -135,7 +139,7 @@ internal static partial class ProtocolAdapters
             var result = ChatResult(ToMessages(response, agent: HostedAgentResponse(metadataProvider), approvalNotice: SessionApprovalNotice(metadataProvider),
                 scispace: metadataProvider == SciSpaceProvider.Id), scispace: metadataProvider == SciSpaceProvider.Id);
             if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider, includeDownloads: vlmFiles || valyu || metadataProvider == SciSpaceProvider.Id);
-            if ((mireye || valyu) && result.Choices?.FirstOrDefault()?.Message is { } answer)
+            if ((mireye || valyu || parallel) && result.Choices?.FirstOrDefault()?.Message is { } answer)
                 answer.Annotations = MireyeChatCitations(response);
             if (metadataProvider == SciSpaceProvider.Id && result.Choices?.FirstOrDefault()?.Message is { } research)
                 research.Annotations = SciSpaceOutput.Annotations(response).Select(SciSpaceOutput.ChatCitation).OfType<ChatCompletionMessageAnnotation>().ToArray();

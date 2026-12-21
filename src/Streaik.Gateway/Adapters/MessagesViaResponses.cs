@@ -27,14 +27,14 @@ internal static partial class ProtocolAdapters
         var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or SpaceXSIProvider.Id or EuGPTProvider.Id or SubQProvider.Id or ClankieProvider.Id
             or CondenseChatProvider.Id or AgDevProvider.Id or Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id
             or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or PawaAIProvider.Id
-             or Streaik.Providers.TigerCity.TigerCityProvider.Id or TrustedRouterProvider.Id
+             or Streaik.Providers.TigerCity.TigerCityProvider.Id or TrustedRouterProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id
             || PortedAgent(call.ProviderId) ? call.ProviderId : null;
         var nativeOptions = providerId == BrowserUseProvider.Id ? TakeBrowserUseOptions(request.AdditionalProperties)
             : PortedAgent(providerId) || providerId is Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id
                 or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or PawaAIProvider.Id
                 or Streaik.Providers.TigerCity.TigerCityProvider.Id
                 ? TakeAgentOptions(request.AdditionalProperties, providerId!)
-            : providerId == TrustedRouterProvider.Id ? TakeChatOptions(call, providerId, request.AdditionalProperties)
+            : providerId is TrustedRouterProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id ? TakeChatOptions(call, providerId, request.AdditionalProperties)
             : providerId is not null ? TakeScopedOptions(request.AdditionalProperties, providerId) : null;
         var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId),
             agentFiles: providerId is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"

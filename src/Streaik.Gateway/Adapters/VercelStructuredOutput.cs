@@ -32,7 +32,7 @@ internal static partial class VercelAdapter
         return JsonSerializer.SerializeToElement(flat, Web);
     }
 
-    private static ChatCompletionResponseFormat? StructuredChatFormat(object? source)
+    internal static ChatCompletionResponseFormat? StructuredChatFormat(object? source)
     {
         var flat = StructuredFormat(source);
         if (flat is not { } format) return null;

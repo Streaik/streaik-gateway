@@ -750,17 +750,20 @@ internal static partial class VercelAdapter
                 foreach (var file in Streaik.Providers.MaritacaAI.MaritacaAIProvider.GeneratedFiles(result))
                     yield return new FileUIPart { MediaType = file.Mime, Url = $"data:{file.Mime};base64,{file.Data}", Filename = file.Name };
             if (call.ProviderId is Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or Streaik.Providers.Exa.ExaProvider.Id
-                or Streaik.Providers.Mireye.MireyeProvider.Id)
+                or Streaik.Providers.Mireye.MireyeProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id)
             {
                 foreach (var annotation in result.OutputItems.OfType<ResponseInputMessage>().SelectMany(message => message.Content.Parts ?? [])
                     .OfType<OutputTextPart>().SelectMany(content => content.Annotations ?? []))
                 {
                     var citation = JsonSerializer.SerializeToElement(annotation);
-                    if (StringField(citation, "url") is { } url)
+                    if (StringField(citation, "url") is { } url && (call.ProviderId != Streaik.Providers.ParallelAI.ParallelProvider.Id
+                        || Uri.TryCreate(url, UriKind.Absolute, out var link) && link.Scheme is "http" or "https" && link.UserInfo.Length == 0))
                         yield return new SourceUIPart { SourceId = url, Url = url, Title = StringField(citation, "title"),
                             ProviderMetadata = call.ProviderId is Streaik.Providers.Exa.ExaProvider.Id or Streaik.Providers.Mireye.MireyeProvider.Id
                                 && citation.TryGetProperty("raw", out var rawCitation)
-                                ? new() { [call.ProviderId] = new() { ["raw"] = rawCitation } } : null };
+                                ? new() { [call.ProviderId] = new() { ["raw"] = rawCitation } }
+                                : call.ProviderId == Streaik.Providers.ParallelAI.ParallelProvider.Id
+                                    ? new() { [call.ProviderId] = new() { ["raw"] = citation } } : null };
                 }
             }
             if (call.ProviderId == SciSpaceProvider.Id)
@@ -815,6 +818,7 @@ internal static partial class VercelAdapter
                 nativeMetadata: deadlineExceeded ? new() { ["incomplete_details"] = result.IncompleteDetails!.Value }
                     : call.ProviderId is "carouter" or "edenai" or BazaarLinkProvider.Id or ClankieProvider.Id or TrustedRouterProvider.Id
                      or Streaik.Providers.Haimaker.HaimakerProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.SailResearch.SailResearchProvider.Id
+                     or Streaik.Providers.ParallelAI.ParallelProvider.Id
                     && result.Metadata?.Count > 0 ? result.Metadata : null,
                 total: usage?.TotalTokens);
             yield break;

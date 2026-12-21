@@ -45,9 +45,9 @@ internal static partial class ProtocolAdapters
     }
 
     private static MessagesRequest ToMessages(ResponseRequest request, McpToolDefinition[]? mcp = null, bool listings = false, bool anthropic = false,
-        bool preserveDocuments = false, bool googleInteractions = false, bool preserveImages = false, bool openAIAudio = false)
+        bool preserveDocuments = false, bool googleInteractions = false, bool preserveImages = false, bool openAIAudio = false, bool translatedTextFormat = false)
     {
-        if (request.Text is not null || request.Prompt is not null
+        if (request.Text is not null && !translatedTextFormat || request.Prompt is not null
             || request.Include?.Any(include => !googleInteractions || include != "reasoning.encrypted_content") == true
             || request.ContextManagement?.Length > 0 || request.AdditionalProperties?.Keys.Any(key => !anthropic || key != "anthropic") == true || request.TopLogprobs is not null
             || request.Truncation is not null || request.MaxToolCalls is not null || request.ServiceTier is not null || request.Metadata?.Count > 0
@@ -296,10 +296,11 @@ internal static partial class ProtocolAdapters
     private static JsonElement? Element(Dictionary<string, JsonElement>? fields, string key)
         => fields?.TryGetValue(key, out var value) == true ? value : null;
 
-    private static object OutputItem(string id, int index, MessageContentBlock block, bool anthropic = false) => block switch
+    private static object OutputItem(string id, int index, MessageContentBlock block, bool anthropic = false, bool parallel = false) => block switch
     {
-        { Type: "text" } when anthropic || block.Citations is null or { Count: 0 } => new ResponseOutputMessage { Id = $"{id}_{index}",
-            Role = ResponseRole.Assistant, Status = "completed", Content = [new ResponseOutputText { Text = block.Text ?? "", Annotations = [] }] },
+        { Type: "text" } when parallel || anthropic || block.Citations is null or { Count: 0 } => new ResponseOutputMessage { Id = $"{id}_{index}",
+            Role = ResponseRole.Assistant, Status = "completed", Content = [new ResponseOutputText { Text = block.Text ?? "",
+                Annotations = parallel ? (block.Citations ?? []).Select(citation => (ResponseOutputAnnotation)ParallelCitation(citation)).ToList() : [] }] },
         { Type: "tool_use" } => new ResponseFunctionCallItem { Id = $"{id}_{index}", CallId = block.Id!, Name = block.Name!,
             Status = "completed", Arguments = block.Input?.GetRawText() ?? "{}" },
         { Type: "thinking" } => new ResponseReasoningItem { Id = $"{id}_{index}", Summary = Summary(block.Thinking) },
@@ -308,6 +309,12 @@ internal static partial class ProtocolAdapters
             => new ResponseOutputImageGenerationCall { Id = $"ig_{id}_{index}", Status = "completed", Result = data,
                 OutputFormat = mime switch { "image/jpeg" => "jpeg", "image/webp" => "webp", _ => "png" } },
         _ => throw new IOException("This Messages block cannot be represented as Responses output.")
+    };
+
+    private static ResponseOutputUrlCitation ParallelCitation(MessageCitation citation) => new()
+    {
+        Url = citation.Url!, Title = citation.Title ?? citation.Url!, StartIndex = citation.StartCharIndex ?? 0,
+        EndIndex = citation.EndCharIndex ?? 0, AdditionalProperties = citation.AdditionalProperties
     };
 
     // Server-side calls are not caller function calls. Keep the visible answer without exposing
@@ -372,6 +379,7 @@ internal static partial class ProtocolAdapters
     private static async IAsyncEnumerable<ResponseStreamPart> ResponseUpdates(IAsyncEnumerable<MessageStreamPart> source, string? metadataProvider = null,
         bool nativeMcp = false, bool hosted = false, IReadOnlyList<ResponseInputItem>? earlierMcp = null, bool anthropic = false)
     {
+        var parallel = metadataProvider == Streaik.Providers.ParallelAI.ParallelProvider.Id;
         var created = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var usage = new MessagesUsage();
         var blocks = new SortedDictionary<int, (MessageContentBlock Block, StringBuilder Arguments)>();
@@ -386,12 +394,15 @@ internal static partial class ProtocolAdapters
         var sequence = 0;
         string? stop = null;
         string ItemId(int i) => $"{id}_{i}";
-        ResponseStreamContentPart Text(string? text) => new() { Type = "output_text", Text = text ?? "", Annotations = [] };
+        ResponseStreamAnnotation StreamCitation(MessageCitation citation) => JsonSerializer.SerializeToElement<ResponseOutputAnnotation>(
+            ParallelCitation(citation), ResponseJson.Default).Deserialize<ResponseStreamAnnotation>(ResponseJson.Default)!;
+        ResponseStreamContentPart Text(string? text, List<MessageCitation>? citations = null) => new()
+        { Type = "output_text", Text = text ?? "", Annotations = parallel ? (citations ?? []).Select(StreamCitation).ToArray() : [] };
         ResponseStreamContentPart Thought(string? text) => new() { Type = "summary_text", Text = text ?? "" };
         ResponseStreamItem StreamItem(int i, MessageContentBlock block, bool done) => block.Type switch
         {
             "text" => new() { Type = "message", Id = ItemId(i), Status = done ? "completed" : "in_progress", Role = "assistant",
-                Content = JsonSerializer.SerializeToElement(done ? new[] { Text(block.Text) } : [], ResponseJson.Default) },
+                Content = JsonSerializer.SerializeToElement(done ? new[] { Text(block.Text, block.Citations) } : [], ResponseJson.Default) },
             "thinking" => new() { Type = "reasoning", Id = ItemId(i), AdditionalProperties = new()
                 { ["summary"] = JsonSerializer.SerializeToElement(Summary(done ? block.Thinking : null), ResponseJson.Default) } },
             "image" => done ? JsonSerializer.SerializeToElement(OutputItem(id, i, block), ResponseJson.Default).Deserialize<ResponseStreamItem>(ResponseJson.Default)!
@@ -468,6 +479,14 @@ internal static partial class ProtocolAdapters
                     yield return new ResponseReasoningSummaryTextDelta { SequenceNumber = sequence++, OutputIndex = index, ItemId = ItemId(index), Delta = thought }; break;
                 case { Type: "content_block_delta", Delta.Type: "signature_delta" or "thinking_delta" }: break;
                 case { Type: "content_block_delta", Delta.Type: "citations_delta" } when anthropic: break;
+                case { Type: "content_block_delta", Delta: { Type: "citations_delta", Citation: { } citation } }
+                    when parallel && blocks.TryGetValue(index, out var cited) && cited.Block.Type == "text":
+                    var citations = cited.Block.Citations ??= [];
+                    var annotationIndex = citations.Count;
+                    citations.Add(citation);
+                    yield return new ResponseOutputTextAnnotationAdded { SequenceNumber = sequence++, OutputIndex = index,
+                        ItemId = ItemId(index), AnnotationIndex = annotationIndex, Annotation = StreamCitation(citation) };
+                    break;
                 case { Type: "content_block_delta", Delta.Text: { } text } when blocks.TryGetValue(index, out var current):
                     current.Block.Text += text;
                     yield return new ResponseOutputTextDelta { SequenceNumber = sequence++, Outputindex = index, ItemId = ItemId(index), Delta = text }; break;
@@ -478,7 +497,8 @@ internal static partial class ProtocolAdapters
                     if (current.Block.Type == "text")
                     {
                         yield return new ResponseOutputTextDone { SequenceNumber = sequence++, Outputindex = index, ItemId = ItemId(index), Text = current.Block.Text ?? "" };
-                        yield return new ResponseContentPartDone { SequenceNumber = sequence++, OutputIndex = index, ItemId = ItemId(index), Part = Text(current.Block.Text) };
+                        yield return new ResponseContentPartDone { SequenceNumber = sequence++, OutputIndex = index, ItemId = ItemId(index),
+                            Part = Text(current.Block.Text, current.Block.Citations) };
                     }
                     else if (current.Block.Type == "thinking")
                     {
@@ -512,7 +532,7 @@ internal static partial class ProtocolAdapters
                         nativeItems.Add(replayIndex, item);
                         foreach (var update in NativeItemEvents(replayIndex, item)) yield return update;
                     }
-                    var items = blocks.Select(entry => (Index: entry.Key, Item: OutputItem(id, entry.Key, entry.Value.Block, anthropic)))
+                    var items = blocks.Select(entry => (Index: entry.Key, Item: OutputItem(id, entry.Key, entry.Value.Block, anthropic, parallel)))
                         .Concat(nativeItems.Select(entry => (Index: entry.Key, Item: (object)entry.Value)))
                         .OrderBy(entry => entry.Index).Select(entry => entry.Item).ToList();
                     var result = ResponseResultFrom(id, created, items, usage, stop);

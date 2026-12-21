@@ -210,7 +210,14 @@ internal static class ChatCompletionsBridge
             blocks.Add(new() { Type = "thinking", Thinking = thought, Signature = "" });
         if (message.Content is { Length: > 0 } text)
         {
-            if (tasks is null) blocks.Add(new() { Type = "text", Text = text });
+            if (tasks is null) blocks.Add(new() { Type = "text", Text = text,
+                Citations = metadataProvider == Streaik.Providers.ParallelAI.ParallelProvider.Id
+                    ? message.Annotations?.OfType<ChatCompletionAnnotation>().Select(annotation => new MessageCitation
+                    {
+                        Type = "web_search_result_location", Url = annotation.UrlCitation.Url, Title = annotation.UrlCitation.Title,
+                        StartCharIndex = annotation.UrlCitation.StartIndex, EndCharIndex = annotation.UrlCitation.EndIndex,
+                        AdditionalProperties = annotation.AdditionalProperties
+                    }).ToList() : null });
             else
             {
                 var parser = new InterfazePrecontext.Parser();
@@ -288,6 +295,10 @@ internal static class ChatCompletionsBridge
             if (includeAinventedActivity && part.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } native
                 && native.TryGetProperty("ainvented", out var ainvented) && ainvented.TryGetProperty("raw", out var ainventedFrame))
                 yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new() { ["ainvented"] = ainventedFrame } };
+            if (metadataProvider == Streaik.Providers.ParallelAI.ParallelProvider.Id
+                && part.AdditionalProperties?.GetValueOrDefault(Streaik.Providers.ParallelAI.ParallelProvider.ProgressKey) is { ValueKind: JsonValueKind.Object } progress)
+                yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new()
+                    { [Streaik.Providers.ParallelAI.ParallelProvider.ProgressKey] = progress } };
             if (nativeFields is not null && part.AdditionalProperties is { } extra)
                 foreach (var (name, value) in extra)
                 {
@@ -372,7 +383,8 @@ internal static class ChatCompletionsBridge
             // Only the Vercel adapter consumes this in-process frame. Native chat keeps the same data in extension fields.
             if (includeBraveActivity && delta.AdditionalProperties?.GetValueOrDefault(BraveProvider.EventsKey) is { ValueKind: JsonValueKind.Array } brave)
                 yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new() { [BraveProvider.EventsKey] = brave } };
-            if (translatePresentation && delta.AdditionalProperties?.GetValueOrDefault("annotations") is { ValueKind: JsonValueKind.Array } annotations)
+            if ((translatePresentation || metadataProvider == Streaik.Providers.ParallelAI.ParallelProvider.Id)
+                && delta.AdditionalProperties?.GetValueOrDefault("annotations") is { ValueKind: JsonValueKind.Array } annotations)
             {
                 foreach (var annotation in annotations.EnumerateArray())
                 {
@@ -387,7 +399,9 @@ internal static class ChatCompletionsBridge
                     }
                     yield return Delta(textIndex.Value, new() { Type = "citations_delta", Citation = new()
                     { Type = "web_search_result_location", Url = url.Url, Title = url.Title, StartCharIndex = url.StartIndex, EndCharIndex = url.EndIndex,
-                        AdditionalProperties = annotation.TryGetProperty("brave", out var raw) ? new() { ["brave"] = raw } : null } });
+                        AdditionalProperties = annotation.TryGetProperty("brave", out var raw) ? new() { ["brave"] = raw }
+                            : annotation.TryGetProperty(Streaik.Providers.ParallelAI.ParallelProvider.Id, out var parallelCitation)
+                                ? new() { [Streaik.Providers.ParallelAI.ParallelProvider.Id] = parallelCitation } : null } });
                 }
             }
             foreach (var fragment in delta.ToolCalls ?? [])

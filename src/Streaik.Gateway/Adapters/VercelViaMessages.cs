@@ -321,7 +321,8 @@ internal static partial class VercelAdapter
         var octen = call.ProviderId == OctenProvider.Id;
         var metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         listings ??= [];
-        HashSet<string>? sourceUrls = call.ProviderId is "cohere" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id ? new(StringComparer.Ordinal) : null;
+        var parallel = call.ProviderId == Streaik.Providers.ParallelAI.ParallelProvider.Id;
+        HashSet<string>? sourceUrls = parallel || call.ProviderId is "cohere" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id ? new(StringComparer.Ordinal) : null;
         var braveActivity = call.ProviderId == "brave" ? new BraveActivity(call) : null;
         var googleActivity = call.ProviderId == "google" ? new GoogleHostedActivity() : null;
         var preserveNativeFields = call.Get<Streaik.Providers.INativeChatOptionsProvider>() is not null;
@@ -379,6 +380,12 @@ internal static partial class VercelAdapter
                 && part.AdditionalProperties?.GetValueOrDefault(BraveProvider.EventsKey) is { ValueKind: JsonValueKind.Array } braveEvents)
             {
                 await foreach (var activity in braveActivity.PartsAsync(braveEvents)) yield return activity;
+                continue;
+            }
+            if (parallel && part.Type == "ping"
+                && part.AdditionalProperties?.GetValueOrDefault(Streaik.Providers.ParallelAI.ParallelProvider.ProgressKey) is { ValueKind: JsonValueKind.Object } progress)
+            {
+                yield return new DataUIPart { Type = "data-parallel-task-progress", Data = progress, Transient = true };
                 continue;
             }
             if (observeArtifacts) artifacts?.Observe(part);
@@ -443,7 +450,9 @@ internal static partial class VercelAdapter
                         if (citation.Url is { } url && sourceUrls?.Add(url) == true)
                             yield return new SourceUIPart { SourceId = $"{id}/source/{sourceUrls.Count}", Url = url, Title = citation.Title,
                                 ProviderMetadata = citation.AdditionalProperties?.GetValueOrDefault("brave") is { ValueKind: JsonValueKind.Object } raw
-                                    ? new() { ["brave"] = new() { ["raw"] = raw } } : null };
+                                    ? new() { ["brave"] = new() { ["raw"] = raw } }
+                                    : parallel && citation.AdditionalProperties?.GetValueOrDefault(call.ProviderId) is { ValueKind: JsonValueKind.Object } parallelSource
+                                        ? new() { [call.ProviderId] = new() { ["raw"] = parallelSource } } : null };
                     }
                     break;
                 case { Type: "content_block_stop" } when blocks.TryGetValue(index, out var completed):

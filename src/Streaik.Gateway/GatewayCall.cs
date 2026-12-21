@@ -288,6 +288,9 @@ internal sealed class GatewayCall
     public bool PreferResponsesForTranslatedChat => ProviderId is "bananapeel" or LumecoderProvider.Id;
     public T? Get<T>() where T : class
     {
+        if (ProviderId == Streaik.Providers.ParallelAI.ParallelProvider.Id
+            && (Streaik.Providers.ParallelAI.ParallelProvider.UsesResponses(NativeModel)
+                ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == Streaik.Providers.LovelyRouter.LovelyRouterProvider.Id &&
             (typeof(T) == typeof(IMessagesProvider) && !Streaik.Providers.LovelyRouter.LovelyRouterProvider.UsesMessages(NativeModel)
              || typeof(T) == typeof(IResponsesProvider) && !Streaik.Providers.LovelyRouter.LovelyRouterProvider.UsesResponses(NativeModel))) return null;
