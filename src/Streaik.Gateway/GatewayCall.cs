@@ -69,6 +69,11 @@ internal sealed class GatewayCall
         if (ProviderId == BlackForestLabsProvider.Id && NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Video, StringComparison.OrdinalIgnoreCase))
             throw new ContractException("Use the video endpoint for FLUX 3.1 Video.", 422);
         if (CatalogModelType is not null) return;
+        if (Get<IModelListingProvider>() is Token360Provider token360)
+        {
+            CatalogModelType = await token360.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (Get<IModelListingProvider>() is StellarBaseProvider stellar)
         {
             CatalogModelType = await stellar.ResolveModelTypeAsync(NativeModel, Ct);
@@ -223,7 +228,7 @@ internal sealed class GatewayCall
     public bool PreferChatBridge => ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id
         or Streaik.Providers.Melious.MeliousProvider.Id
         or HeliconeProvider.Id or RoutewayProvider.Id or RequestyProvider.Id or VivgridProvider.Id
-        or TheOldAPIProvider.Id or SyntheticProvider.Id or TokenLabProvider.Id
+        or TheOldAPIProvider.Id or SyntheticProvider.Id or TokenLabProvider.Id or UniAPIProvider.Id
         || ProviderId == Streaik.Providers.Situra.SituraProvider.Id
         || ProviderId == AppNZProvider.Id
         || ProviderId == HicapProvider.Id

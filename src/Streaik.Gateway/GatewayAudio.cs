@@ -120,7 +120,7 @@ public static partial class StreaikGateway
 
             string SerializeSpeechEvent<T>(T frame, Dictionary<string, JsonElement>? metadata)
             {
-                if (call.ProviderId is not (Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id)
+                if (call.ProviderId is not (Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id or Token360Provider.Id)
                     || metadata?.GetValueOrDefault(call.ProviderId) is not { ValueKind: JsonValueKind.Object } raw)
                     return JsonSerializer.Serialize(frame, Web);
                 var wire = JsonSerializer.SerializeToNode(frame, Web)!.AsObject();
@@ -721,11 +721,14 @@ public static partial class StreaikGateway
         var request = await ReadAsync<TranscriptionRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
         var options = SelectedOptions(call, request.ProviderOptions, "model", "file");
-        if (request.Audio is not JsonElement { ValueKind: JsonValueKind.String } input) throw new ContractException("'audio' must be a base64 string.");
-        var value = input.GetString();
-        var useSourceUrl = call.ProviderId == "deapi" && (options?.ContainsKey("source_url") == true
+        var token360Url = call.ProviderId == Token360Provider.Id && options?.TryGetValue("file_url", out var fileUrl) == true
+            && fileUrl.ValueKind != JsonValueKind.Null;
+        var input = request.Audio is JsonElement { ValueKind: JsonValueKind.String } text ? text : default;
+        if (!token360Url && input.ValueKind == JsonValueKind.Undefined) throw new ContractException("'audio' must be a base64 string.");
+        var value = input.ValueKind == JsonValueKind.String ? input.GetString() : null;
+        var deapiUrl = call.ProviderId == "deapi" && (options?.ContainsKey("source_url") == true
             || Uri.TryCreate(value, UriKind.Absolute, out var url) && url.Scheme is "https" or "http");
-        if (useSourceUrl) (options ??= new()).TryAdd("source_url", input);
+        if (deapiUrl) (options ??= new()).TryAdd("source_url", input);
         var language = options?.TryGetValue("language", out var lang) == true && lang.ValueKind == JsonValueKind.String ? lang.GetString() : null;
         var provider = call.Require<ITranscriptionProvider>();
         TranscriptionResponse result;
@@ -735,7 +738,7 @@ public static partial class StreaikGateway
             result = await maker.TranscribeUrlAsync(call.NativeModel, value, language, options, call.Headers, call.Ct);
         else
         {
-            var (bytes, mediaType) = useSourceUrl ? (System.Array.Empty<byte>(), "audio/wav")
+            var (bytes, mediaType) = deapiUrl || token360Url ? (System.Array.Empty<byte>(), "audio/wav")
                 : ReadAudio(value, request.MediaType, allowVideo: call.ProviderId is "deapi" or NLPCloudProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Zoom.ZoomProvider.Id or EvomLabsRegistration.Id or KhayaAIProvider.Id);
             using var audio = new MemoryStream(bytes, writable: false);
             result = await provider.TranscribeAsync(call.NativeModel, audio, mediaType,
