@@ -3,6 +3,7 @@ using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.CamelAI;
+using Streaik.Providers.Dowse;
 using Streaik.Providers.Exa;
 using Streaik.Providers.Hyperresearch;
 using Streaik.Providers.Mireye;
@@ -27,21 +28,22 @@ internal static partial class ProtocolAdapters
         var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or SpaceXSIProvider.Id or EuGPTProvider.Id or SubQProvider.Id or ClankieProvider.Id
             or CondenseChatProvider.Id or AgDevProvider.Id or Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id
             or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or PawaAIProvider.Id
-             or Streaik.Providers.TigerCity.TigerCityProvider.Id or TrustedRouterProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id
+             or Streaik.Providers.TigerCity.TigerCityProvider.Id or TrustedRouterProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id
             || PortedAgent(call.ProviderId) ? call.ProviderId : null;
         var nativeOptions = providerId == BrowserUseProvider.Id ? TakeBrowserUseOptions(request.AdditionalProperties)
             : PortedAgent(providerId) || providerId is Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id
                 or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or PawaAIProvider.Id
                 or Streaik.Providers.TigerCity.TigerCityProvider.Id
                 ? TakeAgentOptions(request.AdditionalProperties, providerId!)
-            : providerId is TrustedRouterProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id ? TakeChatOptions(call, providerId, request.AdditionalProperties)
+            : providerId is TrustedRouterProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id ? TakeChatOptions(call, providerId, request.AdditionalProperties)
             : providerId is not null ? TakeScopedOptions(request.AdditionalProperties, providerId) : null;
+        var dowseFiles = providerId == DowseProvider.Id && DowseProvider.IsDocumentModel(call.NativeModel);
         var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId),
             agentFiles: providerId is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
                 or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
                 or Streaik.Providers.Runtype.RuntypeProvider.Id or PawaAIProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or EverrunsProvider.Id or SciSpaceProvider.Id
-                || vlmFiles || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel),
-            groupUserText: providerId is MireyeProvider.Id or Streaik.Providers.Valyu.ValyuProvider.Id, vlmFiles: vlmFiles);
+                || vlmFiles || dowseFiles || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel),
+            groupUserText: providerId is MireyeProvider.Id or Streaik.Providers.Valyu.ValyuProvider.Id or DowseProvider.Id, vlmFiles: vlmFiles, dowseFiles: dowseFiles);
         // Messages requires max_tokens even for agents whose generation limits are configured upstream.
         if (providerId is ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id) native.MaxOutputTokens = null;
         native.AdditionalProperties = nativeOptions;
@@ -51,7 +53,7 @@ internal static partial class ProtocolAdapters
         {
             var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
             var result = ToMessages(response, agent: HostedAgentResponse(providerId), showAgentTools: true,
-                approvalNotice: SessionApprovalNotice(providerId), scispace: providerId == SciSpaceProvider.Id);
+                approvalNotice: SessionApprovalNotice(providerId), scispace: providerId == SciSpaceProvider.Id, urlCitations: providerId == DowseProvider.Id);
             if (providerId is not null) result.Metadata = ResponseBridgeMetadata(response, providerId);
             await call.WriteAsync(result);
         }
@@ -195,7 +197,7 @@ internal static partial class ProtocolAdapters
     };
 
     private static ResponseRequest ToResponses(MessagesRequest request, bool agent = false, string? receiptPrefix = null, bool agentFiles = false,
-        bool groupUserText = false, bool vlmFiles = false)
+        bool groupUserText = false, bool vlmFiles = false, bool dowseFiles = false)
     {
         if (request.StopSequences?.Count > 0 || request.TopK is not null
             || request.Container is not null || request.CacheControl is not null || request.InferenceGeo is not null || request.Speed is not null
@@ -218,11 +220,11 @@ internal static partial class ProtocolAdapters
                         { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } } => new InputTextPart(block.Text ?? ""),
                         _ when IsAudioDocument(block) => ResponseAudio(block.Source!),
                         { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "base64", Data: { Length: > 0 } data } source }
-                            when vlmFiles || receiptPrefix is Agent37Provider.ReceiptPrefix or AgentSkyProvider.ReceiptPrefix or BrowserUseProvider.ReceiptPrefix or "agentcontainer-" or "ellipsis-create-session-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix or EverrunsProvider.ReceiptPrefix or SciSpaceProvider.ReceiptPrefix => new InputFilePart { Filename = block.Title,
+                            when vlmFiles || dowseFiles && block.Type == "document" || receiptPrefix is Agent37Provider.ReceiptPrefix or AgentSkyProvider.ReceiptPrefix or BrowserUseProvider.ReceiptPrefix or "agentcontainer-" or "ellipsis-create-session-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix or EverrunsProvider.ReceiptPrefix or SciSpaceProvider.ReceiptPrefix => new InputFilePart { Filename = block.Title,
                                 FileData = !data.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && source.MediaType is { Length: > 0 } mime
                                     ? $"data:{mime};base64,{data}" : data },
                         { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "url", Url: { Length: > 0 } url } }
-                            when vlmFiles || receiptPrefix is AgentSkyProvider.ReceiptPrefix or "agentcontainer-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix or EverrunsProvider.ReceiptPrefix or SciSpaceProvider.ReceiptPrefix => block.Type == "image" ? new InputImagePart { ImageUrl = url }
+                            when vlmFiles || dowseFiles && block.Type == "document" || receiptPrefix is AgentSkyProvider.ReceiptPrefix or "agentcontainer-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix or EverrunsProvider.ReceiptPrefix or SciSpaceProvider.ReceiptPrefix => block.Type == "image" ? new InputImagePart { ImageUrl = url }
                                 : new InputFilePart { FileUrl = url, Filename = block.Title },
                         { Type: "document", Source: { Type: "file", FileId: { Length: > 0 } id } } when vlmFiles => new InputFilePart { FileId = id },
                         { Type: "document" or "image", Title: { Length: > 0 } title, CacheControl: null, AdditionalProperties: null,
@@ -336,7 +338,7 @@ internal static partial class ProtocolAdapters
         return new ResponseToolDefinition { Type = "function", Extra = fields };
     }
 
-    private static MessagesResponse ToMessages(ResponseResult result, bool agent = false, bool showAgentTools = false, string? approvalNotice = null, bool scispace = false)
+    private static MessagesResponse ToMessages(ResponseResult result, bool agent = false, bool showAgentTools = false, string? approvalNotice = null, bool scispace = false, bool urlCitations = false)
     {
         if (!scispace && (result.Status is "failed" or "cancelled" || result.Error is not null))
             throw new UpstreamStreamException(result.Error?.Message);
@@ -349,7 +351,8 @@ internal static partial class ProtocolAdapters
                     if (message.Content.Text is { } value) content.Add(new MessageContentBlock { Type = "text", Text = value });
                     foreach (var part in message.Content.Parts ?? [])
                         content.Add(part is OutputTextPart text ? new MessageContentBlock { Type = "text", Text = text.Text,
-                            Citations = scispace ? text.Annotations?.Select(annotation => SciSpaceOutput.MessageCitation(JsonSerializer.SerializeToElement(annotation))).ToList() : null }
+                            Citations = scispace ? text.Annotations?.Select(annotation => SciSpaceOutput.MessageCitation(JsonSerializer.SerializeToElement(annotation))).ToList()
+                                : urlCitations ? text.Annotations?.Select(annotation => UrlMessageCitation(JsonSerializer.SerializeToElement(annotation))).ToList() : null }
                             : throw new IOException("This Responses content cannot be represented as Messages."));
                     break;
                 case ResponseFunctionCallItem function:
@@ -405,7 +408,7 @@ internal static partial class ProtocolAdapters
         // Messages has no total_tokens field; keep the upstream total in the provider-scoped usage.
         var includeUsage = provider is "carouter" or SpaceXSIProvider.Id or TrustedRouterProvider.Id;
         var metadata = GatewayPricing.CostMetadata(GatewayPricing.Cost(response) ?? (includeUsage ? GatewayPricing.Reported(provider!, response.Usage) : null));
-        if ((HostedAgentResponse(provider) || provider is Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id)
+        if ((HostedAgentResponse(provider) || provider is Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or DowseProvider.Id)
             && response.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } scoped
             && scoped.TryGetProperty(provider!, out var raw))
         {
@@ -429,6 +432,14 @@ internal static partial class ProtocolAdapters
                 ? JsonSerializer.SerializeToElement(new { extensions = response.AdditionalProperties, metadata = response.Metadata, usage = response.Usage })
                 : JsonSerializer.SerializeToElement(new { extensions = response.AdditionalProperties, metadata = response.Metadata });
         return metadata;
+    }
+
+    private static MessageCitation UrlMessageCitation(JsonElement annotation)
+    {
+        var raw = MediaHttp.Property(annotation, "raw");
+        return new() { Type = "web_search_result_location", Url = MediaHttp.String(annotation, "url"), Title = MediaHttp.String(annotation, "title"),
+            CitedText = MediaHttp.String(raw, "quote") ?? MediaHttp.String(raw, "text") ?? MediaHttp.String(raw, "snippet") ?? "",
+            AdditionalProperties = new() { ["raw"] = annotation } };
     }
 
     internal static IEnumerable<MessageContentBlock> AgentToolBlocks(ResponseMcpCallItem call)
@@ -465,7 +476,7 @@ internal static partial class ProtocolAdapters
                     yield return new MessageStreamPart { Type = "message_start", Message = new MessagesResponse
                     { Id = evt.Response.Id, Role = "assistant", Type = "message", Usage = MessageUsage(evt.Response.NormalizedUsage) } };
                     break;
-                case ResponseInProgress progress when provider == SciSpaceProvider.Id && progress.Response is { } current:
+                case ResponseInProgress progress when provider is SciSpaceProvider.Id or DowseProvider.Id && progress.Response is { } current:
                     yield return new MessageStreamPart { Type = "message_delta", Delta = new(), Metadata = ResponseBridgeMetadata(current, provider) };
                     break;
                 case ResponseOutputItemAdded { Item: { Type: "function_call", Id: { } id } item }:
@@ -530,9 +541,13 @@ internal static partial class ProtocolAdapters
                 case ResponseFunctionCallArgumentsDone evt when blocks.TryGetValue((evt.ItemId, tool), out var i) && argumentDeltas.Add(i):
                     yield return Delta(i, new MessageStreamDelta { Type = "input_json_delta", PartialJson = evt.Arguments }); break;
                 case ResponseContentPartDone evt when blocks.TryGetValue((evt.ItemId, evt.ContentIndex), out var i) && closed.Add(i):
-                    if (provider == SciSpaceProvider.Id)
+                    if (provider is SciSpaceProvider.Id or DowseProvider.Id)
                         foreach (var annotation in evt.Part.Annotations ?? [])
-                            yield return Delta(i, new() { Type = "citations_delta", Citation = SciSpaceOutput.MessageCitation(JsonSerializer.SerializeToElement(annotation)) });
+                        {
+                            var raw = JsonSerializer.SerializeToElement(annotation);
+                            yield return Delta(i, new() { Type = "citations_delta", Citation = provider == DowseProvider.Id
+                                ? UrlMessageCitation(raw) : SciSpaceOutput.MessageCitation(raw) });
+                        }
                     yield return End(i); break;
                 case ResponseOutputItemDone { Item: { Type: "function_call", Id: { } id } done } when blocks.TryGetValue((id, tool), out var i) && closed.Add(i):
                     if (argumentDeltas.Add(i) && done.Arguments is { } arguments)
@@ -540,6 +555,9 @@ internal static partial class ProtocolAdapters
                             ? arguments.GetString() : arguments.GetRawText() });
                     yield return End(i); break;
                 case ResponseError error: throw new UpstreamStreamException(GatewayCall.ResponseErrorMessage(error));
+                case ResponseFailed { Response: { } failed } when provider == DowseProvider.Id:
+                    yield return new MessageStreamPart { Type = "message_delta", Delta = new(), Metadata = ResponseBridgeMetadata(failed, provider) };
+                    throw new UpstreamStreamException(failed.Error?.Message);
                 case ResponseFailed failed when provider != SciSpaceProvider.Id: throw new UpstreamStreamException(failed.Response?.Error?.Message);
             }
             var result = ev switch { ResponseCompleted completed => completed.Response, ResponseIncompleteEvent incomplete => incomplete.Response,

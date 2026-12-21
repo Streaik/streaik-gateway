@@ -27,6 +27,7 @@ using Streaik.Providers.Yutori;
 using Streaik.Providers.Thaura;
 using Streaik.Providers.Valyu;
 using Streaik.Providers.VLMRun;
+using Streaik.Providers.Dowse;
 using Streaik.Providers.Exa;
 using Streaik.Providers.Fikra;
 using Streaik.Providers.Keyplex;
@@ -347,7 +348,7 @@ internal static class HeaderAuthProviders
             .AddOpenCodeGo().AddStepFun().AddHeyGen()
             .AddTextSynth().AddYouCom().AddYutori().AddHyperresearch().AddSproutsData()
             .AddThaura().AddValyu().AddVLMRun()
-            .AddExa().AddFikra().AddKeyplex()
+            .AddDowse().AddExa().AddFikra().AddKeyplex()
             .AddMaritacaAI().AddGnani().AddGMICloud()
             .AddAlibaba().AddDevicAI().AddCursor()
             .AddPerceptron().AddPaxaLabs().AddMunito()
