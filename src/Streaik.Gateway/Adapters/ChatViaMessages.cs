@@ -87,7 +87,7 @@ internal static partial class ProtocolAdapters
             || everruns || vlmFiles || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var ampersand = metadataProvider == AmpersandProvider.Id;
         var upivia = metadataProvider == UpiviaProvider.Id;
-        var sessionProvider = metadataProvider is UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
+        var sessionProvider = metadataProvider is FoundenProvider.Id or UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
             or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
             or Streaik.Providers.Runtype.RuntypeProvider.Id or PloriProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id or EverrunsProvider.Id or T0Provider.Id
             ? metadataProvider : null;
@@ -127,7 +127,7 @@ internal static partial class ProtocolAdapters
             native.Text = new { format = new { type = "json_schema", name = schema.Name, schema = schema.Schema, strict = schema.Strict } };
         if (request.Stream == true)
             await call.WriteChatStreamAsync(ChatUpdates(call, MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), metadataProvider,
-                    showAgentTools: metadataProvider == PloriProvider.Id, includeDownloads: vlmFiles || valyu),
+                    showAgentTools: metadataProvider is PloriProvider.Id or FoundenProvider.Id, includeDownloads: vlmFiles || valyu),
                 request.StreamOptions?.IncludeUsage == true, metadataProvider));
         else
         {
@@ -328,7 +328,7 @@ internal static partial class ProtocolAdapters
                 case { Type: "content_block_start", ContentBlock: { Type: "mcp_tool_use", ServerName: PloriProvider.Id, Name: PloriProvider.SessionTool } }
                     when metadataProvider == PloriProvider.Id: break;
                 case { Type: "content_block_start", ContentBlock: { Type: "mcp_tool_use", ServerName: var server } }
-                    when server == metadataProvider && metadataProvider is EverrunsProvider.Id or T0Provider.Id: break;
+                    when server == metadataProvider && metadataProvider is EverrunsProvider.Id or T0Provider.Id or FoundenProvider.Id: break;
                 case { Type: "content_block_start", ContentBlock: { Type: "mcp_tool_result", ToolUseId: { } receiptId, Content.Text: { } receiptBody, IsError: not true } }
                     when metadataProvider == PloriProvider.Id && receiptId.StartsWith(PloriProvider.ReceiptPrefix, StringComparison.Ordinal):
                     var receipt = new ResponseMcpCallItem { Id = receiptId, ServerLabel = PloriProvider.Id, Name = PloriProvider.SessionTool,
@@ -336,9 +336,9 @@ internal static partial class ProtocolAdapters
                     yield return Chunk(new() { AdditionalProperties = new() { [PloriProvider.Id] = JsonSerializer.SerializeToElement<ResponseInputItem>(receipt, ResponseJson.Default) } });
                     break;
                 case { Type: "content_block_start", ContentBlock: { Type: "mcp_tool_result", ToolUseId: { } sessionId, Content.Text: { } sessionBody, IsError: not true } }
-                    when metadataProvider is EverrunsProvider.Id or T0Provider.Id && sessionId.StartsWith(AgentReceiptPrefix(metadataProvider)!, StringComparison.Ordinal):
+                    when metadataProvider is EverrunsProvider.Id or T0Provider.Id or FoundenProvider.Id && sessionId.StartsWith(AgentReceiptPrefix(metadataProvider)!, StringComparison.Ordinal):
                     var session = new ResponseMcpCallItem { Id = sessionId, ServerLabel = metadataProvider,
-                        Name = metadataProvider == EverrunsProvider.Id ? EverrunsProvider.SessionTool : T0Provider.SessionTool,
+                        Name = metadataProvider switch { EverrunsProvider.Id => EverrunsProvider.SessionTool, FoundenProvider.Id => FoundenProvider.ReceiptTool, _ => T0Provider.SessionTool },
                         Status = "completed", Arguments = "{}", Output = JsonSerializer.Deserialize<JsonElement>(sessionBody) };
                     yield return Chunk(new() { AdditionalProperties = new() { [metadataProvider] = JsonSerializer.SerializeToElement<ResponseInputItem>(session, ResponseJson.Default) } });
                     break;

@@ -83,7 +83,7 @@ internal static partial class GatewayModelMetadata
             or "llm7" or "lutheos" or "nebius" or "particle" or "plamo" or "publicai" or "qiniu" or "runapi"
             or "sealion" or "situra" or "sovereigneg" or "tensorblock" or FiveDockProvider.Id or LiteRouterProvider.Id or MintRouterProvider.Id or CloudflareProvider.Id or OPInferenceProvider.Id
             or SUFYProvider.Id or TrustedRouterProvider.Id or VivgridProvider.Id or TiarinaProvider.Id
-            or Streaik.Providers.RewindAI.RewindAIProvider.Id ? "language" : "other";
+            or Streaik.Providers.RewindAI.RewindAIProvider.Id or Streaik.Providers.JouleCloud.JouleCloudProvider.Id ? "language" : "other";
     }
 
     private static bool IsTranscription(string name) => Transcription().IsMatch(name);

@@ -96,7 +96,8 @@ internal sealed class GatewayCall
             CatalogModelType = await vlmrun.ResolveModelTypeAsync(NativeModel, Ct);
             return;
         }
-        if (ProviderId is RoutewayProvider.Id or RequestyProvider.Id && Get<IModelListingProvider>() is { } router)
+        if (ProviderId == Streaik.Providers.JouleCloud.JouleCloudProvider.Id && NativeModel == "auto") return;
+        if (ProviderId is RoutewayProvider.Id or RequestyProvider.Id or Streaik.Providers.JouleCloud.JouleCloudProvider.Id && Get<IModelListingProvider>() is { } router)
         {
             // Catalog labels, rather than a model-name guess, select the media adapter.
             // A discovery outage must not block an explicitly qualified model.
@@ -104,10 +105,21 @@ internal sealed class GatewayCall
             try
             {
                 await foreach (var model in router.ListModelsAsync(Ct))
-                    if (model.Id == NativeModel) { CatalogModelType = model.Type; return; }
+                    if (model.Id == NativeModel)
+                    {
+                        if (ProviderId == Streaik.Providers.JouleCloud.JouleCloudProvider.Id) GatewayModelMetadata.Normalize(model, ProviderId);
+                        CatalogModelType = model.Type;
+                        return;
+                    }
             }
             catch (Exception ex) when (!Ct.IsCancellationRequested && ex is HttpRequestException or JsonException or OperationCanceledException) { }
             if (ProviderId == RoutewayProvider.Id && RoutewayProvider.IsDefaultImageModel(NativeModel)) CatalogModelType = "image";
+            if (ProviderId == Streaik.Providers.JouleCloud.JouleCloudProvider.Id)
+            {
+                var fallback = new Streaik.OpenAI.Models.Model { Id = NativeModel };
+                GatewayModelMetadata.Normalize(fallback, ProviderId);
+                CatalogModelType = fallback.Type;
+            }
             return;
         }
         if (Get<IModelListingProvider>() is Streaik.Providers.Aderra.AderraProvider aderra)
