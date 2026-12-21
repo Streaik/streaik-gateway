@@ -152,9 +152,11 @@ public sealed class ProviderExpansionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Gladia_uploads_transcribes_maps_results_and_deletes_the_job(bool multipart)
+    [InlineData("solaria-1", false)]
+    [InlineData("solaria-1", true)]
+    [InlineData("solaria-3", false)]
+    [InlineData("solaria-3", true)]
+    public async Task Gladia_uploads_transcribes_maps_results_and_deletes_the_job(string model, bool multipart)
     {
         const string id = "89fb9f3f-3436-4819-b516-1645afec9fd0";
         await using var host = await FixtureHost.StartAsync(request =>
@@ -176,14 +178,14 @@ public sealed class ProviderExpansionTests
 
         var key = ("x-gladia-key", "gladia-test");
         using var form = new MultipartFormDataContent();
-        form.Add(new StringContent("gladia/solaria-3"), "model");
+        form.Add(new StringContent($"gladia/{model}"), "model");
         form.Add(new StringContent("verbose_json"), "response_format");
         form.Add(new StringContent("fr"), "language");
         var file = new ByteArrayContent([1, 2, 3]);
         file.Headers.ContentType = new("audio/wav");
         form.Add(file, "file", "clip.wav");
         using var response = multipart ? await host.PostFormAsync("/v1/audio/transcriptions", form, key)
-            : await host.PostAsync("/api/transcriptions", """{"model":"gladia/solaria-3","audio":"AQID","mediaType":"audio/wav","providerOptions":{"gladia":{"language":"fr","diarization":true}}}""", key);
+            : await host.PostAsync("/api/transcriptions", $$$$"""{"model":"gladia/{{{{model}}}}","audio":"AQID","mediaType":"audio/wav","providerOptions":{"gladia":{"language_config":{"languages":["fr","en"],"code_switching":true},"diarization":true,"custom_vocabulary":true,"custom_vocabulary_config":{"vocabulary":["Streaik"]},"detect_entities":true,"named_entity_recognition":true}}}""", key);
         var result = JsonNode.Parse(await GatewayTests.Success(response))!;
         Assert.Equal("Bonjour", (string?)result["text"]);
         Assert.Equal("fr", (string?)result["language"]);
@@ -195,19 +197,30 @@ public sealed class ProviderExpansionTests
         else
         {
             Assert.Equal(0, (int?)result["providerMetadata"]!["gladia"]!["utterances"]![0]!["speaker"]);
-            Assert.Equal(0.000666666m, (decimal?)result["providerMetadata"]!["gateway"]!["cost"]);
+            Assert.Equal(model == "solaria-1" ? 0.001125m : 0.000666666m, (decimal?)result["providerMetadata"]!["gateway"]!["cost"]);
         }
         Assert.Equal(new[] { "POST", "POST", "GET", "DELETE" }, host.Requests.Select(x => x.Method));
 
         static HttpResponseMessage Upload(FixtureHost.UpstreamRequest request)
         {
             Assert.Contains("audio", request.RawBody);
-            return FixtureHost.Json("""{"audio_url":"https://api.gladia.io/audio/file"}""");
+            return FixtureHost.Json("""{"audio_url":"https://eu.api.gladia.io/audio/file"}""");
         }
-        static HttpResponseMessage Start(FixtureHost.UpstreamRequest request)
+        HttpResponseMessage Start(FixtureHost.UpstreamRequest request)
         {
-            Assert.Equal("solaria-3", (string?)request.Body!["model"]);
+            Assert.Equal(model, (string?)request.Body!["model"]);
+            Assert.Equal("https://eu.api.gladia.io/audio/file", (string?)request.Body["audio_url"]);
             Assert.Equal("fr", (string?)request.Body["language_config"]!["languages"]![0]);
+            if (!multipart)
+            {
+                Assert.Equal("en", (string?)request.Body["language_config"]!["languages"]![1]);
+                Assert.True((bool?)request.Body["language_config"]!["code_switching"]);
+                Assert.True((bool?)request.Body["diarization"]);
+                Assert.True((bool?)request.Body["custom_vocabulary"]);
+                Assert.Equal("Streaik", (string?)request.Body["custom_vocabulary_config"]!["vocabulary"]![0]);
+                Assert.True((bool?)request.Body["named_entity_recognition"]);
+                Assert.Null(request.Body["detect_entities"]);
+            }
             return FixtureHost.Json($$"""{"id":"{{id}}","result_url":"https://ignored.example/not-used"}""");
         }
     }
@@ -218,28 +231,6 @@ public sealed class ProviderExpansionTests
         var properties = typeof(Streaik.Vercel.Models.TranscriptionSegment).GetProperties()
             .Select(property => property.Name).Order(StringComparer.Ordinal);
         Assert.Equal(new[] { "EndSecond", "StartSecond", "Text" }, properties);
-    }
-
-    [Fact]
-    public async Task Gladia_Classic_catalog_and_session_only_allow_Solaria_1_live()
-    {
-        await using var host = await FixtureHost.StartAsync(request =>
-        {
-            Assert.Equal("/v2/live", request.Path);
-            Assert.Equal("wav/pcm", (string?)request.Body!["encoding"]);
-            Assert.Equal("solaria-1", (string?)request.Body["model"]);
-            return FixtureHost.Json("""{"id":"live-1","url":"wss://api.gladia.io/v2/live?token=ephemeral"}""");
-        }, gladia: true, configureHost: builder => builder.Configuration["Providers:gladia:Region"] = "classic");
-        var key = ("x-gladia-key", "gladia-test");
-        using var models = await host.GetAsync("/v1/models", key);
-        var data = JsonNode.Parse(await GatewayTests.Success(models))!["data"]!.AsArray();
-        Assert.Contains(data, x => (string?)x?["id"] == "gladia/solaria-1" && (string?)x?["tags"]?[0] == "realtime");
-        Assert.Contains(data, x => (string?)x?["id"] == "gladia/solaria-3" && x?["tags"] is null);
-        using var invalid = await host.PostAsync("/api/realtime/token/gladia/solaria-3", "{}", key);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
-        using var session = await host.PostAsync("/api/realtime/token/gladia/solaria-1", "{}", key);
-        Assert.Contains("wss://api.gladia.io/", await GatewayTests.Success(session));
-        Assert.Single(host.Requests);
     }
 
     private static HttpResponseMessage Binary(string mediaType)
