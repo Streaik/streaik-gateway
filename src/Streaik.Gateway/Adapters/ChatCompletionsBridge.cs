@@ -209,6 +209,9 @@ internal static class ChatCompletionsBridge
             is { ValueKind: JsonValueKind.Object } replay)
             blocks.Add(new() { Type = GoogleGeminiProvider.InteractionReplayKey, Data = replay.GetRawText() });
         var metadata = result.MetadataExtensions;
+        if (metadataProvider == Streaik.Providers.VLMRun.VLMRunProvider.Id)
+            foreach (var file in Streaik.Providers.VLMRun.VLMRunProvider.ChatDownloads(result.AdditionalProperties))
+                blocks.AddRange(ProtocolAdapters.AgentToolBlocks(file));
         if (metadataProvider is not null)
         {
             var raw = result.AdditionalProperties is { } fields ? new Dictionary<string, JsonElement>(fields) : new();
@@ -392,6 +395,14 @@ internal static class ChatCompletionsBridge
                 foreach (var frame in PrecontextPart(piece)) yield return frame;
         for (var index = 0; index < next; index++)
             if (!closed.Contains(index)) yield return new MessageStreamPart { Type = "content_block_stop", Index = index };
+        if (metadataProvider == Streaik.Providers.VLMRun.VLMRunProvider.Id)
+            foreach (var file in Streaik.Providers.VLMRun.VLMRunProvider.ChatDownloads(nativeFields))
+                foreach (var block in ProtocolAdapters.AgentToolBlocks(file))
+                {
+                    var index = next++;
+                    yield return Start(index, block);
+                    yield return new MessageStreamPart { Type = "content_block_stop", Index = index };
+                }
         yield return new MessageStreamPart { Type = "message_delta", Delta = new() { StopReason = StopReason(finish, tools.Count != 0, refusal) }, Usage = Usage(usage) };
         if (nativeFields is not null && nativeDeltas is { Count: > 0 }) AddRaw(nativeFields, "choice_deltas", nativeDeltas);
         if (nativeFields is not null && tasks.Count > 0) AddRaw(nativeFields, "precontext_tasks", tasks);

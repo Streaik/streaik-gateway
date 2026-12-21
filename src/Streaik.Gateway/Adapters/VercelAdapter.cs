@@ -54,6 +54,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.NeuronAI.NeuronAIProvider.Id;
         var preservePortMetadata = call.ProviderId is Streaik.Providers.TokenFlux.TokenFluxProvider.Id or Streaik.Providers.VIABLELab.VIABLELabProvider.Id
             or Streaik.Providers.Nextbit.NextbitProvider.Id or Streaik.Providers.Lingvanex.LingvanexProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id
+            or Streaik.Providers.Thaura.ThauraProvider.Id or Streaik.Providers.VLMRun.VLMRunProvider.Id
             or Streaik.Providers.TencentHunyuan.TencentHunyuanProvider.Id or Streaik.Providers.Zoom.ZoomProvider.Id or "khayaai";
         var replayChatReasoning = preserveNativeChatMetadata || call.ProviderId is "deepseek" or "together" or "alibaba" or LogitsProvider.Id
             or Streaik.Providers.ZeroG.ZeroGProvider.Id or VoraComputeProvider.Id or Streaik.Providers.Nextbit.NextbitProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id;
@@ -328,6 +329,10 @@ internal static partial class VercelAdapter
         }
         else if (call.GetChatBridge() is { } chat)
         {
+            if (chat is Streaik.Providers.VLMRun.VLMRunProvider)
+                request.Messages.RemoveAll(message => message.Role == Role.assistant && message.Parts.RemoveAll(part =>
+                    part is ToolInvocationPart { ProviderExecuted: true } tool && Streaik.Providers.VLMRun.VLMRunProvider.IsDownload(tool.ToolCallId)
+                    && ToolName(tool) == "download_file") > 0 && message.Parts.All(part => part is StartStepUIPart or StepStartUIPart));
             if (call.ProviderId == Streaik.Providers.Interfaze.InterfazeProvider.Id)
                 request.Messages.RemoveAll(message => message.Role == Role.assistant && message.Parts.RemoveAll(part =>
                     part is ToolInvocationPart { ProviderExecuted: true } tool && InterfazePrecontext.IsActivity(tool.ToolCallId)) > 0

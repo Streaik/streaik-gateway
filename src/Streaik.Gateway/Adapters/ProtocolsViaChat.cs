@@ -19,7 +19,7 @@ internal static partial class ProtocolAdapters
     // Let the upstream model decide whether it accepts image inputs.
     private static bool PreservesChatImageInput(IChatCompletionsProvider provider)
         => provider is HetznerProvider or LucidQueryProvider or MonicaProvider or Streaik.Providers.Ditfa.DitfaProvider
-            or Streaik.Providers.Requesty.RequestyProvider;
+            or Streaik.Providers.Requesty.RequestyProvider or Streaik.Providers.VLMRun.VLMRunProvider;
 
     public static async Task MessagesViaChatAsync(GatewayCall call, MessagesRequest request, IChatCompletionsProvider provider)
     {
@@ -29,6 +29,14 @@ internal static partial class ProtocolAdapters
             request.Messages.RemoveAll(message => message.Role == "assistant" && message.Content.Blocks is { } blocks
                 && blocks.RemoveAll(block => (block.Type == "mcp_tool_use" && block.ServerName == InterfazeProvider.Id && InterfazePrecontext.IsActivity(block.Id))
                     || (block.Type == "mcp_tool_result" && InterfazePrecontext.IsActivity(block.ToolUseId))) > 0 && blocks.Count == 0);
+        if (provider is Streaik.Providers.VLMRun.VLMRunProvider)
+            request.Messages.RemoveAll(message => message.Role == "assistant" && message.Content.Blocks is { } blocks
+                && blocks.RemoveAll(block => block switch
+                {
+                    { Type: "mcp_tool_use", ServerName: Streaik.Providers.VLMRun.VLMRunProvider.Id, Name: "download_file" } => Streaik.Providers.VLMRun.VLMRunProvider.IsDownload(block.Id),
+                    { Type: "mcp_tool_result" } => Streaik.Providers.VLMRun.VLMRunProvider.IsDownload(block.ToolUseId),
+                    _ => false
+                }) > 0 && blocks.Count == 0);
         // Messages has a mandatory max_tokens field; Zoom's native summarizer has no token limit option.
         var native = ChatCompletionsBridge.Request(request, provider is Streaik.Providers.Zoom.ZoomProvider ? null : request.MaxTokens,
             preserveDocuments: ChatAttachments.PreserveDocuments(call),
@@ -47,6 +55,10 @@ internal static partial class ProtocolAdapters
         if (metadataProvider == InterfazeProvider.Id && request.Input?.Items is { } history)
             request.Input = new ResponseInput(history.Where(item => item is not ResponseMcpCallItem { ServerLabel: InterfazeProvider.Id } activity
                 || !InterfazePrecontext.IsActivity(activity.Id)).ToList());
+        if (provider is Streaik.Providers.VLMRun.VLMRunProvider && request.Input?.Items is { } vlmHistory)
+            request.Input = new ResponseInput(vlmHistory.Where(item => item is not ResponseMcpCallItem
+                { ServerLabel: Streaik.Providers.VLMRun.VLMRunProvider.Id, Name: "download_file" } file
+                || !Streaik.Providers.VLMRun.VLMRunProvider.IsDownload(file.Id)).ToList());
         var preserveDocuments = ChatAttachments.PreserveDocuments(call);
         var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments, googleInteractions: googleInteractions,
                 preserveImages: PreservesChatImageInput(provider) || provider is PerceptronProvider or GrundenProvider or HelmcodeProvider
@@ -60,7 +72,7 @@ internal static partial class ProtocolAdapters
             await call.WriteResponsesStreamAsync(ResponseUpdates(ChatCompletionsBridge.Updates(provider is LingvanexProvider translator
                 ? translator.StreamTranslationAsync(native, call.Headers, batch: true, call.Ct) : provider.StreamChatAsync(native, call.Headers, call.Ct),
                 metadataProvider is not null, metadataProvider, googleInteractions: googleInteractions), metadataProvider,
-                nativeMcp: metadataProvider == InterfazeProvider.Id));
+                nativeMcp: metadataProvider is InterfazeProvider.Id or Streaik.Providers.VLMRun.VLMRunProvider.Id));
         else
         {
             var completion = provider is LingvanexProvider translator ? await translator.TranslateAsync(native, call.Headers, batch: true, call.Ct)

@@ -64,6 +64,11 @@ internal sealed class GatewayCall
         if (ProviderId == BlackForestLabsProvider.Id && NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Video, StringComparison.OrdinalIgnoreCase))
             throw new ContractException("Use the video endpoint for FLUX 3.1 Video.", 422);
         if (CatalogModelType is not null) return;
+        if (ProviderId == Streaik.Providers.VLMRun.VLMRunProvider.Id && Get<IModelListingProvider>() is Streaik.Providers.VLMRun.VLMRunProvider vlmrun)
+        {
+            CatalogModelType = await vlmrun.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (ProviderId is RoutewayProvider.Id or RequestyProvider.Id && Get<IModelListingProvider>() is { } router)
         {
             // Catalog labels, rather than a model-name guess, select the media adapter.
@@ -224,6 +229,8 @@ internal sealed class GatewayCall
         if (ProviderId == WAYSCloudProvider.Id && (WAYSCloudProvider.IsBot(NativeModel)
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == PawaAIProvider.Id && (PawaAIProvider.UsesResponses(NativeModel)
+            ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
+        if (ProviderId == Streaik.Providers.VLMRun.VLMRunProvider.Id && (Streaik.Providers.VLMRun.VLMRunProvider.IsAgent(NativeModel)
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == AgenticsRegistration.Id && (NativeModel == "agent"
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;

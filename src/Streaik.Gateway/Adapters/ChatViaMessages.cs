@@ -66,6 +66,8 @@ internal static partial class ProtocolAdapters
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var mireye = metadataProvider == MireyeProvider.Id;
+        var valyu = metadataProvider == Streaik.Providers.Valyu.ValyuProvider.Id;
+        var vlmFiles = metadataProvider == Streaik.Providers.VLMRun.VLMRunProvider.Id;
         if (mireye && (request.Tools?.Any() == true || request.ToolChoice is not (null or "none" or "auto")))
             throw new ContractException("Mireye Ask does not accept client tools.", 422);
         if (metadataProvider == Streaik.Providers.Buildprint.BuildprintProvider.Id && request.Tools?.Any() == true)
@@ -80,7 +82,7 @@ internal static partial class ProtocolAdapters
             or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.Exa.ExaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id;
         var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
             or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
-            || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
+            || vlmFiles || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var ampersand = metadataProvider == AmpersandProvider.Id;
         var upivia = metadataProvider == UpiviaProvider.Id;
         var sessionProvider = metadataProvider is UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
@@ -90,11 +92,11 @@ internal static partial class ProtocolAdapters
         var receipts = sessionProvider is not null ? TakeChatSessionReceipts(request, sessionProvider) : [];
         var native = ToResponses(ToMessages(request, structuredAgent, agentFiles,
             metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis",
-            metadataProvider is AgentSkyProvider.Id or "agentcontainer" or Streaik.Providers.NaceAI.NaceAIProvider.Id, ampersand, viaResponses: true,
+            vlmFiles || metadataProvider is AgentSkyProvider.Id or "agentcontainer" or Streaik.Providers.NaceAI.NaceAIProvider.Id, ampersand, viaResponses: true,
             preserveTurns: metadataProvider is SproutsDataProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or MireyeProvider.Id,
             textSeparator: mireye ? "\n" : ""),
             agent: HostedAgentResponse(metadataProvider),
-            receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles, groupUserText: mireye);
+            receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles, groupUserText: mireye || valyu, vlmFiles: vlmFiles);
         if (receipts.Count != 0)
             native.Input = new ResponseInput([.. receipts, .. native.Input!.Items!]);
         if (ampersand && (request.ResponseFormat is not null || request.Verbosity is not null))
@@ -110,14 +112,14 @@ internal static partial class ProtocolAdapters
             native.Text = new { format = new { type = "json_schema", name = schema.Name, schema = schema.Schema, strict = schema.Strict } };
         if (request.Stream == true)
             await call.WriteChatStreamAsync(ChatUpdates(call, MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), metadataProvider,
-                    showAgentTools: metadataProvider == PloriProvider.Id),
+                    showAgentTools: metadataProvider == PloriProvider.Id, includeDownloads: vlmFiles || valyu),
                 request.StreamOptions?.IncludeUsage == true, metadataProvider));
         else
         {
             var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
             var result = ChatResult(ToMessages(response, agent: HostedAgentResponse(metadataProvider)));
-            if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider);
-            if (mireye && result.Choices?.FirstOrDefault()?.Message is { } answer)
+            if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider, includeDownloads: vlmFiles || valyu);
+            if ((mireye || valyu) && result.Choices?.FirstOrDefault()?.Message is { } answer)
                 answer.Annotations = MireyeChatCitations(response);
             if (sessionProvider is not null && result.Choices?.FirstOrDefault() is { } choice)
             {

@@ -69,8 +69,12 @@ internal static partial class VercelAdapter
         }
         // CAMBAI translates the last user turn rather than sending conversation history to the translation API.
         var translation = call.ProviderId == "cambai";
+        var vlmAgent = call.ProviderId == Streaik.Providers.VLMRun.VLMRunProvider.Id && Streaik.Providers.VLMRun.VLMRunProvider.IsAgent(call.NativeModel);
         var messages = translation || call.ProviderId == JigsawStackProvider.Id
             ? request.Messages.Where(message => message.Role == Role.user).TakeLast(1) : request.Messages;
+        if (vlmAgent)
+            messages = request.Messages.Where(message => message.Role == Role.system)
+                .Concat(request.Messages.Where(message => message.Role == Role.user).TakeLast(1));
         var latestChatUser = call.ProviderId == OpenAIProvider.Id ? request.Messages.LastOrDefault(message => message.Role == Role.user) : null;
         ResponseInputMessage? latestUser = null;
         var multiAgent = OpenAIMultiAgent(call, request);
@@ -213,6 +217,8 @@ internal static partial class VercelAdapter
                                 ? new InputVideoReferencePart { Execution = "server", FileId = videoReference }
                                 : new InputVideoReferencePart { Execution = "client", VideoId = videoReference };
                         }
+                        else if (vlmAgent && file.ProviderReference?.GetValueOrDefault(call.ProviderId) is { Length: > 0 } vlmFile)
+                            attachment = new InputFilePart { FileId = vlmFile };
                         else if (file.ProviderReference is { Count: > 0 })
                         {
                             if (!protectedContainers || !file.ProviderReference.TryGetValue(call.ProviderId, out var reference))
@@ -221,6 +227,10 @@ internal static partial class VercelAdapter
                             // Artifacts reopened as model inputs are not new container uploads.
                             (nativeAttachments ??= new(ReferenceEqualityComparer.Instance)).Add(attachment);
                         }
+                        else if (vlmAgent && ChatAttachments.IsLink(file.Url))
+                            attachment = ChatAttachments.IsImage(file.MediaType) ? new InputImagePart { ImageUrl = file.Url }
+                                : ChatAttachments.IsAudio(file.MediaType) ? new InputAudioPart { AudioUrl = file.Url }
+                                : new InputFilePart { FileUrl = file.Url, Filename = file.Filename };
                         else if (ChatAttachments.IsLink(file.Url))
                             attachment = call.ProviderId is EphoProvider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or "agentcontainer" or Streaik.Providers.NaceAI.NaceAIProvider.Id || call.ProviderId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
                                 || call.ProviderId == UpstageProvider.Id && UpstageProvider.IsDocumentParseModel(call.NativeModel)
@@ -367,6 +377,9 @@ internal static partial class VercelAdapter
              or Streaik.Providers.TigerCity.TigerCityProvider.Id
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
+        else if ((vlmAgent || call.ProviderId == Streaik.Providers.Valyu.ValyuProvider.Id)
+            && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var scopedNative) == true)
+            upstream.AdditionalProperties = new() { [call.ProviderId] = scopedNative };
         else if (nativeOptions)
             upstream.AdditionalProperties = ApplyNativeOptions(call, request, upstream, ResponseJson.Default);
         if (structuredFormat is { } format) ApplyStructuredText(upstream, format);

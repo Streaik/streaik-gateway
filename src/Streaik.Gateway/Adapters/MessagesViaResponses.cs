@@ -23,6 +23,7 @@ internal static partial class ProtocolAdapters
 {
     public static async Task MessagesViaResponsesAsync(GatewayCall call, MessagesRequest request, IResponsesProvider provider)
     {
+        var vlmFiles = call.ProviderId == Streaik.Providers.VLMRun.VLMRunProvider.Id;
         var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or SpaceXSIProvider.Id or EuGPTProvider.Id or SubQProvider.Id or ClankieProvider.Id
             or CondenseChatProvider.Id or AgDevProvider.Id or Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id
             or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or PawaAIProvider.Id
@@ -38,7 +39,8 @@ internal static partial class ProtocolAdapters
             agentFiles: providerId is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
                 or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
                 or Streaik.Providers.Runtype.RuntypeProvider.Id or PawaAIProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
-                || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel), groupUserText: providerId == MireyeProvider.Id);
+                || vlmFiles || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel),
+            groupUserText: providerId is MireyeProvider.Id or Streaik.Providers.Valyu.ValyuProvider.Id, vlmFiles: vlmFiles);
         // Messages requires max_tokens even for agents whose generation limits are configured upstream.
         if (providerId is ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id) native.MaxOutputTokens = null;
         native.AdditionalProperties = nativeOptions;
@@ -74,6 +76,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
         or Streaik.Providers.Softref.SoftrefProvider.Id or UpiviaProvider.Id or TeamDayProvider.Id or WAYSCloudProvider.Id
         or Streaik.Providers.Octen.OctenProvider.Id or HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
+        or Streaik.Providers.Valyu.ValyuProvider.Id or Streaik.Providers.VLMRun.VLMRunProvider.Id
         or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
@@ -157,7 +160,7 @@ internal static partial class ProtocolAdapters
         => provider is "allternit" or "amnt" or AgDevProvider.Id or Streaik.Providers.TigerCity.TigerCityProvider.Id || PortedAgent(provider);
 
     private static ResponseRequest ToResponses(MessagesRequest request, bool agent = false, string? receiptPrefix = null, bool agentFiles = false,
-        bool groupUserText = false)
+        bool groupUserText = false, bool vlmFiles = false)
     {
         if (request.StopSequences?.Count > 0 || request.TopK is not null
             || request.Container is not null || request.CacheControl is not null || request.InferenceGeo is not null || request.Speed is not null
@@ -180,12 +183,13 @@ internal static partial class ProtocolAdapters
                         { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } } => new InputTextPart(block.Text ?? ""),
                         _ when IsAudioDocument(block) => ResponseAudio(block.Source!),
                         { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "base64", Data: { Length: > 0 } data } source }
-                            when receiptPrefix is Agent37Provider.ReceiptPrefix or AgentSkyProvider.ReceiptPrefix or BrowserUseProvider.ReceiptPrefix or "agentcontainer-" or "ellipsis-create-session-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix => new InputFilePart { Filename = block.Title,
+                            when vlmFiles || receiptPrefix is Agent37Provider.ReceiptPrefix or AgentSkyProvider.ReceiptPrefix or BrowserUseProvider.ReceiptPrefix or "agentcontainer-" or "ellipsis-create-session-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix => new InputFilePart { Filename = block.Title,
                                 FileData = !data.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && source.MediaType is { Length: > 0 } mime
                                     ? $"data:{mime};base64,{data}" : data },
                         { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "url", Url: { Length: > 0 } url } }
-                            when receiptPrefix is AgentSkyProvider.ReceiptPrefix or "agentcontainer-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix => block.Type == "image" ? new InputImagePart { ImageUrl = url }
+                            when vlmFiles || receiptPrefix is AgentSkyProvider.ReceiptPrefix or "agentcontainer-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix => block.Type == "image" ? new InputImagePart { ImageUrl = url }
                                 : new InputFilePart { FileUrl = url, Filename = block.Title },
+                        { Type: "document", Source: { Type: "file", FileId: { Length: > 0 } id } } when vlmFiles => new InputFilePart { FileId = id },
                         { Type: "document" or "image", Title: { Length: > 0 } title, CacheControl: null, AdditionalProperties: null,
                             Source: { Type: "base64", Data: { Length: > 0 } data } } => new InputFilePart { FileData = data, Filename = title },
                         _ => throw new ContractException(receiptPrefix == Agent37Provider.ReceiptPrefix
@@ -345,7 +349,7 @@ internal static partial class ProtocolAdapters
       CacheCreationInputTokens = usage?.InputTokensDetails?.CacheWriteTokens,
       OutputTokensDetails = usage?.OutputTokensDetails?.ReasoningTokens is { } reasoning ? new() { ThinkingTokens = reasoning } : null };
 
-    private static Dictionary<string, JsonElement>? ResponseBridgeMetadata(ResponseResult response, string? provider)
+    private static Dictionary<string, JsonElement>? ResponseBridgeMetadata(ResponseResult response, string? provider, bool includeDownloads = false)
     {
         // Messages has no total_tokens field; keep the upstream total in the provider-scoped usage.
         var includeUsage = provider is "carouter" or SpaceXSIProvider.Id;
@@ -354,6 +358,17 @@ internal static partial class ProtocolAdapters
             && response.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } scoped
             && scoped.TryGetProperty(provider!, out var raw))
         {
+            if (includeDownloads && raw.ValueKind == JsonValueKind.Object)
+            {
+                var downloads = response.OutputItems.OfType<ResponseMcpCallItem>().Where(item => item.ServerLabel == provider
+                    && item.Name == GatewayFileArtifacts.ToolName && item.Output is not null).Cast<ResponseInputItem>().ToArray();
+                if (downloads.Length != 0)
+                {
+                    var fields = raw.EnumerateObject().ToDictionary(p => p.Name, p => p.Value);
+                    fields["downloads"] = JsonSerializer.SerializeToElement(downloads, ResponseJson.Default);
+                    raw = JsonSerializer.SerializeToElement(fields);
+                }
+            }
             (metadata ??= [])[provider!] = raw;
             return metadata;
         }
@@ -364,7 +379,7 @@ internal static partial class ProtocolAdapters
         return metadata;
     }
 
-    private static IEnumerable<MessageContentBlock> AgentToolBlocks(ResponseMcpCallItem call)
+    internal static IEnumerable<MessageContentBlock> AgentToolBlocks(ResponseMcpCallItem call)
     {
         yield return new() { Type = "mcp_tool_use", Id = call.Id, Name = call.Name, ServerName = call.ServerLabel,
             Input = MessagesHistory.ParseArguments(call.Arguments ?? "{}") };
@@ -375,7 +390,7 @@ internal static partial class ProtocolAdapters
     }
 
     private static async IAsyncEnumerable<MessageStreamPart> MessageUpdates(IAsyncEnumerable<ResponseStreamPart> source, string? provider = null,
-        bool showAgentTools = false)
+        bool showAgentTools = false, bool includeDownloads = false)
     {
         var blocks = new Dictionary<(string Item, int Content), int>();
         var closed = new HashSet<int>();
@@ -472,7 +487,7 @@ internal static partial class ProtocolAdapters
             foreach (var i in blocks.Values.Concat(summaries.Values).Order()) if (closed.Add(i)) yield return End(i);
             yield return new MessageStreamPart { Type = "message_delta", Delta = new MessageStreamDelta { StopReason = MessageStop(result, toolCalls) },
                 Usage = MessageUsage(result.NormalizedUsage) };
-            yield return new MessageStreamPart { Type = "message_stop", Metadata = ResponseBridgeMetadata(result, provider) };
+            yield return new MessageStreamPart { Type = "message_stop", Metadata = ResponseBridgeMetadata(result, provider, includeDownloads) };
             yield break;
         }
         throw new IOException("Responses ended without a terminal event.");

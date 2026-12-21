@@ -21,6 +21,9 @@ using Streaik.Providers.Gnani;
 using Streaik.Providers.MaritacaAI;
 using Streaik.Providers.YouCom;
 using Streaik.Providers.Yutori;
+using Streaik.Providers.Thaura;
+using Streaik.Providers.Valyu;
+using Streaik.Providers.VLMRun;
 using Streaik.Providers.Exa;
 using Streaik.Providers.Fikra;
 using Streaik.Providers.Keyplex;
@@ -329,6 +332,7 @@ internal static class HeaderAuthProviders
             .AddFinora().AddInceptron().AddILMU()
             .AddOpenCodeGo().AddStepFun().AddHeyGen()
             .AddTextSynth().AddYouCom().AddYutori().AddHyperresearch().AddSproutsData()
+            .AddThaura().AddValyu().AddVLMRun()
             .AddExa().AddFikra().AddKeyplex()
             .AddMaritacaAI().AddGnani().AddGMICloud()
             .AddAlibaba().AddDevicAI().AddCursor()
