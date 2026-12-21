@@ -276,7 +276,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddTikHubAI().AddWellSaid().AddYollomi()
     .AddCommonstack().AddLeonardo().AddNeuphonic()
     .AddBaseAPI().AddByteSpace().AddCAMBAI()
-    .AddAIBramha().AddReve().AddAddisAI()
+    .AddAIBramha().AddReve().AddAddisAI().AddAmanai().AddMansa()
     .AddAntimatter().AddMurfAI().AddPicsart()
     .AddInceptionLabs().AddRaven().AddResembleAI()
     .AddAivara().AddApekey().AddDeAPI()
