@@ -354,7 +354,10 @@ internal static partial class VercelAdapter
         // A latest user message with no translatable parts must not promote old attachments.
         if (latestChatUser is not null) OpenAIProvider.SetLatestUserMessage(upstream, latestUser);
         if (nativeAttachments is not null) OpenAIProvider.KeepNativeAttachments(upstream, nativeAttachments);
-        if (call.ProviderId == BrowserUseProvider.Id)
+        if (call.ProviderId == KiosapiProvider.Id && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var kiosapiOptions) == true)
+            upstream.AdditionalProperties = new() { ["providerMetadata"] = JsonSerializer.SerializeToElement(
+                new Dictionary<string, JsonElement> { [call.ProviderId] = kiosapiOptions }) };
+        else if (call.ProviderId == BrowserUseProvider.Id)
         {
             if (request.ProviderMetadata?.TryGetValue(BrowserUseProvider.Id, out var options) == true)
             {

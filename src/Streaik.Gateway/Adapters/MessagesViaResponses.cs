@@ -78,7 +78,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.Softref.SoftrefProvider.Id or UpiviaProvider.Id or TeamDayProvider.Id or WAYSCloudProvider.Id
         or Streaik.Providers.Octen.OctenProvider.Id or HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
         or Streaik.Providers.Valyu.ValyuProvider.Id or Streaik.Providers.VLMRun.VLMRunProvider.Id
-        or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id;
+        or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
@@ -88,6 +88,7 @@ internal static partial class ProtocolAdapters
         Streaik.Providers.Runtype.RuntypeProvider.Id => Streaik.Providers.Runtype.RuntypeProvider.ReceiptPrefix,
         AgenProvider.Id => AgenProvider.ReceiptPrefix,
         Agent37Provider.Id => Agent37Provider.ReceiptPrefix,
+        KiosapiProvider.Id => KiosapiProvider.ReceiptPrefix,
         "agentcontainer" => "agentcontainer-",
         "ellipsis" => "ellipsis-create-session-",
         Streaik.Providers.AgentCommons.AgentCommonsProvider.Id => Streaik.Providers.AgentCommons.AgentCommonsProvider.ReceiptPrefix,
@@ -122,6 +123,7 @@ internal static partial class ProtocolAdapters
         => id is not null && provider switch
         {
             PloriProvider.Id => name == PloriProvider.SessionTool && id.StartsWith(PloriProvider.ReceiptPrefix, StringComparison.Ordinal),
+            KiosapiProvider.Id => name == KiosapiProvider.ReceiptTool && id.StartsWith(KiosapiProvider.ReceiptPrefix, StringComparison.Ordinal),
             TeamDayProvider.Id => name == TeamDayProvider.SessionTool && id.StartsWith(TeamDayProvider.ReceiptPrefix, StringComparison.Ordinal),
             Streaik.Providers.Runtype.RuntypeProvider.Id => name == Streaik.Providers.Runtype.RuntypeProvider.ReceiptTool
                 && id.StartsWith(Streaik.Providers.Runtype.RuntypeProvider.ReceiptPrefix, StringComparison.Ordinal),
@@ -141,7 +143,7 @@ internal static partial class ProtocolAdapters
     private static Dictionary<string, JsonElement>? TakeAgentOptions(Dictionary<string, JsonElement>? properties, string provider)
     {
         var selected = TakeScopedOptions(properties, provider);
-        if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
+        if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id
             && properties?.Remove("providerMetadata", out var replay) == true)
         {
             if (replay.ValueKind != JsonValueKind.Object) throw new ContractException("providerMetadata must be an object.");
