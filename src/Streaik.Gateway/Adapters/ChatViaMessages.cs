@@ -65,6 +65,8 @@ internal static partial class ProtocolAdapters
     public static async Task ChatViaResponsesAsync(GatewayCall call, ChatCompletionOptions request, IResponsesProvider provider)
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
+        var everruns = metadataProvider == EverrunsProvider.Id;
+        var hostedSession = metadataProvider is EverrunsProvider.Id or T0Provider.Id;
         var mireye = metadataProvider == MireyeProvider.Id;
         var valyu = metadataProvider == Streaik.Providers.Valyu.ValyuProvider.Id;
         var vlmFiles = metadataProvider == Streaik.Providers.VLMRun.VLMRunProvider.Id;
@@ -82,18 +84,31 @@ internal static partial class ProtocolAdapters
             or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.Exa.ExaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id;
         var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
             or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
-            || vlmFiles || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
+            || everruns || vlmFiles || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var ampersand = metadataProvider == AmpersandProvider.Id;
         var upivia = metadataProvider == UpiviaProvider.Id;
         var sessionProvider = metadataProvider is UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
             or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
-            or Streaik.Providers.Runtype.RuntypeProvider.Id or PloriProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id
+            or Streaik.Providers.Runtype.RuntypeProvider.Id or PloriProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id or EverrunsProvider.Id or T0Provider.Id
             ? metadataProvider : null;
+        int? receiptBoundary = null;
+        if (hostedSession)
+        {
+            var history = request.Messages.ToList();
+            var boundary = history.FindLastIndex(message => message.Role == "assistant" && message.AdditionalProperties?.ContainsKey(sessionProvider!) == true);
+            if (boundary >= 0) receiptBoundary = boundary;
+        }
         var receipts = sessionProvider is not null ? TakeChatSessionReceipts(request, sessionProvider) : [];
+        if (receiptBoundary is { } position)
+        {
+            // The provider already owns all the messages through its latest receipt. Keep the receipt before the new user turn or form result.
+            request.Messages = request.Messages.Skip(position + 1).ToList();
+            receipts = [receipts[^1]];
+        }
         var native = ToResponses(ToMessages(request, structuredAgent, agentFiles,
             metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis",
-            vlmFiles || metadataProvider is AgentSkyProvider.Id or "agentcontainer" or Streaik.Providers.NaceAI.NaceAIProvider.Id, ampersand, viaResponses: true,
-            preserveTurns: metadataProvider is SproutsDataProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or MireyeProvider.Id,
+            everruns || vlmFiles || metadataProvider is AgentSkyProvider.Id or "agentcontainer" or Streaik.Providers.NaceAI.NaceAIProvider.Id, ampersand, viaResponses: true,
+            preserveTurns: hostedSession || metadataProvider is SproutsDataProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or MireyeProvider.Id,
             textSeparator: mireye ? "\n" : ""),
             agent: HostedAgentResponse(metadataProvider),
             receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles, groupUserText: mireye || valyu, vlmFiles: vlmFiles);
@@ -117,14 +132,14 @@ internal static partial class ProtocolAdapters
         else
         {
             var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
-            var result = ChatResult(ToMessages(response, agent: HostedAgentResponse(metadataProvider)));
+            var result = ChatResult(ToMessages(response, agent: HostedAgentResponse(metadataProvider), approvalNotice: everruns ? EverrunsProvider.ApprovalNotice : null));
             if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider, includeDownloads: vlmFiles || valyu);
             if ((mireye || valyu) && result.Choices?.FirstOrDefault()?.Message is { } answer)
                 answer.Annotations = MireyeChatCitations(response);
             if (sessionProvider is not null && result.Choices?.FirstOrDefault() is { } choice)
             {
                 if (upivia && UpiviaAwaitingInput(response)) choice.FinishReason = "tool_calls";
-                if (choice.Message is { } message && response.OutputItems.OfType<ResponseMcpCallItem>().FirstOrDefault(item =>
+                if (choice.Message is { } message && response.OutputItems.OfType<ResponseMcpCallItem>().LastOrDefault(item =>
                         item.ServerLabel == sessionProvider && item.Output is not null && IsChatSessionReceipt(sessionProvider, item)) is { } receipt)
                     (message.AdditionalProperties ??= [])[sessionProvider] = JsonSerializer.SerializeToElement<ResponseInputItem>(receipt, ResponseJson.Default);
             }
@@ -312,11 +327,20 @@ internal static partial class ProtocolAdapters
                 case { Type: "content_block_delta", Delta.Type: "signature_delta" or "thinking_delta" }: break;
                 case { Type: "content_block_start", ContentBlock: { Type: "mcp_tool_use", ServerName: PloriProvider.Id, Name: PloriProvider.SessionTool } }
                     when metadataProvider == PloriProvider.Id: break;
+                case { Type: "content_block_start", ContentBlock: { Type: "mcp_tool_use", ServerName: var server } }
+                    when server == metadataProvider && metadataProvider is EverrunsProvider.Id or T0Provider.Id: break;
                 case { Type: "content_block_start", ContentBlock: { Type: "mcp_tool_result", ToolUseId: { } receiptId, Content.Text: { } receiptBody, IsError: not true } }
                     when metadataProvider == PloriProvider.Id && receiptId.StartsWith(PloriProvider.ReceiptPrefix, StringComparison.Ordinal):
                     var receipt = new ResponseMcpCallItem { Id = receiptId, ServerLabel = PloriProvider.Id, Name = PloriProvider.SessionTool,
                         Arguments = "{}", Status = "completed", Output = JsonSerializer.Deserialize<JsonElement>(receiptBody) };
                     yield return Chunk(new() { AdditionalProperties = new() { [PloriProvider.Id] = JsonSerializer.SerializeToElement<ResponseInputItem>(receipt, ResponseJson.Default) } });
+                    break;
+                case { Type: "content_block_start", ContentBlock: { Type: "mcp_tool_result", ToolUseId: { } sessionId, Content.Text: { } sessionBody, IsError: not true } }
+                    when metadataProvider is EverrunsProvider.Id or T0Provider.Id && sessionId.StartsWith(AgentReceiptPrefix(metadataProvider)!, StringComparison.Ordinal):
+                    var session = new ResponseMcpCallItem { Id = sessionId, ServerLabel = metadataProvider,
+                        Name = metadataProvider == EverrunsProvider.Id ? EverrunsProvider.SessionTool : T0Provider.SessionTool,
+                        Status = "completed", Arguments = "{}", Output = JsonSerializer.Deserialize<JsonElement>(sessionBody) };
+                    yield return Chunk(new() { AdditionalProperties = new() { [metadataProvider] = JsonSerializer.SerializeToElement<ResponseInputItem>(session, ResponseJson.Default) } });
                     break;
                 case { Type: "content_block_start", ContentBlock: { Type: "tool_use" } block }:
                     var input = block.Input?.GetRawText() ?? "{}";

@@ -20,11 +20,43 @@ public static class StreaikReferences
         services.AddHttpContextAccessor();
         services.TryAddScoped<IBrowserUseSessionReceipts, BrowserUseSessionReceipts>();
         services.TryAddScoped<IPloriSessionReceipts, PloriSessionReceipts>();
+        services.TryAddScoped<IEverrunsSessionReceipts, EverrunsSessionReceipts>();
+        services.TryAddScoped<IT0SessionReceipts, T0SessionReceipts>();
         return services;
     }
 }
 
 internal sealed class ReferencesEnabled;
+
+internal sealed class T0SessionReceipts(IHttpContextAccessor accessor) : IT0SessionReceipts
+{
+    public void EnsureAvailable() => _ = References();
+    public string Write(T0Session session) => References().Protect(session, historical: true);
+    public T0Session Read(string token)
+    {
+        try { return References().Read<T0Session>(token, historical: true); }
+        catch (ContractException) { throw new ProviderRequestException("Invalid or unavailable T0 session receipt.", 403); }
+    }
+
+    private GatewayReferences References() => accessor.HttpContext is { } context
+        ? new(new GatewayCall(context, "t0/session", activateProvider: false), "t0-session")
+        : throw new ProviderRequestException("T0 session protection requires an active gateway request.", 501);
+}
+
+internal sealed class EverrunsSessionReceipts(IHttpContextAccessor accessor) : IEverrunsSessionReceipts
+{
+    public void EnsureAvailable() => _ = References();
+    public string Write(EverrunsSession session) => References().Protect(session, historical: true);
+    public EverrunsSession Read(string token)
+    {
+        try { return References().Read<EverrunsSession>(token, historical: true); }
+        catch (ContractException) { throw new ProviderRequestException("Invalid or unavailable Everruns session receipt.", 403); }
+    }
+
+    private GatewayReferences References() => accessor.HttpContext is { } context
+        ? new(new GatewayCall(context, "everruns/session", activateProvider: false), "everruns-session")
+        : throw new ProviderRequestException("Everruns session protection requires an active gateway request.", 501);
+}
 
 internal sealed class PloriSessionReceipts(IHttpContextAccessor accessor) : IPloriSessionReceipts
 {

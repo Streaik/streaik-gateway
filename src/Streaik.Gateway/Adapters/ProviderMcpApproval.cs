@@ -39,7 +39,7 @@ internal static class ProviderMcpApproval
                     Input = input, ProviderExecuted = true, Dynamic = true,
                     ToolMetadata = new() { [ArgumentsKey] = JsonSerializer.SerializeToElement(arguments) } },
                 new ToolApprovalRequestUIPart { ToolCallId = id, ApprovalId = proof,
-                    Reason = "Approve this MCP tool call before the provider runs it.",
+                    Reason = native && call.ProviderId == EverrunsProvider.Id ? "Approve this tool call before Everruns runs it." : "Approve this MCP tool call before the provider runs it.",
                     ApprovalDescriptor = new { server = item.ServerLabel, name, input } }];
     }
 
@@ -67,6 +67,7 @@ internal static class ProviderMcpApproval
     private static bool IsNativeApproval(GatewayCall call, string? server, string? id, string? name) => server == call.ProviderId && call.ProviderId switch
     {
         DustRegistration.Id => id?.StartsWith(DustRegistration.ApprovalPrefix, StringComparison.Ordinal) == true,
+        EverrunsProvider.Id => id?.StartsWith(EverrunsProvider.ApprovalPrefix, StringComparison.Ordinal) == true,
         Streaik.Providers.DevicAI.DevicAIProvider.Id => name == Streaik.Providers.DevicAI.DevicAIProvider.ApprovalName
             && id?.StartsWith(Streaik.Providers.DevicAI.DevicAIProvider.ApprovalPrefix, StringComparison.Ordinal) == true,
         _ => false

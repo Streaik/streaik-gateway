@@ -126,7 +126,7 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
 
     public ResponseResult Observe(ResponseResult result, McpExecutionApproval? local = null, string? function = null, ResponseFunctionCallItem? invocation = null)
     {
-        if (result.Status is not "completed") return result;
+        if (result.Status is not "completed" && !(call.ProviderId == EverrunsProvider.Id && result.Status == "incomplete")) return result;
         Dictionary<string, string> proofs = new(StringComparer.Ordinal);
         foreach (var item in result.OutputItems.OfType<ResponseMcpApprovalRequestItem>())
         {
@@ -216,6 +216,7 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
         await foreach (var part in stream.WithCancellation(ct))
         {
             if (part is ResponseCompleted completed) Observe(completed.Response);
+            else if (part is ResponseIncompleteEvent incomplete && call.ProviderId == EverrunsProvider.Id) Observe(incomplete.Response);
             yield return part;
         }
     }
