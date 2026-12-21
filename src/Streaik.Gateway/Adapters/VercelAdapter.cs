@@ -34,7 +34,8 @@ internal static partial class VercelAdapter
         var upstreamReviews = services.GetService<HostedToolsEnabled>() is not null;
         await using var hostedApproval = new HostedMcpChatApproval(call, request, hosted, providerMcp, Option(request, call.ProviderId, "tools"), signer, upstreamReviews);
         var mistralChat = call.ProviderId == "mistral";
-        var goMessages = call.ProviderId == OpenCodeGoProvider.Id && (call.NativeModel.StartsWith("claude", StringComparison.OrdinalIgnoreCase)
+        var openCode = call.ProviderId is OpenCodeGoProvider.Id or OpenCodeZenProvider.Id;
+        var openCodeMessages = openCode && (call.NativeModel.StartsWith("claude", StringComparison.OrdinalIgnoreCase)
             || call.NativeModel.StartsWith("qwen", StringComparison.OrdinalIgnoreCase));
         // API Chat keeps the same inference dialect for ordinary and gateway-hosted turns,
         // independently of which protocols the provider exposes on native ingress routes.
@@ -42,13 +43,15 @@ internal static partial class VercelAdapter
             or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub" or "boundless" or "empiriolabsai" or "alibaba" or StepFunProvider.Id or FriendliProvider.Id or ToAPIsProvider.Id or CloudflareProvider.Id
             or Streaik.Providers.MatterAI.MatterAIProvider.Id or LiteRouterProvider.Id or LogitsProvider.Id or "situra" or "sovereigneg" or "simplismart" or VoraComputeProvider.Id
             || ChatAttachments.IsMunitoOcr(call)
-            || call.ProviderId == OpenCodeGoProvider.Id && !goMessages && !call.NativeModel.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase)
+            || call.ProviderId is PoeProvider.Id or VercelGatewayProvider.Id
+            || openCode && !openCodeMessages && !call.NativeModel.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase)
             || call.ProviderId == InfercomProvider.Id && !InfercomProvider.UsesResponsesForChat(call.NativeModel)
             || call.ProviderId == HaimakerProvider.Id && call.Get<IResponsesProvider>() is HaimakerProvider haimaker
                 && !await haimaker.UsesResponsesForChatAsync(call.NativeModel, call.Ct)
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
         var preserveNativeChatMetadata = call.ProviderId is UltraSafeProvider.Id or XALENProvider.Id or WAIProvider.Id
+            or PoeProvider.Id or OpenCodeZenProvider.Id or VercelGatewayProvider.Id
             or TokenHubProvider.Id or UniAPIProvider.Id or Token360Provider.Id
             or FlexAIProvider.Id or GrundenProvider.Id or HelmcodeProvider.Id
             or Streaik.Providers.GeekAI.GeekAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id
@@ -61,7 +64,7 @@ internal static partial class VercelAdapter
         var replayChatReasoning = preserveNativeChatMetadata || call.ProviderId is "deepseek" or "together" or "alibaba" or LogitsProvider.Id
             or Streaik.Providers.ZeroG.ZeroGProvider.Id or VoraComputeProvider.Id or Streaik.Providers.Nextbit.NextbitProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id;
         var preserveRouterMetadata = call.ProviderId is Streaik.Providers.Fal.FalProvider.Id or Streaik.Providers.Runware.RunwareProvider.Id or "ditfa" or "speko" or DeProcessProvider.Id;
-        var nativeResponses = !useChatCompletions && !goMessages && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
+        var nativeResponses = !useChatCompletions && !openCodeMessages && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
         var openAIHistory = nativeResponses && call.ProviderId == "openai";
         var multiAgent = openAIHistory && OpenAIMultiAgent(call, request);
         var clientWait = HasClientWait(call, request);
@@ -313,7 +316,7 @@ internal static partial class VercelAdapter
         else if (!useChatCompletions && !call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages)
         {
             var native = MessagesRequestFrom(call, request);
-            if (call.ProviderId is CondenseChatProvider.Id or OpenCodeGoProvider.Id or Streaik.Providers.Octen.OctenProvider.Id)
+            if (openCode || call.ProviderId is CondenseChatProvider.Id or Streaik.Providers.Octen.OctenProvider.Id)
                 native.AdditionalProperties = ApplyNativeOptions(call, request, native, MessagesJson.Default);
             if (StructuredFormat(request.ResponseFormat) is { } format) ApplyStructuredMessages(native, format, request.Reasoning);
             var headers = MessagesHeaders(call, request);

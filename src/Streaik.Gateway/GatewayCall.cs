@@ -220,6 +220,25 @@ internal sealed class GatewayCall
             CatalogModelType = fallback.Type;
             return;
         }
+        if (ProviderId == PoeProvider.Id && Get<IVideoProvider>() is PoeProvider poe
+            && !string.IsNullOrWhiteSpace(Context.RequestServices.GetService<IProviderCredentials>()?.GetApiKey(ProviderId)))
+        {
+            try
+            {
+                await foreach (var model in poe.ListModelsAsync(Ct))
+                {
+                    if (model.Id != NativeModel) continue;
+                    CatalogModelType = model.Type;
+                    return;
+                }
+            }
+            catch (Exception ex) when (!Ct.IsCancellationRequested && ex is HttpRequestException or JsonException or OperationCanceledException)
+            {
+                // Discovery is best effort; a catalog failure cannot block an explicitly selected bot.
+            }
+            CatalogModelType = PoeProvider.IsVideoModel(NativeModel) ? "video" : null;
+            return;
+        }
         var evoLinkMedia = vercel && ProviderId == EvoLinkAIProvider.Id;
         var volinkMedia = vercel && ProviderId == VolinkProvider.Id;
         if (!evoLinkMedia && !volinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml" or GlioProvider.Id or LiteRouterProvider.Id or GetimgProvider.Id or SynexaProvider.Id or ThalamProvider.Id

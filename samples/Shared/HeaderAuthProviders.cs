@@ -376,6 +376,7 @@ internal static class HeaderAuthProviders
             .AddTokenHub().AddUniAPI().AddToken360()
             .AddFounden().AddJouleCloud().AddGrooveDev()
             .AddLovelyRouter().AddLightOn().AddInferenceClub()
+            .AddPoe().AddOpenCodeZen().AddVercel()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (configuration.GetValue<bool>("Providers:edgespeak:Enabled")) services.AddEdgeSpeak();
         // CondenseChat receives the selected upstream provider credential as well as its own.
