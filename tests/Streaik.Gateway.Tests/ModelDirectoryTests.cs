@@ -48,11 +48,12 @@ public sealed class ModelDirectoryTests
                   {"id":"gpt-realtime-1.5"}, {"id":"gpt-realtime-2.1-mini-2026-10-01"},
                   {"id":"gpt-realtime-transcribe","type":"transcription","tags":["asr"]},
                   {"id":"gpt-live-1"}, {"id":"gpt-live-1-2026-10-01","type":"language"},
-                  {"id":"gpt-live-1.2"}, {"id":"gpt-live-1.2-2026-12-18"},
+                  {"id":"gpt-live-1.1"}, {"id":"gpt-live-1.2"}, {"id":"gpt-live-1.2-2026-12-18","owned_by":"openai-fixture","context_window":128000},
                   {"id":"gpt-live-transcribe"}, {"id":"gpt-live-transcribe-2026-10-01"}, {"id":"gpt-realtime-whisper"},
                   {"id":"gpt-transcribe","tags":["transcription-file","transcription-file-stream"]},
                   {"id":"gpt-image-1","type":" language ","tags":["streaming","translate","agent"]},
-                  {"id":"gpt-4o-mini-tts","type":"model"}, {"id":"whisper-1"}
+                  {"id":"tts-1"}, {"id":"tts-1-hd"}, {"id":"gpt-4o-mini-tts","type":"model"},
+                  {"id":"gpt-4o-mini-tts-2025-12-15"}, {"id":"whisper-1"}
                 ]}
                 """),
             "generativelanguage.googleapis.com" => FixtureHost.Json("""
@@ -80,20 +81,37 @@ public sealed class ModelDirectoryTests
         {
             Check($"openai/{name}", "audio", "realtime");
             Check($"openai/{name}", "speech", "realtime");
+            Check($"openai/{name}/cedar", "audio", "realtime", "voice");
+            Check($"openai/{name}/cedar", "speech", "realtime", "voice");
+            Assert.Equal(10, models.Keys.Count(key => key.Item2 == "audio" && key.Item1.StartsWith($"openai/{name}/", StringComparison.Ordinal)));
+            Assert.True(JsonNode.DeepEquals(models[($"openai/{name}", "speech")]["pricing"], models[($"openai/{name}/cedar", "speech")]["pricing"]));
         }
         Assert.False(models.ContainsKey(("openai/gpt-realtime-mini", "speech")));
+        Check("openai/gpt-realtime-mini/cedar", "audio", "realtime", "voice");
+        Assert.False(models.ContainsKey(("openai/gpt-realtime-mini/cedar", "speech")));
+        Assert.False(models.ContainsKey(("openai/gpt-realtime/yomna", "audio")));
         Assert.False(models.ContainsKey(("openai/gpt-realtime-whisper", "speech")));
         Check("openai/gpt-realtime-transcribe", "transcription", "realtime");
         Check("openai/gpt-live-1", "audio", "realtime");
         Check("openai/gpt-live-1-2026-10-01", "audio", "realtime");
         Check("openai/gpt-live-1.2", "audio", "realtime", "video");
         Check("openai/gpt-live-1.2-2026-12-18", "audio", "realtime", "video");
+        Check("openai/gpt-live-1.1/yomna", "audio", "realtime", "voice");
+        Check("openai/gpt-live-1.2/cedar", "audio", "realtime", "video", "voice");
+        Check("openai/gpt-live-1.2-2026-12-18/luciernaga", "audio", "realtime", "video", "voice");
+        Assert.Equal(48, models.Keys.Count(key => key.Item1.StartsWith("openai/gpt-live-1.2/", StringComparison.Ordinal)));
+        var liveVoice = models[("openai/gpt-live-1.2-2026-12-18/luciernaga", "audio")];
+        Assert.Contains("Luciérnaga", (string)liveVoice["name"]!);
+        Assert.Equal("openai-fixture", (string?)liveVoice["owned_by"]);
+        Assert.Equal(128000, (int?)liveVoice["context_window"]);
         Assert.False(models.ContainsKey(("openai/gpt-live-1.2", "video")));
         Check("openai/gpt-live-transcribe", "transcription", "realtime");
         Check("openai/gpt-live-transcribe-2026-10-01", "transcription", "realtime");
         Check("openai/gpt-realtime-whisper", "transcription", "realtime");
         Check("openai/gpt-transcribe", "transcription", "realtime");
-        Check("openai/gpt-4o-mini-tts", "speech");
+        Assert.DoesNotContain(models.Keys, key => key.Item1.StartsWith("openai/tts-1", StringComparison.Ordinal)
+            || key.Item1.StartsWith("openai/gpt-4o-mini-tts", StringComparison.Ordinal)
+            || key.Item1.StartsWith("openai/gpt-live-transcribe/", StringComparison.Ordinal));
         Check("openai/whisper-1", "transcription");
         Check("google/gemini-2.5-flash-native-audio-preview", "audio", "realtime", "video");
         Check("google/gemini-embedding-001", "embedding");

@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
+using Streaik.Providers.OpenAI;
 
 namespace Streaik.Gateway;
 
@@ -9,7 +10,8 @@ internal static partial class GatewayModelMetadata
     internal static void Normalize(Model model, string provider)
     {
         // Use the model name segment, not the provider or publisher namespace.
-        var name = model.Id[(model.Id.LastIndexOf('/') + 1)..].ToLowerInvariant();
+        var name = (provider == OpenAIProvider.Id && OpenAIVoiceModels.Alias(model.Id) is { } alias
+            ? alias.Model : model.Id[(model.Id.LastIndexOf('/') + 1)..]).ToLowerInvariant();
         var type = model.Type?.Trim().ToLowerInvariant();
         var managedAgent = provider is "openai" or "anthropic" or MoonshotProvider.Id && model.Id.StartsWith("agent/", StringComparison.Ordinal);
         // Providers assign tags locally. Enforce the public vocabulary on every listing.
@@ -40,7 +42,7 @@ internal static partial class GatewayModelMetadata
     }
 
     internal static bool HasRealtimeSpeechVariant(string provider, string model) =>
-        provider == "openai" && OpenAiRealtimeSpeech().IsMatch(model);
+        provider == OpenAIProvider.Id && OpenAiRealtimeSpeech().IsMatch(OpenAIVoiceModels.Alias(model)?.Model ?? model);
 
     internal static bool IsQiniuVideoModel(string model)
     {

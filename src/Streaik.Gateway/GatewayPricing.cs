@@ -32,6 +32,8 @@ internal static partial class GatewayPricing
     {
         var data = Catalog.GetOrAdd(variant is null ? provider : $"{provider}/{variant}", id => ProviderCatalog.ReadPricing(id) ?? new());
         var qualified = model.StartsWith(provider + "/", StringComparison.Ordinal) ? model : $"{provider}/{model}";
+        if (provider == "openai" && Streaik.Providers.OpenAI.OpenAIVoiceModels.Alias(qualified[(provider.Length + 1)..]) is { } voice)
+            qualified = $"{provider}/{voice.Model}";
         // The two Mistral IDs share a rate card; leave the requested model ID unchanged for routing.
         if (provider == MistralProvider.Id && string.Equals(qualified, $"{MistralProvider.Id}/{MistralProvider.Medium35DottedAlias}", StringComparison.OrdinalIgnoreCase))
             qualified = $"{MistralProvider.Id}/{MistralProvider.Medium35Model}";

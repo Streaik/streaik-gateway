@@ -208,6 +208,58 @@ public sealed class RealtimeParityTests
         Assert.True((bool?)upstream.Body["session"]!["future"]!["native"]);
     }
 
+    [Theory]
+    [InlineData("gpt-live-1.2-2026-12-18/luciernaga", "gpt-live-1.2-2026-12-18", "\"luciernaga\"")]
+    [InlineData("gpt-live-1.2", "gpt-live-1.2", "{\"id\":\"voice_custom\"}")]
+    public async Task Gpt_live_resolves_voice_slugs_without_changing_base_custom_voices(string model, string nativeModel, string nativeVoice)
+    {
+        await using var host = await Start(_ => FixtureHost.Json("""{"session":{"id":"live_1"},"transport":{"type":"webrtc","sdp":"answer"}}""", HttpStatusCode.Created));
+        using var result = await host.PostAsync(LiveSessions, $$$$"""
+            {"session":{"model":"openai/{{{{model}}}}","audio":{"output":{"voice":{"id":"voice_custom"}}},"future":[null,true]},"transport":{"type":"webrtc","sdp":"offer"}}
+            """, Key("openai"));
+        await Success(result);
+        var wire = Assert.Single(host.Requests).Body!["session"]!;
+        Assert.Equal(nativeModel, (string?)wire["model"]);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(nativeVoice), wire["audio"]!["output"]!["voice"]));
+        Assert.True((bool?)wire["future"]![1]);
+        Assert.False((bool?)wire["store"]);
+    }
+
+    [Fact]
+    public async Task OpenAI_realtime_alias_resolves_on_all_startup_routes()
+    {
+        const string model = "gpt-realtime-2.1-mini";
+        const string id = "openai/" + model + "/cedar";
+        await using var host = await Start(request => request.Path == ClientSecrets
+            ? FixtureHost.Json("""{"value":"temporary","expires_at":1900000000,"session":{"model":"gpt-realtime-2.1-mini"}}""")
+            : new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("answer"),
+                Headers = { Location = new Uri("https://api.openai.com/v1/realtime/calls/rtc_1") } });
+        using var native = await host.PostAsync(ClientSecrets, $$$"""
+            {"session":{"model":"{{{id}}}","audio":{"output":{"voice":"ash","speed":1.1}},"instructions":"concise"}}
+            """, Key("openai"));
+        Assert.Equal(id, (string?)(await Success(native))["session"]!["model"]);
+        using var token = await host.PostAsync($"/api/realtime/token/{id}", "{}", Key("openai"));
+        Assert.Equal($"wss://api.openai.com/v1/realtime?model={model}", (string?)(await Success(token))["url"]);
+        using var call = await host.PostAsync($"/api/realtime/session/{id}", """{"sdp":"offer","sessionConfig":{"voice":"echo"}}""", Key("openai"));
+        Assert.Equal("answer", (string?)(await Success(call))["sdp"]);
+        Assert.Equal(3, host.Requests.Count);
+        Assert.All(host.Requests.Take(2), request =>
+        {
+            var session = request.Body!["session"]!;
+            Assert.Equal(model, (string?)session["model"]);
+            Assert.Equal("cedar", (string?)session["audio"]!["output"]!["voice"]);
+        });
+        Assert.Equal(1.1, (double?)host.Requests.First().Body!["session"]!["audio"]!["output"]!["speed"]);
+        var rtc = host.Requests.Last();
+        Assert.Equal("/v1/realtime/calls", rtc.Path);
+        Assert.Contains($"\"model\":\"{model}\"", rtc.RawBody);
+        Assert.Contains("\"voice\":\"cedar\"", rtc.RawBody);
+
+        using var invalid = await host.PostAsync($"/api/realtime/token/openai/{model}/yomna", "{}", Key("openai"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
+        Assert.Equal(3, host.Requests.Count);
+    }
+
     [Fact]
     public async Task Model_listing_exposes_only_supported_deepl_voice_targets()
     {
