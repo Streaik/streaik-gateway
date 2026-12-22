@@ -780,6 +780,7 @@ internal static partial class VercelAdapter
                         || Uri.TryCreate(url, UriKind.Absolute, out var link) && link.Scheme is "http" or "https" && link.UserInfo.Length == 0))
                         yield return new SourceUIPart { SourceId = url, Url = url, Title = StringField(citation, "title"),
                             ProviderMetadata = call.ProviderId is Streaik.Providers.Exa.ExaProvider.Id or Streaik.Providers.Mireye.MireyeProvider.Id or WebsearchAPIProvider.Id
+                                or Streaik.Providers.Tavily.TavilyProvider.Id
                                 && citation.TryGetProperty("raw", out var rawCitation)
                                 ? new() { [call.ProviderId] = new() { ["raw"] = rawCitation } }
                                  : call.ProviderId is Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id
@@ -855,7 +856,8 @@ internal static partial class VercelAdapter
         or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Softref.SoftrefProvider.Id or Streaik.Providers.WrenAI.WrenAIProvider.Id
         or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or Streaik.Providers.Exa.ExaProvider.Id
-         or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id;
+         or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id
+         or Streaik.Providers.Tavily.TavilyProvider.Id;
 
     private static object ApplyPatchInput(ResponseApplyPatchCallItem item) => new
     {

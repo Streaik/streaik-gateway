@@ -58,7 +58,8 @@ internal static partial class VercelAdapter
             or Streaik.Providers.GeekAI.GeekAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id
              or Streaik.Providers.NeuronAI.NeuronAIProvider.Id or SUFYProvider.Id or VivgridProvider.Id
              or NeuralwattProvider.Id or PixserpProvider.Id or OpenAdapterProvider.Id
-             or Streaik.Providers.MIAPI.MIAPIProvider.Id or Streaik.Providers.Sennoric.SennoricProvider.Id;
+             or Streaik.Providers.MIAPI.MIAPIProvider.Id or Streaik.Providers.Sennoric.SennoricProvider.Id
+             or Streaik.Providers.KissAPI.KissAPIProvider.Id;
         var preservePortMetadata = call.ProviderId is Streaik.Providers.TokenFlux.TokenFluxProvider.Id or Streaik.Providers.VIABLELab.VIABLELabProvider.Id
             or Streaik.Providers.MonsterGaming.MonsterGamingProvider.Id or Streaik.Providers.Lyceum.LyceumProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id
             or Streaik.Providers.Nextbit.NextbitProvider.Id or Streaik.Providers.Lingvanex.LingvanexProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id
@@ -317,6 +318,8 @@ internal static partial class VercelAdapter
             stream = ResponseParts(call, NativeEvents(), artifacts,
                 native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), multiAgent: multiAgent,
                 clientAsync: clientWait, automaticCompaction: OpenAICompaction.IsAutomatic(native), persistent: IsPersistentResponse(native));
+            if (call.ProviderId == Streaik.Providers.Tavily.TavilyProvider.Id && StructuredFormat(request.ResponseFormat) is { } tavilyFormat
+                && tavilyFormat.GetProperty("type").ValueEquals("json_schema")) stream = StructuredDataParts(stream, tavilyFormat);
         }
         else if (!useChatCompletions && !call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages)
         {
@@ -391,7 +394,7 @@ internal static partial class VercelAdapter
                 includeBraveActivity: call.ProviderId == "brave", includeAinventedActivity: call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id,
                  includeGoogleMedia: googleBridge is not null, openAIAudioFormat: audioFormat));
             if (call.ProviderId == Streaik.Providers.JassieAI.JassieAIProvider.Id && StructuredFormat(request.ResponseFormat) is { } jassieFormat)
-                stream = JassieStructuredOutput(stream, jassieFormat);
+                stream = StructuredDataParts(stream, jassieFormat);
         }
         else if (call.Get<IImageProvider>() is { } images)
         {
@@ -407,7 +410,7 @@ internal static partial class VercelAdapter
         await call.WriteVercelStreamAsync(WithApprovals(stream));
     }
 
-    private static async IAsyncEnumerable<UIMessagePart> JassieStructuredOutput(IAsyncEnumerable<UIMessagePart> stream, JsonElement format)
+    private static async IAsyncEnumerable<UIMessagePart> StructuredDataParts(IAsyncEnumerable<UIMessagePart> stream, JsonElement format)
     {
         const int limit = 1024 * 1024;
         var name = format.TryGetProperty("name", out var value) && value.ValueKind == JsonValueKind.String

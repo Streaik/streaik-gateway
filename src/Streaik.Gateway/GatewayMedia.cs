@@ -223,11 +223,12 @@ public static partial class StreaikGateway
         var simplismart = call.ProviderId == Streaik.Providers.Simplismart.SimplismartProvider.Id;
         var redPill = call.ProviderId == Streaik.Providers.RedPill.RedPillProvider.Id;
         var impossibl = call.ProviderId == Streaik.Providers.Impossibl.ImpossiblProvider.Id;
-        var warnOnUnusedFiles = alphaNeural || redPill || call.ProviderId is "bytez" or "arklabs" or EuqaiProvider.Id or LiteRouterProvider.Id or Streaik.Providers.Renderful.RenderfulProvider.Id or NexosAIProvider.Id || electronHub || ovhcloud || simplismart;
+        var ofox = call.ProviderId == Streaik.Providers.OfoxAI.OfoxAIProvider.Id;
+        var warnOnUnusedFiles = alphaNeural || redPill || call.ProviderId is "bytez" or "arklabs" or EuqaiProvider.Id or LiteRouterProvider.Id or Streaik.Providers.Renderful.RenderfulProvider.Id or NexosAIProvider.Id || electronHub || ovhcloud || simplismart || ofox;
         var files = request.Files?.Select(ImageReference).ToArray();
         var lumenfall = call.ProviderId == LumenfallProvider.Id;
         var parasail = call.ProviderId == ParasailProvider.Id;
-        var usesSizeOnly = lumenfall || parasail || call.ProviderId == NexosAIProvider.Id;
+        var usesSizeOnly = lumenfall || parasail || call.ProviderId == NexosAIProvider.Id || ofox;
         var inferenceClub = call.ProviderId == Streaik.Providers.InferenceClub.InferenceClubProvider.Id;
         var warnOnUnusedMask = warnOnUnusedFiles || call.ProviderId == "apiairforce" || parasail || lumenfall && files is not { Length: > 0 };
         if (!warnOnUnusedMask && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("A mask requires an image.");

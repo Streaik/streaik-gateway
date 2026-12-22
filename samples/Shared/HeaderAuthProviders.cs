@@ -220,6 +220,9 @@ using Streaik.Providers.Routeway;
 using Streaik.Providers.Requesty;
 using Streaik.Providers.GrooveDev;
 using Streaik.Providers.JouleCloud;
+using Streaik.Providers.KissAPI;
+using Streaik.Providers.OfoxAI;
+using Streaik.Providers.Tavily;
 
 namespace Streaik.Gateway.Sample;
 
@@ -400,6 +403,7 @@ internal static class HeaderAuthProviders
             .AddSUMMA().AddHatzAI().AddNexosAI()
             .AddNeuralwatt().AddPixserp().AddOpenAdapter()
             .AddMIAPI().AddOpusCode().AddSennoric()
+            .AddKissAPI().AddOfoxAI().AddTavily()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (configuration.GetValue<bool>("Providers:edgespeak:Enabled")) services.AddEdgeSpeak();
         // CondenseChat receives the selected upstream provider credential as well as its own.

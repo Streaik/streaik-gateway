@@ -47,7 +47,7 @@ internal static partial class ProtocolAdapters
                 || vlmFiles || dowseFiles || IsWebTaskProvider(providerId) || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
                 || providerId == Streaik.Providers.EasyAgent.EasyAgentProvider.Id,
             groupUserText: providerId is MireyeProvider.Id or Streaik.Providers.Valyu.ValyuProvider.Id or DowseProvider.Id, vlmFiles: vlmFiles, dowseFiles: dowseFiles,
-            webUrls: IsWebTaskProvider(providerId));
+            webUrls: IsWebTaskProvider(providerId), structuredOutput: providerId == Streaik.Providers.Tavily.TavilyProvider.Id);
         // Messages requires max_tokens even for agents whose generation limits are configured upstream.
         if (providerId is ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id) native.MaxOutputTokens = null;
         native.AdditionalProperties = nativeOptions;
@@ -64,7 +64,8 @@ internal static partial class ProtocolAdapters
         }
     }
 
-    internal static bool IsWebTaskProvider(string? provider) => provider is WebCrawlerAPIProvider.Id or WebsearchAPIProvider.Id;
+    internal static bool IsWebTaskProvider(string? provider) => provider is WebCrawlerAPIProvider.Id or WebsearchAPIProvider.Id
+        or Streaik.Providers.Tavily.TavilyProvider.Id;
 
     private static Dictionary<string, JsonElement>? TakeScopedOptions(Dictionary<string, JsonElement>? properties, string provider)
         => properties?.Remove(provider, out var options) == true ? new() { [provider] = options } : null;
@@ -192,7 +193,8 @@ internal static partial class ProtocolAdapters
     }
 
     internal static bool HostedAgentResponse(string? provider)
-        => provider is "allternit" or "amnt" or AgDevProvider.Id or Streaik.Providers.TigerCity.TigerCityProvider.Id || PortedAgent(provider);
+        => provider is "allternit" or "amnt" or AgDevProvider.Id or Streaik.Providers.TigerCity.TigerCityProvider.Id
+            or Streaik.Providers.Tavily.TavilyProvider.Id || PortedAgent(provider);
 
     private static (string Provider, string Tool)? ProtectedAgentSession(string? prefix) => prefix switch
     {
@@ -215,7 +217,7 @@ internal static partial class ProtocolAdapters
     };
 
     private static ResponseRequest ToResponses(MessagesRequest request, bool agent = false, string? receiptPrefix = null, bool agentFiles = false,
-        bool groupUserText = false, bool vlmFiles = false, bool dowseFiles = false, bool webUrls = false)
+        bool groupUserText = false, bool vlmFiles = false, bool dowseFiles = false, bool webUrls = false, bool structuredOutput = false)
     {
         if (request.StopSequences?.Count > 0 || request.TopK is not null
             || request.Container is not null || request.CacheControl is not null || request.InferenceGeo is not null || request.Speed is not null
@@ -327,7 +329,10 @@ internal static partial class ProtocolAdapters
                 ? b.Text : throw new ContractException("Unsupported Messages system content.")));
         var native = new ResponseRequest { Model = request.Model, Store = false, Input = new ResponseInput(input), Instructions = instructions,
             Stream = request.Stream, MaxOutputTokens = request.MaxTokens, Temperature = request.Temperature, TopP = request.TopP };
-        if (ReasoningBridge.FromMessages(request) is { } effort) native.Reasoning = new Reasoning { Effort = effort };
+        if (structuredOutput && request.Thinking is null && request.OutputConfig is
+            { Format: { Type: "json_schema" } format, Effort: null, AdditionalProperties: null or { Count: 0 } })
+            native.Text = new { format };
+        else if (ReasoningBridge.FromMessages(request) is { } effort) native.Reasoning = new Reasoning { Effort = effort };
         if (request.ToolChoice?.Type != "none") native.Tools = request.Tools?.Select(tool =>
         {
             if (tool.Type is not (null or "custom") || tool.Name is null || tool.InputSchema is null || tool.CacheControl is not null
