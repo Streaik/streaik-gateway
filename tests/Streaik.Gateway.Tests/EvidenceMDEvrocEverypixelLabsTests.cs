@@ -101,6 +101,7 @@ public sealed class EvidenceMDEvrocEverypixelLabsTests
             """, Evroc);
         var wire = await GatewayTests.Success(transcription);
         Assert.Contains("hello", wire);
+        Assert.Contains("\"segments\":null", wire);
         Assert.Contains("diagnostics", wire);
     }
 

@@ -43,7 +43,7 @@ public sealed class FlexGrundenHelmcodeTests
         else body[provider] = options;
         using var response = await host.PostAsync(route, body.ToJsonString(), Key(provider), Key(provider == Helmcode ? Flex : Helmcode), ("X-Grunden-Org", "test-org"));
         Assert.Contains("hello", await GatewayTests.Success(response));
-        var upstream = Assert.Single(host.Requests.Where(x => x.Method == "POST"));
+        var upstream = Assert.Single(host.Requests, x => x.Method == "POST");
         Assert.Equal(upstreamRoute, upstream.Path);
         Assert.Equal("vendor/Model", (string?)upstream.Body!["model"]);
         Assert.Equal(2, (int?)upstream.Body["future_option"]?["depth"]);
@@ -151,7 +151,7 @@ public sealed class FlexGrundenHelmcodeTests
         await using var host = await Start();
         using var response = await host.PostAsync("/v1/embeddings",
             $$"""{"model":"{{provider}}/{{model}}","input":["one","two"],"encoding_format":"float"}""", Key(provider));
-        Assert.Equal(1, (await Body(response))["data"]!.AsArray().Count);
+        Assert.Single((await Body(response))["data"]!.AsArray());
         var request = Assert.Single(host.Requests);
         Assert.Equal(model, (string?)request.Body!["model"]);
         Assert.Equal("float", (string?)request.Body["encoding_format"]);
@@ -170,7 +170,7 @@ public sealed class FlexGrundenHelmcodeTests
         var stream = await GatewayTests.Success(response);
         Assert.Contains(mediaType, stream);
         Assert.Contains("tool-output-available", stream);
-        Assert.Equal(Images, Assert.Single(host.Requests.Where(x => x.Method == "POST")).Path);
+        Assert.Equal(Images, Assert.Single(host.Requests, x => x.Method == "POST").Path);
         Assert.DoesNotContain(host.Requests, r => r.Path == "/v1/images/models");
     }
 

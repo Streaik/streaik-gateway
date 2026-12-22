@@ -31,7 +31,7 @@ public sealed class UsageTelemetryTests
         Assert.Equal(route, row.Endpoint);
         Assert.Equal($"entra:{Tenant}:{ObjectId}", row.UserId);
         Assert.Equal("Team Chat (web)", row.ClientName);
-        Assert.False(Assert.Single(host.Requests).Headers.Keys.Contains("X-Streaik-Client-Name", StringComparer.OrdinalIgnoreCase));
+        Assert.DoesNotContain("X-Streaik-Client-Name", Assert.Single(host.Requests).Headers.Keys, StringComparer.OrdinalIgnoreCase);
         Assert.Equal("openrouter", row.Provider);
         Assert.Equal("vendor/model", row.Model);
         Assert.Equal(0.125m, row.Cost);

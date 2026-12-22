@@ -89,7 +89,7 @@ public sealed class SimplismartSituraSovereignEGTests
         Assert.Contains("future_response", wire);
         foreach (var lookup in host.Requests.Where(request => request.Path == "/v1/models"))
             AssertBearer(lookup, "sovereigneg", "/v1/models");
-        var sent = Assert.Single(host.Requests.Where(request => request.Path != "/v1/models"));
+        var sent = Assert.Single(host.Requests, request => request.Path != "/v1/models");
         AssertBearer(sent, provider, provider == "simplismart" ? "/chat/completions" : Chat);
         Assert.Equal("vendor/Model", (string?)sent.Body!["model"]);
         Assert.Equal(stream, sent.Stream);

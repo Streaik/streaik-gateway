@@ -116,11 +116,12 @@ public sealed class CodeToolAttachmentTests
         };
         Assert.Equal(expected, host.Requests.Select(r => r.Path));
         if (attach) AssertMultipart(host.Requests.Single(r => r.Path == (openAI ? ContainerFiles : Files)), "contract.dotx", Dotx);
-        var sent = host.Requests.Last();
-        Assert.Contains("previous.dotx", sent.RawBody);
-        Assert.Contains("Follow up", sent.RawBody);
-        Assert.DoesNotContain(Data, sent.RawBody);
-        Assert.Equal(attach, sent.RawBody.Contains(openAI ? "/mnt/data/contract.dotx" : "file_contract", StringComparison.Ordinal));
+        var body = host.Requests.Last().RawBody;
+        Assert.NotNull(body);
+        Assert.Contains("previous.dotx", body);
+        Assert.Contains("Follow up", body);
+        Assert.DoesNotContain(Data, body);
+        Assert.Equal(attach, body.Contains(openAI ? "/mnt/data/contract.dotx" : "file_contract", StringComparison.Ordinal));
     }
 
     [Fact]
