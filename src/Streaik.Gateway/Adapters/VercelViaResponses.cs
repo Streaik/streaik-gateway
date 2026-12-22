@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Streaik.Providers.Dowse;
+using Streaik.Providers.WebCrawlerAPI;
+using Streaik.Providers.WebsearchAPI;
 using Microsoft.Extensions.DependencyInjection;
 using Streaik.Providers;
 using Streaik.Providers.OpenAI;
@@ -229,6 +231,8 @@ internal static partial class VercelAdapter
                             // Artifacts reopened as model inputs are not new container uploads.
                             (nativeAttachments ??= new(ReferenceEqualityComparer.Instance)).Add(attachment);
                         }
+                        else if (ProtocolAdapters.IsWebTaskProvider(call.ProviderId) && ChatAttachments.IsLink(file.Url))
+                            attachment = new InputFilePart { FileUrl = file.Url, Filename = file.Filename };
                         else if (call.ProviderId == SciSpaceProvider.Id && (ChatAttachments.IsLink(file.Url) || ChatAttachments.InlineData(file.Url, file.MediaType) is not null))
                             attachment = ChatAttachments.IsLink(file.Url) ? new InputFilePart { FileUrl = file.Url, Filename = file.Filename }
                                 : new InputFilePart { FileData = file.Url, Filename = file.Filename };
@@ -392,7 +396,7 @@ internal static partial class VercelAdapter
              or Streaik.Providers.TigerCity.TigerCityProvider.Id
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
-        else if ((vlmAgent || call.ProviderId == Streaik.Providers.Valyu.ValyuProvider.Id)
+        else if ((vlmAgent || call.ProviderId == Streaik.Providers.Valyu.ValyuProvider.Id || ProtocolAdapters.IsWebTaskProvider(call.ProviderId))
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var scopedNative) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = scopedNative };
         else if (nativeOptions)
@@ -621,7 +625,7 @@ internal static partial class VercelAdapter
                         Input = item.Arguments is { ValueKind: JsonValueKind.String } args ? MessagesHistory.ParseArguments(args.GetString()!) : ToolInput(item.Arguments) };
                     break;
                 case ResponseError error: throw new UpstreamStreamException(GatewayCall.ResponseErrorMessage(error));
-                case ResponseFailed failed when call.ProviderId == DowseProvider.Id:
+                case ResponseFailed failed when call.ProviderId is DowseProvider.Id or WebCrawlerAPIProvider.Id:
                     if (failed.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } failure
                         && failure.TryGetProperty(call.ProviderId, out var diagnostic))
                         yield return ProviderProgressPart(call.ProviderId, diagnostic);
@@ -757,7 +761,8 @@ internal static partial class VercelAdapter
                 foreach (var file in Streaik.Providers.MaritacaAI.MaritacaAIProvider.GeneratedFiles(result))
                     yield return new FileUIPart { MediaType = file.Mime, Url = $"data:{file.Mime};base64,{file.Data}", Filename = file.Name };
             if (call.ProviderId is Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or Streaik.Providers.Exa.ExaProvider.Id
-                or Streaik.Providers.Mireye.MireyeProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id)
+                or Streaik.Providers.Mireye.MireyeProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id
+                || ProtocolAdapters.IsWebTaskProvider(call.ProviderId))
             {
                 var dowseSources = call.ProviderId == DowseProvider.Id ? new HashSet<string>(StringComparer.Ordinal) : null;
                 foreach (var annotation in result.OutputItems.OfType<ResponseInputMessage>().SelectMany(message => message.Content.Parts ?? [])
@@ -767,10 +772,10 @@ internal static partial class VercelAdapter
                     if (StringField(citation, "url") is { } url && dowseSources?.Add(url) != false && (call.ProviderId != Streaik.Providers.ParallelAI.ParallelProvider.Id
                         || Uri.TryCreate(url, UriKind.Absolute, out var link) && link.Scheme is "http" or "https" && link.UserInfo.Length == 0))
                         yield return new SourceUIPart { SourceId = url, Url = url, Title = StringField(citation, "title"),
-                            ProviderMetadata = call.ProviderId is Streaik.Providers.Exa.ExaProvider.Id or Streaik.Providers.Mireye.MireyeProvider.Id
+                            ProviderMetadata = call.ProviderId is Streaik.Providers.Exa.ExaProvider.Id or Streaik.Providers.Mireye.MireyeProvider.Id or WebsearchAPIProvider.Id
                                 && citation.TryGetProperty("raw", out var rawCitation)
                                 ? new() { [call.ProviderId] = new() { ["raw"] = rawCitation } }
-                                 : call.ProviderId is Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id
+                                 : call.ProviderId is Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id
                                     ? new() { [call.ProviderId] = new() { ["raw"] = citation } } : null };
                 }
             }
@@ -786,7 +791,7 @@ internal static partial class VercelAdapter
                     yield return new FileUIPart { Url = file.Url, MediaType = file.Mime, Filename = file.Name,
                         ProviderMetadata = new() { [call.ProviderId] = new() { ["raw"] = file.Raw } } };
             if (call.ProviderId is (EphoProvider.Id or AgenProvider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or BrowserUseProvider.Id or HeyGenProvider.Id
-                or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id)
+                or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or WebsearchAPIProvider.Id)
                 && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } agentMetadata
                 && agentMetadata.TryGetProperty(call.ProviderId, out var agentData))
             {
@@ -794,7 +799,7 @@ internal static partial class VercelAdapter
                     foreach (var file in files.EnumerateArray())
                         if (StringField(file, "url") is { } url && (StringField(file, "media_type") ?? StringField(file, "mediaType")) is { } mediaType)
                             yield return new FileUIPart { Url = url, MediaType = mediaType, Filename = StringField(file, "name"),
-                                ProviderMetadata = call.ProviderId is HeyGenProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id && file.TryGetProperty("raw", out var rawFile)
+                                ProviderMetadata = call.ProviderId is HeyGenProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or WebsearchAPIProvider.Id && file.TryGetProperty("raw", out var rawFile)
                                     ? new() { [call.ProviderId] = new() { ["raw"] = rawFile } } : null };
                 if (agentData.TryGetProperty("sources", out var sources) && sources.ValueKind == JsonValueKind.Array)
                     foreach (var link in sources.EnumerateArray())
@@ -843,7 +848,7 @@ internal static partial class VercelAdapter
         or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Softref.SoftrefProvider.Id or Streaik.Providers.WrenAI.WrenAIProvider.Id
         or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or Streaik.Providers.Exa.ExaProvider.Id
-         or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or DowseProvider.Id;
+         or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id;
 
     private static object ApplyPatchInput(ResponseApplyPatchCallItem item) => new
     {

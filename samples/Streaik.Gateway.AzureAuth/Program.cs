@@ -27,6 +27,9 @@ using Streaik.Providers.Thaura;
 using Streaik.Providers.Valyu;
 using Streaik.Providers.VLMRun;
 using Streaik.Providers.Dowse;
+using Streaik.Providers.UncensoredChat;
+using Streaik.Providers.WebCrawlerAPI;
+using Streaik.Providers.WebsearchAPI;
 using Streaik.Providers.Exa;
 using Streaik.Providers.Mireye;
 using Streaik.Providers.Fikra;
@@ -341,6 +344,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddTextSynth().AddYouCom().AddYutori().AddHyperresearch().AddSproutsData()
     .AddThaura().AddValyu().AddVLMRun()
     .AddDowse().AddExa().AddFikra().AddKeyplex()
+    .AddUncensoredChat().AddWebCrawlerAPI().AddWebsearchAPI()
     .AddMaritacaAI().AddGnani().AddGMICloud()
     .AddVikasit().AddPuter().AddPiAPI()
     .AddKeln().AddNolgia().AddSurplusIntelligence()

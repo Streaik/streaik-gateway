@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Streaik.Providers.Dowse;
+using Streaik.Providers.WebCrawlerAPI;
 using System.Runtime.CompilerServices;
 using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
@@ -73,10 +74,13 @@ internal static partial class ProtocolAdapters
         var parallel = metadataProvider == Streaik.Providers.ParallelAI.ParallelProvider.Id;
         var hatz = metadataProvider == HatzAIProvider.Id;
         var dowse = metadataProvider == DowseProvider.Id;
+        var webTask = IsWebTaskProvider(metadataProvider);
         var dowseFiles = dowse && DowseProvider.IsDocumentModel(call.NativeModel);
         var vlmFiles = metadataProvider == Streaik.Providers.VLMRun.VLMRunProvider.Id;
         if (mireye && (request.Tools?.Any() == true || request.ToolChoice is not (null or "none" or "auto")))
             throw new ContractException("Mireye Ask does not accept client tools.", 422);
+        if (webTask && (request.Tools?.Any() == true || request.ToolChoiceOption is ChatCompletionNamedToolChoice || request.ToolChoice is not (null or "none" or "auto")))
+            throw new ContractException("This web provider does not accept client tools.", 422);
         if (metadataProvider == Streaik.Providers.Buildprint.BuildprintProvider.Id && request.Tools?.Any() == true)
             throw new ContractException("Buildprint does not accept client tools.", 422);
         var nativeOptions = metadataProvider == BrowserUseProvider.Id ? TakeBrowserUseOptions(request.AdditionalProperties)
@@ -84,14 +88,14 @@ internal static partial class ProtocolAdapters
                 or Streaik.Providers.TigerCity.TigerCityProvider.Id
                 ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
             : hatz ? TakeHatzChatOptions(call, request)
-            : parallel || dowse ? TakeChatOptions(call, metadataProvider, request.AdditionalProperties)
+            : parallel || dowse || webTask ? TakeChatOptions(call, metadataProvider, request.AdditionalProperties)
             : metadataProvider is not null ? TakeScopedOptions(request.AdditionalProperties, metadataProvider) : null;
         var structuredAgent = metadataProvider is Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
             or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or "ellipsis"
-            or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.Exa.ExaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id || parallel || dowse;
+            or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.Exa.ExaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id || parallel || dowse || metadataProvider == WebCrawlerAPIProvider.Id;
         var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
             or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
-            || everruns || vlmFiles || dowseFiles || metadataProvider == SciSpaceProvider.Id || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
+            || everruns || vlmFiles || dowseFiles || webTask || metadataProvider == SciSpaceProvider.Id || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var ampersand = metadataProvider == AmpersandProvider.Id;
         var upivia = metadataProvider == UpiviaProvider.Id;
         var sessionProvider = hostedSession || metadataProvider is FoundenProvider.Id or UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
@@ -115,10 +119,12 @@ internal static partial class ProtocolAdapters
         var native = ToResponses(ToMessages(request, structuredAgent, agentFiles,
             metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis",
             everruns || vlmFiles || metadataProvider is AgentSkyProvider.Id or "agentcontainer" or Streaik.Providers.NaceAI.NaceAIProvider.Id or SciSpaceProvider.Id, ampersand, viaResponses: true,
-            preserveTurns: hostedSession || metadataProvider is SproutsDataProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or MireyeProvider.Id,
-            textSeparator: mireye || dowse ? "\n" : "", scispace: metadataProvider == SciSpaceProvider.Id, dowseFiles: dowseFiles, nativeResponseOptions: hatz),
+            preserveTurns: hostedSession || webTask || metadataProvider is SproutsDataProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or MireyeProvider.Id,
+            textSeparator: mireye || dowse ? "\n" : "", scispace: metadataProvider == SciSpaceProvider.Id, dowseFiles: dowseFiles, nativeResponseOptions: hatz,
+            webUrls: webTask),
             agent: HostedAgentResponse(metadataProvider),
-            receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles, groupUserText: mireye || valyu || dowse, vlmFiles: vlmFiles, dowseFiles: dowseFiles);
+            receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles, groupUserText: mireye || valyu || dowse, vlmFiles: vlmFiles, dowseFiles: dowseFiles,
+            webUrls: webTask);
         if (receipts.Count != 0)
             native.Input = new ResponseInput([.. receipts, .. native.Input!.Items!]);
         if (ampersand && (request.ResponseFormat is not null || request.Verbosity is not null))
@@ -157,7 +163,7 @@ internal static partial class ProtocolAdapters
             if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider, includeDownloads: vlmFiles || valyu || metadataProvider == SciSpaceProvider.Id);
             if ((mireye || valyu || parallel) && result.Choices?.FirstOrDefault()?.Message is { } answer)
                 answer.Annotations = MireyeChatCitations(response);
-            if (dowse && result.Choices?.FirstOrDefault()?.Message is { } report)
+            if ((dowse || webTask) && result.Choices?.FirstOrDefault()?.Message is { } report)
                 report.Annotations = response.OutputItems.OfType<ResponseInputMessage>().SelectMany(message => message.Content.Parts ?? [])
                     .OfType<OutputTextPart>().SelectMany(part => part.Annotations ?? [])
                     .Select(annotation => SciSpaceOutput.ChatCitation(JsonSerializer.SerializeToElement(annotation))).OfType<ChatCompletionMessageAnnotation>().ToArray();
@@ -228,7 +234,7 @@ internal static partial class ProtocolAdapters
 
     private static MessagesRequest ToMessages(ChatCompletionOptions request, bool maestro = false, bool agentFiles = false, bool agent37 = false,
         bool agentSky = false, bool ampersand = false, bool viaResponses = false, bool preserveTurns = false, string textSeparator = "", bool scispace = false,
-        bool dowseFiles = false, bool nativeResponseOptions = false)
+        bool dowseFiles = false, bool nativeResponseOptions = false, bool webUrls = false)
     {
         if (request.NumberOfChoices is not (null or 1) || request.Functions is not null
             || request.ResponseFormat is not null && !ampersand && !nativeResponseOptions && !(maestro && request.ResponseFormat is ChatCompletionResponseFormatText or ChatCompletionResponseFormatJsonSchema)
@@ -248,11 +254,23 @@ internal static partial class ProtocolAdapters
             if (message.Role == "user" && message.Content.Parts is { } parts
                 && (agentFiles || viaResponses && parts.Any(part => part is ChatMessageInputAudioPart)))
             {
+                var newTurn = webUrls;
                 foreach (var part in parts)
+                {
                     switch (part)
                     {
                         case ChatMessageTextPart { PromptCacheBreakpoint: null, AdditionalProperties: null } textPart:
-                            history.Text("user", textPart.Text);
+                            if (webUrls) history.Add("user", new() { Type = "text", Text = textPart.Text }, newTurn);
+                            else history.Text("user", textPart.Text);
+                            break;
+                        case ChatMessageFilePart { PromptCacheBreakpoint: null, AdditionalProperties: null, File: { FileId: null } link }
+                            when webUrls && (link.AdditionalProperties?.GetValueOrDefault("file_url") is { ValueKind: JsonValueKind.String } rawUrl
+                                ? rawUrl.GetString() : link.FileData) is { } url && ChatAttachments.IsLink(url):
+                            history.Add("user", new() { Type = "document", Title = link.Filename, Source = new() { Type = "url", Url = url } }, newTurn);
+                            break;
+                        case ChatMessageImagePart { PromptCacheBreakpoint: null, AdditionalProperties: null, ImageUrl.Url: { } url }
+                            when webUrls && ChatAttachments.IsLink(url):
+                            history.Add("user", new() { Type = "image", Source = new() { Type = "url", Url = url } }, newTurn);
                             break;
                         case ChatMessageInputAudioPart { PromptCacheBreakpoint: null, AdditionalProperties: null,
                             InputAudio: { Data: { Length: > 0 } data, Format: { } format, AdditionalProperties: null } }
@@ -280,6 +298,8 @@ internal static partial class ProtocolAdapters
                             break;
                         default: throw new ContractException("This application accepts text and supported file attachments.", 422);
                     }
+                    newTurn = false;
+                }
                 continue;
             }
             var text = message.Content.Text ?? string.Join(textSeparator, (message.Content.Parts ?? []).Select(p =>
@@ -395,7 +415,7 @@ internal static partial class ProtocolAdapters
                     yield return Chunk(ToolDelta(toolIndex, input != "{}" ? input : "", block.Id, block.Name)); break;
                 case { Type: "content_block_delta", Delta.Text: { } text }:
                     yield return Chunk(new ChatCompletionDelta { Content = text }); break;
-                case { Type: "content_block_delta", Delta: { Type: "citations_delta", Citation: { } citation } } when metadataProvider is SciSpaceProvider.Id or DowseProvider.Id:
+                case { Type: "content_block_delta", Delta: { Type: "citations_delta", Citation: { } citation } } when metadataProvider is SciSpaceProvider.Id or DowseProvider.Id || IsWebTaskProvider(metadataProvider):
                     if (citation.AdditionalProperties?.TryGetValue("raw", out var annotated) == true && SciSpaceOutput.ChatCitation(annotated) is { } link)
                         yield return Chunk(new() { AdditionalProperties = new() { ["annotations"] = JsonSerializer.SerializeToElement(new[] { link }) } });
                     break;
@@ -405,7 +425,7 @@ internal static partial class ProtocolAdapters
                 case { Type: "content_block_stop" } when tools.TryGetValue(index, out var empty) && !empty.HasInput:
                     yield return Chunk(ToolDelta(empty.Index, "{}")); break;
                 case { Type: "message_delta" }:
-                    if (metadataProvider is SciSpaceProvider.Id or DowseProvider.Id && part.Metadata?.TryGetValue(metadataProvider, out var progress) == true)
+                    if (metadataProvider is SciSpaceProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id && part.Metadata?.TryGetValue(metadataProvider, out var progress) == true)
                         yield return Chunk(new() { AdditionalProperties = new() { ["metadata"] = JsonSerializer.SerializeToElement(new Dictionary<string, JsonElement> { [metadataProvider] = progress }) } });
                     cost = GatewayPricing.Cost(part.Metadata) ?? cost;
                     stop = part.Delta?.StopReason ?? stop;

@@ -53,7 +53,7 @@ internal static class SciSpaceOutput
     {
         UrlCitation = new() { Url = url, Title = String(annotation, "title") ?? url,
             StartIndex = Int(annotation, "start_index") ?? 0, EndIndex = Int(annotation, "end_index") ?? 0 },
-        AdditionalProperties = new() { ["raw"] = Property(annotation, "raw") }
+        AdditionalProperties = annotation.TryGetProperty("raw", out var raw) ? new() { ["raw"] = raw } : null
     } : null;
 
     private static int? Int(JsonElement item, string key) => Property(item, key) is { ValueKind: JsonValueKind.Number } number
