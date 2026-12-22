@@ -103,7 +103,8 @@ internal sealed class GatewayCall
             return;
         }
         if (ProviderId == Streaik.Providers.JouleCloud.JouleCloudProvider.Id && NativeModel == "auto") return;
-        if (ProviderId is RoutewayProvider.Id or RequestyProvider.Id or Streaik.Providers.JouleCloud.JouleCloudProvider.Id && Get<IModelListingProvider>() is { } router)
+        if (ProviderId is RoutewayProvider.Id or RequestyProvider.Id or Streaik.Providers.JouleCloud.JouleCloudProvider.Id
+            or Streaik.Providers.Radient.RadientProvider.Id && Get<IModelListingProvider>() is { } router)
         {
             // Catalog labels, rather than a model-name guess, select the media adapter.
             // A discovery outage must not block an explicitly qualified model.
@@ -120,6 +121,9 @@ internal sealed class GatewayCall
             }
             catch (Exception ex) when (!Ct.IsCancellationRequested && ex is HttpRequestException or JsonException or OperationCanceledException) { }
             if (ProviderId == RoutewayProvider.Id && RoutewayProvider.IsDefaultImageModel(NativeModel)) CatalogModelType = "image";
+            if (router is Streaik.Providers.Radient.RadientProvider radient)
+                CatalogModelType = NativeModel == "image" ? "image" : radient.IsTranscriptionModel(NativeModel) ? "transcription"
+                    : radient.IsSpeechModel(NativeModel) ? "speech" : null;
             if (ProviderId == Streaik.Providers.JouleCloud.JouleCloudProvider.Id)
             {
                 var fallback = new Streaik.OpenAI.Models.Model { Id = NativeModel };

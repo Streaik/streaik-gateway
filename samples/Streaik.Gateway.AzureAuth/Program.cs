@@ -128,6 +128,9 @@ using Streaik.Providers.Anthropic;
 using Streaik.Providers.AtlasCloud;
 using Streaik.Providers.BlackForestLabs;
 using Streaik.Providers.Quantanova;
+using Streaik.Providers.Radient;
+using Streaik.Providers.ScalixWorld;
+using Streaik.Providers.SimpleLLM;
 using Streaik.Providers.Softref;
 using Streaik.Providers.Tilde;
 using Streaik.Providers.GoogleTranslate;
@@ -402,6 +405,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddMangoBoost().AddTokenSpend().AddHush()
     .AddFlatseek().AddKalpaLabs().AddLevantoLabs()
     .AddParalonCloud().AddRampRouter().AddPawaAI()
+    .AddScalixWorld().AddRadient().AddSimpleLLM()
     .AddLumecoder().AddParasail().AddLumenfall()
     .AddMiroMind().AddRedPill().AddImpossibl()
     .AddGeekAI().AddSailResearch().AddMumeAI()

@@ -91,7 +91,7 @@ public static partial class StreaikGateway
             var monica = form["model"].ToString().StartsWith(MonicaProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var router = form["model"].ToString().Split('/', 2)[0].ToLowerInvariant();
             var scopedEdit = router is Streaik.Providers.Routeway.RoutewayProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id or TokenLabProvider.Id
-                or Streaik.Providers.InferenceClub.InferenceClubProvider.Id;
+                or Streaik.Providers.InferenceClub.InferenceClubProvider.Id or Streaik.Providers.Radient.RadientProvider.Id;
             var wai = form["model"].ToString().StartsWith(WAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var flux31 = form["model"].ToString().Trim().Equals($"{BlackForestLabsProvider.Id}/{BlackForestLabsProvider.Flux31Image}", StringComparison.OrdinalIgnoreCase);
             try
@@ -171,7 +171,7 @@ public static partial class StreaikGateway
                     or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id or "porten" or "synexa"
                     or Streaik.Providers.ZyloAPI.ZyloAPIProvider.Id or PiAPIProvider.Id or GlioProvider.Id or Streaik.Providers.Simplismart.SimplismartProvider.Id or LumenfallProvider.Id
                      or Streaik.Providers.RewindAI.RewindAIProvider.Id or Streaik.Providers.NetMind.NetMindProvider.Id or TokenLabProvider.Id or Streaik.Providers.InferenceClub.InferenceClubProvider.Id
-                     or Streaik.Providers.JouleCloud.JouleCloudProvider.Id or NexosAIProvider.Id)) return;
+                     or Streaik.Providers.JouleCloud.JouleCloudProvider.Id or NexosAIProvider.Id or Streaik.Providers.Radient.RadientProvider.Id)) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }

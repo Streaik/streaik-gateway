@@ -63,7 +63,8 @@ internal static partial class VercelAdapter
             or Streaik.Providers.MonsterGaming.MonsterGamingProvider.Id or Streaik.Providers.Lyceum.LyceumProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id
             or Streaik.Providers.Nextbit.NextbitProvider.Id or Streaik.Providers.Lingvanex.LingvanexProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id
             or Streaik.Providers.Thaura.ThauraProvider.Id or Streaik.Providers.VLMRun.VLMRunProvider.Id
-            or Streaik.Providers.TencentHunyuan.TencentHunyuanProvider.Id or Streaik.Providers.Zoom.ZoomProvider.Id or "khayaai";
+            or Streaik.Providers.TencentHunyuan.TencentHunyuanProvider.Id or Streaik.Providers.Zoom.ZoomProvider.Id or "khayaai"
+            or Streaik.Providers.ScalixWorld.ScalixWorldProvider.Id or Streaik.Providers.Radient.RadientProvider.Id or Streaik.Providers.SimpleLLM.SimpleLLMProvider.Id;
         var replayChatReasoning = preserveNativeChatMetadata || call.ProviderId is "deepseek" or "together" or "alibaba" or LogitsProvider.Id
             or Streaik.Providers.ZeroG.ZeroGProvider.Id or VoraComputeProvider.Id or Streaik.Providers.Nextbit.NextbitProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id;
         var preserveRouterMetadata = call.ProviderId is Streaik.Providers.Fal.FalProvider.Id or Streaik.Providers.Runware.RunwareProvider.Id or "ditfa" or "speko" or DeProcessProvider.Id;
