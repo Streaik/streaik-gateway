@@ -70,7 +70,7 @@ internal static partial class GatewayPricing
             ? call.Get<IModelListingProvider>() is TogetherProvider together
                 ? await together.ServerlessPricingAsync(call.NativeModel, upstreamModel, call.Ct) : null
             : (upstreamModel is null ? null : TurnRates(upstreamModel)) ?? TurnRates(call.NativeModel);
-        if (rates is null && call.ProviderId is ("arceeai" or "aionlabs" or "hyperbolic" or "eurouter") && call.Get<IModelListingProvider>() is { } listing)
+        if (rates is null && call.ProviderId is ("arceeai" or "aionlabs" or "hyperbolic" or "eurouter" or LLM4AgentsProvider.Id) && call.Get<IModelListingProvider>() is { } listing)
         {
             // These providers publish rates via model discovery rather than the static catalog.
             ModelPricing? fallback = null;

@@ -103,6 +103,7 @@ internal static partial class GatewayPricing
         => call.ProviderId switch
         {
             "openrouter" => Reported(call.ProviderId, ImageProviderUsage.Get(result)),
+            LLM4AgentsProvider.Id => Amount(Property(ImageProviderUsage.Get(result), "cost")) is { } cost ? new(cost) : null,
             "lumenfall" => LumenfallImageCost(result.AdditionalProperties?.GetValueOrDefault("providerMetadata") ?? default),
             // Do not report a rendering-only cost when an SVG authoring call was also billed.
             "openai" when result.SvgUsage is null && result.OutputFormat != "svg" => OpenAiImage(call.NativeModel, result.Usage, hasImageInput),
@@ -214,13 +215,27 @@ internal static partial class GatewayPricing
         return inputRate is { } i && outputRate is { } o ? new GatewayPrice(input * i + output * o) : null;
     }
 
-    public static Dictionary<string, JsonElement>? Embedding(GatewayCall call, OpenAIEmbeddingResponse result)
-        => CostMetadata(EmbeddingCost(call, result));
-
-    public static GatewayPrice? EmbeddingCost(GatewayCall call, OpenAIEmbeddingResponse result)
+    public static async ValueTask<GatewayPrice?> EmbeddingCostAsync(GatewayCall call, OpenAIEmbeddingResponse result)
     {
         if (result.Usage?.PromptTokens is not > 0) return null;
         var model = string.IsNullOrEmpty(result.Model) ? call.NativeModel : result.Model;
+        if (call.ProviderId == LLM4AgentsProvider.Id && call.Get<IModelListingProvider>() is { } listing)
+        {
+            using var lookup = CancellationTokenSource.CreateLinkedTokenSource(call.Ct);
+            lookup.CancelAfter(TimeSpan.FromSeconds(3));
+            try
+            {
+                ModelPricing? fallback = null;
+                await foreach (var entry in listing.ListModelsAsync(lookup.Token))
+                {
+                    if (entry.Type != "embedding" || entry.Pricing is not { } rates) continue;
+                    if (entry.Id == model) return Scale(result.Usage.PromptTokens, rates.Input);
+                    if (entry.Id == call.NativeModel) fallback = rates;
+                }
+                return Scale(result.Usage.PromptTokens, fallback?.Input);
+            }
+            catch (Exception ex) when (!call.Ct.IsCancellationRequested && ex is HttpRequestException or JsonException or IOException or OperationCanceledException) { return null; }
+        }
         return (call.ProviderId, model) switch
         {
             ("openai", "text-embedding-3-small" or "text-embedding-3-large") or

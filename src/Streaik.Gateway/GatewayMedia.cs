@@ -460,11 +460,11 @@ public static partial class StreaikGateway
             var wire = MediaHttp.ToObject(body);
             wire["model"] = call.Model;
             await context.Response.WriteAsJsonAsync(wire, Web, call.Ct);
-            call.ObserveUsage(embedding.Usage, GatewayPricing.EmbeddingCost(call, embedding));
+            call.ObserveUsage(embedding.Usage, await GatewayPricing.EmbeddingCostAsync(call, embedding));
             return;
         }
         else result = await provider.EmbedAsync(request, call.Headers, call.Ct);
-        var cost = GatewayPricing.EmbeddingCost(call, result);
+        var cost = await GatewayPricing.EmbeddingCostAsync(call, result);
         result.Model = call.Model;
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
         call.ObserveUsage(result.Usage, cost);
@@ -493,7 +493,7 @@ public static partial class StreaikGateway
         var outbound = new EmbeddingResponse
         {
             Embeddings = result.Data.OrderBy(item => item.Index).Select(item => item.Embedding.Deserialize<double[]>() ?? throw new JsonException()).ToArray(),
-            ProviderMetadata = GatewayPricing.Embedding(call, result),
+            ProviderMetadata = GatewayPricing.CostMetadata(await GatewayPricing.EmbeddingCostAsync(call, result)),
             Usage = result.Usage is { } usage ? new() { Tokens = usage.TotalTokens } : null, Response = metadata
         };
         await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);

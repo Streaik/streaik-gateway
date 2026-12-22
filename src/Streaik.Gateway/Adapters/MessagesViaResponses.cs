@@ -81,7 +81,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
         or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id or PloriProvider.Id
         or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or EverrunsProvider.Id or T0Provider.Id
-        or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id
+        or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
         or ExaProvider.Id or MireyeProvider.Id
@@ -128,6 +128,7 @@ internal static partial class ProtocolAdapters
         LatentStackProvider.Id => LatentStackProvider.ReceiptPrefix,
         CloudeCodesProvider.Id => CloudeCodesProvider.ReceiptPrefix,
         SciSpaceProvider.Id => SciSpaceProvider.ReceiptPrefix,
+        NimblesiteProvider.Id => NimblesiteProvider.ReceiptPrefix,
         Streaik.Providers.Cursor.CursorProvider.Id => Streaik.Providers.Cursor.CursorProvider.ReceiptPrefix,
         Streaik.Providers.DevicAI.DevicAIProvider.Id => Streaik.Providers.DevicAI.DevicAIProvider.ReceiptPrefix,
         Streaik.Providers.Buildprint.BuildprintProvider.Id => Streaik.Providers.Buildprint.BuildprintProvider.ReceiptPrefix,
@@ -145,6 +146,7 @@ internal static partial class ProtocolAdapters
             LatentStackProvider.Id => name == LatentStackProvider.SessionTool && id.StartsWith(LatentStackProvider.ReceiptPrefix, StringComparison.Ordinal),
             CloudeCodesProvider.Id => name == CloudeCodesProvider.SessionTool && id.StartsWith(CloudeCodesProvider.ReceiptPrefix, StringComparison.Ordinal),
             SciSpaceProvider.Id => name == SciSpaceProvider.SessionTool && id.StartsWith(SciSpaceProvider.ReceiptPrefix, StringComparison.Ordinal),
+            NimblesiteProvider.Id => name == NimblesiteProvider.SessionTool && id.StartsWith(NimblesiteProvider.ReceiptPrefix, StringComparison.Ordinal),
             FoundenProvider.Id => name == FoundenProvider.ReceiptTool && id.StartsWith(FoundenProvider.ReceiptPrefix, StringComparison.Ordinal),
             KiosapiProvider.Id => name == KiosapiProvider.ReceiptTool && id.StartsWith(KiosapiProvider.ReceiptPrefix, StringComparison.Ordinal),
             TeamDayProvider.Id => name == TeamDayProvider.SessionTool && id.StartsWith(TeamDayProvider.ReceiptPrefix, StringComparison.Ordinal),
@@ -192,6 +194,7 @@ internal static partial class ProtocolAdapters
         LatentStackProvider.ReceiptPrefix => (LatentStackProvider.Id, LatentStackProvider.SessionTool),
         CloudeCodesProvider.ReceiptPrefix => (CloudeCodesProvider.Id, CloudeCodesProvider.SessionTool),
         SciSpaceProvider.ReceiptPrefix => (SciSpaceProvider.Id, SciSpaceProvider.SessionTool),
+        NimblesiteProvider.ReceiptPrefix => (NimblesiteProvider.Id, NimblesiteProvider.SessionTool),
         _ => null
     };
 
@@ -244,7 +247,7 @@ internal static partial class ProtocolAdapters
                 if ((groupUserText || receiptPrefix is (AgencyOSXProvider.ReceiptPrefix or FoundenProvider.ReceiptPrefix or EphoProvider.ReceiptPrefix or AgenProvider.ReceiptPrefix or ParelProvider.ReceiptPrefix
                     or Streaik.Providers.Softref.SoftrefProvider.ReceiptPrefix or UpiviaProvider.ReceiptPrefix or HyperresearchProvider.ReceiptPrefix
                     or SproutsDataProvider.ReceiptPrefix or PloriProvider.ReceiptPrefix or Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix or EverrunsProvider.ReceiptPrefix or T0Provider.ReceiptPrefix
-                    or LatentStackProvider.ReceiptPrefix or CloudeCodesProvider.ReceiptPrefix)) && role == ResponseRole.User
+                    or LatentStackProvider.ReceiptPrefix or CloudeCodesProvider.ReceiptPrefix or NimblesiteProvider.ReceiptPrefix)) && role == ResponseRole.User
                     && blocks.Count > 0 && blocks.All(b => b is { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } }))
                 {
                     input.Add(ResponseTextMessage(role, string.Join('\n', blocks.Select(b => b.Text))));
@@ -282,6 +285,9 @@ internal static partial class ProtocolAdapters
                         { Type: "text", Citations: null or { Count: 0 } } => ResponseTextMessage(role, block.Text ?? ""),
                         { Type: "tool_use", Id: { } id, Name: { } name } when role == ResponseRole.Assistant => new ResponseFunctionCallItem
                             { CallId = id, Name = name, Arguments = block.Input?.GetRawText() ?? "{}" },
+                        { Type: "tool_result", ToolUseId: { } id, Content.Text: { } output }
+                            when role == ResponseRole.User && receiptPrefix == NimblesiteProvider.ReceiptPrefix =>
+                            NimblesiteToolResult(id, output, block.IsError == true),
                         { Type: "tool_result", ToolUseId: { } id, Content.Text: { } output, IsError: not true } when role == ResponseRole.User =>
                             new ResponseFunctionCallOutputItem { CallId = id, Output = output },
                         { Type: "tool_result", ToolUseId: { } id, Content.Text: { } output, IsError: true }
@@ -342,6 +348,17 @@ internal static partial class ProtocolAdapters
         if (description is not null) fields["description"] = JsonSerializer.SerializeToElement(description);
         if (deferLoading is { } deferred) fields["defer_loading"] = JsonSerializer.SerializeToElement(deferred);
         return new ResponseToolDefinition { Type = "function", Extra = fields };
+    }
+
+    private static ResponseFunctionCallOutputItem NimblesiteToolResult(string id, string output, bool failed)
+    {
+        JsonElement? structured = null;
+        if (output.TrimStart().StartsWith('{') || output.TrimStart().StartsWith('['))
+        {
+            try { structured = JsonSerializer.Deserialize<JsonElement>(output); }
+            catch (JsonException) { }
+        }
+        return new() { CallId = id, Output = output, StructuredOutput = structured, Status = failed ? "failed" : null };
     }
 
     private static MessagesResponse ToMessages(ResponseResult result, bool agent = false, bool showAgentTools = false, string? approvalNotice = null, bool scispace = false, bool urlCitations = false)

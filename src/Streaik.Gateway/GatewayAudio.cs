@@ -153,10 +153,13 @@ public static partial class StreaikGateway
             while (await source.ReadAsync(chunk, call.Ct) is > 0 and var length)
                 await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(new AudioSpeechStreamDelta
                     { Audio = Convert.ToBase64String(chunk, 0, length) }, Web), null, call.Ct);
-            var terminal = HttpSpeechProvider(call) && binary is SpeechProviderResponse { ProviderMetadata: { } metadata }
+            var terminal = (HttpSpeechProvider(call) || call.ProviderId == LLM4AgentsProvider.Id)
+                && binary is SpeechProviderResponse { ProviderMetadata: { } metadata }
                 ? JsonSerializer.Serialize(new { type = "speech.audio.done", providerMetadata = metadata }, Web)
                 : JsonSerializer.Serialize(new AudioSpeechStreamDone(), Web);
             await GatewayCall.WriteFrameAsync(context.Response, terminal, null, call.Ct);
+            if (call.ProviderId == LLM4AgentsProvider.Id && GatewayPricing.Cost((binary as SpeechProviderResponse)?.ProviderMetadata) is { } cost)
+                call.ObserveUsage(null, cost);
             return;
         }
         using var upstream = call.Get<ISpeechProvider>() switch
@@ -185,6 +188,8 @@ public static partial class StreaikGateway
         }
         context.Response.Headers["X-Content-Type-Options"] = "nosniff";
         await upstream.Content.CopyToAsync(context.Response.Body, call.Ct);
+        if (call.ProviderId == LLM4AgentsProvider.Id && GatewayPricing.Cost((upstream as SpeechProviderResponse)?.ProviderMetadata) is { } speechCost)
+            call.ObserveUsage(null, speechCost);
     }
 
     private static async Task SpeechAsync(HttpContext context)

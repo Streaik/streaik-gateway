@@ -273,7 +273,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddDoubleword().AddBananaPeel().AddCreora()
     .AddAkumi().AddClarifai().AddBespokeLabs()
     .AddArkRoute().AddBergetAI().AddAstica()
-    .AddFlexAI().AddGrunden().AddHelmcode()
+    .AddFlexAI().AddGrunden().AddHelmcode().AddLLM4Agents().AddNimblesite()
     .AddAntbase().AddARKLabs().AddApiAirforce()
     .AddBastionGPT().AddTensorBlock().AddUnrealSpeech().AddAichixia().AddIsaacus()
     .AddAbliteration().AddAIMagicx().AddSpeechmatics().AddBreadTTS().AddSonexLabs().AddHoppouAI().AddNeuronAI()
