@@ -406,7 +406,7 @@ internal static partial class ProtocolAdapters
     private static Dictionary<string, JsonElement>? ResponseBridgeMetadata(ResponseResult response, string? provider, bool includeDownloads = false)
     {
         // Messages has no total_tokens field; keep the upstream total in the provider-scoped usage.
-        var includeUsage = provider is "carouter" or SpaceXSIProvider.Id or TrustedRouterProvider.Id;
+        var includeUsage = provider is "carouter" or SpaceXSIProvider.Id or TrustedRouterProvider.Id or HatzAIProvider.Id;
         var metadata = GatewayPricing.CostMetadata(GatewayPricing.Cost(response) ?? (includeUsage ? GatewayPricing.Reported(provider!, response.Usage) : null));
         if ((HostedAgentResponse(provider) || provider is Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or DowseProvider.Id)
             && response.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } scoped

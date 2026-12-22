@@ -71,6 +71,7 @@ internal static partial class ProtocolAdapters
         var mireye = metadataProvider == MireyeProvider.Id;
         var valyu = metadataProvider == Streaik.Providers.Valyu.ValyuProvider.Id;
         var parallel = metadataProvider == Streaik.Providers.ParallelAI.ParallelProvider.Id;
+        var hatz = metadataProvider == HatzAIProvider.Id;
         var dowse = metadataProvider == DowseProvider.Id;
         var dowseFiles = dowse && DowseProvider.IsDocumentModel(call.NativeModel);
         var vlmFiles = metadataProvider == Streaik.Providers.VLMRun.VLMRunProvider.Id;
@@ -82,6 +83,7 @@ internal static partial class ProtocolAdapters
             : PortedAgent(metadataProvider) || metadataProvider is JigsawStackProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id
                 or Streaik.Providers.TigerCity.TigerCityProvider.Id
                 ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
+            : hatz ? TakeHatzChatOptions(call, request)
             : parallel || dowse ? TakeChatOptions(call, metadataProvider, request.AdditionalProperties)
             : metadataProvider is not null ? TakeScopedOptions(request.AdditionalProperties, metadataProvider) : null;
         var structuredAgent = metadataProvider is Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
@@ -114,7 +116,7 @@ internal static partial class ProtocolAdapters
             metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis",
             everruns || vlmFiles || metadataProvider is AgentSkyProvider.Id or "agentcontainer" or Streaik.Providers.NaceAI.NaceAIProvider.Id or SciSpaceProvider.Id, ampersand, viaResponses: true,
             preserveTurns: hostedSession || metadataProvider is SproutsDataProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or MireyeProvider.Id,
-            textSeparator: mireye || dowse ? "\n" : "", scispace: metadataProvider == SciSpaceProvider.Id, dowseFiles: dowseFiles),
+            textSeparator: mireye || dowse ? "\n" : "", scispace: metadataProvider == SciSpaceProvider.Id, dowseFiles: dowseFiles, nativeResponseOptions: hatz),
             agent: HostedAgentResponse(metadataProvider),
             receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles, groupUserText: mireye || valyu || dowse, vlmFiles: vlmFiles, dowseFiles: dowseFiles);
         if (receipts.Count != 0)
@@ -128,7 +130,18 @@ internal static partial class ProtocolAdapters
         }
         native.AdditionalProperties = nativeOptions;
         native.MaxOutputTokens = request.MaxCompletionTokens ?? request.MaxTokens;
-        if (structuredAgent && request.ResponseFormat is ChatCompletionResponseFormatJsonSchema { JsonSchema: { } schema })
+        if (hatz)
+        {
+            var text = new Dictionary<string, object>();
+            if (request.ResponseFormat is ChatCompletionResponseFormatJsonSchema { JsonSchema: { } format })
+                text["format"] = new { type = "json_schema", name = format.Name, schema = format.Schema, strict = format.Strict };
+            else if (request.ResponseFormat is { } responseFormat) text["format"] = responseFormat;
+            if (request.Verbosity is { } verbosity) text["verbosity"] = verbosity;
+            if (text.Count != 0) native.Text = text;
+            native.ParallelToolCalls = request.ParallelToolCalls;
+            native.ToolChoice = HatzAIProvider.ResponseToolChoice(request.ToolChoiceOption);
+        }
+        else if (structuredAgent && request.ResponseFormat is ChatCompletionResponseFormatJsonSchema { JsonSchema: { } schema })
             native.Text = new { format = new { type = "json_schema", name = schema.Name, schema = schema.Schema, strict = schema.Strict } };
         else if (parallel && request.ResponseFormat is ChatCompletionResponseFormatText or ChatCompletionResponseFormatJsonObject)
             native.Text = new { format = request.ResponseFormat };
@@ -159,6 +172,22 @@ internal static partial class ProtocolAdapters
             }
             await call.WriteAsync(result);
         }
+    }
+
+    private static Dictionary<string, JsonElement>? TakeHatzChatOptions(GatewayCall call, ChatCompletionOptions request)
+    {
+        var scoped = TakeChatOptions(call, HatzAIProvider.Id, request.AdditionalProperties);
+        // Hatz has always accepted native top-level Chat extensions as well as a scoped options bag.
+        var direct = request.AdditionalProperties;
+        request.AdditionalProperties = null;
+        if (direct is not { Count: > 0 }) return scoped;
+        var native = scoped?[HatzAIProvider.Id].EnumerateObject().ToDictionary(field => field.Name, field => field.Value) ?? [];
+        var providers = Streaik.Catalog.ProviderCatalog.ReadProviderIndex().Select(row => (string?)row?["id"])
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, value) in direct)
+            if (!providers.Contains(name) && !ProviderErrorText.IsCredentialHeader(name))
+                native[name] = value;
+        return new() { [HatzAIProvider.Id] = JsonSerializer.SerializeToElement(native) };
     }
 
     private static IEnumerable<ChatCompletionMessageAnnotation>? MireyeChatCitations(ResponseResult result)
@@ -198,16 +227,17 @@ internal static partial class ProtocolAdapters
             : IsPortedSessionReceipt(provider, item.Name, item.Id);
 
     private static MessagesRequest ToMessages(ChatCompletionOptions request, bool maestro = false, bool agentFiles = false, bool agent37 = false,
-        bool agentSky = false, bool ampersand = false, bool viaResponses = false, bool preserveTurns = false, string textSeparator = "", bool scispace = false, bool dowseFiles = false)
+        bool agentSky = false, bool ampersand = false, bool viaResponses = false, bool preserveTurns = false, string textSeparator = "", bool scispace = false,
+        bool dowseFiles = false, bool nativeResponseOptions = false)
     {
         if (request.NumberOfChoices is not (null or 1) || request.Functions is not null
-            || request.ResponseFormat is not null && !ampersand && !(maestro && request.ResponseFormat is ChatCompletionResponseFormatText or ChatCompletionResponseFormatJsonSchema)
+            || request.ResponseFormat is not null && !ampersand && !nativeResponseOptions && !(maestro && request.ResponseFormat is ChatCompletionResponseFormatText or ChatCompletionResponseFormatJsonSchema)
             || request.FunctionCall is not null || request.Store == true || request.Logprobs == true || request.AdditionalProperties?.Count > 0
             || request.Modalities?.Any(m => m != "text") == true || request.WebSearchOptions is not null
             || request.Audio is not null || request.Prediction is not null
             || request.FrequencyPenalty is not null || request.PresencePenalty is not null || request.LogitBias is not null
             || request.Seed is not null || request.TopLogprobs is not null || request.PromptCacheOptions is not null
-            || request.Moderation is not null || request.Verbosity is not null && !ampersand || request.StreamOptions?.IncludeObfuscation == true)
+            || request.Moderation is not null || request.Verbosity is not null && !ampersand && !nativeResponseOptions || request.StreamOptions?.IncludeObfuscation == true)
             throw new ContractException("This Chat Completions option has no Messages translation.");
         var history = new MessagesHistory();
         foreach (var message in request.Messages)
@@ -275,8 +305,8 @@ internal static partial class ProtocolAdapters
             ? new MessageToolDefinition { Name = function.Function.Name, Description = function.Function.Description,
                 InputSchema = function.Function.Parameters, Strict = function.Function.Strict }
             : throw new ContractException("Only function tools can be translated to Messages.")).ToList();
-        if (request.ToolChoice != "none" && tools.Count != 0) native.Tools = tools;
-        if (native.Tools is not null)
+        if ((nativeResponseOptions || request.ToolChoice != "none") && tools.Count != 0) native.Tools = tools;
+        if (!nativeResponseOptions && native.Tools is not null)
             native.ToolChoice = request.ToolChoiceOption switch
             {
                 ChatCompletionNamedToolChoice named => new MessageToolChoice { Type = "tool", Name = named.Function.Name },

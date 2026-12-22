@@ -40,7 +40,7 @@ internal static partial class VercelAdapter
         // API Chat keeps the same inference dialect for ordinary and gateway-hosted turns,
         // independently of which protocols the provider exposes on native ingress routes.
         var useChatCompletions = call.OpenAIAudioChat || call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi" or "aihubmix" or CrazyrouterProvider.Id or OpenferenceProvider.Id
-            or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub" or "boundless" or "empiriolabsai" or "alibaba" or StepFunProvider.Id or FriendliProvider.Id or ToAPIsProvider.Id or CloudflareProvider.Id
+            or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub" or "boundless" or "empiriolabsai" or "alibaba" or StepFunProvider.Id or FriendliProvider.Id or ToAPIsProvider.Id or CloudflareProvider.Id or NexosAIProvider.Id
             or Streaik.Providers.MatterAI.MatterAIProvider.Id or LiteRouterProvider.Id or LogitsProvider.Id or "situra" or "sovereigneg" or "simplismart" or VoraComputeProvider.Id
             || ChatAttachments.IsMunitoOcr(call)
             || call.ProviderId is PoeProvider.Id or VercelGatewayProvider.Id
@@ -53,7 +53,7 @@ internal static partial class VercelAdapter
         var preserveNativeChatMetadata = call.ProviderId is UltraSafeProvider.Id or XALENProvider.Id or WAIProvider.Id
             or Streaik.Providers.Poolside.PoolsideProvider.Id or Streaik.Providers.RelaxAI.RelaxAIProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id
             or PoeProvider.Id or OpenCodeZenProvider.Id or VercelGatewayProvider.Id
-            or TokenHubProvider.Id or UniAPIProvider.Id or Token360Provider.Id
+            or TokenHubProvider.Id or UniAPIProvider.Id or Token360Provider.Id or SUMMAProvider.Id or NexosAIProvider.Id
             or FlexAIProvider.Id or GrundenProvider.Id or HelmcodeProvider.Id
             or Streaik.Providers.GeekAI.GeekAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id
              or Streaik.Providers.NeuronAI.NeuronAIProvider.Id or SUFYProvider.Id or VivgridProvider.Id;

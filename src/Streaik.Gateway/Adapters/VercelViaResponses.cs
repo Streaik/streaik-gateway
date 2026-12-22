@@ -826,7 +826,7 @@ internal static partial class VercelAdapter
                 nativeMetadata: deadlineExceeded ? new() { ["incomplete_details"] = result.IncompleteDetails!.Value }
                     : call.ProviderId is "carouter" or "edenai" or BazaarLinkProvider.Id or ClankieProvider.Id or TrustedRouterProvider.Id
                      or Streaik.Providers.Haimaker.HaimakerProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.SailResearch.SailResearchProvider.Id
-                     or Streaik.Providers.ParallelAI.ParallelProvider.Id
+                      or Streaik.Providers.ParallelAI.ParallelProvider.Id or HatzAIProvider.Id
                     && result.Metadata?.Count > 0 ? result.Metadata : null,
                 total: usage?.TotalTokens);
             yield break;

@@ -199,7 +199,8 @@ internal sealed class GatewayCall
             CatalogModelType = await runware.ResolveModelTypeAsync(NativeModel, Ct);
             return;
         }
-        if (ProviderId is Streaik.Providers.MumeAI.MumeAIProvider.Id or LibertAIProvider.Id && Get<IModelListingProvider>() is { } listing)
+        if (ProviderId is Streaik.Providers.MumeAI.MumeAIProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id
+            && Get<IModelListingProvider>() is { } listing)
         {
             try
             {
@@ -215,6 +216,7 @@ internal sealed class GatewayCall
             {
                 // Discovery is best effort; a catalog failure must not block an explicitly selected model.
             }
+            if (ProviderId == NexosAIProvider.Id) return;
             var fallback = new Streaik.OpenAI.Models.Model { Id = NativeModel };
             GatewayModelMetadata.Normalize(fallback, ProviderId);
             CatalogModelType = fallback.Type;
@@ -285,7 +287,7 @@ internal sealed class GatewayCall
             or "chainhub" or "aki" or "ai302" or "cheaperinference" or "antbase" or "hostyourai" or "callmissed" or "lutheos" or "mangoboost" or "hush"
             or "heabsy" or "picklyone" or "miromind" or "impossibl"
             or Streaik.Providers.ILMU.ILMUProvider.Id or LongCatProvider.Id or EvoLinkAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id;
-    public bool PreferResponsesForTranslatedChat => ProviderId is "bananapeel" or LumecoderProvider.Id;
+    public bool PreferResponsesForTranslatedChat => ProviderId is "bananapeel" or LumecoderProvider.Id or HatzAIProvider.Id;
     public T? Get<T>() where T : class
     {
         if (ProviderId == Streaik.Providers.ParallelAI.ParallelProvider.Id
