@@ -161,6 +161,7 @@ public static partial class StreaikGateway
         }
         using var upstream = call.Get<ISpeechProvider>() switch
         {
+            VakyamProvider vakyam when request.StreamFormat == "audio" => await vakyam.SpeakStreamingAsync(request, call.Headers, call.Ct),
             WavenAIProvider waven => await waven.SpeakOpenAIAsync(request, call.Headers, call.Ct),
             XVoiceProvider xvoice => await xvoice.SpeakNativeAsync(request, call.Headers, call.Ct),
             MayaResearchProvider maya => await maya.SpeakStreamingAsync(request, call.Headers, call.Ct),
@@ -178,7 +179,7 @@ public static partial class StreaikGateway
         context.Response.ContentType = type == "text/event-stream" ? type : AudioType(upstream, allowZip: call.ProviderId == "edgespeak");
         if (HttpSpeechProvider(call) && upstream is SpeechProviderResponse { ResponseHeaders: { } nativeHeaders })
         {
-            ForwardMediaHeaders(context, nativeHeaders, includeDisposition: false);
+            ForwardMediaHeaders(context, nativeHeaders, includeDisposition: call.ProviderId == HasabProvider.Id);
             context.Response.ContentType = upstream.Content.Headers.ContentType?.ToString();
             if (upstream.Headers.CacheControl is { } cache) context.Response.Headers.CacheControl = cache.ToString();
         }
@@ -374,7 +375,7 @@ public static partial class StreaikGateway
             return;
         }
         var sonex = call.ProviderId == SonexLabsRegistration.Id;
-        var acceptsRate = sonex || call.ProviderId is NavanaProvider.Id or MayaResearchProvider.Id;
+        var acceptsRate = sonex || call.ProviderId is NavanaProvider.Id or MayaResearchProvider.Id or VakyamProvider.Id;
         if (request.Text is not { Length: > 0 } || request.Text.Any(x => x?.Text is null || x.ProviderOptions is not null)
             || request.Text.Select(x => x.Voice ?? request.Voice).Distinct().Count() != 1 || !acceptsRate && request.OutputFormat?.Rate is not null)
             throw new ContractException("Streaming speech supports one voice and format per request, without per-part options or a custom rate.");
@@ -430,8 +431,8 @@ public static partial class StreaikGateway
             Headers = captured?.ResponseHeaders ?? (call.ProviderId == "openai" ? NativeHttp.SafeResponseMetadataHeaders(upstream) : null) };
     }
 
-    private static bool HttpSpeechProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id;
-    private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id;
+    private static bool HttpSpeechProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id;
+    private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id;
 
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
         // PiAPI's native "input" is the task parameter object, not the public speech text field.
@@ -484,6 +485,7 @@ public static partial class StreaikGateway
         // These providers can use provider-native inputs instead.
         if (call.ProviderId is not ("edgespeak" or MenaVoiceProvider.Id)
             && !(call.ProviderId == CrazyrouterProvider.Id && CrazyrouterProvider.IsSuno(call.NativeModel))) Need(request.Input, "input");
+        if (stream && call.ProviderId == HasabProvider.Id) throw new ContractException("Hasab streaming speech uses a realtime ticket.", 422);
         if (stream && call.Get<IStreamingSpeechProvider>() is { } streaming)
             return streaming.SpeakStreamingAsync(request, call.Headers, call.Ct);
         return call.Require<ISpeechProvider>().SpeakAsync(request, call.Headers, call.Ct);
@@ -750,7 +752,7 @@ public static partial class StreaikGateway
         var deapiUrl = call.ProviderId == "deapi" && (options?.ContainsKey("source_url") == true
             || Uri.TryCreate(value, UriKind.Absolute, out var url) && url.Scheme is "https" or "http");
         if (deapiUrl) (options ??= new()).TryAdd("source_url", input);
-        var language = options?.TryGetValue("language", out var lang) == true && lang.ValueKind == JsonValueKind.String ? lang.GetString() : null;
+        var language = call.ProviderId != HasabProvider.Id && options?.TryGetValue("language", out var lang) == true && lang.ValueKind == JsonValueKind.String ? lang.GetString() : null;
         var provider = call.Require<ITranscriptionProvider>();
         TranscriptionResponse result;
         if (provider is NLPCloudProvider nlp && value is not null && ChatAttachments.IsLink(value))
@@ -760,7 +762,7 @@ public static partial class StreaikGateway
         else
         {
             var (bytes, mediaType) = deapiUrl || token360Url ? (System.Array.Empty<byte>(), "audio/wav")
-                : ReadAudio(value, request.MediaType, allowVideo: call.ProviderId is "deapi" or NLPCloudProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Zoom.ZoomProvider.Id or EvomLabsRegistration.Id or KhayaAIProvider.Id);
+                : ReadAudio(value, request.MediaType, allowVideo: call.ProviderId is "deapi" or NLPCloudProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Zoom.ZoomProvider.Id or EvomLabsRegistration.Id or KhayaAIProvider.Id or HasabProvider.Id);
             using var audio = new MemoryStream(bytes, writable: false);
             result = await provider.TranscribeAsync(call.NativeModel, audio, mediaType,
                 $"audio.{(mediaType == "audio/mpeg" ? "mp3" : mediaType.Split('/').Last())}", language, options, call.Headers, call.Ct);

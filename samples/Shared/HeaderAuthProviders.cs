@@ -265,7 +265,7 @@ internal static class HeaderAuthProviders
             .AddAskARC().AddAgnesAI().AddSoniox()
             .AddAnyRouter().AddAether().AddRunway()
             .AddAmbient().AddAllToken().AddCirrascale()
-            .AddWafer().AddSpeechactors().AddVanceAI()
+            .AddWafer().AddSpeechactors().AddVanceAI().AddVakyam().AddHasab()
             .AddBuildprint().AddRenderful().AddRuntimo()
             .AddLLM7().AddJigsawStack().AddCodebase()
             .AddAskCodi().AddReplicate().AddYourVoic()

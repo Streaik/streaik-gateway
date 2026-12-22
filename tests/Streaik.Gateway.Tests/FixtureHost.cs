@@ -90,7 +90,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool athenaConnect0Crazyrouter = false,
         bool clineEphoAgen = false,
         bool askArcAgnesSoniox = false, bool anyRouterAetherRunway = false, bool ambientAllTokenCirrascale = false, bool mistral = false,
-        bool waferSpeechactorsVanceAI = false, bool askCodiReplicateYourVoic = false, bool cailosNvidiaJSON2Video = false,
+        bool waferSpeechactorsVanceAI = false, bool askCodiReplicateYourVoic = false, bool cailosNvidiaJSON2Video = false, bool vakyamHasab = false,
         bool braveHumeAicc = false, bool chatQTGuardGradium = false, bool darkbloomAICreditsDataForSEO = false,
         bool deepbricksRegoloHedra = false, bool mammouthRespeecherLtx = false, bool clodViduVoiceAI = false,
         bool aionLabsHyperbolicAIBadgr = false, bool apiPieCanRouterClaudible = false, bool embyAIAIsaDepaza = false, bool apiYiChainGptAbacusAI = false,
@@ -160,6 +160,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (ambientAllTokenCirrascale) builder.Services.AddAmbient().AddAllToken().AddCirrascale();
         if (mistral) builder.Services.AddMistral();
         if (waferSpeechactorsVanceAI) builder.Services.AddWafer().AddSpeechactors().AddVanceAI();
+        if (vakyamHasab) builder.Services.AddVakyam().AddHasab();
         if (askCodiReplicateYourVoic) builder.Services.AddAskCodi().AddReplicate().AddYourVoic();
         if (cailosNvidiaJSON2Video) builder.Services.AddCailos().AddNvidia().AddJSON2Video();
         if (braveHumeAicc) builder.Services.AddBrave().AddHumeAI().AddAICC();
@@ -261,6 +262,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (ambientAllTokenCirrascale) ids.AddRange(["ambient", "alltoken", "alltoken-assets", "cirrascale"]);
         if (mistral) ids.Add("mistral");
         if (waferSpeechactorsVanceAI) ids.AddRange(["wafer", "speechactors", "vanceai", "vanceai-transfer"]);
+        if (vakyamHasab) ids.AddRange(["vakyamai", "hasabai"]);
         if (askCodiReplicateYourVoic) ids.AddRange(["askcodi", "replicate", "replicate-assets", "yourvoic"]);
         if (cailosNvidiaJSON2Video) ids.AddRange(["cailos", "nvidia", "json2video", "json2video-assets"]);
         if (braveHumeAicc) ids.AddRange(["brave", "brave-assets", "humeai", "aicc", "aicc-media"]);
