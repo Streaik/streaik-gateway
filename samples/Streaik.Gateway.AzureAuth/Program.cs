@@ -295,7 +295,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAskARC().AddAgnesAI().AddSoniox()
     .AddAnyRouter().AddAether().AddRunway()
     .AddAmbient().AddAllToken().AddCirrascale()
-    .AddWafer().AddSpeechactors().AddVanceAI().AddVakyam().AddHasab().AddWhissle()
+    .AddWafer().AddSpeechactors().AddVanceAI().AddVakyam().AddHasab().AddWhissle().AddTelenow()
     .AddBuildprint().AddRenderful().AddRuntimo()
     .AddLLM7().AddJigsawStack().AddCodebase()
     .AddAskCodi().AddReplicate().AddYourVoic()
