@@ -81,7 +81,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
         or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id or PloriProvider.Id
         or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or EverrunsProvider.Id or T0Provider.Id
-        or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id
+        or AuthoricProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
         or ExaProvider.Id or MireyeProvider.Id
@@ -124,6 +124,7 @@ internal static partial class ProtocolAdapters
         AgenticWorkforceMERegistration.Id => AgenticWorkforceMERegistration.ReceiptPrefix,
         DustRegistration.Id => DustRegistration.ReceiptPrefix,
         EverrunsProvider.Id => EverrunsProvider.ReceiptPrefix,
+        AuthoricProvider.Id => AuthoricProvider.ReceiptPrefix,
         T0Provider.Id => T0Provider.ReceiptPrefix,
         LatentStackProvider.Id => LatentStackProvider.ReceiptPrefix,
         CloudeCodesProvider.Id => CloudeCodesProvider.ReceiptPrefix,
@@ -142,6 +143,7 @@ internal static partial class ProtocolAdapters
         {
             PloriProvider.Id => name == PloriProvider.SessionTool && id.StartsWith(PloriProvider.ReceiptPrefix, StringComparison.Ordinal),
             EverrunsProvider.Id => name == EverrunsProvider.SessionTool && id.StartsWith(EverrunsProvider.ReceiptPrefix, StringComparison.Ordinal),
+            AuthoricProvider.Id => name == AuthoricProvider.SessionTool && id.StartsWith(AuthoricProvider.ReceiptPrefix, StringComparison.Ordinal),
             T0Provider.Id => name == T0Provider.SessionTool && id.StartsWith(T0Provider.ReceiptPrefix, StringComparison.Ordinal),
             LatentStackProvider.Id => name == LatentStackProvider.SessionTool && id.StartsWith(LatentStackProvider.ReceiptPrefix, StringComparison.Ordinal),
             CloudeCodesProvider.Id => name == CloudeCodesProvider.SessionTool && id.StartsWith(CloudeCodesProvider.ReceiptPrefix, StringComparison.Ordinal),
@@ -190,6 +192,7 @@ internal static partial class ProtocolAdapters
     private static (string Provider, string Tool)? ProtectedAgentSession(string? prefix) => prefix switch
     {
         EverrunsProvider.ReceiptPrefix => (EverrunsProvider.Id, EverrunsProvider.SessionTool),
+        AuthoricProvider.ReceiptPrefix => (AuthoricProvider.Id, AuthoricProvider.SessionTool),
         T0Provider.ReceiptPrefix => (T0Provider.Id, T0Provider.SessionTool),
         LatentStackProvider.ReceiptPrefix => (LatentStackProvider.Id, LatentStackProvider.SessionTool),
         CloudeCodesProvider.ReceiptPrefix => (CloudeCodesProvider.Id, CloudeCodesProvider.SessionTool),
@@ -247,7 +250,7 @@ internal static partial class ProtocolAdapters
                 if ((groupUserText || receiptPrefix is (AgencyOSXProvider.ReceiptPrefix or FoundenProvider.ReceiptPrefix or EphoProvider.ReceiptPrefix or AgenProvider.ReceiptPrefix or ParelProvider.ReceiptPrefix
                     or Streaik.Providers.Softref.SoftrefProvider.ReceiptPrefix or UpiviaProvider.ReceiptPrefix or HyperresearchProvider.ReceiptPrefix
                     or SproutsDataProvider.ReceiptPrefix or PloriProvider.ReceiptPrefix or Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix or EverrunsProvider.ReceiptPrefix or T0Provider.ReceiptPrefix
-                    or LatentStackProvider.ReceiptPrefix or CloudeCodesProvider.ReceiptPrefix or NimblesiteProvider.ReceiptPrefix)) && role == ResponseRole.User
+                    or AuthoricProvider.ReceiptPrefix or LatentStackProvider.ReceiptPrefix or CloudeCodesProvider.ReceiptPrefix or NimblesiteProvider.ReceiptPrefix)) && role == ResponseRole.User
                     && blocks.Count > 0 && blocks.All(b => b is { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } }))
                 {
                     input.Add(ResponseTextMessage(role, string.Join('\n', blocks.Select(b => b.Text))));
@@ -407,8 +410,11 @@ internal static partial class ProtocolAdapters
         => SciSpaceOutput.Status(result) is "cancelled" or "failed" ? "pause_turn"
             : result.Status == "incomplete" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
             && (metadata.TryGetProperty(EverrunsProvider.Id, out var everruns) && MediaHttp.String(everruns, "status") is "tool_approval" or "user_input" or "requires_action"
-                || metadata.TryGetProperty(LatentStackProvider.Id, out var latent) && MediaHttp.String(latent, "status") == "tool_approval")
+                || metadata.TryGetProperty(LatentStackProvider.Id, out var latent) && MediaHttp.String(latent, "status") == "tool_approval"
+                || metadata.TryGetProperty(AuthoricProvider.Id, out var authoric) && MediaHttp.String(authoric, "status") is "pending_approval" or "awaiting_approval" or "budget_paused" or "paused" or "running" or "waiting")
                 ? (tools ? "tool_use" : "pause_turn")
+            : result.Status == "incomplete" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } canceled
+                && canceled.TryGetProperty(AuthoricProvider.Id, out _) ? "end_turn"
             : result.Status == "incomplete" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } providerMetadata
             && (AwaitingInput(providerMetadata, CamelAIProvider.Id) || AwaitingInput(providerMetadata, WrenAIProvider.Id) || AwaitingInput(providerMetadata, UpiviaProvider.Id)
                 || providerMetadata.TryGetProperty(PloriProvider.Id, out var plori) && MediaHttp.Property(plori, "pending").ValueKind == JsonValueKind.True) ? "pause_turn"
@@ -578,7 +584,7 @@ internal static partial class ProtocolAdapters
                             ? arguments.GetString() : arguments.GetRawText() });
                     yield return End(i); break;
                 case ResponseError error: throw new UpstreamStreamException(GatewayCall.ResponseErrorMessage(error));
-                case ResponseFailed { Response: { } failed } when provider is DowseProvider.Id or WebCrawlerAPIProvider.Id:
+                case ResponseFailed { Response: { } failed } when provider is DowseProvider.Id or WebCrawlerAPIProvider.Id or AuthoricProvider.Id:
                     yield return new MessageStreamPart { Type = "message_delta", Delta = new(), Metadata = ResponseBridgeMetadata(failed, provider) };
                     throw new UpstreamStreamException(failed.Error?.Message);
                 case ResponseFailed failed when provider != SciSpaceProvider.Id: throw new UpstreamStreamException(failed.Response?.Error?.Message);

@@ -389,7 +389,7 @@ internal static partial class VercelAdapter
         else if (call.ProviderId is QuiverAIProvider.Id or Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or FoundenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
             or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id or PloriProvider.Id
             or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or EverrunsProvider.Id or T0Provider.Id
-             or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id
+             or AuthoricProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id
             or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
             or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id
@@ -631,7 +631,7 @@ internal static partial class VercelAdapter
                         Input = item.Arguments is { ValueKind: JsonValueKind.String } args ? MessagesHistory.ParseArguments(args.GetString()!) : ToolInput(item.Arguments) };
                     break;
                 case ResponseError error: throw new UpstreamStreamException(GatewayCall.ResponseErrorMessage(error));
-                case ResponseFailed failed when call.ProviderId is DowseProvider.Id or WebCrawlerAPIProvider.Id:
+                case ResponseFailed failed when call.ProviderId is DowseProvider.Id or WebCrawlerAPIProvider.Id or AuthoricProvider.Id:
                     if (failed.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } failure
                         && failure.TryGetProperty(call.ProviderId, out var diagnostic))
                         yield return ProviderProgressPart(call.ProviderId, diagnostic);
@@ -829,7 +829,7 @@ internal static partial class VercelAdapter
             var researchStatus = SciSpaceOutput.Status(result);
             yield return Finish(call, researchStatus == "failed" ? "error" : researchStatus == "cancelled" ? "other" : refusal || filtered ? "content-filter" : call.ProviderId == UpiviaProvider.Id && ProtocolAdapters.UpiviaAwaitingInput(result)
                 || SessionAgentAwaitingAction(call.ProviderId, result) && sentCalls.Count > 0 ? "tool-calls"
-                : deadlineExceeded ? "other"
+                : deadlineExceeded || call.ProviderId == AuthoricProvider.Id && result.Status == "incomplete" ? "other"
                 : result.Status == "incomplete" ? "length"
                 : sentCalls.Count > 0 || hostedApproval is not null ? "tool-calls" : "stop", usage?.InputTokens, usage?.OutputTokens, call.ProviderId,
                 result.Usage, result.AdditionalProperties, result.CreatedAt,

@@ -436,8 +436,8 @@ public static partial class StreaikGateway
             Headers = captured?.ResponseHeaders ?? (call.ProviderId == "openai" ? NativeHttp.SafeResponseMetadataHeaders(upstream) : null) };
     }
 
-    private static bool HttpSpeechProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id;
-    private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id;
+    private static bool HttpSpeechProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id;
+    private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id;
 
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
         // PiAPI's native "input" is the task parameter object, not the public speech text field.
@@ -661,7 +661,7 @@ public static partial class StreaikGateway
             : await provider.TranscribeAsync(call.NativeModel, audio, file.ContentType, file.FileName, form["language"], options, call.Headers, call.Ct);
         if (HttpFileTranscriptionProvider(call) && result.Response?.Headers is { } transcriptHeaders)
             ForwardMediaHeaders(context, transcriptHeaders, includeDisposition: false);
-        if (HttpFileTranscriptionProvider(call) && !stream && (format is "" or "json" || nexos && format == "verbose_json")
+        if (HttpFileTranscriptionProvider(call) && call.ProviderId != IntronProvider.Id && !stream && (format is "" or "json" || nexos && format == "verbose_json")
             && result.Response?.Body is JsonElement rawTranscript)
         {
             await context.Response.WriteAsJsonAsync(rawTranscript, Web, call.Ct);
@@ -690,12 +690,12 @@ public static partial class StreaikGateway
             StartMediaStream(call);
             if (!string.IsNullOrWhiteSpace(result.Text)) await GatewayCall.WriteFrameAsync(context.Response,
                 JsonSerializer.Serialize(new OpenAITranscriptionTextDelta { Delta = result.Text }, Web), null, call.Ct);
-            var done = nexos ? JsonSerializer.Serialize(new { type = "transcript.text.done", text = result.Text, providerMetadata = result.ProviderMetadata }, Web)
+            var done = nexos || call.ProviderId == IntronProvider.Id ? JsonSerializer.Serialize(new { type = "transcript.text.done", text = result.Text, providerMetadata = result.ProviderMetadata }, Web)
                 : JsonSerializer.Serialize(new OpenAITranscriptionTextDone { Text = result.Text }, Web);
             await GatewayCall.WriteFrameAsync(context.Response, done, null, call.Ct);
         }
         else if (format == "text") { context.Response.ContentType = "text/plain; charset=utf-8"; await context.Response.WriteAsync(result.Text, call.Ct); }
-        else if (provider is AddisAIProvider && result.Response?.Body is JsonElement scribe && scribe.TryGetProperty("data", out var scribeData))
+        else if (provider is AddisAIProvider or IntronProvider && result.Response?.Body is JsonElement scribe && scribe.TryGetProperty("data", out var scribeData))
         {
             var verbose = format == "verbose_json";
             await context.Response.WriteAsJsonAsync(new { text = result.Text, providerMetadata = result.ProviderMetadata,
