@@ -83,13 +83,14 @@ public static partial class StreaikGateway
                 ProviderExecuted = true, Title = "Generate video", ToolMetadata = started.ProviderMetadata };
             yield return new ToolOutputAvailablePart { ToolCallId = id, ProviderExecuted = true, Preliminary = true,
                 Output = VideoToolResult("submitted", operation, warnings: started.Warnings), ToolMetadata = started.ProviderMetadata };
-            await foreach (var status in PollVideoAsync(call, provider, started.Operation, call.Ct))
+            await foreach (var status in PollVideoAsync(call, provider, started, call.Ct))
             {
+                var final = VideoTurnFinished(provider, status);
                 if (status is VideoOperationErrorResult error)
                     yield return new ToolOutputErrorPart { ToolCallId = id, ProviderExecuted = true, ErrorText = error.Error, ToolMetadata = status.ProviderMetadata };
                 else yield return new ToolOutputAvailablePart { ToolCallId = id, ProviderExecuted = true,
-                    Preliminary = status is VideoOperationPendingResult, Output = VideoToolResult(status.Status, operation, status), ToolMetadata = status.ProviderMetadata };
-                if (status is not VideoOperationPendingResult)
+                    Preliminary = !final, Output = VideoToolResult(status.Status, operation, status), ToolMetadata = status.ProviderMetadata };
+                if (final)
                     yield return new FinishUIPart { FinishReason = status is VideoOperationErrorResult ? "error" : "tool-calls",
                         MessageMetadata = new() { Model = call.Model, Timestamp = DateTimeOffset.UtcNow, Usage = new(), ProviderMetadata = status.ProviderMetadata } };
             }
@@ -120,11 +121,12 @@ public static partial class StreaikGateway
             var operation = ProtectVideo(call, references, started.Operation);
             yield return Chunk(new() { Name = VideoTool, Arguments = JsonSerializer.Serialize(VideoToolInput(call, video), Web) }, started.ProviderMetadata);
             yield return Chunk(Output(VideoToolResult("submitted", operation, warnings: started.Warnings), true), started.ProviderMetadata);
-            await foreach (var status in PollVideoAsync(call, provider, started.Operation, call.Ct))
+            await foreach (var status in PollVideoAsync(call, provider, started, call.Ct))
             {
                 var failed = status is VideoOperationErrorResult;
-                yield return Chunk(Output(VideoToolResult(status.Status, operation, status), status is VideoOperationPendingResult), status.ProviderMetadata);
-                if (status is not VideoOperationPendingResult) yield return Chunk(null, status.ProviderMetadata, failed ? "error" : "tool_calls");
+                var final = VideoTurnFinished(provider, status);
+                yield return Chunk(Output(VideoToolResult(status.Status, operation, status), !final), status.ProviderMetadata);
+                if (final) yield return Chunk(null, status.ProviderMetadata, failed ? "error" : "tool_calls");
             }
 
             ChatCompletionUpdate Chunk(ChatCompletionFunctionCallDelta? function, Dictionary<string, JsonElement>? metadata, string? finish = null)
@@ -172,9 +174,9 @@ public static partial class StreaikGateway
                 Status = "in_progress", Output = [], Metadata = startMetadata } };
             yield return new ResponseOutputItemAdded { SequenceNumber = sequence++, OutputIndex = 0, Item = StreamItem(toolCall) };
             yield return new ResponseOutputItemDone { SequenceNumber = sequence++, OutputIndex = 0, Item = StreamItem(toolCall) };
-            await foreach (var status in PollVideoAsync(call, provider, started.Operation, call.Ct))
+            await foreach (var status in PollVideoAsync(call, provider, started, call.Ct))
             {
-                if (status is VideoOperationPendingResult) continue;
+                if (!VideoTurnFinished(provider, status)) continue;
                 var failed = status is VideoOperationErrorResult;
                 var output = new ResponseOutputCustomToolCallResult { Id = outputId, CallId = tool, Status = failed ? "incomplete" : "completed",
                     Output = JsonSerializer.Serialize(VideoToolResult(status.Status, operation, status), Web) };
@@ -228,7 +230,7 @@ public static partial class StreaikGateway
         };
     }
 
-    private static async IAsyncEnumerable<VideoOperationStatusResult> PollVideoAsync(GatewayCall call, IVideoProvider provider, string operation,
+    private static async IAsyncEnumerable<VideoOperationStatusResult> PollVideoAsync(GatewayCall call, IVideoProvider provider, VideoOperationStartResult started,
         [EnumeratorCancellation] CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -241,17 +243,29 @@ public static partial class StreaikGateway
             FlexAIProvider => FlexAIProvider.VideoPollSeconds,
             _ => 2
         });
+        if (provider is ZebracatProvider && ZebracatProvider.VideoWaitsForUser(started.ProviderMetadata))
+        {
+            yield return new VideoOperationPendingResult { ProviderMetadata = started.ProviderMetadata, Response = started.Response,
+                Warnings = ZebracatProvider.VideoPauseWarnings(started.ProviderMetadata) };
+            yield break;
+        }
         if (sand) await Task.Delay(interval, timeout.Token);
+        else if (provider is ZebracatProvider && ZebracatProvider.VideoPollDelay(started.ProviderMetadata) is { } initialDelay)
+            await Task.Delay(initialDelay, timeout.Token);
         while (true)
         {
-            var status = await provider.GetVideoAsync(operation, call.Headers, timeout.Token);
+            var status = await provider.GetVideoAsync(started.Operation, call.Headers, timeout.Token);
             if (call.ProviderId == SpaceXSIProvider.Id && status is not VideoOperationPendingResult)
                 status.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, status.ProviderMetadata);
             yield return status;
-            if (status is not VideoOperationPendingResult) yield break;
-            await Task.Delay(interval, timeout.Token);
+            if (VideoTurnFinished(provider, status)) yield break;
+            var delay = provider is ZebracatProvider ? ZebracatProvider.VideoPollDelay(status.ProviderMetadata) : null;
+            await Task.Delay(delay ?? interval, timeout.Token);
         }
     }
+
+    private static bool VideoTurnFinished(IVideoProvider provider, VideoOperationStatusResult status)
+        => status is not VideoOperationPendingResult || provider is ZebracatProvider && ZebracatProvider.VideoWaitsForUser(status.ProviderMetadata);
 
     private static string ProtectVideo(GatewayCall call, GatewayReferences references, string operation)
         => $"{call.ProviderId}/{references.Protect(new VideoReference(operation, call.Model))}";

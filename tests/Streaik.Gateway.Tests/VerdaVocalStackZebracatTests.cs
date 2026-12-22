@@ -1,6 +1,11 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
 using static Streaik.Gateway.Tests.FixtureHost;
 
 namespace Streaik.Gateway.Tests;
@@ -8,6 +13,7 @@ namespace Streaik.Gateway.Tests;
 public sealed class VerdaVocalStackZebracatTests
 {
     private const string Chat = "/v1/chat/completions", Responses = "/v1/responses", Messages = "/v1/messages", Web = "/api/chat";
+    private const string ZebracatApi = "/api/v1/public";
     private static readonly (string, string) Verda = ("X-Verda-Key", "verda-fixture");
     private static readonly (string, string) VocalStack = ("X-VocalStack-Key", "vocal-fixture");
     private static readonly (string, string) Zebracat = ("X-Zebracat-Key", "zebra-fixture");
@@ -17,6 +23,7 @@ public sealed class VerdaVocalStackZebracatTests
     {
         await using var host = await Start(request =>
         {
+            if (request.Host == "api.zebracat.ai") return MediaModels(request);
             Assert.Equal(("inference.verda.com", "/v1/models"), (request.Host, request.Path));
             Assert.Equal("Bearer verda-fixture", request.Headers["Authorization"]);
             return Json("""{"data":[{"id":"verda/vendor/model","name":"Native model","context_window":32768},{"id":"other"}]}""");
@@ -28,7 +35,8 @@ public sealed class VerdaVocalStackZebracatTests
         Assert.Contains("verda/other", ids.Keys);
         Assert.Equal("image", (string?)ids["zebracat/generate-image"]!["type"]);
         Assert.Equal("video", (string?)ids["zebracat/blog"]!["type"]);
-        Assert.Equal(5, ids.Keys.Count(id => id.StartsWith("zebracat/", StringComparison.Ordinal)));
+        Assert.Equal("image", (string?)ids["zebracat/image-engine"]!["type"]);
+        Assert.Equal(6, ids.Keys.Count(id => id.StartsWith("zebracat/", StringComparison.Ordinal)));
     }
 
     [Theory]
@@ -136,7 +144,7 @@ public sealed class VerdaVocalStackZebracatTests
     {
         await using var host = await Start(request =>
         {
-            AssertZebracat(request, "/v1/script_generator");
+            AssertZebracat(request, "/script_generator");
             Assert.NotEqual("wrong", (string?)request.Body!["idea"]);
             Assert.Equal("[0,false,null]", request.Body["future"]!.ToJsonString());
             return Json("""{"script":"A short script","native_trace":{"items":[1,false,null]}}""");
@@ -158,7 +166,7 @@ public sealed class VerdaVocalStackZebracatTests
         await using var host = await Start(request =>
         {
             if (request.Host == "cdn.example.com") return Asset(request, "image/webp");
-            AssertZebracat(request, "/v1/generate_image");
+            AssertZebracat(request, "/generate_image");
             Assert.Equal("Paint a forest", (string?)request.Body!["prompt"]);
             Assert.Equal(640, (int?)request.Body["width"]);
             Assert.Equal(480, (int?)request.Body["height"]);
@@ -186,10 +194,45 @@ public sealed class VerdaVocalStackZebracatTests
     }
 
     [Theory]
+    [InlineData("/v1/images/generations", "generate-image")]
+    [InlineData("/v1/images/generations", "image-engine")]
+    [InlineData(Web, "image-engine")]
+    public async Task Zebracat_current_images_poll_by_media_id_and_emit_a_completed_image(string route, string model)
+    {
+        var polls = 0;
+        await using var host = await Start(request =>
+        {
+            if (request.Host == "cdn.example.com") return Asset(request, "image/png");
+            if (request.Path == ZebracatApi + "/media/models") return MediaModels(request);
+            if (request.Method == "POST")
+            {
+                AssertZebracat(request, "/images/generate");
+                Assert.Equal(model == "generate-image" ? null : model, (string?)request.Body!["model"]);
+                Assert.Equal("16:9", (string?)request.Body["aspect_ratio"]);
+                Assert.Equal("https://library.example.com/ref.png", (string?)request.Body["refs"]![0]);
+                return Json("""{"media_id":"image+42","status":"queued","poll_after_s":0}""", HttpStatusCode.Accepted);
+            }
+            AssertZebracat(request, "/media/image%2B42");
+            return Interlocked.Increment(ref polls) == 1 ? Json("""{"status":"running","poll_after_s":0}""")
+                : Json("""{"status":"done","result":{"url":"https://cdn.example.com/output.png?signature=private","asset_id":"asset-1"}}""");
+        });
+        var options = JsonNode.Parse("""{"zebracat":{"aspect_ratio":"16:9","refs":["https://library.example.com/ref.png"]}}""");
+        var body = route == Web ? GatewayTests.Request(route, "zebracat/" + model, true)
+            : new JsonObject { ["model"] = "zebracat/" + model, ["prompt"] = "An image", ["stream"] = true };
+        body[route == Web ? "providerMetadata" : "providerOptions"] = options;
+        using var reply = await host.PostAsync(route, body.ToJsonString(), Zebracat);
+        var wire = await GatewayTests.Success(reply);
+        Assert.Contains("AQID", wire);
+        Assert.DoesNotContain("signature=private", wire);
+        Assert.Equal(2, polls);
+        Assert.Single(host.Requests, request => request.Method == "POST");
+    }
+
+    [Theory]
     [InlineData("idea", "idea")]
     [InlineData("script", "script")]
     [InlineData("blog", "url")]
-    public async Task Zebracat_video_jobs_support_all_input_modes_and_keep_status_metadata(string model, string promptField)
+    public async Task Zebracat_video_jobs_support_all_input_modes_and_keep_status_metadata(string model, string inputKind)
     {
         var polls = 0;
         await using var host = await Start(request =>
@@ -197,33 +240,144 @@ public sealed class VerdaVocalStackZebracatTests
             if (request.Host == "cdn.example.com") return Asset(request, "video/mp4");
             if (request.Method == "POST")
             {
-                AssertZebracat(request, $"/v1/video/{model}");
-                Assert.Equal("https://example.com/story", (string?)request.Body![promptField]);
-                Assert.Equal("vertical", (string?)request.Body["aspect_ratio"]);
-                Assert.Equal(5, (int?)request.Body["duration"]);
-                Assert.True((bool?)request.Body["should_render"]);
+                AssertZebracat(request, "/videos");
+                Assert.Equal("video-request-1", request.Headers["Idempotency-Key"]);
+                Assert.Equal("https://example.com/story", (string?)request.Body!["brief"]);
+                Assert.Equal(inputKind, (string?)request.Body["input_kind"]);
+                Assert.Null(request.Body["duration"]);
+                Assert.Null(request.Body["aspect_ratio"]);
+                Assert.Equal("vertical", (string?)request.Body["options"]!["aspect"]);
+                Assert.Equal("english", (string?)request.Body["options"]!["language"]);
+                Assert.Equal("balanced", (string?)request.Body["options"]!["quality"]);
+                Assert.Equal(5, (int?)request.Body["options"]!["seconds"]);
                 Assert.Equal("[false,null]", request.Body["future"]!.ToJsonString());
-                return Json("""{"task_id":"job+42","trace":{"queued":true}}""");
+                return Json("""{"task_id":"job+42","phase":"planning","trace":{"queued":true},"webhook_secret":"hidden-secret"}""", HttpStatusCode.Accepted);
             }
-            AssertZebracat(request, "/v1/video/status?task_id=job%2B42");
+            AssertZebracat(request, "/videos/job%2B42");
+            Assert.False(request.Headers.ContainsKey("Idempotency-Key"));
             return Interlocked.Increment(ref polls) switch
             {
-                1 => Json("""{"status":"rendering","trace":{"progress":50}}"""),
-                2 => Json("""{"status":"completed","video_url":"https://cdn.example.com/output.mp4","trace":{"progress":100}}"""),
-                _ => Json("""{"status":"render_failed","error":"Render failed"}""")
+                1 => Json("""{"phase":"rendering","status":"failed","trace":{"progress":50}}"""),
+                2 => Json("""{"phase":"completed","video_url":"https://cdn.example.com/output.mp4?token=private","trace":{"progress":100}}"""),
+                _ => Json("""{"phase":"failed","error":{"code":"render_failure","message":"Render failed"}}""")
             };
         });
         using var created = await host.PostAsync("/api/videos", $$"""
             {"model":"zebracat/{{model}}","prompt":"https://example.com/story","duration":5,"aspectRatio":"9:16",
-             "providerOptions":{"zebracat":{"language":"en","{{promptField}}":"wrong","future":[false,null]} } }
-            """, Zebracat);
-        var operation = (string)(await Body(created))["operation"]!;
+             "providerOptions":{"zebracat":{"language":"english","{{inputKind}}":"wrong","options":{"quality":"balanced"},"future":[false,null]} } }
+            """, Zebracat, ("Idempotency-Key", "video-request-1"));
+        var startBody = await Body(created);
+        Assert.DoesNotContain("hidden-secret", startBody.ToJsonString());
+        var operation = (string)startBody["operation"]!;
         using var pending = await host.GetAsync($"/api/videos/{operation}", Zebracat);
         Assert.Equal(50, (int?)(await Body(pending))["providerMetadata"]!["zebracat"]!["trace"]!["progress"]);
         using var completed = await host.GetAsync($"/api/videos/{operation}", Zebracat);
-        Assert.Equal("AQID", (string?)(await Body(completed))["videos"]![0]!["data"]);
+        var completedBody = await Body(completed);
+        Assert.Equal("AQID", (string?)completedBody["videos"]![0]!["data"]);
+        Assert.DoesNotContain("token=private", completedBody.ToJsonString());
         using var failed = await host.GetAsync($"/api/videos/{operation}", Zebracat);
         Assert.Contains("Render failed", await GatewayTests.Success(failed));
+    }
+
+    [Theory]
+    [InlineData(Web, "needs_input", true)]
+    [InlineData(Chat, "plan_ready", false)]
+    [InlineData(Responses, "needs_input", false)]
+    public async Task Zebracat_chat_finishes_on_user_action_without_spending_or_polling_again(string route, string phase, bool pausedAtStart)
+    {
+        await using var host = await Start(request =>
+        {
+            if (request.Method == "POST")
+            {
+                AssertZebracat(request, "/videos");
+                Assert.False((bool?)request.Body!["auto_generate"]);
+                Assert.Equal("quick", (string?)request.Body["options"]!["quality"]);
+                return pausedAtStart ? Paused() : Json("""{"task_id":"paused-job","phase":"planning","poll_after_s":0}""", HttpStatusCode.Accepted);
+            }
+            AssertZebracat(request, "/videos/paused-job");
+            return Paused();
+        });
+        var request = GatewayTests.Request(route, "zebracat/idea", true);
+        request[route == Web ? "providerMetadata" : "providerOptions"] = JsonNode.Parse("""{"zebracat":{"auto_generate":false,"options":{"quality":"quick"}}}""");
+        using var reply = await host.PostAsync(route, request.ToJsonString(), Zebracat);
+        var wire = await GatewayTests.Success(reply);
+        Assert.Contains(phase, wire);
+        Assert.Contains("zebracat/", wire);
+        Assert.Contains("pending", wire);
+        Assert.Contains(route == Web ? "tool-calls" : route == Chat ? "tool_calls" : "response.completed", wire);
+        Assert.Single(host.Requests, sent => sent.Method == "POST");
+        Assert.Equal(pausedAtStart ? 1 : 2, host.Requests.Count);
+
+        HttpResponseMessage Paused() => Json($$"""{"task_id":"paused-job","phase":"{{phase}}","poll_after_s":null,"quote":{"credits":10},"question":{"id":"q1"} }""");
+    }
+
+    [Fact]
+    public async Task Zebracat_accepts_a_create_replay_and_reports_unrendered_completion_without_download()
+    {
+        const string script = "  First line.\n\nSecond line.  ";
+        await using var host = await Start(request =>
+        {
+            if (request.Method == "POST")
+            {
+                AssertZebracat(request, "/videos");
+                Assert.Equal(script, (string?)request.Body!["brief"]);
+                Assert.Equal("script", (string?)request.Body["input_kind"]);
+                Assert.False((bool?)request.Body["should_render"]);
+                Assert.Equal("person", (string?)request.Body["uploads"]![0]!["kind"]);
+                Assert.Equal("voice-1", (string?)request.Body["voice_id"]);
+                Assert.Null(request.Body["options"]);
+            }
+            else AssertZebracat(request, "/videos/unrendered");
+            return Json("""{"task_id":"unrendered","phase":"completed","editor_url":"https://studio.zebracat.ai/project/1","poll_after_s":null}""");
+        });
+        using var start = await host.PostAsync("/api/videos", new JsonObject
+        {
+            ["model"] = "zebracat/script", ["prompt"] = script,
+            ["providerOptions"] = JsonNode.Parse("""{"zebracat":{"should_render":false,"voice_id":"voice-1","uploads":[{"url":"https://example.com/image.png","kind":"person"}]}}""")
+        }.ToJsonString(), Zebracat, ("Idempotency-Key", "replay-1"));
+        var operation = (string)(await Body(start))["operation"]!;
+        using var completed = await host.GetAsync($"/api/videos/{operation}", Zebracat);
+        var status = await Body(completed);
+        Assert.Equal("error", (string?)status["status"]);
+        Assert.Contains("without rendering", (string?)status["error"]);
+        Assert.Equal("completed", (string?)status["providerMetadata"]!["zebracat"]!["phase"]);
+        Assert.Equal("https://studio.zebracat.ai/project/1", (string?)status["providerMetadata"]!["zebracat"]!["editor_url"]);
+        Assert.Equal(2, host.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData("/api/videos", "idea")]
+    [InlineData("/api/images", "generate-image")]
+    public async Task Zebracat_quote_only_requests_do_not_submit_media(string route, string model)
+    {
+        await using var host = await Start(request => throw new InvalidOperationException(request.Path));
+        using var reply = await host.PostAsync(route, $$"""{"model":"zebracat/{{model}}","prompt":"A cat","providerOptions":{"zebracat":{"dry_run":true} } }""", Zebracat);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, reply.StatusCode);
+        Assert.Contains("quote", await reply.Content.ReadAsStringAsync());
+        Assert.Empty(host.Requests);
+    }
+
+    [Fact]
+    public async Task Zebracat_existing_video_references_still_use_legacy_status()
+    {
+        var provider = new EphemeralDataProtectionProvider();
+        await using var host = await StartAsync(request =>
+        {
+            AssertZebracat(request, "/video/status?task_id=job%2B42");
+            return Json("""{"status":"render_failed","error":"Legacy render failed"}""");
+        }, configure: services => services.AddStreaikReferences().AddSingleton<IDataProtectionProvider>(provider), verdaVocalStackZebracat: true);
+        var operation = "zcv1_" + WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes("""{"taskId":"job+42","model":"script"}"""));
+        var binding = "byok:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Zebracat.Item2)));
+        var token = provider.CreateProtector("Streaik.Gateway.References.v1", "video", "zebracat", binding).ToTimeLimitedDataProtector()
+            .Protect(new JsonObject { ["Operation"] = operation, ["Model"] = "zebracat/script" }.ToJsonString(), TimeSpan.FromMinutes(1));
+        using var reply = await host.GetAsync($"/api/videos/zebracat/{token}", Zebracat);
+        Assert.Equal("Legacy render failed", (string?)(await Body(reply))["error"]);
+    }
+
+    private static HttpResponseMessage MediaModels(UpstreamRequest request)
+    {
+        AssertZebracat(request, "/media/models");
+        return Json("""{"image":{"default_model":"image-engine","models":[{"key":"image-engine","name":"Image Engine","selectable":true},{"key":"unavailable","selectable":false}]},"clip":{"available":true,"models":[{"key":"clip-engine","selectable":true}]}}""");
     }
 
     private static Task<FixtureHost> Start(Func<UpstreamRequest, HttpResponseMessage> reply)
@@ -244,7 +398,7 @@ public sealed class VerdaVocalStackZebracatTests
 
     private static void AssertZebracat(UpstreamRequest request, string path)
     {
-        Assert.Equal(("api.zebracat.ai", path), (request.Host, request.Path));
+        Assert.Equal(("api.zebracat.ai", ZebracatApi + path), (request.Host, request.Path));
         Assert.Equal("zebra-fixture", request.Headers["X-API-KEY"]);
         Assert.False(request.Headers.ContainsKey("Authorization"));
     }
