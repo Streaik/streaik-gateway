@@ -57,7 +57,8 @@ internal static partial class VercelAdapter
             or FlexAIProvider.Id or GrundenProvider.Id or HelmcodeProvider.Id
             or Streaik.Providers.GeekAI.GeekAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id
              or Streaik.Providers.NeuronAI.NeuronAIProvider.Id or SUFYProvider.Id or VivgridProvider.Id
-             or NeuralwattProvider.Id or PixserpProvider.Id or OpenAdapterProvider.Id;
+             or NeuralwattProvider.Id or PixserpProvider.Id or OpenAdapterProvider.Id
+             or Streaik.Providers.MIAPI.MIAPIProvider.Id or Streaik.Providers.Sennoric.SennoricProvider.Id;
         var preservePortMetadata = call.ProviderId is Streaik.Providers.TokenFlux.TokenFluxProvider.Id or Streaik.Providers.VIABLELab.VIABLELabProvider.Id
             or Streaik.Providers.MonsterGaming.MonsterGamingProvider.Id or Streaik.Providers.Lyceum.LyceumProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id
             or Streaik.Providers.Nextbit.NextbitProvider.Id or Streaik.Providers.Lingvanex.LingvanexProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id
@@ -318,8 +319,9 @@ internal static partial class VercelAdapter
         }
         else if (!useChatCompletions && !call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages)
         {
+            var opusCode = call.ProviderId == Streaik.Providers.OpusCode.OpusCodeProvider.Id;
             var native = MessagesRequestFrom(call, request, managedConnector: messagesMcp);
-            if (openCode || call.ProviderId is CondenseChatProvider.Id or Streaik.Providers.Octen.OctenProvider.Id)
+            if (openCode || opusCode || call.ProviderId is CondenseChatProvider.Id or Streaik.Providers.Octen.OctenProvider.Id)
                 native.AdditionalProperties = ApplyNativeOptions(call, request, native, MessagesJson.Default);
             if (StructuredFormat(request.ResponseFormat) is { } format) ApplyStructuredMessages(native, format, request.Reasoning);
             var headers = MessagesHeaders(call, request);
@@ -333,7 +335,8 @@ internal static partial class VercelAdapter
                 };
             }
             var upstream = messages.StreamMessageAsync(native, headers, call.Ct);
-            if (call.ProviderId == CondenseChatProvider.Id) upstream = ProtocolAdapters.PreserveProxyMessageExtensions(upstream, call.Ct);
+            if (opusCode || call.ProviderId == CondenseChatProvider.Id)
+                upstream = ProtocolAdapters.PreserveProxyMessageExtensions(upstream, call.Ct, call.ProviderId);
             stream = MessageParts(call, upstream, artifacts: new(call), observeArtifacts: true, clientAsync: clientWait);
         }
         else if (call.GetChatBridge() is { } chat)

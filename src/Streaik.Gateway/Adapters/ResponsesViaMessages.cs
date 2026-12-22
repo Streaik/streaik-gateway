@@ -3,6 +3,7 @@ using System.Text.Json;
 using Streaik.Vercel.Models;
 using Streaik.Messages;
 using Streaik.Providers;
+using Streaik.Providers.OpusCode;
 using Streaik.Responses;
 using Streaik.Responses.Output;
 using Streaik.Responses.Streaming;
@@ -21,9 +22,12 @@ internal static partial class ProtocolAdapters
         StreaikGateway.ValidateAnthropicMessageInputs(call, request.MaxOutputTokens);
         var anthropic = call.ProviderId == "anthropic";
         var octen = call.ProviderId == Streaik.Providers.Octen.OctenProvider.Id;
-        var proxy = call.ProviderId == CondenseChatProvider.Id || octen;
-        var options = proxy ? TakeScopedOptions(request.AdditionalProperties, call.ProviderId) : null;
-        var native = ToMessages(request, mcp, anthropic && MessagesMcp.CanReplayListings(call.Headers, mcp is { Length: > 0 }), anthropic, preserveImages: octen);
+        var opusCode = call.ProviderId == OpusCodeProvider.Id;
+        var proxy = call.ProviderId == CondenseChatProvider.Id || octen || opusCode;
+        var options = opusCode ? TakeChatOptions(call, call.ProviderId, request.AdditionalProperties)
+            : proxy ? TakeScopedOptions(request.AdditionalProperties, call.ProviderId) : null;
+        var native = ToMessages(request, mcp, anthropic && MessagesMcp.CanReplayListings(call.Headers, mcp is { Length: > 0 }), anthropic,
+            preserveImages: octen || opusCode);
         if (options is not null) native.AdditionalProperties = options;
         var headers = mcp is { Length: > 0 } ? MessagesMcp.Add(mcp, native, call.Headers) : call.Headers;
         if (anthropic) headers = AnthropicToolSearch.Headers(headers, request.Tools);
@@ -32,7 +36,8 @@ internal static partial class ProtocolAdapters
         if (request.Stream == true)
         {
             var stream = provider.StreamMessageAsync(native, headers, call.Ct);
-            await call.WriteResponsesStreamAsync(ResponseUpdates(proxy ? PreserveProxyMessageExtensions(stream, call.Ct) : stream,
+            await call.WriteResponsesStreamAsync(ResponseUpdates(proxy ? PreserveProxyMessageExtensions(stream, call.Ct,
+                    opusCode ? OpusCodeProvider.Id : CondenseChatProvider.Id) : stream,
                 metadataProvider: proxy ? call.ProviderId : null, nativeMcp: mcp is { Length: > 0 }, anthropic: anthropic));
         }
         else

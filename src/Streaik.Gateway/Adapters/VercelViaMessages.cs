@@ -28,7 +28,7 @@ internal static partial class VercelAdapter
             throw new ContractException("This Vercel option has no Messages translation.");
         var anthropic = !viaChat && call.ProviderId == AnthropicProvider.Id;
         var replayListings = anthropic && MessagesMcp.CanReplayListings(call.Headers, managedConnector);
-        var octen = !viaChat && call.ProviderId == OctenProvider.Id;
+        var replayNativeBlocks = !viaChat && call.ProviderId is OctenProvider.Id or Streaik.Providers.OpusCode.OpusCodeProvider.Id;
         var stageAttachments = anthropic && (request.ToolChoice is null or "auto" or "required" or AnthropicProvider.CodeExecutionName)
             && request.Tools?.Any(tool => tool.Name == AnthropicProvider.CodeExecutionName) != true
             && Option(request, call.ProviderId, "tools") is { ValueKind: JsonValueKind.Array } requestedTools
@@ -85,7 +85,7 @@ internal static partial class VercelAdapter
                         // Keep parallel calls together, then replay their results before the next model step.
                         FlushResults();
                         break;
-                    case TextUIPart { Citations.Count: > 0 } text when octen && message.Role == Role.assistant:
+                    case TextUIPart { Citations.Count: > 0 } text when replayNativeBlocks && message.Role == Role.assistant:
                         history.Add("assistant", new() { Type = "text", Text = text.Text,
                             Citations = text.Citations.Select(citation => citation.Deserialize<MessageCitation>(MessagesJson.Default)!).ToList() });
                         break;
@@ -163,7 +163,7 @@ internal static partial class VercelAdapter
                         var (output, isError) = ClientToolResult(tool);
                         var name = ToolName(tool);
                         var arguments = ToolInput(tool.Input);
-                        var nativeTool = octen ? Replay<MessageContentBlock>(tool.CallProviderMetadata, call.ProviderId, NativeBlock, MessagesJson.Default) : null;
+                        var nativeTool = replayNativeBlocks ? Replay<MessageContentBlock>(tool.CallProviderMetadata, call.ProviderId, NativeBlock, MessagesJson.Default) : null;
                         if (nativeTool is { Type: "tool_use", Input: { } original } && nativeTool.Id == tool.ToolCallId
                             && nativeTool.Name == name && JsonElement.DeepEquals(original, arguments))
                             history.Add("assistant", nativeTool);
@@ -480,7 +480,8 @@ internal static partial class VercelAdapter
                         if (completed.Arguments.Length > 0) output.Input = MessagesHistory.ParseArguments(completed.Arguments.ToString());
                         if (resolvedHostedCalls?.Contains(output.Id) != true) yield return new ToolCallPart { ToolCallId = output.Id!, ToolName = output.Name!, Input = ToolInput(output.Input),
                             ProviderExecuted = output.Type != "tool_use", Dynamic = true,
-                            ProviderMetadata = output.Type == "tool_use" && !octen && !(anthropic && ProgrammaticCall(output)) ? null : Meta(output) };
+                            ProviderMetadata = output.Type == "tool_use" && !octen && call.ProviderId != Streaik.Providers.OpusCode.OpusCodeProvider.Id
+                                && !(anthropic && ProgrammaticCall(output)) ? null : Meta(output) };
                     }
                     else if (IsServerResult(output.Type) && output.ToolUseId is { } toolId)
                     {
@@ -530,7 +531,8 @@ internal static partial class VercelAdapter
                     }
                     if (listings.Count != 0) yield return new MessageMetadataUIPart { MessageMetadata = new() { [McpListingsMetadata] = listings } };
                     if ((call.ProviderId is "paxalabs" or "perceptron" or "plamo" or NeuralwattProvider.Id or Streaik.Providers.Interfaze.InterfazeProvider.Id
-                        or Streaik.Providers.Loynd.LoyndProvider.Id || ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsDocumentOnlyOcr(call))
+                        or Streaik.Providers.Loynd.LoyndProvider.Id or Streaik.Providers.OpusCode.OpusCodeProvider.Id
+                        || ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsDocumentOnlyOcr(call))
                         && part.Metadata?.ContainsKey(call.ProviderId) == true)
                     {
                         var scoped = metadata[call.ProviderId];

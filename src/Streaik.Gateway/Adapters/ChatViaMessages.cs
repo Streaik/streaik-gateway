@@ -6,6 +6,7 @@ using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Providers.Mireye;
+using Streaik.Providers.OpusCode;
 using Streaik.Providers.SproutsData;
 using Streaik.Providers.Upivia;
 using Streaik.Responses;
@@ -24,14 +25,15 @@ internal static partial class ProtocolAdapters
     public static async Task ChatViaMessagesAsync(GatewayCall call, ChatCompletionOptions request, IMessagesProvider provider)
     {
         StreaikGateway.ValidateAnthropicMessageInputs(call, request.MaxCompletionTokens ?? request.MaxTokens);
-        var proxy = call.ProviderId == CondenseChatProvider.Id;
-        var options = proxy ? TakeScopedOptions(request.AdditionalProperties, call.ProviderId) : null;
+        var proxy = call.ProviderId is CondenseChatProvider.Id or OpusCodeProvider.Id;
+        var options = call.ProviderId == OpusCodeProvider.Id ? TakeChatOptions(call, call.ProviderId, request.AdditionalProperties)
+            : proxy ? TakeScopedOptions(request.AdditionalProperties, call.ProviderId) : null;
         var native = ToMessages(request);
         if (options is not null) native.AdditionalProperties = options;
         if (request.Stream == true)
         {
             var stream = provider.StreamMessageAsync(native, call.Headers, call.Ct);
-            await call.WriteChatStreamAsync(ChatUpdates(call, proxy ? PreserveProxyMessageExtensions(stream, call.Ct) : stream,
+            await call.WriteChatStreamAsync(ChatUpdates(call, proxy ? PreserveProxyMessageExtensions(stream, call.Ct, call.ProviderId) : stream,
                 request.StreamOptions?.IncludeUsage == true, proxy ? call.ProviderId : null));
         }
         else
@@ -49,17 +51,19 @@ internal static partial class ProtocolAdapters
             content = message.Content.Select(block => block.AdditionalProperties) }, MessagesJson.Default);
 
     internal static async IAsyncEnumerable<MessageStreamPart> PreserveProxyMessageExtensions(IAsyncEnumerable<MessageStreamPart> stream,
-        [EnumeratorCancellation] CancellationToken ct)
+        [EnumeratorCancellation] CancellationToken ct, string providerId = CondenseChatProvider.Id)
     {
         var extensions = new List<JsonElement>();
         await foreach (var part in stream.WithCancellation(ct))
         {
+            if (extensions.Count < 128 && providerId == OpusCodeProvider.Id && part.Message?.Metadata is { Count: > 0 } messageMetadata)
+                extensions.Add(JsonSerializer.SerializeToElement(new { part.Type, metadata = messageMetadata }, MessagesJson.Default));
             if (extensions.Count < 128 && (part.AdditionalProperties?.Count > 0 || part.Message?.AdditionalProperties?.Count > 0
                 || part.ContentBlock?.AdditionalProperties?.Count > 0 || part.Delta?.AdditionalProperties?.Count > 0))
                 extensions.Add(JsonSerializer.SerializeToElement(new { part.Type, part.Index, extensions = part.AdditionalProperties,
                     message = part.Message?.AdditionalProperties, block = part.ContentBlock?.AdditionalProperties, delta = part.Delta?.AdditionalProperties }, MessagesJson.Default));
             if (part.Type == "message_stop" && extensions.Count != 0)
-                (part.Metadata ??= new()).TryAdd(CondenseChatProvider.Id, JsonSerializer.SerializeToElement(new { events = extensions }));
+                (part.Metadata ??= new()).TryAdd(providerId, JsonSerializer.SerializeToElement(new { events = extensions }));
             yield return part;
         }
     }
