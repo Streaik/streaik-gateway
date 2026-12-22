@@ -163,9 +163,8 @@ internal static partial class VercelAdapter
             throw new ContractException(program ? "The paused Anthropic program is missing its container ID." : "The paused Anthropic sandbox is missing its container ID.");
         if (step.Hosted is not null && DateTimeOffset.TryParse(step.Container.ExpiresAt, out var expires) && expires <= DateTimeOffset.UtcNow)
             throw new ContractException("The paused Anthropic program's container has expired.", 422);
-        if (native.Container is { ValueKind: not JsonValueKind.Null } explicitContainer
-            && (explicitContainer.ValueKind != JsonValueKind.String || !explicitContainer.ValueEquals(container)))
+        if (!ProtocolAdapters.MatchesAnthropicContainer(native.Container, container))
             throw new ContractException(program ? "The Anthropic container does not match the paused program." : "The Anthropic container does not match the paused sandbox.");
-        native.Container = JsonSerializer.SerializeToElement(container);
+        native.Container = ProtocolAdapters.BindAnthropicContainer(native.Container, container);
     }
 }

@@ -20,11 +20,13 @@ public sealed class AnthropicArtifactTests
         ("anthropic-beta", "code-execution-2025-08-25")];
 
     [Theory]
-    [InlineData(Chat, false)]
-    [InlineData(Chat, true)]
-    [InlineData(Messages, false)]
-    [InlineData(Messages, true)]
-    public async Task Memory_and_deferred_bash_resume_the_same_container_and_deliver_a_document(string route, bool failed)
+    [InlineData(Chat, false, false)]
+    [InlineData(Chat, true, false)]
+    [InlineData(Messages, false, false)]
+    [InlineData(Messages, true, false)]
+    [InlineData(Chat, false, true)]
+    [InlineData(Messages, false, true)]
+    public async Task Memory_and_deferred_bash_resume_the_same_container_and_deliver_a_document(string route, bool failed, bool skills)
     {
         const string model = "anthropic/test", container = "container_document", memoryId = "toolu_memory";
         const string definitions = """[{"type":"memory_20250818","name":"memory"},{"type":"code_execution_20250825","name":"code_execution"}]""";
@@ -35,25 +37,32 @@ public sealed class AnthropicArtifactTests
         var firstBlocks = new[] { editor, editorError, memory, Tool };
         var bashResult = Bash("""{"type":"bash_code_execution_output","file_id":"file_document"}""");
         var answer = failed ? "File /memories/report.txt already exists" : "File created successfully";
+        var containerOptions = skills ? JsonNode.Parse("""{"skills":[{"type":"anthropic","skill_id":"docx","version":"latest"}],"future_field":[null,false,0]}""") : null;
+        var approvalSigner = new ToolApprovalSigner("anthropic-mixed-memory-fixture");
+        void Configure(IServiceCollection services) => services.AddSingleton(approvalSigner);
+        await using var firstHost = await FixtureHost.StartAsync(_ => FixtureHost.Sse([
+            Start, .. firstBlocks.SelectMany((block, i) => new[] { Block(i, block), Stop(i) }),
+            $$$"""{"type":"message_delta","delta":{"stop_reason":"tool_use","container":{"id":"{{{container}}}","expires_at":"2099-01-01T00:00:00Z"}},"usage":{"output_tokens":8}}""", End]), Configure);
         var calls = 0;
         await using var host = await FixtureHost.StartAsync(upstream => upstream.Path switch
         {
             Messages => ++calls switch
             {
-                1 => FixtureHost.Sse([Start, .. firstBlocks.SelectMany((block, i) => new[] { Block(i, block), Stop(i) }),
-                    $$$"""{"type":"message_delta","delta":{"stop_reason":"tool_use","container":{"id":"{{{container}}}","expires_at":"2099-01-01T00:00:00Z"}},"usage":{"output_tokens":8}}""", End]),
-                2 => FixtureHost.Sse(Start.Replace("msg_test", "msg_document"), Block(0, bashResult), Stop(0), Delta, End),
+                1 => FixtureHost.Sse(Start.Replace("msg_test", "msg_document"), Block(0, bashResult), Stop(0), Delta, End),
                 _ => Reply(true, """{"type":"text","text":"Follow-up complete"}""")
             },
             Files + "file_document" => FixtureHost.Json($$"""{"filename":"report.docx","mime_type":"{{word}}","size_bytes":5,"downloadable":true}"""),
             Files + "file_document/content" => Binary(Report, word),
             _ => throw new InvalidOperationException($"Unexpected upstream path: {upstream.Path}")
-        }, services => services.AddSingleton(new ToolApprovalSigner("anthropic-mixed-memory-fixture")));
+        }, Configure);
         var request = GatewayTests.Request(route, model, true);
         if (route == Chat) request["providerMetadata"] = new JsonObject { ["anthropic"] = new JsonObject { ["tools"] = JsonNode.Parse(definitions) } };
         else request["tools"] = JsonNode.Parse(definitions);
-        using var first = await host.PostAsync(route, request.ToJsonString(), Headers);
+        var options = route == Chat ? request["providerMetadata"]!["anthropic"]!.AsObject() : request;
+        if (containerOptions is not null) options["container"] = containerOptions.DeepClone();
+        using var first = await firstHost.PostAsync(route, request.ToJsonString(), Headers);
         var initial = Frames(await GatewayTests.Success(first));
+        Assert.True(JsonNode.DeepEquals(containerOptions, Assert.Single(firstHost.Requests).Body!["container"]));
         var history = request["messages"]!.AsArray();
         JsonArray? uiParts = null;
         if (route == Chat)
@@ -72,16 +81,43 @@ public sealed class AnthropicArtifactTests
         }
         else
         {
-            request["container"] = initial.Single(frame => (string?)frame["type"] == "message_delta")["delta"]!["container"]!["id"]!.DeepClone();
+            var pausedId = initial.Single(frame => (string?)frame["type"] == "message_delta")["delta"]!["container"]!["id"]!.DeepClone();
+            if (containerOptions is null) request["container"] = pausedId;
+            else request["container"]!["id"] = pausedId;
             history.Add(new JsonObject { ["role"] = "assistant", ["content"] = new JsonArray(initial.Where(frame => frame["content_block"] is not null)
                 .Select(frame => frame["content_block"]!.DeepClone()).ToArray()) });
             history.Add(new JsonObject { ["role"] = "user", ["content"] = new JsonArray(new JsonObject
                 { ["type"] = "tool_result", ["tool_use_id"] = memoryId, ["content"] = answer, ["is_error"] = failed }) });
         }
+
+        if (route == Chat && skills)
+        {
+            foreach (var invalid in new[] { "\"container_other\"", """{"id":"container_other"}""", """{"id":42}""", "[]" })
+            {
+                var invalidReplay = request.DeepClone();
+                invalidReplay["providerMetadata"]!["anthropic"]!["container"] = JsonNode.Parse(invalid);
+                using var rejected = await host.PostAsync(route, invalidReplay.ToJsonString(), Headers);
+                Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+                Assert.Contains("does not match the paused sandbox", await rejected.Content.ReadAsStringAsync());
+            }
+            var missingContainer = request.DeepClone();
+            missingContainer["messages"]![1]!["parts"]![2]!["providerMetadata"]!["anthropic"]!["nativeMessagesStep"]!["container"] = null;
+            using var missing = await host.PostAsync(route, missingContainer.ToJsonString(), Headers);
+            Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+            Assert.Contains("paused Anthropic sandbox is missing its container ID", await missing.Content.ReadAsStringAsync());
+            Assert.Empty(host.Requests);
+        }
+
         using var continuation = await host.PostAsync(route, request.ToJsonString(), Headers);
         var completed = Frames(await GatewayTests.Success(continuation));
         var upstream = host.Requests.Where(item => item.Path == Messages).Last().Body!;
-        Assert.Equal(container, (string?)upstream["container"]);
+        var bound = containerOptions?.DeepClone();
+        if (bound is null) Assert.Equal(container, (string?)upstream["container"]);
+        else
+        {
+            bound["id"] = container;
+            Assert.True(JsonNode.DeepEquals(bound, upstream["container"]));
+        }
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(definitions), upstream["tools"]));
         Assert.True(JsonNode.DeepEquals(new JsonArray(firstBlocks.Select(block => JsonNode.Parse(block)).ToArray()), upstream["messages"]![1]!["content"]));
         var result = Assert.Single(upstream["messages"]![2]!["content"]!.AsArray())!;
@@ -103,7 +139,8 @@ public sealed class AnthropicArtifactTests
             var blocks = completed.Where(frame => frame["content_block"] is not null).Select(frame => frame["content_block"]!.DeepClone()).ToArray();
             artifact = JsonNode.Parse((string)Assert.Single(blocks, block => (string?)block["type"] == "mcp_tool_result")["content"]!)!;
             history.Add(new JsonObject { ["role"] = "assistant", ["content"] = new JsonArray(blocks) });
-            request.Remove("container");
+            if (containerOptions is null) request.Remove("container");
+            else request["container"] = containerOptions.DeepClone();
         }
         Assert.Equal("report.docx", (string?)artifact["structuredContent"]!["filename"]);
         Assert.Equal(Report, Convert.FromBase64String((string)artifact["content"]![0]!["resource"]!["blob"]!));
@@ -111,7 +148,7 @@ public sealed class AnthropicArtifactTests
         using var followup = await host.PostAsync(route, request.ToJsonString(), Headers);
         Assert.Contains("Follow-up complete", await GatewayTests.Success(followup));
         var replay = host.Requests.Last().Body!;
-        Assert.Null(replay["container"]);
+        Assert.True(JsonNode.DeepEquals(containerOptions, replay["container"]));
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(bashResult), Assert.Single(replay["messages"]![3]!["content"]!.AsArray())));
         Assert.Single(host.Requests, item => item.Path == Files + "file_document/content");
 

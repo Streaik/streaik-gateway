@@ -448,8 +448,9 @@ internal static partial class GatewayHostedTools
             }
             var seenAsyncIds = history.OfType<ResponseFunctionCallItem>().Select(function => function.CallId).ToHashSet(StringComparer.Ordinal);
             asyncTools?.ReserveHistory(history.OfType<ResponseFunctionCallItem>().Where(function => function.Async == true), history.OfType<ResponseFunctionCallOutputItem>());
-            var codeParents = ProtocolAdapters.ResumingCodeParents(anthropicHistory, anthropicContainer);
-            var codeContainer = codeParents.Count > 0 ? anthropicContainer!.Value.GetString() : null;
+            var codeContainer = ProtocolAdapters.AnthropicContainerId(anthropicContainer);
+            var codeParents = ProtocolAdapters.ResumingCodeParents(anthropicHistory, codeContainer);
+            if (codeParents.Count == 0) codeContainer = null;
             var replay = !nativeProtocol && (nativeSearch || programmatic && programTurn is not null) ? NativeMcpApprovals.HistoryProtection(call) : null;
             var automaticCompaction = call.ProviderId == OpenAIProvider.Id && readRound is null && OpenAICompaction.IsAutomatic(request);
             var checkpoints = request.ExecutionMetadata?.GetValueOrDefault(OpenAICompaction.CheckpointsKey) as HashSet<ResponseInputItem>

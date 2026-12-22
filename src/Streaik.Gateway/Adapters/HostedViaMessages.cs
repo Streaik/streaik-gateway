@@ -45,10 +45,33 @@ internal static partial class ProtocolAdapters
             || callers.ValueKind == JsonValueKind.Array && callers.EnumerateArray().Any(caller => caller.ValueKind == JsonValueKind.String && caller.ValueEquals("direct")));
     }
 
-    internal static HashSet<string> ResumingCodeParents(IReadOnlyList<MessageParam>? messages, JsonElement? container)
+    private static JsonElement? AnthropicContainerIdField(JsonElement? container) =>
+        container is { ValueKind: JsonValueKind.Object } options ? (options.TryGetProperty("id", out var id) ? id : null) : container;
+
+    internal static string? AnthropicContainerId(JsonElement? container) =>
+        AnthropicContainerIdField(container) is { ValueKind: JsonValueKind.String } id ? id.GetString() : null;
+
+    internal static bool MatchesAnthropicContainer(JsonElement? container, string id)
+    {
+        var requested = AnthropicContainerIdField(container);
+        return requested is null or { ValueKind: JsonValueKind.Null }
+            || requested is { ValueKind: JsonValueKind.String } value && value.ValueEquals(id);
+    }
+
+    internal static JsonElement BindAnthropicContainer(JsonElement? container, string id)
+    {
+        if (container is not { ValueKind: JsonValueKind.Object } options) return JsonSerializer.SerializeToElement(id);
+        if (AnthropicContainerId(options) == id) return options;
+        // Bind the live ID on the outgoing request without changing the saved skills or other native options.
+        var properties = options.Deserialize<Dictionary<string, JsonElement>>()!;
+        properties["id"] = JsonSerializer.SerializeToElement(id);
+        return JsonSerializer.SerializeToElement(properties);
+    }
+
+    internal static HashSet<string> ResumingCodeParents(IReadOnlyList<MessageParam>? messages, string? containerId)
     {
         HashSet<string> parents = new(StringComparer.Ordinal);
-        if (container is not { ValueKind: JsonValueKind.String } || messages is not { Count: >= 2 }
+        if (string.IsNullOrEmpty(containerId) || messages is not { Count: >= 2 }
             || messages[^2] is not { Role: "assistant", Content.Blocks: { } pause }
             || messages[^1] is not { Role: "user", Content.Blocks: { Count: > 0 } results }
             || results.Any(block => block.Type != "tool_result")) return parents;
@@ -100,7 +123,7 @@ internal static partial class ProtocolAdapters
         var previous = round.Input?.Items?.OfType<NativeAssistantTurn>().LastOrDefault();
         native.Container = previous?.Container?.Id is { Length: > 0 } id
             && previous.Blocks.Any(block => block.Type == "tool_use" && AnthropicProvider.IsProgrammaticCaller(block.Caller?.Type))
-            ? JsonSerializer.SerializeToElement(id) : original;
+            ? BindAnthropicContainer(original, id) : original;
     }
 
     private static MessagesRequest HostedChatHistory(MessagesRequest native, IReadOnlyList<MessageParam> initial,

@@ -16,6 +16,7 @@ public sealed class AnthropicProgrammaticTests
     private const string Parent = """{"type":"server_tool_use","id":"srvtoolu_run","name":"code_execution","input":{"code":"# sample"}}""";
     private const string Lookup = """{"name":"lookup","input_schema":{"type":"object"},"allowed_callers":["direct","programmatic"],"defer_loading":true,"extra_fixture":"opaque"}""";
     private const string Container = "container_fixture";
+    private const string SkillContainer = """{"skills":[{"type":"anthropic","skill_id":"docx","version":"latest"}],"future_field":{"value":false}}""";
     private const string Mcp = """{"name":"mcp","input_schema":{"type":"object","mcp":{"server_label":"countries","server_url":"https://mcp.example/countries","allowed_callers":["programmatic"],"require_approval":"never","allowed_tools":{"read_only":true,"tool_names":["lookup"]}}}}""";
     private const string Completion = """{"type":"code_execution_tool_result","tool_use_id":"srvtoolu_run","content":{"type":"code_execution_result","stdout":"done","stderr":"","return_code":0,"content":[]}}""";
     private const string HostedLookup = "lookup_countries";
@@ -118,23 +119,31 @@ public sealed class AnthropicProgrammaticTests
     }
 
     [Theory]
-    [InlineData(Messages, false, false)]
-    [InlineData(Messages, true, false)]
-    [InlineData(Chat, true, false)]
-    [InlineData(Messages, false, true)]
-    public async Task Hosted_program_keeps_its_whole_batch_in_one_request(string route, bool stream, bool mixed)
+    [InlineData(Messages, false, false, false)]
+    [InlineData(Messages, true, false, false)]
+    [InlineData(Chat, true, false, false)]
+    [InlineData(Messages, false, true, false)]
+    [InlineData(Messages, true, false, true)]
+    [InlineData(Chat, true, false, true)]
+    public async Task Hosted_program_keeps_its_whole_batch_in_one_request(string route, bool stream, bool mixed, bool skills)
     {
         const string clock = """{"name":"date_time","input_schema":{"type":"object","date_time":{"allowed_callers":["programmatic"],"require_approval":"never"}}}""";
         var rounds = 0;
+        var configuredContainer = skills ? JsonNode.Parse(SkillContainer) : null;
+        var expectedContainer = ContainerWithId(skills, Container);
         await using var host = await FixtureHost.StartAsync(request =>
         {
             var body = request.Body!;
             Assert.Null(body["tool_choice"]?["disable_parallel_tool_use"]);
             Assert.Equal("code_execution_20260521", (string?)body["tools"]!.AsArray().Single(tool => (string?)tool?["name"] == "get_current_date_time")!["allowed_callers"]![0]);
-            if (++rounds == 1) return Reply(stream, "tool_use", "msg_hosted_pause", Parent, Call("one", "get_current_date_time"),
-                Call("two", mixed ? "lookup" : "get_current_date_time"));
+            if (++rounds == 1)
+            {
+                Assert.True(JsonNode.DeepEquals(configuredContainer, body["container"]));
+                return Reply(stream, "tool_use", "msg_hosted_pause", Parent, Call("one", "get_current_date_time"),
+                    Call("two", mixed ? "lookup" : "get_current_date_time"));
+            }
             Assert.False(mixed);
-            Assert.Equal(Container, (string?)body["container"]);
+            Assert.True(JsonNode.DeepEquals(expectedContainer, body["container"]));
             Assert.Equal("srvtoolu_run", (string?)body["messages"]![1]!["content"]![2]!["caller"]!["tool_id"]);
             var results = body["messages"]![2]!["content"]!.AsArray();
             Assert.Equal(new[] { "toolu_one", "toolu_two" }, results.Select(part => (string?)part?["tool_use_id"]));
@@ -149,6 +158,8 @@ public sealed class AnthropicProgrammaticTests
             payload["providerMetadata"] = JsonNode.Parse($$$"""{"anthropic":{"max_tokens":128,"tools":[{{{Code}}}]}}""");
         }
         else payload["tools"] = JsonNode.Parse($$"""[{{Code}},{{clock}},{{Lookup}}]""");
+        if (configuredContainer is not null)
+            (route == Chat ? payload["providerMetadata"]!["anthropic"]! : payload)["container"] = configuredContainer.DeepClone();
         using var response = await host.PostAsync(route, payload.ToJsonString(), Headers);
         if (mixed)
         {
@@ -161,21 +172,26 @@ public sealed class AnthropicProgrammaticTests
     }
 
     [Theory]
-    [InlineData(Messages, false)]
-    [InlineData(Messages, true)]
-    [InlineData(Chat, true)]
-    public async Task Hosted_MCP_accepts_a_call_for_the_program_from_the_preceding_HTTP_request(string route, bool stream)
+    [InlineData(Messages, false, false)]
+    [InlineData(Messages, true, false)]
+    [InlineData(Chat, true, false)]
+    [InlineData(Messages, false, true)]
+    [InlineData(Messages, true, true)]
+    [InlineData(Chat, true, true)]
+    public async Task Hosted_MCP_accepts_a_call_for_the_program_from_the_preceding_HTTP_request(string route, bool stream, bool skills)
     {
         var invoked = 0;
         var payload = ProgramRequest(route, stream);
+        var expectedContainer = ContainerWithId(skills, Container);
         if (route == Messages)
         {
-            payload["container"] = Container;
+            payload["container"] = expectedContainer.DeepClone();
             payload["messages"]!.AsArray().Add(JsonNode.Parse($$"""{"role":"assistant","content":[{{Parent}},{{Call("client")}}]}"""));
             payload["messages"]!.AsArray().Add(JsonNode.Parse("""{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_client","content":"PL"}]}"""));
         }
         else
         {
+            if (skills) payload["providerMetadata"]!["anthropic"]!["container"] = JsonNode.Parse(SkillContainer);
             await using var first = await FixtureHost.StartAsync(_ => Reply(true, "tool_use", "msg_client_pause", Parent, Call("client")),
                 s => ConfigureMcp(s, () => invoked++));
             using var reply = await first.PostAsync(Chat, payload.ToJsonString(), Headers);
@@ -186,7 +202,7 @@ public sealed class AnthropicProgrammaticTests
         await using var host = await FixtureHost.StartAsync(request =>
         {
             var body = request.Body!;
-            Assert.Equal(Container, (string?)body["container"]);
+            Assert.True(JsonNode.DeepEquals(expectedContainer, body["container"]));
             Assert.Equal("code_execution_20260521", (string?)body["tools"]!.AsArray().Single(tool => (string?)tool?["name"] == HostedLookup)!["allowed_callers"]![0]);
             if (++rounds == 1) return Reply(stream, "tool_use", "msg_host_pause", Call("host", HostedLookup));
             var result = Assert.Single(body["messages"]!.AsArray()[^1]!["content"]!.AsArray());
@@ -313,13 +329,15 @@ public sealed class AnthropicProgrammaticTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_resumed_native_program_does_not_accept_a_reused_call_id_or_a_parent_from_another_container(bool wrongContainer)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task A_resumed_native_program_does_not_accept_a_reused_call_id_or_a_parent_from_another_container(bool wrongContainer, bool skills)
     {
         var invoked = 0;
         var payload = ProgramRequest(Messages, false);
-        payload["container"] = wrongContainer ? "previous_container" : Container;
+        payload["container"] = ContainerWithId(skills, wrongContainer ? "previous_container" : Container);
         payload["messages"]!.AsArray().Add(JsonNode.Parse($$"""{"role":"assistant","content":[{{Parent}},{{Call("prior")}}]}"""));
         payload["messages"]!.AsArray().Add(JsonNode.Parse("""{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_prior","content":"PL"}]}"""));
         await using var host = await FixtureHost.StartAsync(_ => Reply(false, "tool_use", "msg_invalid_continuation",
@@ -328,6 +346,14 @@ public sealed class AnthropicProgrammaticTests
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
         Assert.Equal(0, invoked);
         Assert.Single(host.Requests);
+    }
+
+    private static JsonNode ContainerWithId(bool skills, string id)
+    {
+        if (!skills) return JsonValue.Create(id)!;
+        var container = JsonNode.Parse(SkillContainer)!;
+        container["id"] = id;
+        return container;
     }
 
     private static JsonObject ProgramRequest(string route, bool stream)
