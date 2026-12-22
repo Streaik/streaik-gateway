@@ -166,7 +166,7 @@ public sealed class HostedNativeToolTests
                 var descriptor = Assert.Single(request.Body!["mcp_servers"]!.AsArray())!;
                 Assert.Equal("private-mcp-token", (string?)descriptor["authorization_token"]);
                 Assert.Equal("mcp_toolset", (string?)Assert.Single(request.Body["tools"]!.AsArray())!["type"]);
-                Assert.Contains("mcp-client-2025-11-20", request.Headers["anthropic-beta"]);
+                Assert.Contains("mcp-client-2026-11-21", request.Headers["anthropic-beta"]);
             }
             return FixtureHost.Reply(request);
         }, services => services.AddSingleton(new HostedToolAccess((_, _, _, _) => throw new InvalidOperationException("Must not open a hosted session."))));

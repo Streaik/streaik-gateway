@@ -640,7 +640,7 @@ public sealed class HostedToolTests
         await GatewayTests.Success(forwarded);
         var upstream = Assert.Single(host.Requests);
         Assert.EndsWith("/v1/messages", upstream.Path);
-        Assert.Contains("mcp-client-2025-11-20", upstream.Headers["anthropic-beta"]);
+        Assert.Contains("mcp-client-2026-11-21", upstream.Headers["anthropic-beta"]);
         var endpoint = Assert.Single(upstream.Body!["mcp_servers"]!.AsArray())!;
         Assert.Equal(Endpoint.AbsoluteUri, (string?)endpoint["url"]);
         Assert.Equal("mcp-only", (string?)endpoint["authorization_token"]);
@@ -885,10 +885,10 @@ public sealed class HostedToolTests
     {
         const string listing = """{"type":"mcp_tool_listing","mcp_server_name":"inventory","tools":[{"name":"lookup","input_schema":{"type":"object"}}]}""";
         const string invocation = """{"type":"mcp_tool_use","id":"mcptoolu_lookup","name":"lookup","server_name":"inventory","input":{}}""";
-        const string result = """{"type":"mcp_tool_result","tool_use_id":"mcptoolu_lookup","is_error":false,"content":[{"type":"text","text":"Upstream result"}]}""";
+        const string result = """{"type":"mcp_tool_result","tool_use_id":"mcptoolu_lookup","is_error":false,"content":[{"type":"text","text":"Upstream result"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aW1hZ2U="}}]}""";
         await using var host = await FixtureHost.StartAsync(upstream =>
         {
-            Assert.Equal("other-beta,mcp-client-2026-09-15", upstream.Headers["anthropic-beta"]);
+            Assert.Equal("other-beta,mcp-client-2026-11-21", upstream.Headers["anthropic-beta"]);
             var messages = upstream.Body!["messages"]!.AsArray();
             if (messages.Count == 1) return AnthropicMcpFixtureReply(stream, "end_turn", [listing, invocation, result]);
             var assistant = messages[1]!["content"]!.AsArray();
@@ -897,6 +897,7 @@ public sealed class HostedToolTests
             Assert.Equal("mcptoolu_lookup", (string?)assistant[1]!["id"]);
             Assert.Equal("mcptoolu_lookup", (string?)assistant[2]!["tool_use_id"]);
             Assert.Equal("Upstream result", (string?)assistant[2]!["content"]![0]!["text"]);
+            Assert.Equal("aW1hZ2U=", (string?)assistant[2]!["content"]![1]!["source"]!["data"]);
             return FixtureHost.Reply(upstream);
         }, services => services.AddSingleton(new HostedToolAccess((_, _, _, _) =>
             throw new InvalidOperationException("Provider MCP must not open a gateway MCP session."))));
@@ -908,7 +909,7 @@ public sealed class HostedToolTests
         request[chat ? "maxOutputTokens" : "max_output_tokens"] = 512;
         if (!chat) request["stream"] = stream;
         (string, string)[] headers = [("x-anthropic-key", "inference-only"), ("anthropic-version", "2026-10-21"),
-            ("anthropic-beta", "other-beta,mcp-client-2026-09-15")];
+            ("anthropic-beta", chat ? "other-beta" : "other-beta,mcp-client-2025-11-20,mcp-client-2026-11-21,mcp-client-2026-09-15")];
         using var first = await host.PostAsync(route, request.ToJsonString(), headers);
         var wire = await GatewayTests.Success(first);
         if (chat)

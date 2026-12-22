@@ -164,7 +164,7 @@ internal static partial class ProtocolAdapters
         IMessagesProvider provider, ResponseRequest initial, McpToolDefinition[] mcp)
     {
         StreaikGateway.ValidateAnthropicMessageInputs(call, initial.MaxOutputTokens);
-        var listings = MessagesMcp.CanReplayListings(call.Headers);
+        var listings = MessagesMcp.CanReplayListings(call.Headers, mcp.Length != 0);
         // Validate connector options before the gateway opens any hosted sessions.
         if (mcp.Length != 0)
             MessagesMcp.Add(mcp, new MessagesRequest { Model = call.NativeModel, MaxTokens = initial.MaxOutputTokens!.Value, Messages = [] }, call.Headers);

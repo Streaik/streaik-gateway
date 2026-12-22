@@ -216,7 +216,8 @@ internal static partial class VercelAdapter
             && !nativeResponses && call.Get<IMessagesProvider>() is { } anthropic)
         {
             AnthropicStep? replayStep = null;
-            var native = MessagesRequestFrom(call, request, hosted: hosted, hostedReplay: hostedReplay, captureProgramStep: step => replayStep = step);
+            var native = MessagesRequestFrom(call, request, hosted: hosted, hostedReplay: hostedReplay,
+                captureProgramStep: step => replayStep = step, managedConnector: messagesMcp);
             if (StructuredFormat(request.ResponseFormat) is { } format) ApplyStructuredMessages(native, format, request.Reasoning);
             var headers = MessagesHeaders(call, request);
             if (MessagesMcp.WireTools(native).Any(tool => tool.ValueKind == JsonValueKind.Object
@@ -316,7 +317,7 @@ internal static partial class VercelAdapter
         }
         else if (!useChatCompletions && !call.PreferChatBridge && call.Get<IMessagesProvider>() is { } messages)
         {
-            var native = MessagesRequestFrom(call, request);
+            var native = MessagesRequestFrom(call, request, managedConnector: messagesMcp);
             if (openCode || call.ProviderId is CondenseChatProvider.Id or Streaik.Providers.Octen.OctenProvider.Id)
                 native.AdditionalProperties = ApplyNativeOptions(call, request, native, MessagesJson.Default);
             if (StructuredFormat(request.ResponseFormat) is { } format) ApplyStructuredMessages(native, format, request.Reasoning);

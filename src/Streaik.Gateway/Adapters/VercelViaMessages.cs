@@ -21,11 +21,13 @@ internal static partial class VercelAdapter
     };
 
     private static MessagesRequest MessagesRequestFrom(GatewayCall call, ChatRequest request, bool viaChat = false, HostedToolDefinition[]? hosted = null,
-        IReadOnlyDictionary<string, HostedMcpChatApproval.Result>? hostedReplay = null, Action<AnthropicStep?>? captureProgramStep = null)
+        IReadOnlyDictionary<string, HostedMcpChatApproval.Result>? hostedReplay = null, Action<AnthropicStep?>? captureProgramStep = null,
+        bool managedConnector = false)
     {
         if (request.Verbosity is not null || request.MaxToolCalls is not null)
             throw new ContractException("This Vercel option has no Messages translation.");
         var anthropic = !viaChat && call.ProviderId == AnthropicProvider.Id;
+        var replayListings = anthropic && MessagesMcp.CanReplayListings(call.Headers, managedConnector);
         var octen = !viaChat && call.ProviderId == OctenProvider.Id;
         var stageAttachments = anthropic && (request.ToolChoice is null or "auto" or "required" or AnthropicProvider.CodeExecutionName)
             && request.Tools?.Any(tool => tool.Name == AnthropicProvider.CodeExecutionName) != true
@@ -51,7 +53,7 @@ internal static partial class VercelAdapter
             if (asyncReplay?.TryAppend(message, history) == true) { lastAnthropicStep = null; continue; }
             if (anthropic && message.Role == Role.assistant)
             {
-                if (ReplayAnthropicStep(call, history, step, deferred, replayedSteps, parentIds) is { } restored)
+                if (ReplayAnthropicStep(call, history, step, deferred, replayedSteps, parentIds, replayListings) is { } restored)
                 {
                     lastAnthropicStep = restored;
                     continue;
@@ -70,7 +72,7 @@ internal static partial class VercelAdapter
                 results.Clear();
             }
             if (message.Role == Role.assistant && anthropic && ReferenceEquals(step.FirstOrDefault(), message.Parts.FirstOrDefault())
-                && MessagesMcp.CanReplayListings(call.Headers)
+                && replayListings
                 && message.Metadata?.GetValueOrDefault(McpListingsMetadata) is JsonElement { ValueKind: JsonValueKind.Array } listings)
                 foreach (var listing in listings.EnumerateArray())
                     if (listing.Deserialize<MessageContentBlock>(MessagesJson.Default) is { Type: "mcp_tool_listing" } nativeListing)

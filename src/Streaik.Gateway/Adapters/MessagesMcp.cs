@@ -7,13 +7,22 @@ namespace Streaik.Gateway;
 
 internal static class MessagesMcp
 {
-    private const string Beta = "mcp-client-2025-11-20";
+    private const string LegacyBeta = "mcp-client-2025-11-20";
+    internal const string Beta = "mcp-client-2026-11-21";
     internal const string ListingBeta = "mcp-client-2026-09-15";
 
-    internal static bool CanReplayListings(IReadOnlyDictionary<string, string> headers) => HasBeta(headers, ListingBeta);
+    internal static bool CanReplayListings(IReadOnlyDictionary<string, string> headers, bool managedConnector = false) => managedConnector
+        ? ConnectorBeta(Betas(headers)) is Beta or ListingBeta
+        : Betas(headers).Any(beta => beta is Beta or ListingBeta);
 
-    private static bool HasBeta(IReadOnlyDictionary<string, string> headers, string beta)
-        => headers.GetValueOrDefault("anthropic-beta")?.Split(',', StringSplitOptions.TrimEntries).Contains(beta, StringComparer.Ordinal) == true;
+    private static string[] Betas(IReadOnlyDictionary<string, string> headers) =>
+        headers.GetValueOrDefault("anthropic-beta")?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
+
+    private static bool IsConnectorBeta(string beta) => beta.StartsWith("mcp-client-", StringComparison.Ordinal);
+
+    private static string ConnectorBeta(string[] betas) => betas.Contains(Beta, StringComparer.Ordinal) ? Beta :
+        betas.FirstOrDefault(beta => IsConnectorBeta(beta) && beta != LegacyBeta && beta != ListingBeta) ??
+        (betas.Contains(ListingBeta, StringComparer.Ordinal) ? ListingBeta : Beta);
 
     internal static IReadOnlyDictionary<string, string> Add(McpToolDefinition[] servers, MessagesRequest request,
         IReadOnlyDictionary<string, string> headers)
@@ -60,15 +69,13 @@ internal static class MessagesMcp
         }
         extra["mcp_servers"] = JsonSerializer.SerializeToElement(endpoints);
         AppendTools(request, toolsets);
-        var existing = headers.GetValueOrDefault("anthropic-beta");
-        var older = HasBeta(headers, Beta);
-        var newer = CanReplayListings(headers);
-        if (newer && older)
-            return new Dictionary<string, string>(headers, StringComparer.OrdinalIgnoreCase)
-            { ["anthropic-beta"] = string.Join(",", existing!.Split(',', StringSplitOptions.TrimEntries).Where(beta => beta != Beta)) };
-        if (newer || older) return headers;
+        var betas = Betas(headers);
+        var connector = ConnectorBeta(betas);
+        // Anthropic rejects combinations of MCP connector beta versions. Keep other feature betas intact.
+        var combined = string.Join(',', betas.Where(beta => !IsConnectorBeta(beta) || beta == connector).Append(connector).Distinct(StringComparer.Ordinal));
+        if (combined == headers.GetValueOrDefault("anthropic-beta")) return headers;
         return new Dictionary<string, string>(headers, StringComparer.OrdinalIgnoreCase)
-        { ["anthropic-beta"] = string.IsNullOrWhiteSpace(existing) ? Beta : $"{existing},{Beta}" };
+        { ["anthropic-beta"] = combined };
     }
 
     internal static IEnumerable<JsonElement> WireTools(MessagesRequest request) => request.AdditionalProperties?.TryGetValue("tools", out var raw) == true

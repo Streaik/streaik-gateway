@@ -9,6 +9,39 @@ public sealed class ReasoningBridgeTests
     private const string Messages = "/v1/messages";
     private const string Responses = "/v1/responses";
 
+    [Theory]
+    [InlineData("/api/chat")]
+    [InlineData(Messages)]
+    public async Task Anthropic_thinking_titles_keep_the_original_text_and_signature(string route)
+    {
+        const string beta = "thinking-display-titles-2026-12-01";
+        await using var host = await FixtureHost.StartAsync(upstream =>
+        {
+            Assert.Equal(beta, upstream.Headers["anthropic-beta"]);
+            Assert.Equal("titles", (string?)upstream.Body!["thinking"]!["display"]);
+            return FixtureHost.Sse(FixtureHost.MessageStart,
+                """{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}""",
+                """{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Checking sources\n"}}""",
+                """{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":""}}""",
+                """{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Writing the reply\n"}}""",
+                """{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"fixture-signature"}}""",
+                """{"type":"content_block_stop","index":0}""",
+                """{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}""", FixtureHost.MessageStop);
+        });
+        var chat = route == "/api/chat";
+        var request = chat ? JsonNode.Parse("""
+            {"model":"anthropic/test","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"hi"}]}],
+             "providerMetadata":{"anthropic":{"max_tokens":512,"thinking":{"type":"adaptive","display":"titles"}}}}
+            """)! : GatewayTests.Request(route, "anthropic/test", true);
+        if (!chat) request["thinking"] = new JsonObject { ["type"] = "adaptive", ["display"] = "titles" };
+        using var response = await host.PostAsync(route, request.ToJsonString(), ("X-Anthropic-Key", "fixture"), GatewayTests.AnthropicVersion, ("anthropic-beta", beta));
+        var wire = await GatewayTests.Success(response);
+        Assert.Contains("Checking sources\\n", wire);
+        Assert.Contains("Writing the reply\\n", wire);
+        Assert.Contains("fixture-signature", wire);
+        Assert.Contains(chat ? "reasoning-delta" : "thinking_delta", wire);
+    }
+
     public static IEnumerable<object[]> Bridges()
     {
         foreach (var (ingress, provider, upstream) in new[]

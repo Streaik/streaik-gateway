@@ -23,7 +23,7 @@ internal static partial class ProtocolAdapters
         var octen = call.ProviderId == Streaik.Providers.Octen.OctenProvider.Id;
         var proxy = call.ProviderId == CondenseChatProvider.Id || octen;
         var options = proxy ? TakeScopedOptions(request.AdditionalProperties, call.ProviderId) : null;
-        var native = ToMessages(request, mcp, MessagesMcp.CanReplayListings(call.Headers), anthropic, preserveImages: octen);
+        var native = ToMessages(request, mcp, anthropic && MessagesMcp.CanReplayListings(call.Headers, mcp is { Length: > 0 }), anthropic, preserveImages: octen);
         if (options is not null) native.AdditionalProperties = options;
         var headers = mcp is { Length: > 0 } ? MessagesMcp.Add(mcp, native, call.Headers) : call.Headers;
         if (anthropic) headers = AnthropicToolSearch.Headers(headers, request.Tools);

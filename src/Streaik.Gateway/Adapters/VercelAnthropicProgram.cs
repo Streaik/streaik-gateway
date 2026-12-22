@@ -47,7 +47,7 @@ internal static partial class VercelAdapter
     }
 
     private static AnthropicStep? ReplayAnthropicStep(GatewayCall call, MessagesHistory history, List<UIMessagePart> parts,
-        IReadOnlySet<string> deferred, HashSet<string> replayed, HashSet<string> parentIds)
+        IReadOnlySet<string> deferred, HashSet<string> replayed, HashSet<string> parentIds, bool replayListings)
     {
         var snapshots = parts.OfType<ReasoningUIPart>()
             .Select(part => ReplayPart<AnthropicStep>(part.ProviderMetadata, AnthropicProvider.Id, NativeMessagesStep, Web))
@@ -73,7 +73,7 @@ internal static partial class VercelAdapter
             foreach (var message in step.Hosted.Prefix)
                 foreach (var block in message.Content.Blocks ?? [])
                 {
-                    if (block.Type == "mcp_tool_listing" && !MessagesMcp.CanReplayListings(call.Headers)) continue;
+                    if (block.Type == "mcp_tool_listing" && !replayListings) continue;
                     if (message.Role == "assistant") ProtocolAdapters.TrackCodeParent(parentIds, block);
                     history.Add(message.Role, block);
                 }
@@ -87,7 +87,7 @@ internal static partial class VercelAdapter
         var clientCount = 0;
         foreach (var block in step.Content)
         {
-            if (block.Type == "mcp_tool_listing" && !MessagesMcp.CanReplayListings(call.Headers)) continue;
+            if (block.Type == "mcp_tool_listing" && !replayListings) continue;
             ProtocolAdapters.TrackCodeParent(parentIds, block);
             if (block.Type == "tool_use")
             {
@@ -116,7 +116,7 @@ internal static partial class VercelAdapter
         }
         if (clientCount != clientCalls.Count || hostedResults.Count != 0) throw new ContractException("Incomplete Anthropic tool batch in client history.");
         foreach (var block in step.Content)
-            if (block.Type != "mcp_tool_listing" || MessagesMcp.CanReplayListings(call.Headers)) history.Add("assistant", block);
+            if (block.Type != "mcp_tool_listing" || replayListings) history.Add("assistant", block);
         foreach (var result in results) history.Result(result.Id, result.Content, result.Error);
         return step;
     }
