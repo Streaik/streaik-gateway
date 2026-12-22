@@ -103,7 +103,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool baiduNagaAISambaNova = false, bool allternitAmntApertis = false, bool antbaseARKLabsApiAirforce = false, bool tierUpToAPIsVolink = false,
         bool creeksideComputeEuqaiLOVO = false, IEnumerable<string>? additionalHttpClients = null, bool blackboxElectronHubHostYourAI = false,
         bool botVerseByteITEvoLinkAI = false, bool airouterDocsRouterModelScope = false, bool evidenceMDEvrocEverypixelLabs = false,
-        bool fixtureProviderSettings = true, bool headerAuth = true)
+        bool fixtureProviderSettings = true, bool headerAuth = true, bool whissle = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -161,6 +161,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (mistral) builder.Services.AddMistral();
         if (waferSpeechactorsVanceAI) builder.Services.AddWafer().AddSpeechactors().AddVanceAI();
         if (vakyamHasab) builder.Services.AddVakyam().AddHasab();
+        if (whissle) builder.Services.AddWhissle();
         if (askCodiReplicateYourVoic) builder.Services.AddAskCodi().AddReplicate().AddYourVoic();
         if (cailosNvidiaJSON2Video) builder.Services.AddCailos().AddNvidia().AddJSON2Video();
         if (braveHumeAicc) builder.Services.AddBrave().AddHumeAI().AddAICC();
@@ -263,6 +264,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (mistral) ids.Add("mistral");
         if (waferSpeechactorsVanceAI) ids.AddRange(["wafer", "speechactors", "vanceai", "vanceai-transfer"]);
         if (vakyamHasab) ids.AddRange(["vakyamai", "hasabai"]);
+        if (whissle) ids.Add("whissle");
         if (askCodiReplicateYourVoic) ids.AddRange(["askcodi", "replicate", "replicate-assets", "yourvoic"]);
         if (cailosNvidiaJSON2Video) ids.AddRange(["cailos", "nvidia", "json2video", "json2video-assets"]);
         if (braveHumeAicc) ids.AddRange(["brave", "brave-assets", "humeai", "aicc", "aicc-media"]);

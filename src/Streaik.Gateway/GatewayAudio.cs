@@ -431,8 +431,8 @@ public static partial class StreaikGateway
             Headers = captured?.ResponseHeaders ?? (call.ProviderId == "openai" ? NativeHttp.SafeResponseMetadataHeaders(upstream) : null) };
     }
 
-    private static bool HttpSpeechProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id;
-    private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id;
+    private static bool HttpSpeechProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id;
+    private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id;
 
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
         // PiAPI's native "input" is the task parameter object, not the public speech text field.
@@ -660,6 +660,13 @@ public static partial class StreaikGateway
             && result.Response?.Body is JsonElement rawTranscript)
         {
             await context.Response.WriteAsJsonAsync(rawTranscript, Web, call.Ct);
+            return;
+        }
+        if (call.ProviderId == WhissleProvider.Id && format == "verbose_json" && result.Response?.Body is JsonElement whissleTranscript)
+        {
+            var verbose = JsonNode.Parse(whissleTranscript.GetRawText())!.AsObject();
+            if (result.DurationInSeconds is { } duration) verbose["duration"] = duration;
+            await context.Response.WriteAsJsonAsync(verbose, Web, call.Ct);
             return;
         }
         if (call.ProviderId is "fishaudio" or SonexLabsRegistration.Id or EvomLabsRegistration.Id)
