@@ -61,10 +61,10 @@ public sealed class TelenowTests
             Assert.Equal(Agent, (string?)request.Body["agentId"]);
             Assert.Equal("Asha", (string?)request.Body["variables"]!["name"]);
             Assert.Equal("Hello {name}", (string?)request.Body["firstResponse"]);
-            return FixtureHost.Json($$"""
-                {"success":true,"data":{"sessionId":"session-{{Interlocked.Increment(ref calls)}}","status":"active",
-                   "websocketUrl":"{{Socket}}","embedSnippet":"{{Key.Item2}}"}}
-                """);
+            return FixtureHost.Json($$$"""
+    {"success":true,"data":{"sessionId":"session-{{{Interlocked.Increment(ref calls)}}}","status":"active",
+       "websocketUrl":"{{{Socket}}}","embedSnippet":"{{{Key.Item2}}}"}}
+    """);
         }, telenow: true);
 
         using var missing = await host.PostAsync(Route, "{}");
@@ -100,9 +100,9 @@ public sealed class TelenowTests
     [InlineData(Socket, "session-1", "ended")]
     public async Task Invalid_upstream_sessions_are_not_returned_to_clients(string url, string id, string status)
     {
-        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json($$"""
-            {"success":true,"data":{"sessionId":"{{id}}","status":"{{status}}","websocketUrl":"{{url}}"}}
-            """), telenow: true);
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json($$$"""
+    {"success":true,"data":{"sessionId":"{{{id}}}","status":"{{{status}}}","websocketUrl":"{{{url}}}"}}
+    """), telenow: true);
         using var result = await host.PostAsync(Route, "{}", Key);
         Assert.Equal(HttpStatusCode.BadGateway, result.StatusCode);
         Assert.DoesNotContain(id, await result.Content.ReadAsStringAsync());
