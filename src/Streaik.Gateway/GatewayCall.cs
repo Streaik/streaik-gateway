@@ -139,7 +139,7 @@ internal sealed class GatewayCall
             CatalogModelType = await flex.ResolveModelTypeAsync(NativeModel, Ct);
             return;
         }
-        if (ProviderId is GrundenProvider.Id or HelmcodeProvider.Id && Get<IChatAudioRoutingProvider>() is { } audio)
+        if (ProviderId is GrundenProvider.Id or HelmcodeProvider.Id or OpenAdapterProvider.Id && Get<IChatAudioRoutingProvider>() is { } audio)
         {
             CatalogModelType = audio.IsSpeechModel(NativeModel) ? "speech" : audio.IsTranscriptionModel(NativeModel) ? "transcription" : null;
             return;
@@ -262,7 +262,7 @@ internal sealed class GatewayCall
     internal bool OpenAIAudioChat => ProviderId == OpenAIProvider.Id && OpenAIProvider.IsAudioChatModel(NativeModel);
 
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
-    public bool PreferChatBridge => OpenAIAudioChat || ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id
+    public bool PreferChatBridge => OpenAIAudioChat || ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id or OpenAdapterProvider.Id
         or Streaik.Providers.Melious.MeliousProvider.Id
         or Streaik.Providers.LovelyRouter.LovelyRouterProvider.Id
         or HeliconeProvider.Id or RoutewayProvider.Id or RequestyProvider.Id or VivgridProvider.Id

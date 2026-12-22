@@ -307,7 +307,7 @@ public static partial class StreaikGateway
         if (VideoRoute(call) is not null) throw new ContractException("Use the video endpoint for video generation with Messages.", 422);
         if (call.Get<IMessagesProvider>() is not { } native || IsAppNZAgent(call))
         {
-            if (!call.PreferChatBridge && call.Get<IResponsesProvider>() is { } responses
+            if (!call.PreferChatBridge && call.ProviderId != PixserpProvider.Id && call.Get<IResponsesProvider>() is { } responses
                 && (responses is not EUrouterProvider eu || await eu.SupportsResponsesAsync(call.NativeModel, call.Ct)))
                 await ProtocolAdapters.MessagesViaResponsesAsync(call, request, responses);
             else if (call.GetChatBridge() is { } chat) await ProtocolAdapters.MessagesViaChatAsync(call, request, chat);

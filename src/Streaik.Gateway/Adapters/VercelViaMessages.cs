@@ -529,7 +529,7 @@ internal static partial class VercelAdapter
                             { ["google"] = new() { [GoogleGeminiProvider.InteractionReplayKey] = snapshot } } };
                     }
                     if (listings.Count != 0) yield return new MessageMetadataUIPart { MessageMetadata = new() { [McpListingsMetadata] = listings } };
-                    if ((call.ProviderId is "paxalabs" or "perceptron" or "plamo" or Streaik.Providers.Interfaze.InterfazeProvider.Id
+                    if ((call.ProviderId is "paxalabs" or "perceptron" or "plamo" or NeuralwattProvider.Id or Streaik.Providers.Interfaze.InterfazeProvider.Id
                         or Streaik.Providers.Loynd.LoyndProvider.Id || ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsDocumentOnlyOcr(call))
                         && part.Metadata?.ContainsKey(call.ProviderId) == true)
                     {
@@ -550,12 +550,13 @@ internal static partial class VercelAdapter
                         if (ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsDocumentOnlyOcr(call))
                             foreach (var card in OcrCards(call, scoped)) yield return card;
                     }
-                    var parseCost = ChatAttachments.IsCohereParse(call) ? GatewayPricing.Cost(part.Metadata) : null;
-                    if (parseCost is not null) metadata.Remove("gateway");
+                    var reportedCost = call.ProviderId == NeuralwattProvider.Id || ChatAttachments.IsCohereParse(call)
+                        ? GatewayPricing.Cost(part.Metadata) : null;
+                    if (reportedCost is not null) metadata.Remove("gateway");
                     yield return Finish(call, stop switch { "tool_use" => "tool-calls", "max_tokens" or "model_context_window_exceeded" => "length",
                         "refusal" => "content-filter", "pause_turn" => "other", _ => "stop" }, MessagesHistory.TotalInput(usage), usage.OutputTokens,
                         call.ProviderId, JsonSerializer.SerializeToElement(usage, MessagesJson.Default), metadata,
-                        cost: parseCost ?? await GatewayPricing.EstimateAsync(call, upstreamModel, usage), upstreamModel: upstreamModel);
+                        cost: reportedCost ?? await GatewayPricing.EstimateAsync(call, upstreamModel, usage), upstreamModel: upstreamModel);
                     yield break;
                 case { Type: "error" }: throw new UpstreamStreamException(part.Error?.Message);
             }
