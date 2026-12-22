@@ -330,7 +330,8 @@ internal static partial class VercelAdapter
         var metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         listings ??= [];
         var parallel = call.ProviderId == Streaik.Providers.ParallelAI.ParallelProvider.Id;
-        HashSet<string>? sourceUrls = parallel || call.ProviderId is "cohere" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id ? new(StringComparer.Ordinal) : null;
+        HashSet<string>? sourceUrls = parallel || call.ProviderId is "cohere" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id
+            or Streaik.Providers.GreenPT.GreenPTProvider.Id ? new(StringComparer.Ordinal) : null;
         var braveActivity = call.ProviderId == "brave" ? new BraveActivity(call) : null;
         var googleActivity = call.ProviderId == "google" ? new GoogleHostedActivity() : null;
         var preserveNativeFields = call.Get<Streaik.Providers.INativeChatOptionsProvider>() is not null;

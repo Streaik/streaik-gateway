@@ -211,7 +211,7 @@ internal static class ChatCompletionsBridge
         if (message.Content is { Length: > 0 } text)
         {
             if (tasks is null) blocks.Add(new() { Type = "text", Text = text,
-                Citations = metadataProvider == Streaik.Providers.ParallelAI.ParallelProvider.Id
+                Citations = metadataProvider is Streaik.Providers.ParallelAI.ParallelProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id
                     ? message.Annotations?.OfType<ChatCompletionAnnotation>().Select(annotation => new MessageCitation
                     {
                         Type = "web_search_result_location", Url = annotation.UrlCitation.Url, Title = annotation.UrlCitation.Title,
@@ -383,7 +383,7 @@ internal static class ChatCompletionsBridge
             // Only the Vercel adapter consumes this in-process frame. Native chat keeps the same data in extension fields.
             if (includeBraveActivity && delta.AdditionalProperties?.GetValueOrDefault(BraveProvider.EventsKey) is { ValueKind: JsonValueKind.Array } brave)
                 yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new() { [BraveProvider.EventsKey] = brave } };
-            if ((translatePresentation || metadataProvider == Streaik.Providers.ParallelAI.ParallelProvider.Id)
+            if ((translatePresentation || metadataProvider is Streaik.Providers.ParallelAI.ParallelProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id)
                 && delta.AdditionalProperties?.GetValueOrDefault("annotations") is { ValueKind: JsonValueKind.Array } annotations)
             {
                 foreach (var annotation in annotations.EnumerateArray())

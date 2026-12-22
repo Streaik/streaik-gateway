@@ -580,7 +580,8 @@ public static partial class StreaikGateway
         if (format is not ("" or "json" or "text" or "verbose_json")) throw new ContractException("Unsupported transcription response format.");
         var stream = form["stream"] == "true";
         var nexos = call.ProviderId == NexosAIProvider.Id;
-        if (stream && !nexos && call.ProviderId is not ("bineric" or "cambai" or "addisai" or "resembleai" or "soniox" or "aether" or "aicredits" or "smallestai" or "casedev" or "apiairforce" or "synexa" or StepFunProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id or XiaomiMIMOProvider.Id or RewindAIProvider.Id or EvomLabsRegistration.Id)) throw new ContractException("Use the streaming transcription route.");
+        var greenPT = call.ProviderId == Streaik.Providers.GreenPT.GreenPTProvider.Id;
+        if (stream && !nexos && !greenPT && call.ProviderId is not ("bineric" or "cambai" or "addisai" or "resembleai" or "soniox" or "aether" or "aicredits" or "smallestai" or "casedev" or "apiairforce" or "synexa" or StepFunProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id or XiaomiMIMOProvider.Id or RewindAIProvider.Id or EvomLabsRegistration.Id)) throw new ContractException("Use the streaming transcription route.");
         if (stream && format is not ("" or "json")) throw new ContractException("Streaming transcription requires JSON response format.");
         var options = form.Where(k => k.Key is not ("model" or "file" or "language" or "response_format" or "stream"))
             .ToDictionary(k => k.Key, k => JsonSerializer.SerializeToElement(k.Value.ToString()));
@@ -598,7 +599,7 @@ public static partial class StreaikGateway
                     catch (JsonException) { throw new ContractException($"'{key}' must be valid JSON."); }
                 }
         }
-        else if (HttpFileTranscriptionProvider(call) || call.ProviderId is "speko" or "addisai" or "soniox" or "aether" or "depaza" or "smallestai" or "casedev" or "apiairforce" or "synexa" or XiaomiMIMOProvider.Id
+        else if (greenPT || HttpFileTranscriptionProvider(call) || call.ProviderId is "speko" or "addisai" or "soniox" or "aether" or "depaza" or "smallestai" or "casedev" or "apiairforce" or "synexa" or XiaomiMIMOProvider.Id
             or Streaik.Providers.TextSynth.TextSynthProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
             or Streaik.Providers.LelapaAI.LelapaAIProvider.Id or RewindAIProvider.Id)
         {
@@ -607,7 +608,7 @@ public static partial class StreaikGateway
             {
                 if (key != "providerOptions" && key != call.ProviderId && !(call.ProviderId == "speko" && key is "intent" or "constraints" or "sttOptions")
                     && !(call.ProviderId == XiaomiMIMOProvider.Id && key is "asr_options" or "providerMetadata")
-                    && !((call.ProviderId == RewindAIProvider.Id || nexos) && key == "providerMetadata")
+                    && !((call.ProviderId == RewindAIProvider.Id || nexos || greenPT) && key == "providerMetadata")
                     && !(call.ProviderId == "synexa" && key is "temperature" or "translate") && (call.ProviderId != "soniox"
                     || key is not ("context" or "language_hints" or "language_hints_strict" or "enable_speaker_diarization" or "enable_language_identification"))) continue;
                 try { options[key] = JsonSerializer.Deserialize<JsonElement>(options[key].GetString()!); }
@@ -690,7 +691,7 @@ public static partial class StreaikGateway
             StartMediaStream(call);
             if (!string.IsNullOrWhiteSpace(result.Text)) await GatewayCall.WriteFrameAsync(context.Response,
                 JsonSerializer.Serialize(new OpenAITranscriptionTextDelta { Delta = result.Text }, Web), null, call.Ct);
-            var done = nexos || call.ProviderId == IntronProvider.Id ? JsonSerializer.Serialize(new { type = "transcript.text.done", text = result.Text, providerMetadata = result.ProviderMetadata }, Web)
+            var done = nexos || greenPT || call.ProviderId == IntronProvider.Id ? JsonSerializer.Serialize(new { type = "transcript.text.done", text = result.Text, providerMetadata = result.ProviderMetadata }, Web)
                 : JsonSerializer.Serialize(new OpenAITranscriptionTextDone { Text = result.Text }, Web);
             await GatewayCall.WriteFrameAsync(context.Response, done, null, call.Ct);
         }
@@ -703,8 +704,15 @@ public static partial class StreaikGateway
                 segments = verbose && scribeData.TryGetProperty("segments", out var segments) ? (JsonElement?)segments : null,
                 words = verbose && scribeData.TryGetProperty("words", out var words) ? (JsonElement?)words : null }, Web, call.Ct);
         }
-        else if (format == "verbose_json") await context.Response.WriteAsJsonAsync(new { text = result.Text, duration = result.DurationInSeconds,
-            language = result.Language, segments = result.Segments.Select((x, i) => new { id = i, start = x.StartSecond, end = x.EndSecond, text = x.Text }) }, Web, call.Ct);
+        else if (format == "verbose_json")
+        {
+            var verbose = new { text = result.Text, duration = result.DurationInSeconds, language = result.Language,
+                segments = result.Segments.Select((x, i) => new { id = i, start = x.StartSecond, end = x.EndSecond, text = x.Text }) };
+            if (greenPT) await context.Response.WriteAsJsonAsync(new { verbose.text, verbose.duration, verbose.language, verbose.segments,
+                providerMetadata = result.ProviderMetadata }, Web, call.Ct);
+            else await context.Response.WriteAsJsonAsync(verbose, Web, call.Ct);
+        }
+        else if (greenPT) await context.Response.WriteAsJsonAsync(new { text = result.Text, providerMetadata = result.ProviderMetadata }, Web, call.Ct);
         else await context.Response.WriteAsJsonAsync(new { text = result.Text }, Web, call.Ct);
     }
 
