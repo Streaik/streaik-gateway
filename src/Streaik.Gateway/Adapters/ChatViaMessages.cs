@@ -72,6 +72,7 @@ internal static partial class ProtocolAdapters
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var everruns = metadataProvider == EverrunsProvider.Id;
+        var easyagent = metadataProvider == Streaik.Providers.EasyAgent.EasyAgentProvider.Id;
         var hostedSession = ProtectedAgentSession(AgentReceiptPrefix(metadataProvider)) is not null;
         var mireye = metadataProvider == MireyeProvider.Id;
         var valyu = metadataProvider == Streaik.Providers.Valyu.ValyuProvider.Id;
@@ -99,7 +100,7 @@ internal static partial class ProtocolAdapters
             or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.Exa.ExaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id || parallel || dowse || metadataProvider == WebCrawlerAPIProvider.Id;
         var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
             or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
-            || everruns || vlmFiles || dowseFiles || webTask || metadataProvider == SciSpaceProvider.Id || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
+            || everruns || easyagent || vlmFiles || dowseFiles || webTask || metadataProvider == SciSpaceProvider.Id || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var ampersand = metadataProvider == AmpersandProvider.Id;
         var upivia = metadataProvider == UpiviaProvider.Id;
         var sessionProvider = hostedSession || metadataProvider is FoundenProvider.Id or UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
@@ -125,7 +126,7 @@ internal static partial class ProtocolAdapters
             everruns || vlmFiles || metadataProvider is AgentSkyProvider.Id or "agentcontainer" or Streaik.Providers.NaceAI.NaceAIProvider.Id or SciSpaceProvider.Id, ampersand, viaResponses: true,
             preserveTurns: hostedSession || webTask || metadataProvider is SproutsDataProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or MireyeProvider.Id,
             textSeparator: mireye || dowse ? "\n" : "", scispace: metadataProvider == SciSpaceProvider.Id, dowseFiles: dowseFiles, nativeResponseOptions: hatz,
-            webUrls: webTask),
+            webUrls: webTask, imageInput: easyagent),
             agent: HostedAgentResponse(metadataProvider),
             receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles, groupUserText: mireye || valyu || dowse, vlmFiles: vlmFiles, dowseFiles: dowseFiles,
             webUrls: webTask);
@@ -238,7 +239,7 @@ internal static partial class ProtocolAdapters
 
     private static MessagesRequest ToMessages(ChatCompletionOptions request, bool maestro = false, bool agentFiles = false, bool agent37 = false,
         bool agentSky = false, bool ampersand = false, bool viaResponses = false, bool preserveTurns = false, string textSeparator = "", bool scispace = false,
-        bool dowseFiles = false, bool nativeResponseOptions = false, bool webUrls = false)
+        bool dowseFiles = false, bool nativeResponseOptions = false, bool webUrls = false, bool imageInput = false)
     {
         if (request.NumberOfChoices is not (null or 1) || request.Functions is not null
             || request.ResponseFormat is not null && !ampersand && !nativeResponseOptions && !(maestro && request.ResponseFormat is ChatCompletionResponseFormatText or ChatCompletionResponseFormatJsonSchema)
@@ -282,11 +283,11 @@ internal static partial class ProtocolAdapters
                             history.Add("user", new() { Type = "document", Source = new() { Type = "base64", MediaType = mime, Data = data } });
                             break;
                         case ChatMessageImagePart { PromptCacheBreakpoint: null, AdditionalProperties: null, ImageUrl.Url: { } image }
-                            when (agent37 || agentSky) && image.StartsWith("data:", StringComparison.OrdinalIgnoreCase):
+                            when (agent37 || agentSky || imageInput) && image.StartsWith("data:", StringComparison.OrdinalIgnoreCase):
                             history.Add("user", new() { Type = "image", Source = new() { Type = "base64", Data = image } });
                             break;
                         case ChatMessageImagePart { PromptCacheBreakpoint: null, AdditionalProperties: null, ImageUrl.Url: { } image }
-                            when agentSky && ChatAttachments.IsLink(image):
+                            when (agentSky || imageInput) && ChatAttachments.IsLink(image):
                             history.Add("user", new() { Type = "image", Source = new() { Type = "url", Url = image } });
                             break;
                         case ChatMessageFilePart { PromptCacheBreakpoint: null, AdditionalProperties: null,

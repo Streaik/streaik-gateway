@@ -44,7 +44,8 @@ internal static partial class ProtocolAdapters
             agentFiles: providerId is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
                 or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
                 or Streaik.Providers.Runtype.RuntypeProvider.Id or PawaAIProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or EverrunsProvider.Id or SciSpaceProvider.Id
-                || vlmFiles || dowseFiles || IsWebTaskProvider(providerId) || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel),
+                || vlmFiles || dowseFiles || IsWebTaskProvider(providerId) || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
+                || providerId == Streaik.Providers.EasyAgent.EasyAgentProvider.Id,
             groupUserText: providerId is MireyeProvider.Id or Streaik.Providers.Valyu.ValyuProvider.Id or DowseProvider.Id, vlmFiles: vlmFiles, dowseFiles: dowseFiles,
             webUrls: IsWebTaskProvider(providerId));
         // Messages requires max_tokens even for agents whose generation limits are configured upstream.
@@ -80,6 +81,7 @@ internal static partial class ProtocolAdapters
         or FoundenProvider.Id
         or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
         or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id or PloriProvider.Id
+        or Streaik.Providers.EasyAgent.EasyAgentProvider.Id
         or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or EverrunsProvider.Id or T0Provider.Id
         or AuthoricProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
@@ -104,6 +106,7 @@ internal static partial class ProtocolAdapters
         "agentcontainer" => "agentcontainer-",
         "ellipsis" => "ellipsis-create-session-",
         Streaik.Providers.AgentCommons.AgentCommonsProvider.Id => Streaik.Providers.AgentCommons.AgentCommonsProvider.ReceiptPrefix,
+        Streaik.Providers.EasyAgent.EasyAgentProvider.Id => Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix,
         Streaik.Providers.SippulseAI.SippulseAIProvider.Id => Streaik.Providers.SippulseAI.SippulseAIProvider.ReceiptPrefix,
         Streaik.Providers.Softref.SoftrefProvider.Id => Streaik.Providers.Softref.SoftrefProvider.ReceiptPrefix,
         Streaik.Providers.Ainvented.AinventedProvider.Id => Streaik.Providers.Ainvented.AinventedProvider.ReceiptPrefix,
@@ -142,6 +145,8 @@ internal static partial class ProtocolAdapters
         => id is not null && provider switch
         {
             PloriProvider.Id => name == PloriProvider.SessionTool && id.StartsWith(PloriProvider.ReceiptPrefix, StringComparison.Ordinal),
+            Streaik.Providers.EasyAgent.EasyAgentProvider.Id => name == Streaik.Providers.EasyAgent.EasyAgentProvider.SessionTool
+                && id.StartsWith(Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix, StringComparison.Ordinal),
             EverrunsProvider.Id => name == EverrunsProvider.SessionTool && id.StartsWith(EverrunsProvider.ReceiptPrefix, StringComparison.Ordinal),
             AuthoricProvider.Id => name == AuthoricProvider.SessionTool && id.StartsWith(AuthoricProvider.ReceiptPrefix, StringComparison.Ordinal),
             T0Provider.Id => name == T0Provider.SessionTool && id.StartsWith(T0Provider.ReceiptPrefix, StringComparison.Ordinal),
@@ -192,6 +197,7 @@ internal static partial class ProtocolAdapters
     private static (string Provider, string Tool)? ProtectedAgentSession(string? prefix) => prefix switch
     {
         EverrunsProvider.ReceiptPrefix => (EverrunsProvider.Id, EverrunsProvider.SessionTool),
+        Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix => (Streaik.Providers.EasyAgent.EasyAgentProvider.Id, Streaik.Providers.EasyAgent.EasyAgentProvider.SessionTool),
         AuthoricProvider.ReceiptPrefix => (AuthoricProvider.Id, AuthoricProvider.SessionTool),
         T0Provider.ReceiptPrefix => (T0Provider.Id, T0Provider.SessionTool),
         LatentStackProvider.ReceiptPrefix => (LatentStackProvider.Id, LatentStackProvider.SessionTool),
@@ -230,6 +236,11 @@ internal static partial class ProtocolAdapters
                     var parts = blocks.Select<MessageContentBlock, ResponseContentPart>(block => block switch
                     {
                         { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } } => new InputTextPart(block.Text ?? ""),
+                        { Type: "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "base64", Data: { Length: > 0 } image } imageSource }
+                            when receiptPrefix == Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix => new InputImagePart
+                            { ImageUrl = image.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? image : $"data:{imageSource.MediaType};base64,{image}" },
+                        { Type: "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "url", Url: { Length: > 0 } imageUrl } }
+                            when receiptPrefix == Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix => new InputImagePart { ImageUrl = imageUrl },
                         _ when IsAudioDocument(block) => ResponseAudio(block.Source!),
                         { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "base64", Data: { Length: > 0 } data } source }
                             when vlmFiles || dowseFiles && block.Type == "document" || receiptPrefix is Agent37Provider.ReceiptPrefix or AgentSkyProvider.ReceiptPrefix or BrowserUseProvider.ReceiptPrefix or "agentcontainer-" or "ellipsis-create-session-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix or EverrunsProvider.ReceiptPrefix or SciSpaceProvider.ReceiptPrefix => new InputFilePart { Filename = block.Title,

@@ -76,6 +76,8 @@ using Streaik.Providers.EvoLinkAI;
 using Streaik.Providers.Blackbox;
 using Streaik.Providers.Boundless;
 using Streaik.Providers.AgentCommons;
+using Streaik.Providers.EasyAgent;
+using Streaik.Providers.Incord;
 using Streaik.Providers.Blade;
 using Streaik.Providers.ClawHub;
 using Streaik.Providers.Fal;
@@ -346,6 +348,7 @@ internal static class HeaderAuthProviders
             .AddAgencyOSX()
             .AddClawLite().AddAinvented().AddBaguetteBot().AddOcten()
             .AddBlade().AddAgentCommons().AddClawHub()
+            .AddEasyAgent().AddIncord()
             .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse().AddStorkAI().AddPlori().AddEverruns().AddAuthoric().AddT0().AddLatentStack().AddCloudeCodes().AddSciSpace().AddIntron()
             .AddAgentDiscuss().AddCamelAI().AddBlink()
             .AddTinfoil().AddWaveSpeed().AddWaslo()

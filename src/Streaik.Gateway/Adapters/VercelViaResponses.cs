@@ -400,7 +400,8 @@ internal static partial class VercelAdapter
             or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
              or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Mireye.MireyeProvider.Id
              or Streaik.Providers.TigerCity.TigerCityProvider.Id
-            && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
+             or Streaik.Providers.EasyAgent.EasyAgentProvider.Id
+             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if ((vlmAgent || call.ProviderId == Streaik.Providers.Valyu.ValyuProvider.Id || ProtocolAdapters.IsWebTaskProvider(call.ProviderId))
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var scopedNative) == true)
