@@ -42,6 +42,26 @@ public sealed class PricingAndAuthTests
         Assert.Equal(0.0002105m, estimate["cost"]!.GetValue<decimal>()); // six uncached, two cache reads, three output
     }
 
+    [Theory]
+    [InlineData("/v1/messages", 0)]
+    [InlineData("/v1/messages", 2)]
+    [InlineData("/api/chat", 0)]
+    [InlineData("/api/chat", 2)]
+    public async Task Anthropic_code_execution_usage_does_not_hide_known_costs(string route, int searches)
+    {
+        var delta = JsonNode.Parse(FixtureHost.MessageDelta)!;
+        delta["usage"]!["server_tool_use"] = new JsonObject { ["code_execution_requests"] = 4, ["web_search_requests"] = searches, ["web_fetch_requests"] = 1 };
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Sse(FixtureHost.MessageStart, delta.ToJsonString(), FixtureHost.MessageStop));
+        var request = GatewayTests.Request(route, "anthropic/claude-mythos-5-1", true);
+        using var result = await host.PostAsync(route, request.ToJsonString(), ("X-Anthropic-Key", "fixture"), GatewayTests.AnthropicVersion);
+        var frames = Frames(await GatewayTests.Success(result));
+        var gateway = Assert.Single(frames.Select(e => e["metadata"]?["gateway"] ?? e["messageMetadata"]?["providerMetadata"]?["gateway"])
+            .OfType<JsonNode>(), e => e["cost"] is not null);
+        Assert.Equal(0.0002105m + searches * 0.01m, (decimal)gateway["cost"]!);
+        if (route == "/v1/messages")
+            Assert.True(JsonNode.DeepEquals(delta["usage"]!["server_tool_use"], frames.Single(e => (string?)e["type"] == "message_delta")["usage"]!["server_tool_use"]));
+    }
+
     [Fact]
     public async Task Provider_cost_and_metadata_are_not_overwritten_by_gateway_estimate()
     {

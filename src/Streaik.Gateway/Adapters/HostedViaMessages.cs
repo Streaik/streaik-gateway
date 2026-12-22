@@ -35,6 +35,9 @@ internal static partial class ProtocolAdapters
 
     internal static bool PermitsAnthropicFunction(JsonElement tool, MessageContentBlock block)
     {
+        if (block.Name == "memory" && WireName(tool) == "memory"
+            && tool.TryGetProperty("type", out var memory) && memory.ValueKind == JsonValueKind.String && memory.ValueEquals(VercelAdapter.NativeMemoryType))
+            return block.Caller is null or { Type: "direct" };
         if (WireName(tool) != block.Name || !tool.TryGetProperty("input_schema", out var schema) || schema.ValueKind != JsonValueKind.Object
             || tool.TryGetProperty("type", out var type) && (type.ValueKind != JsonValueKind.String || !type.ValueEquals("custom"))) return false;
         if (AnthropicProvider.IsProgrammaticCaller(block.Caller?.Type)) return AnthropicProvider.HasProgrammaticCallers(tool);

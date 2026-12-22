@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using Streaik.Vercel.Security;
 
 namespace Streaik.Gateway.Tests;
 
@@ -16,6 +18,109 @@ public sealed class AnthropicArtifactTests
     private static readonly byte[] Report = [0x50, 0x4b, 0x03, 0x04, 0xFF];
     private static readonly (string, string)[] Headers = [("X-Anthropic-Key", "fixture-key"), ("anthropic-version", "2023-06-01"),
         ("anthropic-beta", "code-execution-2025-08-25")];
+
+    [Theory]
+    [InlineData(Chat, false)]
+    [InlineData(Chat, true)]
+    [InlineData(Messages, false)]
+    [InlineData(Messages, true)]
+    public async Task Memory_and_deferred_bash_resume_the_same_container_and_deliver_a_document(string route, bool failed)
+    {
+        const string model = "anthropic/test", container = "container_document", memoryId = "toolu_memory";
+        const string definitions = """[{"type":"memory_20250818","name":"memory"},{"type":"code_execution_20250825","name":"code_execution"}]""";
+        const string memory = """{"type":"tool_use","id":"toolu_memory","name":"memory","input":{"command":"create","path":"/memories/report.txt","file_text":"Fixture"}}""";
+        const string editor = """{"type":"server_tool_use","id":"srvtoolu_editor","name":"text_editor_code_execution","input":{"command":"view","path":"/tmp/report.py"}}""";
+        const string editorError = """{"type":"text_editor_code_execution_tool_result","tool_use_id":"srvtoolu_editor","content":{"type":"text_editor_code_execution_tool_result_error","error_code":"file_not_found"}}""";
+        const string word = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        var firstBlocks = new[] { editor, editorError, memory, Tool };
+        var bashResult = Bash("""{"type":"bash_code_execution_output","file_id":"file_document"}""");
+        var answer = failed ? "File /memories/report.txt already exists" : "File created successfully";
+        var calls = 0;
+        await using var host = await FixtureHost.StartAsync(upstream => upstream.Path switch
+        {
+            Messages => ++calls switch
+            {
+                1 => FixtureHost.Sse([Start, .. firstBlocks.SelectMany((block, i) => new[] { Block(i, block), Stop(i) }),
+                    $$$"""{"type":"message_delta","delta":{"stop_reason":"tool_use","container":{"id":"{{{container}}}","expires_at":"2099-01-01T00:00:00Z"}},"usage":{"output_tokens":8}}""", End]),
+                2 => FixtureHost.Sse(Start.Replace("msg_test", "msg_document"), Block(0, bashResult), Stop(0), Delta, End),
+                _ => Reply(true, """{"type":"text","text":"Follow-up complete"}""")
+            },
+            Files + "file_document" => FixtureHost.Json($$"""{"filename":"report.docx","mime_type":"{{word}}","size_bytes":5,"downloadable":true}"""),
+            Files + "file_document/content" => Binary(Report, word),
+            _ => throw new InvalidOperationException($"Unexpected upstream path: {upstream.Path}")
+        }, services => services.AddSingleton(new ToolApprovalSigner("anthropic-mixed-memory-fixture")));
+        var request = GatewayTests.Request(route, model, true);
+        if (route == Chat) request["providerMetadata"] = new JsonObject { ["anthropic"] = new JsonObject { ["tools"] = JsonNode.Parse(definitions) } };
+        else request["tools"] = JsonNode.Parse(definitions);
+        using var first = await host.PostAsync(route, request.ToJsonString(), Headers);
+        var initial = Frames(await GatewayTests.Success(first));
+        var history = request["messages"]!.AsArray();
+        JsonArray? uiParts = null;
+        if (route == Chat)
+        {
+            var call = Assert.Single(initial, frame => (string?)frame["type"] == "tool-input-available" && (string?)frame["toolCallId"] == memoryId);
+            var approval = Assert.Single(initial, frame => (string?)frame["type"] == "tool-approval-request");
+            Assert.Equal(memoryId, (string?)approval["toolCallId"]);
+            uiParts = new JsonArray(new JsonObject { ["type"] = "step-start" }, new JsonObject
+            {
+                ["type"] = "dynamic-tool", ["toolName"] = "memory", ["toolCallId"] = memoryId, ["input"] = call["input"]!.DeepClone(),
+                ["providerExecuted"] = false, ["state"] = failed ? "output-error" : "output-available",
+                [failed ? "errorText" : "output"] = answer,
+                ["approval"] = new JsonObject { ["id"] = approval["approvalId"]!.DeepClone(), ["approved"] = true, ["signature"] = approval["signature"]!.DeepClone() }
+            }, SaveSnapshot(initial));
+            history.Add(new JsonObject { ["role"] = "assistant", ["id"] = "saved", ["parts"] = uiParts });
+        }
+        else
+        {
+            request["container"] = initial.Single(frame => (string?)frame["type"] == "message_delta")["delta"]!["container"]!["id"]!.DeepClone();
+            history.Add(new JsonObject { ["role"] = "assistant", ["content"] = new JsonArray(initial.Where(frame => frame["content_block"] is not null)
+                .Select(frame => frame["content_block"]!.DeepClone()).ToArray()) });
+            history.Add(new JsonObject { ["role"] = "user", ["content"] = new JsonArray(new JsonObject
+                { ["type"] = "tool_result", ["tool_use_id"] = memoryId, ["content"] = answer, ["is_error"] = failed }) });
+        }
+        using var continuation = await host.PostAsync(route, request.ToJsonString(), Headers);
+        var completed = Frames(await GatewayTests.Success(continuation));
+        var upstream = host.Requests.Where(item => item.Path == Messages).Last().Body!;
+        Assert.Equal(container, (string?)upstream["container"]);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(definitions), upstream["tools"]));
+        Assert.True(JsonNode.DeepEquals(new JsonArray(firstBlocks.Select(block => JsonNode.Parse(block)).ToArray()), upstream["messages"]![1]!["content"]));
+        var result = Assert.Single(upstream["messages"]![2]!["content"]!.AsArray())!;
+        Assert.Equal("tool_result", (string?)result["type"]);
+        Assert.Equal(memoryId, (string?)result["tool_use_id"]);
+        Assert.Equal(answer, (string?)result["content"]);
+        Assert.Equal(failed, (bool?)result["is_error"] ?? false);
+
+        JsonNode artifact;
+        if (uiParts is not null)
+        {
+            var download = Assert.Single(completed, frame => (string?)frame["type"] == "tool-input-available" && (string?)frame["toolName"] == "download_file");
+            artifact = GatewayTests.LastToolOutput(await continuation.Content.ReadAsStringAsync(), (string)download["toolCallId"]!)["output"]!;
+            uiParts.Add(new JsonObject { ["type"] = "step-start" });
+            uiParts.Add(SaveSnapshot(completed));
+        }
+        else
+        {
+            var blocks = completed.Where(frame => frame["content_block"] is not null).Select(frame => frame["content_block"]!.DeepClone()).ToArray();
+            artifact = JsonNode.Parse((string)Assert.Single(blocks, block => (string?)block["type"] == "mcp_tool_result")["content"]!)!;
+            history.Add(new JsonObject { ["role"] = "assistant", ["content"] = new JsonArray(blocks) });
+            request.Remove("container");
+        }
+        Assert.Equal("report.docx", (string?)artifact["structuredContent"]!["filename"]);
+        Assert.Equal(Report, Convert.FromBase64String((string)artifact["content"]![0]!["resource"]!["blob"]!));
+        history.Add(history[0]!.DeepClone());
+        using var followup = await host.PostAsync(route, request.ToJsonString(), Headers);
+        Assert.Contains("Follow-up complete", await GatewayTests.Success(followup));
+        var replay = host.Requests.Last().Body!;
+        Assert.Null(replay["container"]);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(bashResult), Assert.Single(replay["messages"]![3]!["content"]!.AsArray())));
+        Assert.Single(host.Requests, item => item.Path == Files + "file_document/content");
+
+        static JsonObject SaveSnapshot(JsonNode[] frames) => new()
+        {
+            ["type"] = "reasoning", ["text"] = "", ["providerMetadata"] = Assert.Single(frames, frame =>
+                frame["providerMetadata"]?["anthropic"]?["nativeMessagesStep"] is not null)["providerMetadata"]!.DeepClone()
+        };
+    }
 
     [Theory]
     [InlineData(Chat, true)]

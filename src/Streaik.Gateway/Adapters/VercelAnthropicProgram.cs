@@ -24,9 +24,16 @@ internal static partial class VercelAdapter
         HostedProof = new GatewayReferences(call, GatewayHostedTools.AnthropicHostedHistoryPurpose).Protect(new HostedHistoryProof(HostedHistoryDigest(step)), historical: true)
     };
 
-    private static bool CodeExecutionBlock(MessageContentBlock block) => block is
-        { Type: "server_tool_use", Name: AnthropicProvider.CodeExecutionName } or { Type: "code_execution_tool_result" }
-        || ProgrammaticCall(block);
+    private static bool SandboxCall(MessageContentBlock block) => block is { Type: "server_tool_use",
+        Name: AnthropicProvider.CodeExecutionName or "bash_code_execution" or "text_editor_code_execution" };
+
+    private static bool SandboxResult(string type) => type is
+        "code_execution_tool_result" or "bash_code_execution_tool_result" or "text_editor_code_execution_tool_result";
+
+    private static bool CodeExecutionBlock(MessageContentBlock block) => SandboxCall(block) || SandboxResult(block.Type) || ProgrammaticCall(block);
+
+    private static bool DeferredSandbox(AnthropicStep step) => step.Content.Any(call => SandboxCall(call) && call.Id is { Length: > 0 }
+        && !step.Content.Any(result => result.ToolUseId == call.Id && result.Type == $"{call.Name}_tool_result"));
 
     private static bool ProgrammaticCall(MessageContentBlock block) => block.Type == "tool_use"
         && AnthropicProvider.IsProgrammaticCaller(block.Caller?.Type);
@@ -47,7 +54,7 @@ internal static partial class VercelAdapter
     }
 
     private static AnthropicStep? ReplayAnthropicStep(GatewayCall call, MessagesHistory history, List<UIMessagePart> parts,
-        IReadOnlySet<string> deferred, HashSet<string> replayed, HashSet<string> parentIds, bool replayListings)
+        IReadOnlySet<string> deferred, HashSet<string> replayed, HashSet<string> parentIds, HashSet<string> sandboxIds, bool replayListings)
     {
         var snapshots = parts.OfType<ReasoningUIPart>()
             .Select(part => ReplayPart<AnthropicStep>(part.ProviderMetadata, AnthropicProvider.Id, NativeMessagesStep, Web))
@@ -74,7 +81,11 @@ internal static partial class VercelAdapter
                 foreach (var block in message.Content.Blocks ?? [])
                 {
                     if (block.Type == "mcp_tool_listing" && !replayListings) continue;
-                    if (message.Role == "assistant") ProtocolAdapters.TrackCodeParent(parentIds, block);
+                    if (message.Role == "assistant")
+                    {
+                        ProtocolAdapters.TrackCodeParent(parentIds, block);
+                        if (SandboxCall(block) && block.Id is { Length: > 0 } id) sandboxIds.Add(id);
+                    }
                     history.Add(message.Role, block);
                 }
         }
@@ -116,34 +127,45 @@ internal static partial class VercelAdapter
         }
         if (clientCount != clientCalls.Count || hostedResults.Count != 0) throw new ContractException("Incomplete Anthropic tool batch in client history.");
         foreach (var block in step.Content)
-            if (block.Type != "mcp_tool_listing" || replayListings) history.Add("assistant", block);
+        {
+            if (block.Type == "mcp_tool_listing" && !replayListings) continue;
+            if (SandboxCall(block) && block.Id is { Length: > 0 } id) sandboxIds.Add(id);
+            // A client may redact the preceding memory turn along with its provider-owned call.
+            if (block.Type is "bash_code_execution_tool_result" or "text_editor_code_execution_tool_result"
+                && (block.ToolUseId is not { } resultId || !sandboxIds.Contains(resultId))) continue;
+            history.Add("assistant", block);
+        }
         foreach (var result in results) history.Result(result.Id, result.Content, result.Error);
         return step;
     }
 
     private static void ResumeAnthropicStep(MessagesRequest native, AnthropicStep? step, bool toolsPrepared = true)
     {
-        if (step?.StopReason != "tool_use" || step.Hosted is null && !step.Content.Any(ProgrammaticCall)) return;
+        if (step?.StopReason != "tool_use") return;
+        var program = step.Content.Any(ProgrammaticCall);
+        var deferred = DeferredSandbox(step);
+        if (step.Hosted is null && !program && !deferred) return;
         var pending = step.Content.Where(block => block.Type == "tool_use").Select(block => block.Id).ToHashSet(StringComparer.Ordinal);
         if (native.Messages.LastOrDefault() is not { Role: "user", Content.Blocks: { } results }
             || results.Count != pending.Count || results.Any(block => block.Type != "tool_result" || !pending.Remove(block.ToolUseId)))
             throw new ContractException("Return the full Anthropic tool batch in a results-only user message before continuing.");
-        var program = step.Content.Any(ProgrammaticCall);
         if (toolsPrepared)
         {
             var tools = MessagesMcp.WireTools(native).ToArray();
             if (native.ToolChoice is { Type: "none" } || program && !tools.Any(AnthropicProvider.IsProgrammaticCodeTool)
+                || deferred && !tools.Any(AnthropicProvider.IsCodeExecutionTool)
                 || step.Content.Where(block => block.Type == "tool_use").Any(block => !tools.Any(tool => ProtocolAdapters.PermitsAnthropicFunction(tool, block))))
-                throw new ContractException("Resend the same code execution and function tools to continue the Anthropic program.");
+                throw new ContractException(program ? "Resend the same code execution and function tools to continue the Anthropic program."
+                    : "Resend the same code execution and client tools to continue the Anthropic sandbox.");
         }
-        if (!program) return;
+        if (!program && !deferred) return;
         if (step.Container?.Id is not { Length: > 0 } container)
-            throw new ContractException("The paused Anthropic program is missing its container ID.");
+            throw new ContractException(program ? "The paused Anthropic program is missing its container ID." : "The paused Anthropic sandbox is missing its container ID.");
         if (step.Hosted is not null && DateTimeOffset.TryParse(step.Container.ExpiresAt, out var expires) && expires <= DateTimeOffset.UtcNow)
             throw new ContractException("The paused Anthropic program's container has expired.", 422);
         if (native.Container is { ValueKind: not JsonValueKind.Null } explicitContainer
             && (explicitContainer.ValueKind != JsonValueKind.String || !explicitContainer.ValueEquals(container)))
-            throw new ContractException("The Anthropic container does not match the paused program.");
+            throw new ContractException(program ? "The Anthropic container does not match the paused program." : "The Anthropic container does not match the paused sandbox.");
         native.Container = JsonSerializer.SerializeToElement(container);
     }
 }

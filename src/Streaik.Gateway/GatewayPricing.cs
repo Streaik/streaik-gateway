@@ -48,7 +48,12 @@ internal static partial class GatewayPricing
         if (usage is ChatCompletionUsage { PromptTokensDetails: { } detail } && (detail.AudioTokens > 0 || detail.ImageTokens > 0))
             return null;
         if (usage is ChatCompletionUsage { CompletionTokensDetails.AudioTokens: > 0 }
-            || usage is MessagesUsage { ServerToolUse: not null }) return null;
+            || call.ProviderId != "anthropic" && usage is MessagesUsage { ServerToolUse: not null }) return null;
+
+        // Anthropic bills web search at $10 per 1,000 searches. Web fetch has no separate fee.
+        // Code execution reports invocation counts, not billed sandbox time or free-tier usage.
+        var toolCost = call.ProviderId == "anthropic" && usage is MessagesUsage { ServerToolUse.WebSearchRequests: > 0 } tools
+            ? tools.ServerToolUse!.WebSearchRequests!.Value * 0.01m : 0m;
 
         (int? Input, int? Output, int? Read, int? Write, bool IncludesCache) counts = usage switch
         {
@@ -60,11 +65,11 @@ internal static partial class GatewayPricing
                 messages.CacheReadInputTokens, messages.CacheCreationInputTokens, false),
             _ => default
         };
-        if (counts.Input is not { } input || counts.Output is not { } output) return null;
+        if (counts.Input is not { } input || counts.Output is not { } output) return ToolCostOnly();
         var read = counts.Read ?? 0;
         var write = counts.Write ?? 0;
         var uncached = input - (counts.IncludesCache ? (long)read + write : 0);
-        if (uncached < 0 || output < 0 || read < 0 || write < 0 || uncached + output + read + write == 0) return null;
+        if (uncached < 0 || output < 0 || read < 0 || write < 0 || uncached + output + read + write == 0) return ToolCostOnly();
 
         var rates = call.ProviderId == TogetherProvider.Id
             ? call.Get<IModelListingProvider>() is TogetherProvider together
@@ -92,9 +97,11 @@ internal static partial class GatewayPricing
             }
             rates ??= fallback;
         }
-        if (rates is null || (read > 0 && rates.InputCacheRead is null) || (write > 0 && rates.InputCacheWrite is null)) return null;
-        return new GatewayPrice(uncached * rates.Input + output * rates.Output
+        if (rates is null || (read > 0 && rates.InputCacheRead is null) || (write > 0 && rates.InputCacheWrite is null)) return ToolCostOnly();
+        return new GatewayPrice(toolCost + uncached * rates.Input + output * rates.Output
             + read * (rates.InputCacheRead ?? 0) + write * (rates.InputCacheWrite ?? 0));
+
+        GatewayPrice? ToolCostOnly() => toolCost > 0 ? new GatewayPrice(toolCost) : null;
 
         ModelPricing? TurnRates(string model)
         {

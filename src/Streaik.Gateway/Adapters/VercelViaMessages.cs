@@ -44,6 +44,7 @@ internal static partial class VercelAdapter
         var seenReviews = new HashSet<string>(StringComparer.Ordinal);
         HashSet<string> replayedSteps = new(StringComparer.Ordinal);
         HashSet<string> parentIds = new(StringComparer.Ordinal);
+        HashSet<string> sandboxIds = new(StringComparer.Ordinal);
         AnthropicStep? lastAnthropicStep = null;
         var asyncReplay = anthropic && HasClientWait(call, request) ? new AsyncReplay(call, "messages") : null;
         // LectoAI translates the latest turn only; select it before adjacent user turns are coalesced.
@@ -53,7 +54,7 @@ internal static partial class VercelAdapter
             if (asyncReplay?.TryAppend(message, history) == true) { lastAnthropicStep = null; continue; }
             if (anthropic && message.Role == Role.assistant)
             {
-                if (ReplayAnthropicStep(call, history, step, deferred, replayedSteps, parentIds, replayListings) is { } restored)
+                if (ReplayAnthropicStep(call, history, step, deferred, replayedSteps, parentIds, sandboxIds, replayListings) is { } restored)
                 {
                     lastAnthropicStep = restored;
                     continue;
@@ -141,9 +142,14 @@ internal static partial class VercelAdapter
                         var native = Replay<MessageContentBlock>(tool.CallProviderMetadata, call.ProviderId, NativeBlock, MessagesJson.Default);
                         if (native is { Type: "server_tool_use" or "mcp_tool_use" } && native.Id == tool.ToolCallId)
                         {
-                            // Code execution can complete on a later step. Only the ordered snapshot replays it.
-                            if (anthropic && CodeExecutionBlock(native)) break;
                             var result = Replay<MessageContentBlock>(tool.ResultProviderMetadata, call.ProviderId, NativeBlock, MessagesJson.Default);
+                            // Legacy API Chat records can replay a complete Bash/editor pair, but not a pending call.
+                            if (anthropic && SandboxCall(native))
+                            {
+                                if (native.Name == AnthropicProvider.CodeExecutionName || result?.ToolUseId != native.Id
+                                    || result.Type != $"{native.Name}_tool_result") break;
+                                sandboxIds.Add(tool.ToolCallId);
+                            }
                             if (anthropic && AnthropicHostedSearch(native)
                                 && (result is not { Type: "tool_search_tool_result" } || result.ToolUseId != tool.ToolCallId
                                     || tool.CallProviderMetadata?.GetValueOrDefault(call.ProviderId)?.GetValueOrDefault("model") is JsonElement scope
@@ -486,7 +492,7 @@ internal static partial class VercelAdapter
                     else if (IsServerResult(output.Type) && output.ToolUseId is { } toolId)
                     {
                         // The original tool part may be in a previous response or even a previous UI message.
-                        if (anthropic && output.Type == "code_execution_tool_result"
+                        if (anthropic && SandboxResult(output.Type)
                             && !blocks.Values.Any(entry => entry.Block is { Type: "server_tool_use", Id: { } parent } && parent == toolId))
                         {
                             toolId = partId;
