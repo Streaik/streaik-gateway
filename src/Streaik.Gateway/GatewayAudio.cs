@@ -237,6 +237,10 @@ public static partial class StreaikGateway
             && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         var warnings = new List<object>();
+        if (FileOnlySpeech(call) && !string.IsNullOrWhiteSpace(request.Instructions))
+            warnings.Add(new { type = "unsupported", feature = "instructions" });
+        if (call.ProviderId == TabblyProvider.Id && request.Speed is not null)
+            warnings.Add(new { type = "unsupported", feature = "speed" });
         if (call.ProviderId is Streaik.Providers.Hoppou.HoppouProvider.Id or Streaik.Providers.NeuronAI.NeuronAIProvider.Id)
             format = AudioFormatName(type);
         if (call.ProviderId == Streaik.Providers.InferexAI.InferexAIProvider.Id)
@@ -457,13 +461,15 @@ public static partial class StreaikGateway
             GatewayPricing.Cost((response as SpeechProviderResponse)?.ProviderMetadata));
     }
 
-    private static bool HttpSpeechProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id;
+    private static bool FileOnlySpeech(GatewayCall call) => call.ProviderId is EverlitProvider.Id or TabblyProvider.Id;
+    private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id;
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
         or Streaik.Providers.Thaura.ThauraProvider.Id or BotnoiProvider.Id or SperoProvider.Id;
 
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
         // PiAPI's native "input" is the task parameter object, not the public speech text field.
         => call.ProviderId == PiAPIProvider.Id ? SelectedOptions(call, options, "model", "response_format", "stream_format", "stream")
+            : FileOnlySpeech(call) ? SelectedOptions(call, options, "model", "input", "stream_format")
             : call.ProviderId == GlioProvider.Id ? options is not null && options.TryGetValue(GlioProvider.Id, out var native) ? new() { [GlioProvider.Id] = native } : null
             : call.ProviderId == XVoiceProvider.Id ? SelectedOptions(call, options, "model", "input")
             : call.Get<INativeAudioSpeechProvider>() is not null ? SelectedOptions(call, options, "model", "input", "stream_format")

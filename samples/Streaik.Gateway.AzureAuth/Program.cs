@@ -406,7 +406,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAgent37().AddSEALION()
     .AddAlibaba().AddDevicAI().AddCursor()
     .AddPerceptron().AddPaxaLabs().AddMunito()
-    .AddNabrah().AddNataris().AddVoraCompute().AddVoiceMaker()
+    .AddNabrah().AddNataris().AddVoraCompute().AddVoiceMaker().AddEverlit().AddTabbly()
     .AddSimplismart().AddSitura().AddSovereignEG()
     .AddLightcone().AddSenseNova().AddSecrypt()
     .AddGoogleTranslate().AddReGraph().AddRuntype()
