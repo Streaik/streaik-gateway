@@ -536,9 +536,9 @@ public static partial class StreaikGateway
         var model = isTranscription ? routeModel ?? inputModel : sessionModel ?? routeModel;
         var call = new GatewayCall(context, model);
         context.Response.Headers.CacheControl = "no-store";
-        if (isTranscription && (call.ProviderId != "openai" || transcription is null || sessionModel is not null ||
+        if (isTranscription && (call.ProviderId is not ("openai" or "morph") || transcription is null || sessionModel is not null ||
             string.IsNullOrWhiteSpace(inputModel) || (inputModel != call.NativeModel && inputModel != call.Model)))
-            throw new ContractException("Use an OpenAI model in session.audio.input.transcription.model for a transcription session.");
+            throw new ContractException("Use an OpenAI or Morph model in session.audio.input.transcription.model for a transcription session.");
         if (call.Get<IOpenAIRealtimeProvider>() is { } provider)
         {
             if (session is null) { session = new JsonObject(); request["session"] = session; }

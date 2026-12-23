@@ -18,6 +18,66 @@ public sealed class MiniMaxScalewayMorphTests
         },
             additionalHttpClients: ["minimax", "minimax-assets", "scaleway", "morph"]);
 
+    [Theory]
+    [InlineData("morph-transcribe-live", """{"language":"nl-NL","chunk_ms":320}""")]
+    [InlineData("morph-transcribe", """{"language":null,"prompt":"Project names","keyterms":["Morph"],"style":"clean"}""")]
+    public async Task Morph_mints_transcription_secrets_with_native_settings(string model, string options)
+    {
+        var session = JsonNode.Parse("""
+            {"type":"transcription","audio":{"input":{"format":{"type":"audio/pcm","rate":16000},"turn_detection":null}}}
+            """)!;
+        var transcription = JsonNode.Parse(options)!;
+        transcription["model"] = $"morph/{model}";
+        session["audio"]!["input"]!["transcription"] = transcription;
+        var payload = new JsonObject { ["session"] = session, ["expires_after"] = JsonNode.Parse("""{"anchor":"created_at","seconds":60}""") };
+        await using var host = await Start(request =>
+        {
+            Assert.Equal(("api.morphllm.com", "/v1/realtime/client_secrets"), (request.Host, request.Path));
+            Assert.Equal("Bearer morph-fixture", request.Headers["Authorization"]);
+            Assert.False(request.Headers.ContainsKey("X-OpenAI-Key"));
+            var expected = payload.DeepClone();
+            expected["session"]!["audio"]!["input"]!["transcription"]!["model"] = model;
+            Assert.True(JsonNode.DeepEquals(expected, request.Body));
+            return FixtureHost.Json(new JsonObject { ["value"] = "ek_fixture", ["expires_at"] = 1999999999,
+                ["session"] = request.Body!["session"]!.DeepClone() }.ToJsonString());
+        });
+        using var response = await host.PostAsync("/v1/realtime/client_secrets", payload.ToJsonString(), MorphKey, ("X-OpenAI-Key", "not-morph"));
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var actual = JsonNode.Parse(await GatewayTests.Success(response));
+        Assert.Equal("ek_fixture", (string?)actual?["value"]);
+        Assert.True(JsonNode.DeepEquals(session, actual?["session"]));
+        Assert.Single(host.Requests);
+    }
+
+    [Theory]
+    [InlineData("""{"session":{"type":"transcription","audio":{"input":{"transcription":{"model":"morph/morph-transcribe/translate"}}}}}""")]
+    [InlineData("""{"session":{"type":"realtime","model":"morph/morph-transcribe"}}""")]
+    public async Task Morph_rejects_unsupported_secret_sessions_without_minting(string payload)
+    {
+        await using var host = await Start(_ => throw new InvalidOperationException("Unexpected upstream request"));
+        using var response = await host.PostAsync("/v1/realtime/client_secrets", payload, MorphKey);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(host.Requests);
+    }
+
+    [Fact]
+    public async Task Morph_discovery_keeps_transcription_and_translation_rows_distinct()
+    {
+        await using var host = await Start(request =>
+        {
+            Assert.Equal(("api.morphllm.com", "/v1/models"), (request.Host, request.Path));
+            return FixtureHost.Json("""{"data":[{"id":"morph-transcribe"},{"id":"morph-transcribe-live"}]}""");
+        });
+        using var response = await host.GetAsync("/v1/models", MorphKey);
+        var models = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray();
+        foreach (var (id, tag) in new[] { ("morph-transcribe", "realtime"), ("morph-transcribe-live", "realtime"), ("morph-transcribe/translate", "translate") })
+        {
+            var row = Assert.Single(models, model => (string?)model?["id"] == $"morph/{id}");
+            Assert.Equal("transcription", (string?)row!["type"]);
+            Assert.Equal(tag, (string?)Assert.Single(row["tags"]!.AsArray()));
+        }
+    }
+
     [Fact]
     public async Task Discovery_combines_live_and_static_models_without_duplicates_or_unauthenticated_calls()
     {
