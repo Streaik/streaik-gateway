@@ -318,7 +318,7 @@ internal static partial class VercelAdapter
                                 Namespace = tool.ToolMetadata?.TryGetValue("namespace", out var space) == true && space.ValueKind == JsonValueKind.String
                                     ? space.GetString() : null, Arguments = ToolInput(tool.Input).GetRawText() };
                             var callMetadata = tool.CallProviderMetadata?.GetValueOrDefault(call.ProviderId);
-                            if ((quiver || call.ProviderId == TrustedRouterProvider.Id)
+                            if ((quiver || call.ProviderId is TrustedRouterProvider.Id or OllamaProvider.Id)
                                 && callMetadata?.GetValueOrDefault("model") is JsonElement { ValueKind: JsonValueKind.String } scope && scope.ValueEquals(call.Model)
                                 && Replay<ResponseInputItem>(tool.CallProviderMetadata, call.ProviderId, NativeItem, ResponseJson.Default)
                                     is ResponseFunctionCallItem { Id.Length: > 0 } saved
@@ -627,7 +627,7 @@ internal static partial class VercelAdapter
                 case ResponseOutputItemDone { Item: { Type: "function_call", CallId: { } handle } item } when sentCalls.Add(handle):
                     yield return new ToolCallPart { ToolCallId = handle, ToolName = item.Name!, Dynamic = true, ProviderExecuted = false,
                         ToolMetadata = item.Namespace is { } space ? new() { ["namespace"] = JsonSerializer.SerializeToElement(space) } : null,
-                        ProviderMetadata = call.ProviderId is QuiverAIProvider.Id or TrustedRouterProvider.Id
+                        ProviderMetadata = call.ProviderId is QuiverAIProvider.Id or TrustedRouterProvider.Id or OllamaProvider.Id
                             ? NativeFunctionMetadata(JsonSerializer.SerializeToElement(item, ResponseJson.Default)) : null,
                         Input = item.Arguments is { ValueKind: JsonValueKind.String } args ? MessagesHistory.ParseArguments(args.GetString()!) : ToolInput(item.Arguments) };
                     break;
@@ -690,7 +690,7 @@ internal static partial class VercelAdapter
                     case ResponseFunctionCallItem function when sentCalls.Add(function.CallId):
                         yield return new ToolCallPart { ToolCallId = function.CallId, ToolName = function.Name, Dynamic = true,
                             ProviderExecuted = false, Input = MessagesHistory.ParseArguments(function.Arguments),
-                             ProviderMetadata = call.ProviderId is QuiverAIProvider.Id or TrustedRouterProvider.Id ? NativeFunctionMetadata(Serialize(function)) : null,
+                            ProviderMetadata = call.ProviderId is QuiverAIProvider.Id or TrustedRouterProvider.Id or OllamaProvider.Id ? NativeFunctionMetadata(Serialize(function)) : null,
                             ToolMetadata = function.Namespace is { } functionSpace ? new() { ["namespace"] = JsonSerializer.SerializeToElement(functionSpace) } : null }; break;
                     case ResponseMcpApprovalRequestItem approval:
                         if (approval.Id is { } approvalId && sentCalls.Contains(approvalId)) break;

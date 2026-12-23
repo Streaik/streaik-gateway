@@ -19,7 +19,8 @@ internal static partial class ProtocolAdapters
     // Let the upstream model decide whether it accepts image inputs.
     private static bool PreservesChatImageInput(IChatCompletionsProvider provider)
         => provider is HetznerProvider or LucidQueryProvider or MonicaProvider or Streaik.Providers.Ditfa.DitfaProvider
-            or Streaik.Providers.Requesty.RequestyProvider or Streaik.Providers.VLMRun.VLMRunProvider or SUFYProvider;
+            or Streaik.Providers.Requesty.RequestyProvider or Streaik.Providers.VLMRun.VLMRunProvider or SUFYProvider
+            or ModalProvider or ModelsLabProvider;
 
     public static async Task MessagesViaChatAsync(GatewayCall call, MessagesRequest request, IChatCompletionsProvider provider)
     {

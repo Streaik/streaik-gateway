@@ -295,6 +295,7 @@ internal sealed class GatewayCall
         || ProviderId == Streaik.Providers.Situra.SituraProvider.Id
         || ProviderId == AppNZProvider.Id
         || ProviderId == HicapProvider.Id
+        || ProviderId == ModelsLabProvider.Id
         || ProviderId == Streaik.Providers.Fal.FalProvider.Id
         || ProviderId == Streaik.Providers.Lightcone.LightconeProvider.Id
         || ProviderId == OVHcloudProvider.Id

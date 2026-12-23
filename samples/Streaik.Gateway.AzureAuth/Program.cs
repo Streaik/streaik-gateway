@@ -441,6 +441,8 @@ if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder
 // CondenseChat receives the selected upstream provider credential as well as its own.
 if (!string.IsNullOrWhiteSpace(builder.Configuration["Providers:cloudflare:AccountId"])) builder.Services.AddCloudflare();
 if (!string.IsNullOrWhiteSpace(builder.Configuration["Providers:watsonx:Endpoint"])) builder.Services.AddWatsonX();
+builder.Services.AddOllama().AddModelsLab();
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Providers:modal:Endpoint"])) builder.Services.AddModal();
 if (builder.Configuration.GetValue<bool>("Providers:condensechat:Enabled")) builder.Services.AddCondenseChat();
 if (builder.Configuration.GetValue<bool>("Providers:cheapgrok:Enabled")) builder.Services.AddCheapGrok();
 if (builder.Configuration.GetValue<bool>("Providers:ecoia:Enabled")) builder.Services.AddEcoia();

@@ -393,7 +393,7 @@ internal static class HeaderAuthProviders
             .AddGeekAI().AddSailResearch().AddMumeAI()
             .AddHetzner().AddLucidQuery().AddMonica()
             .AddHelicone().AddRouteway().AddRequesty()
-            .AddCloudflare().AddWatsonX()
+            .AddCloudflare().AddWatsonX().AddOllama().AddModal().AddModelsLab()
             .AddSUFY().AddTrustedRouter().AddVivgrid()
             .AddTiarina().AddMaxlayer().AddKiosapi()
             .AddTheOldAPI().AddSynthetic().AddTokenLab()

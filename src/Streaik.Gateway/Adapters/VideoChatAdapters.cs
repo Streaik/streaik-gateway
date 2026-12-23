@@ -36,6 +36,7 @@ public static partial class StreaikGateway
             || call.ProviderId == "vanceai" && VanceAIVideoModels.Value.Contains(call.Model)
             || call.ProviderId == "vidu" && ViduVideoModels.Value.Contains(call.Model)
             || call.ProviderId == "aicc" && AICCProvider.IsVideoModel(call.NativeModel)
+            || call.ProviderId == ModelsLabProvider.Id && ModelsLabProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "ltx" && LTXProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "byteplus" && BytePlusProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "azerion" && AzerionProvider.IsVideoModel(call.NativeModel)
