@@ -404,7 +404,7 @@ internal static partial class ProtocolAdapters
     private static async IAsyncEnumerable<ResponseStreamPart> ResponseUpdates(IAsyncEnumerable<MessageStreamPart> source, string? metadataProvider = null,
         bool nativeMcp = false, bool hosted = false, IReadOnlyList<ResponseInputItem>? earlierMcp = null, bool anthropic = false)
     {
-        var parallel = metadataProvider == Streaik.Providers.ParallelAI.ParallelProvider.Id;
+        var parallel = metadataProvider is Streaik.Providers.ParallelAI.ParallelProvider.Id or Streaik.Providers.VeniceProvider.Id;
         var created = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var usage = new MessagesUsage();
         var blocks = new SortedDictionary<int, (MessageContentBlock Block, StringBuilder Arguments)>();

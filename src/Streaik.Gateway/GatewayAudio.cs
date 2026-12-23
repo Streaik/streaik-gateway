@@ -416,7 +416,7 @@ public static partial class StreaikGateway
             Headers = response.Headers, Body = response.Body });
         await using var stream = await upstream.Content.ReadAsStreamAsync(call.Ct);
         var chunk = new byte[16384];
-        var format = call.ProviderId is "google" or "unrealspeech" or "bineric" or "cambai" or "addisai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or ElizaProvider.Id or VivgridProvider.Id ? AudioFormatName(type) : request.OutputFormat?.Type ?? AudioFormatName(type);
+        var format = call.ProviderId is "google" or "unrealspeech" or "bineric" or "cambai" or "addisai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or ElizaProvider.Id or VivgridProvider.Id or VultrProvider.Id ? AudioFormatName(type) : request.OutputFormat?.Type ?? AudioFormatName(type);
         if (call.ProviderId is "casedev" or KugelAudioProvider.Id or UVoiceAIProvider.Id
             && (upstream as SpeechProviderResponse)?.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
             && native.TryGetProperty("audioFormat", out var nativeFormat) && nativeFormat.ValueKind == JsonValueKind.String)

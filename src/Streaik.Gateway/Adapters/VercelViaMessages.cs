@@ -351,7 +351,7 @@ internal static partial class VercelAdapter
         listings ??= [];
         var parallel = call.ProviderId == Streaik.Providers.ParallelAI.ParallelProvider.Id;
         HashSet<string>? sourceUrls = parallel || call.ProviderId is "cohere" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id
-            or Streaik.Providers.GreenPT.GreenPTProvider.Id ? new(StringComparer.Ordinal) : null;
+            or Streaik.Providers.GreenPT.GreenPTProvider.Id or Streaik.Providers.VeniceProvider.Id ? new(StringComparer.Ordinal) : null;
         var braveActivity = call.ProviderId == "brave" ? new BraveActivity(call) : null;
         var googleActivity = call.ProviderId == "google" ? new GoogleHostedActivity() : null;
         var preserveNativeFields = call.Get<Streaik.Providers.INativeChatOptionsProvider>() is not null;
@@ -487,8 +487,9 @@ internal static partial class VercelAdapter
                             yield return new SourceUIPart { SourceId = $"{id}/source/{sourceUrls.Count}", Url = url, Title = citation.Title,
                                 ProviderMetadata = citation.AdditionalProperties?.GetValueOrDefault("brave") is { ValueKind: JsonValueKind.Object } raw
                                     ? new() { ["brave"] = new() { ["raw"] = raw } }
-                                    : parallel && citation.AdditionalProperties?.GetValueOrDefault(call.ProviderId) is { ValueKind: JsonValueKind.Object } parallelSource
-                                        ? new() { [call.ProviderId] = new() { ["raw"] = parallelSource } } : null };
+                                    : (parallel || call.ProviderId == Streaik.Providers.VeniceProvider.Id)
+                                        && citation.AdditionalProperties?.GetValueOrDefault(call.ProviderId) is { ValueKind: JsonValueKind.Object } nativeSource
+                                        ? new() { [call.ProviderId] = new() { ["raw"] = nativeSource } } : null };
                     }
                     break;
                 case { Type: "content_block_stop" } when blocks.TryGetValue(index, out var completed):

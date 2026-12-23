@@ -230,6 +230,7 @@ internal sealed class GatewayCall
             return;
         }
         if (ProviderId is Streaik.Providers.MumeAI.MumeAIProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or LogfareProvider.Id
+            or TheRouterAIProvider.Id or VeniceProvider.Id or VultrProvider.Id
             && Get<IModelListingProvider>() is { } listing)
         {
             try
@@ -246,7 +247,7 @@ internal sealed class GatewayCall
             {
                 // Discovery is best effort; a catalog failure must not block an explicitly selected model.
             }
-            if (ProviderId == NexosAIProvider.Id) return;
+            if (ProviderId is NexosAIProvider.Id or TheRouterAIProvider.Id or VeniceProvider.Id or VultrProvider.Id) return;
             if (ProviderId == LogfareProvider.Id)
             {
                 CatalogModelType = LogfareProvider.GuessType(NativeModel);

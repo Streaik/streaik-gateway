@@ -20,7 +20,7 @@ internal static partial class ProtocolAdapters
     private static bool PreservesChatImageInput(IChatCompletionsProvider provider)
         => provider is HetznerProvider or LucidQueryProvider or MonicaProvider or Streaik.Providers.Ditfa.DitfaProvider
             or Streaik.Providers.Requesty.RequestyProvider or Streaik.Providers.VLMRun.VLMRunProvider or SUFYProvider
-            or ModalProvider or ModelsLabProvider;
+            or ModalProvider or ModelsLabProvider or VeniceProvider;
 
     public static async Task MessagesViaChatAsync(GatewayCall call, MessagesRequest request, IChatCompletionsProvider provider)
     {
@@ -214,7 +214,7 @@ internal static partial class ProtocolAdapters
     private static ResponseResult MessageAsResponse(GatewayCall call, MessagesResponse message, long created, string? metadataProvider)
     {
         var mcp = call.OpenAIAudioChat || metadataProvider == InterfazeProvider.Id ? McpItems(message.Content).ToDictionary(item => item.Id!) : null;
-        var parallel = metadataProvider == Streaik.Providers.ParallelAI.ParallelProvider.Id;
+        var parallel = metadataProvider is Streaik.Providers.ParallelAI.ParallelProvider.Id or VeniceProvider.Id;
         var items = message.Content.Select((block, index) => mcp is null ? OutputItem(message.Id!, index, block, parallel: parallel) : block.Type switch
         {
             "mcp_tool_use" => mcp.GetValueOrDefault(block.Id!),

@@ -42,7 +42,7 @@ public static partial class StreaikGateway
             if (parts?.Any(part => part is not ChatMessageTextPart) == true)
                 throw new ContractException("Speech turns require text input only.", 422);
             var format = request.Audio?.Format;
-            var nativeSpeechOptions = HttpSpeechProvider(call) || route is CompatibleInferenceProvider or INativeAudioSpeechProvider or AddisAIProvider || call.ProviderId is "casedev" or "cometapi" or "azerion" or "nagaai" or "synexa" or TTSReaderProvider.Id or LogfareProvider.Id
+            var nativeSpeechOptions = HttpSpeechProvider(call) || route is CompatibleInferenceProvider or INativeAudioSpeechProvider or AddisAIProvider || call.ProviderId is TheRouterAIProvider.Id or VeniceProvider.Id or VultrProvider.Id or "casedev" or "cometapi" or "azerion" or "nagaai" or "synexa" or TTSReaderProvider.Id or LogfareProvider.Id
                 or EverypixelLabsProvider.Id or KugelAudioProvider.Id or UVoiceAIProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or "xvoice"
                 or Streaik.Providers.Noiz.NoizProvider.Id or XiaomiMIMOProvider.Id or NabrahProvider.Id or ILMUProvider.Id
                 or SamtalProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or SonexLabsRegistration.Id or StorkAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.SurplusIntelligence.SurplusIntelligenceProvider.Id
@@ -90,7 +90,7 @@ public static partial class StreaikGateway
                 ?? throw new ContractException(thaura ? "Unsupported Thaura input audio format." : "Use wav or mp3 input audio.", 422);
             var (bytes, mediaType) = ReadAudio(audio.Data, inputType);
             using var input = new MemoryStream(bytes, writable: false);
-            var options = HttpFileTranscriptionProvider(call) || route is CompatibleInferenceProvider or AddisAIProvider || call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "deapi" or "soniox" or "yourvoic" or "gradium" or "aicredits" or "aibadgr" or "smallestai" or "casedev" or "nagaai" or "sambanova" or "synexa" or EverypixelLabsProvider.Id or EvrocProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id
+            var options = HttpFileTranscriptionProvider(call) || route is CompatibleInferenceProvider or AddisAIProvider || call.ProviderId is TheRouterAIProvider.Id or VeniceProvider.Id or VultrProvider.Id or "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "deapi" or "soniox" or "yourvoic" or "gradium" or "aicredits" or "aibadgr" or "smallestai" or "casedev" or "nagaai" or "sambanova" or "synexa" or EverypixelLabsProvider.Id or EvrocProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id
                 or "xvoice" or Streaik.Providers.Noiz.NoizProvider.Id or Streaik.Providers.NEARAI.NEARAIProvider.Id or XiaomiMIMOProvider.Id or ILMUProvider.Id or BreadTTSProvider.Id or SonexLabsRegistration.Id or SimplismartProvider.Id or VoiceMakerProvider.Id
                 or Streaik.Providers.RewindAI.RewindAIProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.InferenceClub.InferenceClubProvider.Id
                  or Streaik.Providers.Hoppou.HoppouProvider.Id or Streaik.Providers.NeuronAI.NeuronAIProvider.Id or VivgridProvider.Id or Token360Provider.Id or Streaik.Providers.JouleCloud.JouleCloudProvider.Id

@@ -46,7 +46,7 @@ internal static partial class VercelAdapter
             or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub" or "boundless" or "empiriolabsai" or "alibaba" or StepFunProvider.Id or FriendliProvider.Id or ToAPIsProvider.Id or CloudflareProvider.Id or NexosAIProvider.Id
             or Streaik.Providers.MatterAI.MatterAIProvider.Id or LiteRouterProvider.Id or LogitsProvider.Id or "situra" or "sovereigneg" or "simplismart" or VoraComputeProvider.Id
             || ChatAttachments.IsMunitoOcr(call)
-            || call.ProviderId is PoeProvider.Id or VercelGatewayProvider.Id or Streaik.Providers.Inferel.InferelProvider.Id
+            || call.ProviderId is PoeProvider.Id or VercelGatewayProvider.Id or Streaik.Providers.Inferel.InferelProvider.Id or TheRouterAIProvider.Id
             || openCode && !openCodeMessages && !call.NativeModel.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase)
             || call.ProviderId == InfercomProvider.Id && !InfercomProvider.UsesResponsesForChat(call.NativeModel)
             || call.ProviderId == HaimakerProvider.Id && call.Get<IResponsesProvider>() is HaimakerProvider haimaker
@@ -55,7 +55,7 @@ internal static partial class VercelAdapter
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
         var preserveNativeChatMetadata = call.ProviderId is CheaperInferenceProvider.Id or UltraSafeProvider.Id or XALENProvider.Id or WAIProvider.Id
             or Streaik.Providers.Poolside.PoolsideProvider.Id or Streaik.Providers.RelaxAI.RelaxAIProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id
-            or PoeProvider.Id or OpenCodeZenProvider.Id or VercelGatewayProvider.Id
+            or PoeProvider.Id or OpenCodeZenProvider.Id or VercelGatewayProvider.Id or TheRouterAIProvider.Id or VeniceProvider.Id
             or TokenHubProvider.Id or UniAPIProvider.Id or Token360Provider.Id or SUMMAProvider.Id or NexosAIProvider.Id
             or FlexAIProvider.Id or GrundenProvider.Id or HelmcodeProvider.Id
             or Streaik.Providers.GeekAI.GeekAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id
