@@ -84,7 +84,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id or PloriProvider.Id
         or Streaik.Providers.EasyAgent.EasyAgentProvider.Id
         or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or EverrunsProvider.Id or T0Provider.Id or PlungeAIProvider.Id
-        or AuthoricProvider.Id or RushProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id
+        or AuthoricProvider.Id or RushProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id or NaiveProvider.Id
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
         or ExaProvider.Id or MireyeProvider.Id
@@ -135,6 +135,7 @@ internal static partial class ProtocolAdapters
         LatentStackProvider.Id => LatentStackProvider.ReceiptPrefix,
         CloudeCodesProvider.Id => CloudeCodesProvider.ReceiptPrefix,
         SciSpaceProvider.Id => SciSpaceProvider.ReceiptPrefix,
+        NaiveProvider.Id => NaiveProvider.ReceiptPrefix,
         NimblesiteProvider.Id => NimblesiteProvider.ReceiptPrefix,
         Streaik.Providers.Cursor.CursorProvider.Id => Streaik.Providers.Cursor.CursorProvider.ReceiptPrefix,
         Streaik.Providers.DevicAI.DevicAIProvider.Id => Streaik.Providers.DevicAI.DevicAIProvider.ReceiptPrefix,
@@ -158,6 +159,7 @@ internal static partial class ProtocolAdapters
             LatentStackProvider.Id => name == LatentStackProvider.SessionTool && id.StartsWith(LatentStackProvider.ReceiptPrefix, StringComparison.Ordinal),
             CloudeCodesProvider.Id => name == CloudeCodesProvider.SessionTool && id.StartsWith(CloudeCodesProvider.ReceiptPrefix, StringComparison.Ordinal),
             SciSpaceProvider.Id => name == SciSpaceProvider.SessionTool && id.StartsWith(SciSpaceProvider.ReceiptPrefix, StringComparison.Ordinal),
+            NaiveProvider.Id => name == NaiveProvider.SessionTool && id.StartsWith(NaiveProvider.ReceiptPrefix, StringComparison.Ordinal),
             NimblesiteProvider.Id => name == NimblesiteProvider.SessionTool && id.StartsWith(NimblesiteProvider.ReceiptPrefix, StringComparison.Ordinal),
             FoundenProvider.Id => name == FoundenProvider.ReceiptTool && id.StartsWith(FoundenProvider.ReceiptPrefix, StringComparison.Ordinal),
             KiosapiProvider.Id => name == KiosapiProvider.ReceiptTool && id.StartsWith(KiosapiProvider.ReceiptPrefix, StringComparison.Ordinal),
@@ -211,6 +213,7 @@ internal static partial class ProtocolAdapters
         LatentStackProvider.ReceiptPrefix => (LatentStackProvider.Id, LatentStackProvider.SessionTool),
         CloudeCodesProvider.ReceiptPrefix => (CloudeCodesProvider.Id, CloudeCodesProvider.SessionTool),
         SciSpaceProvider.ReceiptPrefix => (SciSpaceProvider.Id, SciSpaceProvider.SessionTool),
+        NaiveProvider.ReceiptPrefix => (NaiveProvider.Id, NaiveProvider.SessionTool),
         NimblesiteProvider.ReceiptPrefix => (NimblesiteProvider.Id, NimblesiteProvider.SessionTool),
         _ => null
     };
@@ -220,6 +223,7 @@ internal static partial class ProtocolAdapters
         EverrunsProvider.Id => EverrunsProvider.ApprovalNotice,
         PlungeAIProvider.Id => PlungeAIAgents.ApprovalNotice,
         LatentStackProvider.Id => LatentStackProvider.ApprovalNotice,
+        NaiveProvider.Id => "Naive is waiting for tool approval. Use Responses or API Chat to decide the pending call.",
         _ => null
     };
 
@@ -541,7 +545,7 @@ internal static partial class ProtocolAdapters
                     yield return new MessageStreamPart { Type = "message_start", Message = new MessagesResponse
                     { Id = evt.Response.Id, Role = "assistant", Type = "message", Usage = MessageUsage(evt.Response.NormalizedUsage) } };
                     break;
-                case ResponseInProgress progress when provider is SciSpaceProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id && progress.Response is { } current:
+                case ResponseInProgress progress when provider is SciSpaceProvider.Id or NaiveProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id && progress.Response is { } current:
                     yield return new MessageStreamPart { Type = "message_delta", Delta = new(), Metadata = ResponseBridgeMetadata(current, provider) };
                     break;
                 case ResponseOutputItemAdded { Item: { Type: "function_call", Id: { } id } item }:

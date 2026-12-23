@@ -389,7 +389,7 @@ internal static partial class VercelAdapter
         else if (call.ProviderId is QuiverAIProvider.Id or Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or FoundenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
             or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id or PloriProvider.Id
             or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or EverrunsProvider.Id or T0Provider.Id or PlungeAIProvider.Id
-             or AuthoricProvider.Id or RushProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id
+             or AuthoricProvider.Id or RushProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id or NaiveProvider.Id
             or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
             or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id
@@ -637,11 +637,11 @@ internal static partial class VercelAdapter
                         && failure.TryGetProperty(call.ProviderId, out var diagnostic))
                         yield return ProviderProgressPart(call.ProviderId, diagnostic);
                     throw new UpstreamStreamException(failed.Response?.Error?.Message);
-                case ResponseFailed failed when call.ProviderId != SciSpaceProvider.Id: throw new UpstreamStreamException(failed.Response?.Error?.Message);
+                case ResponseFailed failed when call.ProviderId is not (SciSpaceProvider.Id or NaiveProvider.Id): throw new UpstreamStreamException(failed.Response?.Error?.Message);
             }
 
             var result = ev switch { ResponseCompleted completed => completed.Response, ResponseIncompleteEvent incomplete => incomplete.Response,
-                ResponseFailed failed when call.ProviderId == SciSpaceProvider.Id => failed.Response, _ => null };
+                ResponseFailed failed when call.ProviderId is SciSpaceProvider.Id or NaiveProvider.Id => failed.Response, _ => null };
             if (result is null) continue;
             if (agentOutput is not null)
                 foreach (var part in agentOutput.Complete(result, ev is ResponseCompleted)) yield return part;
@@ -856,7 +856,7 @@ internal static partial class VercelAdapter
         or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Softref.SoftrefProvider.Id or Streaik.Providers.WrenAI.WrenAIProvider.Id
         or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or Streaik.Providers.Exa.ExaProvider.Id
-         or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id
+         or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NaiveProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id
          or Streaik.Providers.Tavily.TavilyProvider.Id;
 
     private static object ApplyPatchInput(ResponseApplyPatchCallItem item) => new

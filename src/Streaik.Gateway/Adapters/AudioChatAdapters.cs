@@ -363,7 +363,7 @@ public static partial class StreaikGateway
         if (parts?.OfType<InputFilePart>().ToArray() is not [var file]
             || parts.Any(part => part is not (InputTextPart or InputFilePart)))
             throw new ContractException("Transcription Responses require one inline audio file.", 422);
-        var data = file.FileData ?? (call.ProviderId is NLPCloudProvider.Id or VoiceMakerProvider.Id ? file.FileUrl : null)
+        var data = file.FileData ?? (call.ProviderId is NLPCloudProvider.Id or VoiceMakerProvider.Id or BotnoiProvider.Id ? file.FileUrl : null)
             ?? throw new ContractException("Transcription Responses require an audio file.", 422);
         var transcript = await TranscribeInlineAsync(call, data, null, file.Filename, request.AdditionalProperties);
         await ProtocolAdapters.WriteTranscriptAsync(call, transcript, request.Stream == true, responses: true);
@@ -377,7 +377,7 @@ public static partial class StreaikGateway
         if (parts?.Where(part => part.Type == "document").ToArray() is not [{ Source: { } source } file]
             || parts.Any(part => part.Type is not ("text" or "document")))
             throw new ContractException("Transcription Messages require one inline audio document.", 422);
-        var data = source.Data ?? (call.ProviderId is NLPCloudProvider.Id or VoiceMakerProvider.Id ? source.Url : null)
+        var data = source.Data ?? (call.ProviderId is NLPCloudProvider.Id or VoiceMakerProvider.Id or BotnoiProvider.Id ? source.Url : null)
             ?? throw new ContractException("Transcription Messages require an audio document.", 422);
         var transcript = await TranscribeInlineAsync(call, data, source.MediaType, file.Title, request.AdditionalProperties);
         await ProtocolAdapters.WriteTranscriptAsync(call, transcript, request.Stream == true, responses: false);
@@ -391,6 +391,8 @@ public static partial class StreaikGateway
             return await nlp.TranscribeUrlAsync(call.NativeModel, data, null, options, call.Headers, call.Ct);
         if (call.Get<ITranscriptionProvider>() is VoiceMakerProvider maker && ChatAttachments.IsLink(data))
             return await maker.TranscribeUrlAsync(call.NativeModel, data, null, options, call.Headers, call.Ct);
+        if (call.Get<ITranscriptionProvider>() is BotnoiProvider botnoi && ChatAttachments.IsLink(data))
+            return await botnoi.TranscribeUrlAsync(call.NativeModel, data, null, options, call.Ct);
         var cheaperLink = call.ProviderId == CheaperInferenceProvider.Id && ChatAttachments.IsLink(data);
         if (cheaperLink) (options ??= new()).TryAdd("file_url", JsonSerializer.SerializeToElement(data));
         var (bytes, mime) = cheaperLink ? (Array.Empty<byte>(), mediaType ?? "audio/wav")

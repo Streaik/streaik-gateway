@@ -445,9 +445,9 @@ public static partial class StreaikGateway
             Headers = captured?.ResponseHeaders ?? (call.ProviderId == "openai" ? NativeHttp.SafeResponseMetadataHeaders(upstream) : null) };
     }
 
-    private static bool HttpSpeechProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id;
+    private static bool HttpSpeechProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id;
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
-        or Streaik.Providers.Thaura.ThauraProvider.Id;
+        or Streaik.Providers.Thaura.ThauraProvider.Id or BotnoiProvider.Id;
 
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
         // PiAPI's native "input" is the task parameter object, not the public speech text field.
@@ -498,7 +498,7 @@ public static partial class StreaikGateway
     private static Task<HttpResponseMessage> SpeakAsync(GatewayCall call, AudioSpeechRequest request, bool stream = false)
     {
         // These providers can use provider-native inputs instead.
-        if (call.ProviderId is not ("edgespeak" or MenaVoiceProvider.Id)
+        if (call.ProviderId is not ("edgespeak" or MenaVoiceProvider.Id or BotnoiProvider.Id)
             && !(call.ProviderId == CrazyrouterProvider.Id && CrazyrouterProvider.IsSuno(call.NativeModel))) Need(request.Input, "input");
         if (stream && call.ProviderId == HasabProvider.Id) throw new ContractException("Hasab streaming speech uses a realtime ticket.", 422);
         if (stream && call.Get<IStreamingSpeechProvider>() is { } streaming)
@@ -529,15 +529,22 @@ public static partial class StreaikGateway
     {
         var requested = context.Request.Query["model"].ToString();
         if (context.Request.HasJsonContentType()
-            && context.RequestServices.GetKeyedService<IRawAudioTranscriptionProvider>(DeProcessProvider.Id) is DeProcessProvider deprocess)
+            && (context.RequestServices.GetKeyedService<IRawAudioTranscriptionProvider>(DeProcessProvider.Id) is DeProcessProvider
+                || context.RequestServices.GetKeyedService<IRawAudioTranscriptionProvider>(BotnoiProvider.Id) is BotnoiProvider))
         {
             using var document = await ReadAsync<JsonDocument>(context, Web);
             var body = document.RootElement;
             var qualified = MediaHttp.String(body, "model") ?? requested;
-            if (!qualified.StartsWith(DeProcessProvider.Id + "/", StringComparison.OrdinalIgnoreCase))
+            if (!qualified.StartsWith(DeProcessProvider.Id + "/", StringComparison.OrdinalIgnoreCase)
+                && !qualified.StartsWith(BotnoiProvider.Id + "/", StringComparison.OrdinalIgnoreCase))
                 throw new ContractException("Expected multipart/form-data.", 415);
             var urlCall = new GatewayCall(context, qualified);
-            using var urlResult = await deprocess.TranscribeUrlAsync(urlCall.NativeModel, body, urlCall.Headers, urlCall.Ct);
+            using var urlResult = await (urlCall.Get<IRawAudioTranscriptionProvider>() switch
+            {
+                DeProcessProvider deprocess => deprocess.TranscribeUrlAsync(urlCall.NativeModel, body, urlCall.Headers, urlCall.Ct),
+                BotnoiProvider botnoi => botnoi.TranscribeUrlNativeAsync(urlCall.NativeModel, body, urlCall.Ct),
+                _ => throw new ContractException("Expected multipart/form-data.", 415)
+            });
             await WriteRawAudioResponseAsync(context, urlResult, urlCall.Ct);
             return;
         }
@@ -784,10 +791,11 @@ public static partial class StreaikGateway
             && fileUrl.ValueKind != JsonValueKind.Null;
         var input = request.Audio is JsonElement { ValueKind: JsonValueKind.String } text ? text : default;
         var value = input.ValueKind == JsonValueKind.String ? input.GetString() : null;
+        var botnoiUrl = call.ProviderId == BotnoiProvider.Id && options?.GetValueOrDefault("audio_url").ValueKind == JsonValueKind.String;
         var cheaperInputLink = call.ProviderId == CheaperInferenceProvider.Id && value is not null && ChatAttachments.IsLink(value);
         if (cheaperInputLink) (options ??= new()).TryAdd("file_url", input);
         var cheaperUrl = call.ProviderId == CheaperInferenceProvider.Id && options?.GetValueOrDefault("file_url").ValueKind == JsonValueKind.String;
-        if (!token360Url && !cheaperUrl && input.ValueKind == JsonValueKind.Undefined) throw new ContractException("'audio' must be a base64 string.");
+        if (!token360Url && !cheaperUrl && !botnoiUrl && input.ValueKind == JsonValueKind.Undefined) throw new ContractException("'audio' must be a base64 string.");
         var deapiUrl = call.ProviderId == "deapi" && (options?.ContainsKey("source_url") == true
             || Uri.TryCreate(value, UriKind.Absolute, out var url) && url.Scheme is "https" or "http");
         if (deapiUrl) (options ??= new()).TryAdd("source_url", input);
@@ -798,6 +806,11 @@ public static partial class StreaikGateway
             result = await nlp.TranscribeUrlAsync(call.NativeModel, value, language, options, call.Headers, call.Ct);
         else if (provider is VoiceMakerProvider maker && value is not null && ChatAttachments.IsLink(value))
             result = await maker.TranscribeUrlAsync(call.NativeModel, value, language, options, call.Headers, call.Ct);
+        else if (provider is BotnoiProvider botnoi && (botnoiUrl || value is not null && ChatAttachments.IsLink(value)))
+        {
+            if (botnoiUrl && value is not null) throw new ContractException("Send a single Botnoi audio source.");
+            result = await botnoi.TranscribeUrlAsync(call.NativeModel, botnoiUrl ? options!["audio_url"].GetString()! : value!, language, options, call.Ct);
+        }
         else
         {
             var (bytes, mediaType) = deapiUrl || token360Url || cheaperUrl ? (System.Array.Empty<byte>(), "audio/wav")

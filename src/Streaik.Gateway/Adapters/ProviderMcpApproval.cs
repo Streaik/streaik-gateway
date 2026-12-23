@@ -70,6 +70,7 @@ internal static class ProviderMcpApproval
         EverrunsProvider.Id => id?.StartsWith(EverrunsProvider.ApprovalPrefix, StringComparison.Ordinal) == true,
         PlungeAIProvider.Id => name == PlungeAIAgents.ApprovalTool && id?.StartsWith(PlungeAIAgents.ApprovalPrefix, StringComparison.Ordinal) == true,
         LatentStackProvider.Id => id?.StartsWith(LatentStackProvider.ApprovalPrefix, StringComparison.Ordinal) == true,
+        NaiveProvider.Id => id?.StartsWith(NaiveProvider.ApprovalPrefix, StringComparison.Ordinal) == true,
         Streaik.Providers.DevicAI.DevicAIProvider.Id => name == Streaik.Providers.DevicAI.DevicAIProvider.ApprovalName
             && id?.StartsWith(Streaik.Providers.DevicAI.DevicAIProvider.ApprovalPrefix, StringComparison.Ordinal) == true,
         _ => false
