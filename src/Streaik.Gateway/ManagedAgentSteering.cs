@@ -17,7 +17,7 @@ internal static class ManagedAgentSteering
 
     internal static Task<bool> TryCancelSessionRunAsync(GatewayCall call, Dictionary<string, JsonElement>? scoped)
     {
-        if (call.ProviderId is not (LatentStackProvider.Id or SciSpaceProvider.Id or AuthoricProvider.Id) || scoped is null) return Task.FromResult(false);
+        if (call.ProviderId is not (LatentStackProvider.Id or SciSpaceProvider.Id or AuthoricProvider.Id or RushProvider.Id) || scoped is null) return Task.FromResult(false);
         var options = NativeMediaOptions.Read(call.ProviderId, scoped.Where(pair => pair.Key == call.ProviderId || pair.Key == "providerOptions").ToDictionary(),
             new HashSet<string>(StringComparer.Ordinal));
         if (!options.ContainsKey("session_input")) return Task.FromResult(false);
@@ -28,6 +28,7 @@ internal static class ManagedAgentSteering
             return current.ProviderId switch
             {
                 AuthoricProvider.Id => await services.GetRequiredService<AuthoricProvider>().CancelAsync(token, current.NativeModel, current.Ct),
+                RushProvider.Id => await services.GetRequiredService<RushProvider>().CancelAsync(token, current.NativeModel, current.Ct),
                 SciSpaceProvider.Id => await services.GetRequiredService<SciSpaceProvider>().CancelAsync(token, current.NativeModel, current.Ct),
                 _ => await services.GetRequiredService<LatentStackProvider>().CancelAsync(token, current.NativeModel, current.Ct)
             };

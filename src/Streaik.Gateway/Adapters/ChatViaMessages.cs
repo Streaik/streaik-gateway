@@ -72,6 +72,7 @@ internal static partial class ProtocolAdapters
     {
         var metadataProvider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var everruns = metadataProvider == EverrunsProvider.Id;
+        var rush = metadataProvider == RushProvider.Id;
         var easyagent = metadataProvider == Streaik.Providers.EasyAgent.EasyAgentProvider.Id;
         var hostedSession = ProtectedAgentSession(AgentReceiptPrefix(metadataProvider)) is not null;
         var mireye = metadataProvider == MireyeProvider.Id;
@@ -101,7 +102,7 @@ internal static partial class ProtocolAdapters
             or Streaik.Providers.Tavily.TavilyProvider.Id || parallel || dowse || metadataProvider == WebCrawlerAPIProvider.Id;
         var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
             or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
-            || everruns || easyagent || vlmFiles || dowseFiles || webTask || metadataProvider == SciSpaceProvider.Id || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
+            || everruns || rush || easyagent || vlmFiles || dowseFiles || webTask || metadataProvider == SciSpaceProvider.Id || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var ampersand = metadataProvider == AmpersandProvider.Id;
         var upivia = metadataProvider == UpiviaProvider.Id;
         var sessionProvider = hostedSession || metadataProvider is FoundenProvider.Id or UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
@@ -124,10 +125,10 @@ internal static partial class ProtocolAdapters
         }
         var native = ToResponses(ToMessages(request, structuredAgent, agentFiles,
             metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis",
-            everruns || vlmFiles || metadataProvider is AgentSkyProvider.Id or "agentcontainer" or Streaik.Providers.NaceAI.NaceAIProvider.Id or SciSpaceProvider.Id, ampersand, viaResponses: true,
+            everruns || rush || vlmFiles || metadataProvider is AgentSkyProvider.Id or "agentcontainer" or Streaik.Providers.NaceAI.NaceAIProvider.Id or SciSpaceProvider.Id, ampersand, viaResponses: true,
             preserveTurns: hostedSession || webTask || metadataProvider is SproutsDataProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or MireyeProvider.Id,
             textSeparator: mireye || dowse ? "\n" : "", scispace: metadataProvider == SciSpaceProvider.Id, dowseFiles: dowseFiles, nativeResponseOptions: hatz,
-            webUrls: webTask, imageInput: easyagent),
+            webUrls: webTask, imageInput: easyagent || rush, rushFiles: rush),
             agent: HostedAgentResponse(metadataProvider),
             receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles, groupUserText: mireye || valyu || dowse, vlmFiles: vlmFiles, dowseFiles: dowseFiles,
             webUrls: webTask);
@@ -159,14 +160,14 @@ internal static partial class ProtocolAdapters
             native.Text = new { format = request.ResponseFormat };
         if (request.Stream == true)
             await call.WriteChatStreamAsync(ChatUpdates(call, MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), metadataProvider,
-                    showAgentTools: metadataProvider is PloriProvider.Id or FoundenProvider.Id, includeDownloads: vlmFiles || valyu || metadataProvider == SciSpaceProvider.Id),
+                    showAgentTools: metadataProvider is PloriProvider.Id or FoundenProvider.Id, includeDownloads: vlmFiles || valyu || rush || metadataProvider == SciSpaceProvider.Id),
                 request.StreamOptions?.IncludeUsage == true, metadataProvider));
         else
         {
             var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
             var result = ChatResult(ToMessages(response, agent: HostedAgentResponse(metadataProvider), approvalNotice: SessionApprovalNotice(metadataProvider),
                 scispace: metadataProvider == SciSpaceProvider.Id), scispace: metadataProvider == SciSpaceProvider.Id);
-            if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider, includeDownloads: vlmFiles || valyu || metadataProvider == SciSpaceProvider.Id);
+            if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider, includeDownloads: vlmFiles || valyu || rush || metadataProvider == SciSpaceProvider.Id);
             if ((mireye || valyu || parallel) && result.Choices?.FirstOrDefault()?.Message is { } answer)
                 answer.Annotations = MireyeChatCitations(response);
             if ((dowse || webTask) && result.Choices?.FirstOrDefault()?.Message is { } report)
@@ -240,7 +241,7 @@ internal static partial class ProtocolAdapters
 
     private static MessagesRequest ToMessages(ChatCompletionOptions request, bool maestro = false, bool agentFiles = false, bool agent37 = false,
         bool agentSky = false, bool ampersand = false, bool viaResponses = false, bool preserveTurns = false, string textSeparator = "", bool scispace = false,
-        bool dowseFiles = false, bool nativeResponseOptions = false, bool webUrls = false, bool imageInput = false)
+        bool dowseFiles = false, bool nativeResponseOptions = false, bool webUrls = false, bool imageInput = false, bool rushFiles = false)
     {
         if (request.NumberOfChoices is not (null or 1) || request.Functions is not null
             || request.ResponseFormat is not null && !ampersand && !nativeResponseOptions && !(maestro && request.ResponseFormat is ChatCompletionResponseFormatText or ChatCompletionResponseFormatJsonSchema)
@@ -266,11 +267,11 @@ internal static partial class ProtocolAdapters
                     switch (part)
                     {
                         case ChatMessageTextPart { PromptCacheBreakpoint: null, AdditionalProperties: null } textPart:
-                            if (webUrls) history.Add("user", new() { Type = "text", Text = textPart.Text }, newTurn);
+                            if (webUrls || rushFiles) history.Add("user", new() { Type = "text", Text = textPart.Text }, newTurn);
                             else history.Text("user", textPart.Text);
                             break;
                         case ChatMessageFilePart { PromptCacheBreakpoint: null, AdditionalProperties: null, File: { FileId: null } link }
-                            when webUrls && (link.AdditionalProperties?.GetValueOrDefault("file_url") is { ValueKind: JsonValueKind.String } rawUrl
+                            when (webUrls || rushFiles) && (link.AdditionalProperties?.GetValueOrDefault("file_url") is { ValueKind: JsonValueKind.String } rawUrl
                                 ? rawUrl.GetString() : link.FileData) is { } url && ChatAttachments.IsLink(url):
                             history.Add("user", new() { Type = "document", Title = link.Filename, Source = new() { Type = "url", Url = url } }, newTurn);
                             break;
@@ -281,26 +282,26 @@ internal static partial class ProtocolAdapters
                         case ChatMessageInputAudioPart { PromptCacheBreakpoint: null, AdditionalProperties: null,
                             InputAudio: { Data: { Length: > 0 } data, Format: { } format, AdditionalProperties: null } }
                             when viaResponses && ChatAttachments.ChatAudioMediaType(format) is { } mime:
-                            history.Add("user", new() { Type = "document", Source = new() { Type = "base64", MediaType = mime, Data = data } });
+                            history.Add("user", new() { Type = "document", Source = new() { Type = "base64", MediaType = mime, Data = data } }, rushFiles && newTurn);
                             break;
                         case ChatMessageImagePart { PromptCacheBreakpoint: null, AdditionalProperties: null, ImageUrl.Url: { } image }
                             when (agent37 || agentSky || imageInput) && image.StartsWith("data:", StringComparison.OrdinalIgnoreCase):
-                            history.Add("user", new() { Type = "image", Source = new() { Type = "base64", Data = image } });
+                            history.Add("user", new() { Type = "image", Source = new() { Type = "base64", Data = image } }, rushFiles && newTurn);
                             break;
                         case ChatMessageImagePart { PromptCacheBreakpoint: null, AdditionalProperties: null, ImageUrl.Url: { } image }
                             when (agentSky || imageInput) && ChatAttachments.IsLink(image):
-                            history.Add("user", new() { Type = "image", Source = new() { Type = "url", Url = image } });
+                            history.Add("user", new() { Type = "image", Source = new() { Type = "url", Url = image } }, rushFiles && newTurn);
                             break;
                         case ChatMessageFilePart { PromptCacheBreakpoint: null, AdditionalProperties: null,
                             File: { FileData: null, FileId: { Length: > 0 } id, AdditionalProperties: null } } when agentFiles
-                            && (request.Model.StartsWith("agent/", StringComparison.OrdinalIgnoreCase) || request.Model.StartsWith("agents/", StringComparison.OrdinalIgnoreCase)):
-                            history.Add("user", new() { Type = "document", Source = new() { Type = "file", FileId = id } });
+                            && (rushFiles || request.Model.StartsWith("agent/", StringComparison.OrdinalIgnoreCase) || request.Model.StartsWith("agents/", StringComparison.OrdinalIgnoreCase)):
+                            history.Add("user", new() { Type = "document", Source = new() { Type = "file", FileId = id } }, rushFiles && newTurn);
                             break;
                         case ChatMessageFilePart { PromptCacheBreakpoint: null, AdditionalProperties: null,
                             File: { FileId: null, FileData: { Length: > 0 } data, AdditionalProperties: null } file }
-                            when agentFiles && (agent37 || agentSky || dowseFiles || !string.IsNullOrEmpty(file.Filename)):
+                            when agentFiles && (agent37 || agentSky || dowseFiles || rushFiles || !string.IsNullOrEmpty(file.Filename)):
                             history.Add("user", new() { Type = "document", Title = file.Filename, Source = (scispace || dowseFiles) && ChatAttachments.IsLink(data)
-                                ? new() { Type = "url", Url = data } : new() { Type = "base64", Data = data } });
+                                ? new() { Type = "url", Url = data } : new() { Type = "base64", Data = data } }, rushFiles && newTurn);
                             break;
                         default: throw new ContractException("This application accepts text and supported file attachments.", 422);
                     }

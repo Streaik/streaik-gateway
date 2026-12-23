@@ -43,7 +43,7 @@ internal static partial class ProtocolAdapters
         var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId),
             agentFiles: providerId is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
                 or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
-                or Streaik.Providers.Runtype.RuntypeProvider.Id or PawaAIProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or EverrunsProvider.Id or SciSpaceProvider.Id
+                or Streaik.Providers.Runtype.RuntypeProvider.Id or PawaAIProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or EverrunsProvider.Id or SciSpaceProvider.Id or RushProvider.Id
                 || vlmFiles || dowseFiles || IsWebTaskProvider(providerId) || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
                 || providerId == Streaik.Providers.EasyAgent.EasyAgentProvider.Id,
             groupUserText: providerId is MireyeProvider.Id or Streaik.Providers.Valyu.ValyuProvider.Id or DowseProvider.Id, vlmFiles: vlmFiles, dowseFiles: dowseFiles,
@@ -84,7 +84,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id or PloriProvider.Id
         or Streaik.Providers.EasyAgent.EasyAgentProvider.Id
         or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or EverrunsProvider.Id or T0Provider.Id
-        or AuthoricProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id
+        or AuthoricProvider.Id or RushProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
         or ExaProvider.Id or MireyeProvider.Id
@@ -129,6 +129,7 @@ internal static partial class ProtocolAdapters
         DustRegistration.Id => DustRegistration.ReceiptPrefix,
         EverrunsProvider.Id => EverrunsProvider.ReceiptPrefix,
         AuthoricProvider.Id => AuthoricProvider.ReceiptPrefix,
+        RushProvider.Id => RushProvider.ReceiptPrefix,
         T0Provider.Id => T0Provider.ReceiptPrefix,
         LatentStackProvider.Id => LatentStackProvider.ReceiptPrefix,
         CloudeCodesProvider.Id => CloudeCodesProvider.ReceiptPrefix,
@@ -150,6 +151,7 @@ internal static partial class ProtocolAdapters
                 && id.StartsWith(Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix, StringComparison.Ordinal),
             EverrunsProvider.Id => name == EverrunsProvider.SessionTool && id.StartsWith(EverrunsProvider.ReceiptPrefix, StringComparison.Ordinal),
             AuthoricProvider.Id => name == AuthoricProvider.SessionTool && id.StartsWith(AuthoricProvider.ReceiptPrefix, StringComparison.Ordinal),
+            RushProvider.Id => name == RushProvider.SessionTool && id.StartsWith(RushProvider.ReceiptPrefix, StringComparison.Ordinal),
             T0Provider.Id => name == T0Provider.SessionTool && id.StartsWith(T0Provider.ReceiptPrefix, StringComparison.Ordinal),
             LatentStackProvider.Id => name == LatentStackProvider.SessionTool && id.StartsWith(LatentStackProvider.ReceiptPrefix, StringComparison.Ordinal),
             CloudeCodesProvider.Id => name == CloudeCodesProvider.SessionTool && id.StartsWith(CloudeCodesProvider.ReceiptPrefix, StringComparison.Ordinal),
@@ -201,6 +203,7 @@ internal static partial class ProtocolAdapters
         EverrunsProvider.ReceiptPrefix => (EverrunsProvider.Id, EverrunsProvider.SessionTool),
         Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix => (Streaik.Providers.EasyAgent.EasyAgentProvider.Id, Streaik.Providers.EasyAgent.EasyAgentProvider.SessionTool),
         AuthoricProvider.ReceiptPrefix => (AuthoricProvider.Id, AuthoricProvider.SessionTool),
+        RushProvider.ReceiptPrefix => (RushProvider.Id, RushProvider.SessionTool),
         T0Provider.ReceiptPrefix => (T0Provider.Id, T0Provider.SessionTool),
         LatentStackProvider.ReceiptPrefix => (LatentStackProvider.Id, LatentStackProvider.SessionTool),
         CloudeCodesProvider.ReceiptPrefix => (CloudeCodesProvider.Id, CloudeCodesProvider.SessionTool),
@@ -239,19 +242,19 @@ internal static partial class ProtocolAdapters
                     {
                         { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } } => new InputTextPart(block.Text ?? ""),
                         { Type: "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "base64", Data: { Length: > 0 } image } imageSource }
-                            when receiptPrefix == Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix => new InputImagePart
+                            when receiptPrefix is Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix or RushProvider.ReceiptPrefix => new InputImagePart
                             { ImageUrl = image.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? image : $"data:{imageSource.MediaType};base64,{image}" },
                         { Type: "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "url", Url: { Length: > 0 } imageUrl } }
                             when receiptPrefix == Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix => new InputImagePart { ImageUrl = imageUrl },
                         _ when IsAudioDocument(block) => ResponseAudio(block.Source!),
                         { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "base64", Data: { Length: > 0 } data } source }
-                            when vlmFiles || dowseFiles && block.Type == "document" || receiptPrefix is Agent37Provider.ReceiptPrefix or AgentSkyProvider.ReceiptPrefix or BrowserUseProvider.ReceiptPrefix or "agentcontainer-" or "ellipsis-create-session-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix or EverrunsProvider.ReceiptPrefix or SciSpaceProvider.ReceiptPrefix => new InputFilePart { Filename = block.Title,
+                            when vlmFiles || dowseFiles && block.Type == "document" || receiptPrefix is Agent37Provider.ReceiptPrefix or AgentSkyProvider.ReceiptPrefix or BrowserUseProvider.ReceiptPrefix or "agentcontainer-" or "ellipsis-create-session-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix or EverrunsProvider.ReceiptPrefix or SciSpaceProvider.ReceiptPrefix or RushProvider.ReceiptPrefix => new InputFilePart { Filename = block.Title,
                                 FileData = !data.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && source.MediaType is { Length: > 0 } mime
                                     ? $"data:{mime};base64,{data}" : data },
                         { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "url", Url: { Length: > 0 } url } }
-                            when webUrls || vlmFiles || dowseFiles && block.Type == "document" || receiptPrefix is AgentSkyProvider.ReceiptPrefix or "agentcontainer-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix or EverrunsProvider.ReceiptPrefix or SciSpaceProvider.ReceiptPrefix => block.Type == "image" ? new InputImagePart { ImageUrl = url }
+                            when webUrls || vlmFiles || dowseFiles && block.Type == "document" || receiptPrefix is AgentSkyProvider.ReceiptPrefix or "agentcontainer-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix or EverrunsProvider.ReceiptPrefix or SciSpaceProvider.ReceiptPrefix or RushProvider.ReceiptPrefix => block.Type == "image" ? new InputImagePart { ImageUrl = url }
                                 : new InputFilePart { FileUrl = url, Filename = block.Title },
-                        { Type: "document", Source: { Type: "file", FileId: { Length: > 0 } id } } when vlmFiles => new InputFilePart { FileId = id },
+                        { Type: "document", Source: { Type: "file", FileId: { Length: > 0 } id } } when vlmFiles || receiptPrefix == RushProvider.ReceiptPrefix => new InputFilePart { FileId = id },
                         { Type: "document" or "image", Title: { Length: > 0 } title, CacheControl: null, AdditionalProperties: null,
                             Source: { Type: "base64", Data: { Length: > 0 } data } } => new InputFilePart { FileData = data, Filename = title },
                         _ => throw new ContractException(receiptPrefix == Agent37Provider.ReceiptPrefix
@@ -427,10 +430,11 @@ internal static partial class ProtocolAdapters
             : result.Status == "incomplete" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
             && (metadata.TryGetProperty(EverrunsProvider.Id, out var everruns) && MediaHttp.String(everruns, "status") is "tool_approval" or "user_input" or "requires_action"
                 || metadata.TryGetProperty(LatentStackProvider.Id, out var latent) && MediaHttp.String(latent, "status") == "tool_approval"
-                || metadata.TryGetProperty(AuthoricProvider.Id, out var authoric) && MediaHttp.String(authoric, "status") is "pending_approval" or "awaiting_approval" or "budget_paused" or "paused" or "running" or "waiting")
+                || metadata.TryGetProperty(AuthoricProvider.Id, out var authoric) && MediaHttp.String(authoric, "status") is "pending_approval" or "awaiting_approval" or "budget_paused" or "paused" or "running" or "waiting"
+                || metadata.TryGetProperty(RushProvider.Id, out var rush) && MediaHttp.String(rush, "status") is not ("cancelled" or "interrupted"))
                 ? (tools ? "tool_use" : "pause_turn")
             : result.Status == "incomplete" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } canceled
-                && canceled.TryGetProperty(AuthoricProvider.Id, out _) ? "end_turn"
+                && (canceled.TryGetProperty(AuthoricProvider.Id, out _) || canceled.TryGetProperty(RushProvider.Id, out _)) ? "end_turn"
             : result.Status == "incomplete" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } providerMetadata
             && (AwaitingInput(providerMetadata, CamelAIProvider.Id) || AwaitingInput(providerMetadata, WrenAIProvider.Id) || AwaitingInput(providerMetadata, UpiviaProvider.Id)
                 || providerMetadata.TryGetProperty(PloriProvider.Id, out var plori) && MediaHttp.Property(plori, "pending").ValueKind == JsonValueKind.True) ? "pause_turn"
@@ -466,6 +470,17 @@ internal static partial class ProtocolAdapters
                 {
                     var fields = raw.EnumerateObject().ToDictionary(p => p.Name, p => p.Value);
                     fields["downloads"] = JsonSerializer.SerializeToElement(downloads, ResponseJson.Default);
+                    raw = JsonSerializer.SerializeToElement(fields);
+                }
+            }
+            if (provider == RushProvider.Id && includeDownloads && raw.ValueKind == JsonValueKind.Object)
+            {
+                var activities = response.OutputItems.OfType<ResponseMcpCallItem>().Where(item => item.ServerLabel == provider
+                    && item.Name != RushProvider.SessionTool).Cast<ResponseInputItem>().ToArray();
+                if (activities.Length != 0)
+                {
+                    var fields = raw.EnumerateObject().ToDictionary(p => p.Name, p => p.Value);
+                    fields["activities"] = JsonSerializer.SerializeToElement(activities, ResponseJson.Default);
                     raw = JsonSerializer.SerializeToElement(fields);
                 }
             }
@@ -600,7 +615,7 @@ internal static partial class ProtocolAdapters
                             ? arguments.GetString() : arguments.GetRawText() });
                     yield return End(i); break;
                 case ResponseError error: throw new UpstreamStreamException(GatewayCall.ResponseErrorMessage(error));
-                case ResponseFailed { Response: { } failed } when provider is DowseProvider.Id or WebCrawlerAPIProvider.Id or AuthoricProvider.Id:
+                case ResponseFailed { Response: { } failed } when provider is DowseProvider.Id or WebCrawlerAPIProvider.Id or AuthoricProvider.Id or RushProvider.Id:
                     yield return new MessageStreamPart { Type = "message_delta", Delta = new(), Metadata = ResponseBridgeMetadata(failed, provider) };
                     throw new UpstreamStreamException(failed.Error?.Message);
                 case ResponseFailed failed when provider != SciSpaceProvider.Id: throw new UpstreamStreamException(failed.Response?.Error?.Message);

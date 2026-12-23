@@ -347,7 +347,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddClawLite().AddAinvented().AddBaguetteBot().AddOcten()
     .AddBlade().AddAgentCommons().AddClawHub()
     .AddEasyAgent().AddIncord()
-    .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse().AddStorkAI().AddPlori().AddEverruns().AddAuthoric().AddT0().AddLatentStack().AddCloudeCodes().AddSciSpace().AddIntron()
+    .AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse().AddStorkAI().AddPlori().AddEverruns().AddAuthoric().AddRush().AddT0().AddLatentStack().AddCloudeCodes().AddSciSpace().AddIntron()
     .AddAgentDiscuss().AddCamelAI().AddBlink()
     .AddTinfoil().AddWaveSpeed().AddWaslo()
     .AddUnbound().AddNetMind().AddNaceAI()
