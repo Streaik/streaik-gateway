@@ -218,7 +218,7 @@ internal sealed class GatewayCall
             CatalogModelType = await runware.ResolveModelTypeAsync(NativeModel, Ct);
             return;
         }
-        if (ProviderId is Streaik.Providers.MumeAI.MumeAIProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id
+        if (ProviderId is Streaik.Providers.MumeAI.MumeAIProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or LogfareProvider.Id
             && Get<IModelListingProvider>() is { } listing)
         {
             try
@@ -236,6 +236,11 @@ internal sealed class GatewayCall
                 // Discovery is best effort; a catalog failure must not block an explicitly selected model.
             }
             if (ProviderId == NexosAIProvider.Id) return;
+            if (ProviderId == LogfareProvider.Id)
+            {
+                CatalogModelType = LogfareProvider.GuessType(NativeModel);
+                return;
+            }
             var fallback = new Streaik.OpenAI.Models.Model { Id = NativeModel };
             GatewayModelMetadata.Normalize(fallback, ProviderId);
             CatalogModelType = fallback.Type;
@@ -286,7 +291,7 @@ internal sealed class GatewayCall
         or Streaik.Providers.Melious.MeliousProvider.Id
         or Streaik.Providers.LovelyRouter.LovelyRouterProvider.Id
         or HeliconeProvider.Id or RoutewayProvider.Id or RequestyProvider.Id or VivgridProvider.Id
-        or TheOldAPIProvider.Id or SyntheticProvider.Id or TokenLabProvider.Id or UniAPIProvider.Id
+        or TheOldAPIProvider.Id or SyntheticProvider.Id or TokenLabProvider.Id or UniAPIProvider.Id or NeuralRingProvider.Id or LogfareProvider.Id
         || ProviderId == Streaik.Providers.Situra.SituraProvider.Id
         || ProviderId == AppNZProvider.Id
         || ProviderId == HicapProvider.Id

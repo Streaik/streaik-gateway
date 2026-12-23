@@ -369,6 +369,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAderra().AddSpeko().AddDitfa()
     .AddDeProcess().AddMihuAI()
     .AddConway().AddCoze().AddEliza()
+    .AddOmneity().AddNeuralRing().AddLogfare()
     .AddZyloAPI().AddXVoice().AddWrenAI()
     .AddReByteModels().AddLangbasePipe().AddRewindAI()
     .AddUltraSafe().AddXALEN().AddWAI()

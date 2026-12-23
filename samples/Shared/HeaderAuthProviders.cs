@@ -318,6 +318,7 @@ internal static class HeaderAuthProviders
             .AddAderra().AddSpeko().AddDitfa()
             .AddDeProcess().AddMihuAI()
             .AddConway().AddCoze().AddEliza()
+            .AddOmneity().AddNeuralRing().AddLogfare()
             .AddZyloAPI().AddXVoice().AddWrenAI()
             .AddReByteModels().AddLangbasePipe().AddRewindAI()
             .AddUltraSafe().AddXALEN().AddWAI()
