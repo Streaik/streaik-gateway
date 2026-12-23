@@ -62,7 +62,7 @@ internal static partial class VercelAdapter
              or Streaik.Providers.NeuronAI.NeuronAIProvider.Id or SUFYProvider.Id or VivgridProvider.Id
              or NeuralwattProvider.Id or PixserpProvider.Id or OpenAdapterProvider.Id
              or Streaik.Providers.MIAPI.MIAPIProvider.Id or Streaik.Providers.Sennoric.SennoricProvider.Id
-             or Streaik.Providers.KissAPI.KissAPIProvider.Id or ModalProvider.Id or ModelsLabProvider.Id;
+             or Streaik.Providers.KissAPI.KissAPIProvider.Id or ModalProvider.Id or ModelsLabProvider.Id or MusherProvider.Id or PlungeAIProvider.Id;
         var preservePortMetadata = call.ProviderId is Streaik.Providers.GeneralCompute.GeneralComputeProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id
             or Streaik.Providers.Inferel.InferelProvider.Id or Streaik.Providers.TokenFlux.TokenFluxProvider.Id or Streaik.Providers.VIABLELab.VIABLELabProvider.Id
             or Streaik.Providers.MonsterGaming.MonsterGamingProvider.Id or Streaik.Providers.Lyceum.LyceumProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id
@@ -133,7 +133,7 @@ internal static partial class VercelAdapter
         try { hostedReplay = await hostedApproval.ResolveAsync(); }
         catch (ToolApprovalSignatureException error) { throw new ContractException(error.Message); }
 
-        var nativeApprovals = call.ProviderId is DustRegistration.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or EverrunsProvider.Id or LatentStackProvider.Id;
+        var nativeApprovals = call.ProviderId is DustRegistration.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or EverrunsProvider.Id or LatentStackProvider.Id or PlungeAIProvider.Id;
         Func<Streaik.Responses.ResponseMcpApprovalRequestItem, Task<IReadOnlyList<UIMessagePart>>>? ConvertReview(
             Streaik.Responses.ResponseRequest native) => nativeResponses && !signingUnavailable && (upstreamReviews || providerMcp is { Length: > 0 } || nativeApprovals)
             ? item => Task.FromResult(nativeApprovals

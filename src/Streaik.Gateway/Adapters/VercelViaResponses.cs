@@ -388,7 +388,7 @@ internal static partial class VercelAdapter
         // These parameters belong to the agent rather than to the Responses wire schema.
         else if (call.ProviderId is QuiverAIProvider.Id or Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or FoundenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
             or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id or PloriProvider.Id
-            or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or EverrunsProvider.Id or T0Provider.Id
+            or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or EverrunsProvider.Id or T0Provider.Id or PlungeAIProvider.Id
              or AuthoricProvider.Id or RushProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id
             or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
@@ -847,7 +847,7 @@ internal static partial class VercelAdapter
         throw new IOException("Responses ended without a terminal event.");
     }
 
-    private static bool SessionAgentAwaitingAction(string provider, ResponseResult result) => provider is EverrunsProvider.Id or LatentStackProvider.Id
+    private static bool SessionAgentAwaitingAction(string provider, ResponseResult result) => provider is EverrunsProvider.Id or LatentStackProvider.Id or PlungeAIProvider.Id
         && result.Status == "incomplete" && result.IncompleteDetails is { } details && StringField(details, "reason") == "requires_action";
 
     private static bool StreamsProviderProgress(string provider) => provider is

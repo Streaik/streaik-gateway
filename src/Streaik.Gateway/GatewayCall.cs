@@ -61,10 +61,16 @@ internal sealed class GatewayCall
     public IReadOnlyDictionary<string, string> Headers { get; }
     public CancellationToken Ct { get; }
     internal string? CatalogModelType { get; private set; }
+    private bool musherMessagesOnly;
 
     // These providers publish model modalities; their slugs are not a routing convention.
-    internal async Task ResolveCatalogModelAsync(bool vercel = false)
+    internal async Task ResolveCatalogModelAsync(bool vercel = false, bool translatedResponses = false)
     {
+        if ((vercel || translatedResponses) && ProviderId == MusherProvider.Id && Get<IModelListingProvider>() is MusherProvider musher)
+        {
+            musherMessagesOnly = await musher.IsMessagesOnlyAsync(NativeModel, Ct);
+            return;
+        }
         if (ProviderId == Streaik.Providers.PrunaAI.PrunaAIProvider.Id && Streaik.Providers.PrunaAI.PrunaAIProvider.IsVideoModel(NativeModel))
             throw new ContractException("Use the video endpoint for PrunaAI video models.", 422);
         if (ProviderId == BlackForestLabsProvider.Id && NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Video, StringComparison.OrdinalIgnoreCase))
@@ -318,8 +324,11 @@ internal sealed class GatewayCall
         || ProviderId is "groq" or "nebius" or "mixedbread" or "tetrate" or "upstage" or "akashml" or "coralbricks" or "doubleword" or "clarifai" or "tensorblock" or "aichixia" or "edgespeak" or "cognitivessai" or "baseapi" or "agnesai" or "aether" or "anyrouter" or "ambient" or "mistral" or "wafer" or "darkbloom" or "aicredits" or "aionlabs" or "aibadgr" or "aisa" or "depaza" or "byteplus" or "apipass" or "edgee"
             or "chainhub" or "aki" or "ai302" or "antbase" or "hostyourai" or "callmissed" or "lutheos" or "mangoboost" or "hush"
             or "heabsy" or "picklyone" or "miromind" or "impossibl"
-            or Streaik.Providers.ILMU.ILMUProvider.Id or LongCatProvider.Id or EvoLinkAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id;
-    public bool PreferResponsesForTranslatedChat => ProviderId is "bananapeel" or LumecoderProvider.Id or HatzAIProvider.Id;
+            or Streaik.Providers.ILMU.ILMUProvider.Id or LongCatProvider.Id or EvoLinkAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id
+        || ProviderId == MusherProvider.Id && !musherMessagesOnly
+        || ProviderId == PlungeAIProvider.Id && !PlungeAIProvider.IsAgent(NativeModel);
+    public bool PreferResponsesForTranslatedChat => ProviderId is "bananapeel" or LumecoderProvider.Id or HatzAIProvider.Id
+        || ProviderId == PlungeAIProvider.Id && PlungeAIProvider.IsAgent(NativeModel);
     public T? Get<T>() where T : class
     {
         if (ProviderId == Streaik.Providers.ParallelAI.ParallelProvider.Id
@@ -338,6 +347,10 @@ internal sealed class GatewayCall
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == AgenticsRegistration.Id && (NativeModel == "agent"
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
+        if (ProviderId == PlungeAIProvider.Id && (PlungeAIProvider.IsAgent(NativeModel)
+            ? typeof(T) == typeof(IChatCompletionsProvider) || typeof(T) == typeof(IMessagesProvider)
+                || typeof(T) == typeof(IEmbeddingsProvider) || typeof(T) == typeof(IEmbeddingMetadataProvider)
+            : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == WriterProvider.Id && (WriterProvider.UsesResponses(NativeModel)
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == AinventedProvider.Id && (AinventedProvider.IsOperation(NativeModel)

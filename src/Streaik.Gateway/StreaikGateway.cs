@@ -190,7 +190,7 @@ public static partial class StreaikGateway
         request.Store = false;
         request.Model = call.NativeModel;
         if (IsLyriaChat(call)) { await LyriaChatAsync(call, JsonSerializer.SerializeToElement(request, ResponseJson.Default), Protocol.Responses, request.Stream == true, GatewayHostedTools.Extract(request).Any); return; }
-        await call.ResolveCatalogModelAsync();
+        await call.ResolveCatalogModelAsync(translatedResponses: true);
         var tools = GatewayHostedTools.Extract(request);
         var hosted = tools.Local;
         HostedMcpForms.ValidateTools(call, hosted);

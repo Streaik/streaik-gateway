@@ -105,6 +105,8 @@ internal static class GatewayHeaders
             var loyndStorage = registration.Id == LoyndProvider.Id && values.Count == 1
                 && name.Equals(LoyndProvider.StorageKeyHeader, StringComparison.OrdinalIgnoreCase);
             if (Blocked.Contains(name) || ProviderCatalog.HeaderProvider(name) is not null
+                || registration.Id == MusherProvider.Id && (name.Equals("X-Musher-Slug", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("X-Musher-Hash", StringComparison.OrdinalIgnoreCase))
                 || connection.Contains(name) || name.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase)
                 || !idempotency && !loyndStorage && name.EndsWith("-key", StringComparison.OrdinalIgnoreCase) || name.EndsWith("-token", StringComparison.OrdinalIgnoreCase)
                 || name.EndsWith("-secret", StringComparison.OrdinalIgnoreCase) || name.EndsWith("-authorization", StringComparison.OrdinalIgnoreCase)

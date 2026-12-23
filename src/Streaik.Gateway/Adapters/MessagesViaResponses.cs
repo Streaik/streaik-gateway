@@ -83,7 +83,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
         or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id or PloriProvider.Id
         or Streaik.Providers.EasyAgent.EasyAgentProvider.Id
-        or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or EverrunsProvider.Id or T0Provider.Id
+        or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or EverrunsProvider.Id or T0Provider.Id or PlungeAIProvider.Id
         or AuthoricProvider.Id or RushProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
@@ -128,6 +128,7 @@ internal static partial class ProtocolAdapters
         AgenticWorkforceMERegistration.Id => AgenticWorkforceMERegistration.ReceiptPrefix,
         DustRegistration.Id => DustRegistration.ReceiptPrefix,
         EverrunsProvider.Id => EverrunsProvider.ReceiptPrefix,
+        PlungeAIProvider.Id => PlungeAIAgents.ReceiptPrefix,
         AuthoricProvider.Id => AuthoricProvider.ReceiptPrefix,
         RushProvider.Id => RushProvider.ReceiptPrefix,
         T0Provider.Id => T0Provider.ReceiptPrefix,
@@ -150,6 +151,7 @@ internal static partial class ProtocolAdapters
             Streaik.Providers.EasyAgent.EasyAgentProvider.Id => name == Streaik.Providers.EasyAgent.EasyAgentProvider.SessionTool
                 && id.StartsWith(Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix, StringComparison.Ordinal),
             EverrunsProvider.Id => name == EverrunsProvider.SessionTool && id.StartsWith(EverrunsProvider.ReceiptPrefix, StringComparison.Ordinal),
+            PlungeAIProvider.Id => name == PlungeAIAgents.SessionTool && id.StartsWith(PlungeAIAgents.ReceiptPrefix, StringComparison.Ordinal),
             AuthoricProvider.Id => name == AuthoricProvider.SessionTool && id.StartsWith(AuthoricProvider.ReceiptPrefix, StringComparison.Ordinal),
             RushProvider.Id => name == RushProvider.SessionTool && id.StartsWith(RushProvider.ReceiptPrefix, StringComparison.Ordinal),
             T0Provider.Id => name == T0Provider.SessionTool && id.StartsWith(T0Provider.ReceiptPrefix, StringComparison.Ordinal),
@@ -201,6 +203,7 @@ internal static partial class ProtocolAdapters
     private static (string Provider, string Tool)? ProtectedAgentSession(string? prefix) => prefix switch
     {
         EverrunsProvider.ReceiptPrefix => (EverrunsProvider.Id, EverrunsProvider.SessionTool),
+        PlungeAIAgents.ReceiptPrefix => (PlungeAIProvider.Id, PlungeAIAgents.SessionTool),
         Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix => (Streaik.Providers.EasyAgent.EasyAgentProvider.Id, Streaik.Providers.EasyAgent.EasyAgentProvider.SessionTool),
         AuthoricProvider.ReceiptPrefix => (AuthoricProvider.Id, AuthoricProvider.SessionTool),
         RushProvider.ReceiptPrefix => (RushProvider.Id, RushProvider.SessionTool),
@@ -215,6 +218,7 @@ internal static partial class ProtocolAdapters
     private static string? SessionApprovalNotice(string? provider) => provider switch
     {
         EverrunsProvider.Id => EverrunsProvider.ApprovalNotice,
+        PlungeAIProvider.Id => PlungeAIAgents.ApprovalNotice,
         LatentStackProvider.Id => LatentStackProvider.ApprovalNotice,
         _ => null
     };
@@ -430,6 +434,7 @@ internal static partial class ProtocolAdapters
             : result.Status == "incomplete" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
             && (metadata.TryGetProperty(EverrunsProvider.Id, out var everruns) && MediaHttp.String(everruns, "status") is "tool_approval" or "user_input" or "requires_action"
                 || metadata.TryGetProperty(LatentStackProvider.Id, out var latent) && MediaHttp.String(latent, "status") == "tool_approval"
+                || metadata.TryGetProperty(PlungeAIProvider.Id, out var plunge) && MediaHttp.String(plunge, "status") is "needs_approval" or "needs_input"
                 || metadata.TryGetProperty(AuthoricProvider.Id, out var authoric) && MediaHttp.String(authoric, "status") is "pending_approval" or "awaiting_approval" or "budget_paused" or "paused" or "running" or "waiting"
                 || metadata.TryGetProperty(RushProvider.Id, out var rush) && MediaHttp.String(rush, "status") is not ("cancelled" or "interrupted"))
                 ? (tools ? "tool_use" : "pause_turn")

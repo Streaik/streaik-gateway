@@ -313,7 +313,7 @@ internal static class HeaderAuthProviders
             .AddFal().AddRunware().AddTerminalSkills()
             .AddFoureverland().AddGetGoAPI().AddFreedomGPT()
             .AddAgentAIGateway().AddClankie().AddCallMissed()
-            .AddAgentics().AddAgenticWorkforceME().AddDust()
+            .AddAgentics().AddAgenticWorkforceME().AddDust().AddPlungeAI().AddMusher()
             .AddAllternit().AddAmnt().AddApertis()
             .AddAderra().AddSpeko().AddDitfa()
             .AddDeProcess().AddMihuAI()
