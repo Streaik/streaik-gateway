@@ -39,7 +39,8 @@ internal static class ProviderMcpApproval
                     Input = input, ProviderExecuted = true, Dynamic = true,
                     ToolMetadata = new() { [ArgumentsKey] = JsonSerializer.SerializeToElement(arguments) } },
                 new ToolApprovalRequestUIPart { ToolCallId = id, ApprovalId = proof,
-                    Reason = native && call.ProviderId == EverrunsProvider.Id ? "Approve this tool call before Everruns runs it." : "Approve this MCP tool call before the provider runs it.",
+                    Reason = native && call.ProviderId == AmpProvider.Id ? "Approve this tool call before Amp runs it."
+                        : native && call.ProviderId == EverrunsProvider.Id ? "Approve this tool call before Everruns runs it." : "Approve this MCP tool call before the provider runs it.",
                     ApprovalDescriptor = new { server = item.ServerLabel, name, input } }];
     }
 
@@ -67,6 +68,7 @@ internal static class ProviderMcpApproval
     private static bool IsNativeApproval(GatewayCall call, string? server, string? id, string? name) => server == call.ProviderId && call.ProviderId switch
     {
         DustRegistration.Id => id?.StartsWith(DustRegistration.ApprovalPrefix, StringComparison.Ordinal) == true,
+        AmpProvider.Id => id?.StartsWith(AmpProvider.ApprovalPrefix, StringComparison.Ordinal) == true,
         EverrunsProvider.Id => id?.StartsWith(EverrunsProvider.ApprovalPrefix, StringComparison.Ordinal) == true,
         PlungeAIProvider.Id => name == PlungeAIAgents.ApprovalTool && id?.StartsWith(PlungeAIAgents.ApprovalPrefix, StringComparison.Ordinal) == true,
         LatentStackProvider.Id => id?.StartsWith(LatentStackProvider.ApprovalPrefix, StringComparison.Ordinal) == true,
