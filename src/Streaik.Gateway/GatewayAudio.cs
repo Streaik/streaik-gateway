@@ -383,7 +383,7 @@ public static partial class StreaikGateway
             return;
         }
         var sonex = call.ProviderId == SonexLabsRegistration.Id;
-        var acceptsRate = sonex || call.ProviderId is NavanaProvider.Id or MayaResearchProvider.Id or VakyamProvider.Id;
+        var acceptsRate = sonex || call.ProviderId is NavanaProvider.Id or MayaResearchProvider.Id or VakyamProvider.Id or HamsaProvider.Id;
         if (request.Text is not { Length: > 0 } || request.Text.Any(x => x?.Text is null || x.ProviderOptions is not null)
             || request.Text.Select(x => x.Voice ?? request.Voice).Distinct().Count() != 1 || !acceptsRate && request.OutputFormat?.Rate is not null)
             throw new ContractException("Streaming speech supports one voice and format per request, without per-part options or a custom rate.");
@@ -392,7 +392,12 @@ public static partial class StreaikGateway
         if (acceptsRate && request.OutputFormat?.Rate is { } rate)
         {
             if (rate <= 0 || rate > int.MaxValue || rate != Math.Truncate(rate)) throw new ContractException("Sample rate must be a positive integer.");
-            (options ??= new()).TryAdd("sample_rate", JsonSerializer.SerializeToElement((int)rate));
+            if (call.ProviderId == HamsaProvider.Id)
+            {
+                if (rate is not (8000 or 16000)) throw new ContractException("Hamsa speech supports 8 kHz or 16 kHz WAV.", 422);
+                (options ??= new()).TryAdd("sampleRate", JsonSerializer.SerializeToElement(rate == 8000 ? "8k" : "16k"));
+            }
+            else (options ??= new()).TryAdd("sample_rate", JsonSerializer.SerializeToElement((int)rate));
         }
         if ((HttpSpeechProvider(call) || call.ProviderId == MihuAIProvider.Id) && request.Language is { } language)
             NativeVideoMedia.Default(options ??= new(), call.ProviderId == NavanaProvider.Id ? "lang" : "language", language);
@@ -440,8 +445,8 @@ public static partial class StreaikGateway
             Headers = captured?.ResponseHeaders ?? (call.ProviderId == "openai" ? NativeHttp.SafeResponseMetadataHeaders(upstream) : null) };
     }
 
-    private static bool HttpSpeechProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id;
-    private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id;
+    private static bool HttpSpeechProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id;
+    private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id;
 
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
         // PiAPI's native "input" is the task parameter object, not the public speech text field.
@@ -587,6 +592,7 @@ public static partial class StreaikGateway
         var format = form["response_format"].ToString();
         if (format is not ("" or "json" or "text" or "verbose_json")) throw new ContractException("Unsupported transcription response format.");
         var stream = form["stream"] == "true";
+        if (stream && call.ProviderId == HamsaProvider.Id) throw new ContractException("Hamsa HTTP transcription returns a completed transcript; omit stream.", 422);
         var nexos = call.ProviderId == NexosAIProvider.Id;
         var greenPT = call.ProviderId == Streaik.Providers.GreenPT.GreenPTProvider.Id;
         if (stream && !nexos && !greenPT && call.ProviderId is not ("bineric" or "cambai" or "addisai" or "resembleai" or "soniox" or "aether" or "aicredits" or "smallestai" or "casedev" or "apiairforce" or "synexa" or StepFunProvider.Id or EverypixelLabsProvider.Id or AgenticsRegistration.Id or XiaomiMIMOProvider.Id or RewindAIProvider.Id or EvomLabsRegistration.Id)) throw new ContractException("Use the streaming transcription route.");
@@ -616,6 +622,7 @@ public static partial class StreaikGateway
             {
                 if (key != "providerOptions" && key != call.ProviderId && !(call.ProviderId == "speko" && key is "intent" or "constraints" or "sttOptions")
                     && !(call.ProviderId == XiaomiMIMOProvider.Id && key is "asr_options" or "providerMetadata")
+                    && !(call.ProviderId == HamsaProvider.Id && key is "isEosEnabled" or "eosThreshold")
                     && !((call.ProviderId == RewindAIProvider.Id || nexos || greenPT) && key == "providerMetadata")
                     && !(call.ProviderId == "synexa" && key is "temperature" or "translate") && (call.ProviderId != "soniox"
                     || key is not ("context" or "language_hints" or "language_hints_strict" or "enable_speaker_diarization" or "enable_language_identification"))) continue;
@@ -670,7 +677,7 @@ public static partial class StreaikGateway
             : await provider.TranscribeAsync(call.NativeModel, audio, file.ContentType, file.FileName, form["language"], options, call.Headers, call.Ct);
         if (HttpFileTranscriptionProvider(call) && result.Response?.Headers is { } transcriptHeaders)
             ForwardMediaHeaders(context, transcriptHeaders, includeDisposition: false);
-        if (HttpFileTranscriptionProvider(call) && call.ProviderId != IntronProvider.Id && !stream && (format is "" or "json" || nexos && format == "verbose_json")
+        if (HttpFileTranscriptionProvider(call) && call.ProviderId is not (IntronProvider.Id or HamsaProvider.Id) && !stream && (format is "" or "json" || nexos && format == "verbose_json")
             && result.Response?.Body is JsonElement rawTranscript)
         {
             await context.Response.WriteAsJsonAsync(rawTranscript, Web, call.Ct);
@@ -704,7 +711,7 @@ public static partial class StreaikGateway
             await GatewayCall.WriteFrameAsync(context.Response, done, null, call.Ct);
         }
         else if (format == "text") { context.Response.ContentType = "text/plain; charset=utf-8"; await context.Response.WriteAsync(result.Text, call.Ct); }
-        else if (provider is AddisAIProvider or IntronProvider && result.Response?.Body is JsonElement scribe && scribe.TryGetProperty("data", out var scribeData))
+        else if (provider is AddisAIProvider or IntronProvider or HamsaProvider && result.Response?.Body is JsonElement scribe && scribe.TryGetProperty("data", out var scribeData))
         {
             var verbose = format == "verbose_json";
             await context.Response.WriteAsJsonAsync(new { text = result.Text, providerMetadata = result.ProviderMetadata,
