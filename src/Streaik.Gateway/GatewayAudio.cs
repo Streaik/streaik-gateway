@@ -166,8 +166,11 @@ public static partial class StreaikGateway
             if (call.ProviderId == SperoProvider.Id) ObserveSperoSpeech(call, binary);
             return;
         }
+        var voicelyBinaryStream = call.ProviderId == VoicelyProvider.Id
+            && (request.StreamFormat == "audio" || MediaHttp.Property(body, "stream").ValueKind == JsonValueKind.True);
         using var upstream = call.Get<ISpeechProvider>() switch
         {
+            VoicelyProvider voicely when voicelyBinaryStream => await voicely.SpeakStreamingAsync(request, call.Headers, call.Ct),
             VakyamProvider vakyam when request.StreamFormat == "audio" => await vakyam.SpeakStreamingAsync(request, call.Headers, call.Ct),
             WavenAIProvider waven => await waven.SpeakOpenAIAsync(request, call.Headers, call.Ct),
             XVoiceProvider xvoice => await xvoice.SpeakNativeAsync(request, call.Headers, call.Ct),
@@ -186,12 +189,22 @@ public static partial class StreaikGateway
         context.Response.ContentType = type == "text/event-stream" ? type : AudioType(upstream, allowZip: call.ProviderId == "edgespeak");
         if (HttpSpeechProvider(call) && upstream is SpeechProviderResponse { ResponseHeaders: { } nativeHeaders })
         {
-            ForwardMediaHeaders(context, nativeHeaders, includeDisposition: call.ProviderId == HasabProvider.Id);
+            ForwardMediaHeaders(context, nativeHeaders, includeDisposition: call.ProviderId is HasabProvider.Id or OpenSpeechProvider.Id);
             context.Response.ContentType = upstream.Content.Headers.ContentType?.ToString();
             if (upstream.Headers.CacheControl is { } cache) context.Response.Headers.CacheControl = cache.ToString();
         }
         context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-        await upstream.Content.CopyToAsync(context.Response.Body, call.Ct);
+        if (voicelyBinaryStream)
+        {
+            await using var source = await upstream.Content.ReadAsStreamAsync(call.Ct);
+            var chunk = new byte[16384];
+            while (await source.ReadAsync(chunk, call.Ct) is > 0 and var length)
+            {
+                await context.Response.Body.WriteAsync(chunk.AsMemory(0, length), call.Ct);
+                await context.Response.Body.FlushAsync(call.Ct);
+            }
+        }
+        else await upstream.Content.CopyToAsync(context.Response.Body, call.Ct);
         if (call.ProviderId == LLM4AgentsProvider.Id && GatewayPricing.Cost((upstream as SpeechProviderResponse)?.ProviderMetadata) is { } speechCost)
             call.ObserveUsage(null, speechCost);
     }
@@ -206,6 +219,7 @@ public static partial class StreaikGateway
                 || call.ProviderId == Streaik.Providers.InferenceClub.InferenceClubProvider.Id || call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true))
         {
             if (call.ProviderId == NavanaProvider.Id) NativeVideoMedia.Default(options ??= new(), "lang", language);
+            else if (call.ProviderId == VoicelyProvider.Id) NativeVideoMedia.Default(options ??= new(), "language_code", language);
             else if (call.ProviderId == VoiceMakerProvider.Id || HttpSpeechProvider(call)) NativeVideoMedia.Default(options ??= new(), "language", language);
             else if (call.ProviderId is TTSReaderProvider.Id or PreAPIProvider.Id) NativeMediaOptions.Set(options ??= new(), "language", language);
             else (options ??= new())["language"] = JsonSerializer.SerializeToElement(language, Web);
@@ -241,6 +255,14 @@ public static partial class StreaikGateway
             warnings.Add(new { type = "unsupported", feature = "instructions" });
         if (call.ProviderId == TabblyProvider.Id && request.Speed is not null)
             warnings.Add(new { type = "unsupported", feature = "speed" });
+        if (call.ProviderId == OpenSpeechProvider.Id)
+        {
+            context.Response.Headers.CacheControl = "private, no-store";
+            if (request.OutputFormat is { Length: > 0 } requestedFormat && requestedFormat != format && requestedFormat != type)
+                warnings.Add(new { type = "ignored", feature = "outputFormat", message = "OpenSpeech returns the model's native audio format." });
+        }
+        if (call.ProviderId == VoicelyProvider.Id)
+            warnings.AddRange(VoicelySpeechWarnings(request.Instructions, request.Speed, captured));
         if (call.ProviderId is Streaik.Providers.Hoppou.HoppouProvider.Id or Streaik.Providers.NeuronAI.NeuronAIProvider.Id)
             format = AudioFormatName(type);
         if (call.ProviderId == Streaik.Providers.InferexAI.InferexAIProvider.Id)
@@ -390,7 +412,7 @@ public static partial class StreaikGateway
             return;
         }
         var sonex = call.ProviderId == SonexLabsRegistration.Id;
-        var acceptsRate = sonex || call.ProviderId is NavanaProvider.Id or MayaResearchProvider.Id or VakyamProvider.Id or HamsaProvider.Id;
+        var acceptsRate = sonex || call.ProviderId is NavanaProvider.Id or MayaResearchProvider.Id or VakyamProvider.Id or HamsaProvider.Id or VoicelyProvider.Id;
         if (request.Text is not { Length: > 0 } || request.Text.Any(x => x?.Text is null || x.ProviderOptions is not null)
             || request.Text.Select(x => x.Voice ?? request.Voice).Distinct().Count() != 1 || !acceptsRate && request.OutputFormat?.Rate is not null)
             throw new ContractException("Streaming speech supports one voice and format per request, without per-part options or a custom rate.");
@@ -404,16 +426,34 @@ public static partial class StreaikGateway
                 if (rate is not (8000 or 16000)) throw new ContractException("Hamsa speech supports 8 kHz or 16 kHz WAV.", 422);
                 (options ??= new()).TryAdd("sampleRate", JsonSerializer.SerializeToElement(rate == 8000 ? "8k" : "16k"));
             }
+            else if (call.ProviderId == VoicelyProvider.Id)
+            {
+                var rateFormat = (request.OutputFormat!.Type, rate) switch
+                {
+                    ("pcm" or "pcm16" or "audio/pcm", 16000) => "pcm_16000",
+                    ("pcm" or "pcm16" or "audio/pcm", 24000) => "pcm_24000",
+                    ("mp3" or "audio/mpeg", 44100) => "mp3_44100_128",
+                    ("mulaw" or "audio/basic", 8000) => "ulaw_8000",
+                    ("pcm_16000", 16000) => "pcm_16000",
+                    ("pcm_24000", 24000) => "pcm_24000",
+                    ("mp3_44100_128", 44100) => "mp3_44100_128",
+                    ("ulaw_8000", 8000) => "ulaw_8000",
+                    _ => throw new ContractException("Voicely does not support this HTTP audio format and sample rate combination.", 422)
+                };
+                NativeVideoMedia.Default(options ??= new(), "output_format", rateFormat);
+            }
             else (options ??= new()).TryAdd("sample_rate", JsonSerializer.SerializeToElement((int)rate));
         }
         if ((HttpSpeechProvider(call) || call.ProviderId == MihuAIProvider.Id) && request.Language is { } language)
-            NativeVideoMedia.Default(options ??= new(), call.ProviderId == NavanaProvider.Id ? "lang" : "language", language);
+            NativeVideoMedia.Default(options ??= new(), call.ProviderId switch { NavanaProvider.Id => "lang", VoicelyProvider.Id => "language_code", _ => "language" }, language);
         using var upstream = await SpeakAsync(call, new() { Model = call.NativeModel, Input = text,
             Voice = request.Text[0].Voice ?? request.Voice, ResponseFormat = sonex ? null : request.OutputFormat?.Type, Instructions = request.Instructions, Speed = request.Speed,
             AdditionalProperties = options }, stream: true);
         var type = AudioType(upstream);
         StartMediaStream(call);
-        await Part(new SpeechStreamStartPart { Warnings = sonex && request.OutputFormat?.Type is { } requested && requested is not ("wav" or "audio/wav")
+        await Part(new SpeechStreamStartPart { Warnings = call.ProviderId == VoicelyProvider.Id
+            ? VoicelySpeechWarnings(request.Instructions, request.Speed, upstream as SpeechProviderResponse)
+            : sonex && request.OutputFormat?.Type is { } requested && requested is not ("wav" or "audio/wav")
             ? [new { type = "unsupported", feature = "outputFormat", details = "Panini streams WAV audio." }] : [] });
         var response = SpeechDetails(call, upstream);
         await Part(new SpeechResponseMetadataPart { ModelId = response.ModelId, Timestamp = response.Timestamp,
@@ -461,8 +501,18 @@ public static partial class StreaikGateway
             GatewayPricing.Cost((response as SpeechProviderResponse)?.ProviderMetadata));
     }
 
-    private static bool FileOnlySpeech(GatewayCall call) => call.ProviderId is EverlitProvider.Id or TabblyProvider.Id;
-    private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id;
+    private static object[] VoicelySpeechWarnings(string? instructions, double? speed, SpeechProviderResponse? response)
+    {
+        var warnings = new List<object>();
+        if (!string.IsNullOrWhiteSpace(instructions)) warnings.Add(new { type = "unsupported", feature = "instructions" });
+        if (speed is not null) warnings.Add(new { type = "unsupported", feature = "speed" });
+        if (response?.ResponseHeaders?.GetValueOrDefault("X-Voicely-Ignored-Parameters") is { Length: > 0 } ignored)
+            warnings.Add(new { type = "ignored", message = $"Voicely ignored: {ignored}" });
+        return warnings.ToArray();
+    }
+
+    private static bool FileOnlySpeech(GatewayCall call) => call.ProviderId is EverlitProvider.Id or TabblyProvider.Id or OpenSpeechProvider.Id;
+    private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id or VoicelyProvider.Id;
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
         or Streaik.Providers.Thaura.ThauraProvider.Id or BotnoiProvider.Id or SperoProvider.Id;
 

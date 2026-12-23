@@ -23,7 +23,7 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
            .AllowAnyOrigin()
            .AllowAnyMethod()
            .WithExposedHeaders("WWW-Authenticate", GatewayRetryHeaders.ShouldRetry, GatewayRetryHeaders.After,
-                GatewayRetryHeaders.AfterMilliseconds, GatewayRetryHeaders.Checkpoint)));
+                GatewayRetryHeaders.AfterMilliseconds, GatewayRetryHeaders.Checkpoint, "X-Sample-Rate")));
 
 builder.Services.AddOpenApi(GatewayOpenApi.Configure);
 builder.Services.AddOpenApi(GatewayCapabilityOpenApi.DocumentName, GatewayCapabilityOpenApi.Configure);

@@ -102,6 +102,9 @@ internal static class GatewayHeaders
             // Idempotency-Key identifies a request, not a credential. Only opt-in providers receive it.
             var idempotency = name.Equals("Idempotency-Key", StringComparison.OrdinalIgnoreCase)
                 && registration.AdditionalHeaders.Contains(name, StringComparer.OrdinalIgnoreCase);
+            if (idempotency && registration.Id is OpenSpeechProvider.Id or VoicelyProvider.Id
+                && (values.Count != 1 || string.IsNullOrWhiteSpace(values[0]) || connection.Contains(name)))
+                throw new ContractException("Provide a single non-empty Idempotency-Key header.");
             var loyndStorage = registration.Id == LoyndProvider.Id && values.Count == 1
                 && name.Equals(LoyndProvider.StorageKeyHeader, StringComparison.OrdinalIgnoreCase);
             if (Blocked.Contains(name) || ProviderCatalog.HeaderProvider(name) is not null

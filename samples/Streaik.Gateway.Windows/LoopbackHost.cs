@@ -21,7 +21,7 @@ internal static class LoopbackHost
         builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
             .WithOrigins(BrowserOrigin).AllowAnyHeader().AllowAnyMethod()
             .WithExposedHeaders("WWW-Authenticate", GatewayRetryHeaders.ShouldRetry, GatewayRetryHeaders.After,
-                GatewayRetryHeaders.AfterMilliseconds, GatewayRetryHeaders.Checkpoint)));
+                GatewayRetryHeaders.AfterMilliseconds, GatewayRetryHeaders.Checkpoint, "X-Sample-Rate")));
     }
 
     internal static void UseLoopbackHost(this WebApplication app)
