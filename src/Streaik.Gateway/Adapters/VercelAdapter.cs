@@ -39,7 +39,10 @@ internal static partial class VercelAdapter
             || call.NativeModel.StartsWith("qwen", StringComparison.OrdinalIgnoreCase));
         // API Chat keeps the same inference dialect for ordinary and gateway-hosted turns,
         // independently of which protocols the provider exposes on native ingress routes.
-        var useChatCompletions = call.OpenAIAudioChat || call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi" or "aihubmix" or CrazyrouterProvider.Id or OpenferenceProvider.Id
+        var cheaperEndpoint = call.Get<IModelListingProvider>() is CheaperInferenceProvider cheaperInference
+            ? await cheaperInference.ResolveChatEndpointAsync(call.NativeModel, call.Ct) : null;
+        var useChatCompletions = call.ProviderId == CheaperInferenceProvider.Id && cheaperEndpoint is null or "/v1/chat/completions"
+            || call.OpenAIAudioChat || call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi" or "aihubmix" or CrazyrouterProvider.Id or OpenferenceProvider.Id
             or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub" or "boundless" or "empiriolabsai" or "alibaba" or StepFunProvider.Id or FriendliProvider.Id or ToAPIsProvider.Id or CloudflareProvider.Id or NexosAIProvider.Id
             or Streaik.Providers.MatterAI.MatterAIProvider.Id or LiteRouterProvider.Id or LogitsProvider.Id or "situra" or "sovereigneg" or "simplismart" or VoraComputeProvider.Id
             || ChatAttachments.IsMunitoOcr(call)
@@ -50,7 +53,7 @@ internal static partial class VercelAdapter
                 && !await haimaker.UsesResponsesForChatAsync(call.NativeModel, call.Ct)
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
-        var preserveNativeChatMetadata = call.ProviderId is UltraSafeProvider.Id or XALENProvider.Id or WAIProvider.Id
+        var preserveNativeChatMetadata = call.ProviderId is CheaperInferenceProvider.Id or UltraSafeProvider.Id or XALENProvider.Id or WAIProvider.Id
             or Streaik.Providers.Poolside.PoolsideProvider.Id or Streaik.Providers.RelaxAI.RelaxAIProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id
             or PoeProvider.Id or OpenCodeZenProvider.Id or VercelGatewayProvider.Id
             or TokenHubProvider.Id or UniAPIProvider.Id or Token360Provider.Id or SUMMAProvider.Id or NexosAIProvider.Id
@@ -70,7 +73,8 @@ internal static partial class VercelAdapter
         var replayChatReasoning = preserveNativeChatMetadata || call.ProviderId is "deepseek" or "together" or "alibaba" or LogitsProvider.Id
             or Streaik.Providers.ZeroG.ZeroGProvider.Id or VoraComputeProvider.Id or Streaik.Providers.Nextbit.NextbitProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id;
         var preserveRouterMetadata = call.ProviderId is Streaik.Providers.Fal.FalProvider.Id or Streaik.Providers.Runware.RunwareProvider.Id or "ditfa" or "speko" or DeProcessProvider.Id;
-        var nativeResponses = !useChatCompletions && !openCodeMessages && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
+        var nativeResponses = !useChatCompletions && !openCodeMessages && cheaperEndpoint != "/v1/messages"
+            && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
         var openAIHistory = nativeResponses && call.ProviderId == "openai";
         var multiAgent = openAIHistory && OpenAIMultiAgent(call, request);
         var clientWait = HasClientWait(call, request);
@@ -199,7 +203,7 @@ internal static partial class VercelAdapter
                         documentUrls: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
                         preserveDocuments: ChatAttachments.PreserveDocuments(call), openAIAudio: call.OpenAIAudioChat);
                     if (request.Reasoning is { } effort) native.ReasoningEffort = new(effort);
-                    if (call.ProviderId == VoraComputeProvider.Id) native.StreamOptions = new() { IncludeUsage = true };
+                    if (call.ProviderId is VoraComputeProvider.Id or CheaperInferenceProvider.Id) native.StreamOptions = new() { IncludeUsage = true };
                     if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web, hostedChat: true);
                     if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
                     var audioFormat = call.OpenAIAudioChat ? OpenAIAudioBridge.OutputFormat(native) : null;
@@ -374,7 +378,7 @@ internal static partial class VercelAdapter
                  openAIAudio: call.OpenAIAudioChat,
                  preserveTextParts: chat is Streaik.Providers.LectoAI.LectoAIProvider or PaxaLabsProvider or Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
-            if (call.ProviderId == VoraComputeProvider.Id) native.StreamOptions = new() { IncludeUsage = true };
+            if (call.ProviderId is VoraComputeProvider.Id or CheaperInferenceProvider.Id) native.StreamOptions = new() { IncludeUsage = true };
             if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);
             if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
             var audioFormat = call.OpenAIAudioChat ? OpenAIAudioBridge.OutputFormat(native) : null;

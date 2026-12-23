@@ -70,6 +70,11 @@ internal sealed class GatewayCall
         if (ProviderId == BlackForestLabsProvider.Id && NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Video, StringComparison.OrdinalIgnoreCase))
             throw new ContractException("Use the video endpoint for FLUX 3.1 Video.", 422);
         if (CatalogModelType is not null) return;
+        if (Get<IModelListingProvider>() is CheaperInferenceProvider cheaperInference)
+        {
+            CatalogModelType = await cheaperInference.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (Get<IModelListingProvider>() is Streaik.Providers.Inferel.InferelProvider inferel)
         {
             CatalogModelType = await inferel.ResolveMediaTypeAsync(NativeModel, Ct);
@@ -310,7 +315,7 @@ internal sealed class GatewayCall
         || ProviderId == Streaik.Providers.SurplusIntelligence.SurplusIntelligenceProvider.Id
         || ProviderId == Streaik.Providers.TokenFlux.TokenFluxProvider.Id
         || ProviderId is "groq" or "nebius" or "mixedbread" or "tetrate" or "upstage" or "akashml" or "coralbricks" or "doubleword" or "clarifai" or "tensorblock" or "aichixia" or "edgespeak" or "cognitivessai" or "baseapi" or "agnesai" or "aether" or "anyrouter" or "ambient" or "mistral" or "wafer" or "darkbloom" or "aicredits" or "aionlabs" or "aibadgr" or "aisa" or "depaza" or "byteplus" or "apipass" or "edgee"
-            or "chainhub" or "aki" or "ai302" or "cheaperinference" or "antbase" or "hostyourai" or "callmissed" or "lutheos" or "mangoboost" or "hush"
+            or "chainhub" or "aki" or "ai302" or "antbase" or "hostyourai" or "callmissed" or "lutheos" or "mangoboost" or "hush"
             or "heabsy" or "picklyone" or "miromind" or "impossibl"
             or Streaik.Providers.ILMU.ILMUProvider.Id or LongCatProvider.Id or EvoLinkAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id;
     public bool PreferResponsesForTranslatedChat => ProviderId is "bananapeel" or LumecoderProvider.Id or HatzAIProvider.Id;
@@ -389,7 +394,7 @@ internal sealed class GatewayCall
 
     public async Task WriteAsync(ChatCompletion result)
     {
-        var cost = await GatewayPricing.EstimateAsync(this, result.Model, result.Usage);
+        var cost = GatewayPricing.Cost(result.MetadataExtensions) ?? await GatewayPricing.EstimateAsync(this, result.Model, result.Usage);
         if (result.Metadata?.ContainsKey("gateway") != true)
             result.MetadataExtensions = GatewayPricing.Attach(result.MetadataExtensions, cost);
         result.Model = ResponseModel(result.Model);
@@ -400,7 +405,7 @@ internal sealed class GatewayCall
     public async Task WriteAsync(ResponseResult result, GatewayContainerArtifacts.Turn? artifacts = null)
     {
         SanitizeResponseError(result);
-        var cost = await GatewayPricing.EstimateAsync(this, result.Model, result.Usage);
+        var cost = GatewayPricing.Cost(result) ?? await GatewayPricing.EstimateAsync(this, result.Model, result.Usage);
         GatewayPricing.Attach(result, cost);
         GatewayContainerArtifacts.AddResponseReferences(this, result);
         if (VideoUploads.Length > 0) result.Output = [.. result.Output, .. VideoUploads.Select(receipt => receipt.ToResponse())];
@@ -417,7 +422,7 @@ internal sealed class GatewayCall
 
     public async Task WriteAsync(MessagesResponse result)
     {
-        var cost = await GatewayPricing.EstimateAsync(this, result.Model, result.Usage);
+        var cost = GatewayPricing.Cost(result.Metadata) ?? await GatewayPricing.EstimateAsync(this, result.Model, result.Usage);
         result.Metadata = GatewayPricing.Attach(result.Metadata, cost);
         result.Model = ResponseModel(result.Model);
         await Context.Response.WriteAsJsonAsync(result, MessagesJson.Default, Ct);
@@ -434,14 +439,32 @@ internal sealed class GatewayCall
         GatewayPrice? reportedCost = null;
         await foreach (var part in source.WithCancellation(Ct))
         {
+            var cost = GatewayPricing.Cost(GatewayPricing.ChatMetadata(part.AdditionalProperties));
+            if (ProviderId == CheaperInferenceProvider.Id
+                && part.AdditionalProperties?.GetValueOrDefault("type") is { ValueKind: JsonValueKind.String } discriminator
+                && discriminator.GetString() is "response.cheaper_inference.request" or "response.cheaper_inference.receipt")
+            {
+                await WriteFrameAsync(Context.Response, JsonSerializer.Serialize(part.AdditionalProperties, JsonSerializerOptions.Web), null, Ct);
+                continue;
+            }
             if (part.AdditionalProperties?.TryGetValue("error", out var error) == true)
+            {
+                if (ProviderId == CheaperInferenceProvider.Id && cost is not null) ObserveUsage(authoritativeUsage ?? part.Usage, cost);
                 throw new UpstreamStreamException(ProviderErrorText.Message(error));
+            }
             upstreamModel = part.Model ?? upstreamModel;
-            if (part.Usage is not null)
+            if (part.Usage is not null && cost is null)
+            {
                 part.AdditionalProperties = GatewayPricing.AttachChat(part.AdditionalProperties,
                     await GatewayPricing.EstimateAsync(this, upstreamModel, part.Usage));
-            var cost = GatewayPricing.Cost(GatewayPricing.ChatMetadata(part.AdditionalProperties));
+                cost = GatewayPricing.Cost(GatewayPricing.ChatMetadata(part.AdditionalProperties));
+            }
             reportedCost = cost ?? reportedCost;
+            if (ProviderId == CheaperInferenceProvider.Id && part.Id is null && part.Model is null && part.Choices?.Any() != true && cost is not null)
+            {
+                ObserveUsage(authoritativeUsage ?? part.Usage, cost);
+                continue;
+            }
             performance.Observe(part);
             if (includeUsage != false || part.Usage is null || part.Choices?.Any() == true) await WritePartAsync(part);
             if (part.Usage is { } usage && (ProviderId != "auriko" || !GatewayPricing.IsAurikoRoutingSummary(part, authoritativeUsage)))
@@ -486,7 +509,8 @@ internal sealed class GatewayCall
                 if (part is ResponseFailed) SanitizeResponseError(response);
                 if (part is ResponseCompleted or ResponseIncompleteEvent)
                 {
-                    GatewayPricing.Attach(response, await GatewayPricing.EstimateAsync(this, response.Model, response.Usage));
+                    if (GatewayPricing.Cost(response) is null)
+                        GatewayPricing.Attach(response, await GatewayPricing.EstimateAsync(this, response.Model, response.Usage));
                     GatewayContainerArtifacts.AddResponseReferences(this, response);
                     if (artifacts is not null)
                     {

@@ -100,6 +100,78 @@ public sealed class UsageTelemetryTests
     }
 
     [Fact]
+    public async Task CheaperInferenceUsesLedgerMeasurementsWithoutAddingNativeUsageChunks()
+    {
+        const string requestId = "6f1c2a9e-3b4d-4c5e-8f70-1a2b3c4d5e6f";
+        var writer = new TestWriter();
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            if (request.Path == "/v1/models") return FixtureHost.Json("""{"data":[]}""");
+            if (request.Path == $"/v1/usage/requests?request_ids={requestId}")
+                return FixtureHost.Json($$$"""
+                    {"data":[{"request_id":"{{{requestId}}}","prompt_tokens":8,"completion_tokens":2,"total_tokens":10,"currency":"USD","billing":{"status":"settled","billed_cost_usd":"0.000007"}}]}
+                    """);
+            Assert.Equal("/v1/chat/completions", request.Path);
+            var response = FixtureHost.Reply(request);
+            response.Headers.Add("x-ci-request-id", requestId);
+            return response;
+        }, services =>
+        {
+            services.AddSingleton<IUsageWriter>(writer);
+            services.AddSingleton<IUsageUserIdResolver, EntraUsageUserIdResolver>();
+            services.AddSingleton<UsageRecorder>();
+        }, cheapGrokEcoiaCheaperInference: true, configureApp: app => app.Use((context, next) =>
+        {
+            context.User = new(new ClaimsIdentity([new("tid", Tenant), new("oid", ObjectId)], "test"));
+            return next(context);
+        }));
+        using var result = await host.PostAsync("/v1/chat/completions", """
+            {"model":"cheaperinference/text","stream":true,"messages":[{"role":"user","content":"test"}]}
+            """, ("x-cheaperinference-key", "fixture"));
+        var wire = await GatewayTests.Success(result);
+        Assert.DoesNotContain("prompt_tokens", wire);
+        Assert.Contains("[DONE]", wire);
+        var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(0.000007m, row.Cost);
+        Assert.Equal(8L, row.InputTokens);
+        Assert.Equal(2L, row.OutputTokens);
+    }
+
+    [Fact]
+    public async Task CheaperInferenceRecordsVideoCostOnceWithoutInventingTokens()
+    {
+        var writer = new TestWriter();
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""
+            {"id":"video-1","status":"completed","videos":[{"b64_video":"AQID"}],"billing":{"status":"cached","billed_cost_usd":"0.000000","currency":"USD"}}
+            """), services =>
+        {
+            services.AddStreaikReferences();
+            services.AddSingleton<IUsageWriter>(writer);
+            services.AddSingleton<IUsageUserIdResolver, EntraUsageUserIdResolver>();
+            services.AddSingleton<UsageRecorder>();
+        }, cheapGrokEcoiaCheaperInference: true, configureApp: app => app.Use((context, next) =>
+        {
+            context.User = new(new ClaimsIdentity([new("tid", Tenant), new("oid", ObjectId)], "test"));
+            return next(context);
+        }));
+        var key = ("x-cheaperinference-key", "fixture");
+        using var start = await host.PostAsync("/api/videos", """{"model":"cheaperinference/video","prompt":"draw","duration":4}""", key);
+        var job = JsonSerializer.Deserialize<JsonElement>(await GatewayTests.Success(start));
+        var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(0m, row.Cost);
+        Assert.Equal(1, row.Usage.GetProperty("generated_videos").GetInt32());
+        Assert.Null(row.InputTokens);
+        Assert.Null(row.OutputTokens);
+        var operation = job.GetProperty("operation").GetString();
+        for (var index = 0; index < 2; index++)
+        {
+            using var poll = await host.GetAsync($"/api/videos/{operation}", key);
+            await GatewayTests.Success(poll);
+        }
+        Assert.Single(writer.Rows);
+    }
+
+    [Fact]
     public async Task ZeroFilledUsageAndMissingIdentityAreNotRecorded()
     {
         var writer = new TestWriter();

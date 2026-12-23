@@ -135,7 +135,7 @@ public static partial class StreaikGateway
         }
         var call = new GatewayCall(context, request.Model);
         var monicaTool = IsMonicaImageTool(call);
-        if (call.ProviderId != QuiverAIProvider.Id && !monicaTool && request.Images is not { Length: > 0 } && request.ImageFiles is not { Length: > 0 })
+        if (call.ProviderId is not (QuiverAIProvider.Id or CheaperInferenceProvider.Id) && !monicaTool && request.Images is not { Length: > 0 } && request.ImageFiles is not { Length: > 0 })
             throw new ContractException("An edit requires at least one image.");
         if (call.ProviderId is not ("ideogram" or "vanceai" or QuiverAIProvider.Id) && !monicaTool) Need(request.Prompt, "prompt");
         request.Model = call.NativeModel;
@@ -165,7 +165,8 @@ public static partial class StreaikGateway
                     var usage = outbound.TryGetProperty("usage", out var value) && value.ValueKind == JsonValueKind.Object ? value : default;
                     var cost = GatewayPricing.ImageEventCost(call, usage, type == "image_edit.completed", outbound);
                     if (usage.ValueKind == JsonValueKind.Object || cost is not null)
-                        call.ObserveUsage(usage.ValueKind == JsonValueKind.Object ? usage : null, cost);
+                        call.ObserveUsage(usage.ValueKind == JsonValueKind.Object ? usage : call.ProviderId == CheaperInferenceProvider.Id
+                            ? new { generated_images = CheaperMediaCount(MediaHttp.Property(MediaHttp.Property(outbound, "providerMetadata"), call.ProviderId), "data") } : null, cost);
                 }
                 if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion" or "ecoia" or "cheaperinference" or "callmissed" or EuqaiProvider.Id or "electronhub" or "modelscope" or AppNZProvider.Id
                     or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id or "porten" or "synexa"
@@ -185,7 +186,8 @@ public static partial class StreaikGateway
         {
             GatewayPricing.RemoveNativeCost(result.AdditionalProperties);
             await call.Context.Response.WriteAsJsonAsync(result, Web, call.Ct);
-            call.ObserveUsage(result.Usage ?? (object?)result.SvgUsage, GatewayPricing.ImageCost(call, result, edit));
+            call.ObserveUsage(result.Usage ?? (object?)result.SvgUsage ?? (call.ProviderId == CheaperInferenceProvider.Id
+                ? new { generated_images = result.Data?.Count } : null), GatewayPricing.ImageCost(call, result, edit));
             return;
         }
         if (result.Data is not [{ B64Json: { Length: > 0 } image }])
@@ -366,7 +368,8 @@ public static partial class StreaikGateway
                     OutputTokens = GoogleCount("total_output_tokens"), TotalTokens = GoogleCount("total_tokens") } : null
         };
         await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
-        call.ObserveUsage(outbound.Usage, GatewayPricing.Cost(outbound.ProviderMetadata));
+        call.ObserveUsage(outbound.Usage ?? (object?)(call.ProviderId == CheaperInferenceProvider.Id
+            ? new { generated_images = outbound.Images?.Count() } : null), GatewayPricing.Cost(outbound.ProviderMetadata));
 
         int? GoogleCount(string name) => MediaHttp.Property(googleUsage, name) is { ValueKind: JsonValueKind.Number } value
             && value.TryGetInt32(out var count) && count >= 0 ? count : null;
@@ -420,7 +423,18 @@ public static partial class StreaikGateway
         else if (provider is FlexAIProvider)
             context.Response.Headers.RetryAfter = FlexAIProvider.VideoPollSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
+        ObserveVideoStart(call, result);
     }
+
+    private static void ObserveVideoStart(GatewayCall call, VideoOperationStartResult result)
+    {
+        if (call.ProviderId != CheaperInferenceProvider.Id) return;
+        var metadata = result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) ?? default;
+        call.ObserveUsage(new { generated_videos = CheaperMediaCount(metadata, "videos") }, GatewayPricing.Cost(result.ProviderMetadata));
+    }
+
+    private static int? CheaperMediaCount(JsonElement body, string field)
+        => MediaHttp.Property(body, field) is { ValueKind: JsonValueKind.Array } collection ? collection.GetArrayLength() : null;
 
     private static async Task VideoStatusAsync(HttpContext context)
     {
@@ -456,13 +470,13 @@ public static partial class StreaikGateway
             result = embedding;
             ForwardMediaHeaders(context, headers.Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value!));
         }
-        else if (provider is IEmbeddingMetadataProvider raw && provider is LibertAIProvider or OpenAdapterProvider)
+        else if (provider is IEmbeddingMetadataProvider raw && provider is LibertAIProvider or OpenAdapterProvider or CheaperInferenceProvider)
         {
             var (embedding, body, _) = await raw.EmbedWithMetadataAsync(request, call.Headers, call.Ct);
             var wire = MediaHttp.ToObject(body);
             wire["model"] = call.Model;
             await context.Response.WriteAsJsonAsync(wire, Web, call.Ct);
-            call.ObserveUsage(embedding.Usage, await GatewayPricing.EmbeddingCostAsync(call, embedding));
+            call.ObserveUsage(embedding.Usage, await GatewayPricing.EmbeddingCostAsync(call, embedding, body));
             return;
         }
         else result = await provider.EmbedAsync(request, call.Headers, call.Ct);
@@ -495,7 +509,7 @@ public static partial class StreaikGateway
         var outbound = new EmbeddingResponse
         {
             Embeddings = result.Data.OrderBy(item => item.Index).Select(item => item.Embedding.Deserialize<double[]>() ?? throw new JsonException()).ToArray(),
-            ProviderMetadata = GatewayPricing.CostMetadata(await GatewayPricing.EmbeddingCostAsync(call, result)),
+            ProviderMetadata = GatewayPricing.CostMetadata(await GatewayPricing.EmbeddingCostAsync(call, result, metadata?.Body is JsonElement raw ? raw : default)),
             Usage = result.Usage is { } usage ? new() { Tokens = usage.TotalTokens } : null, Response = metadata
         };
         await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
@@ -513,6 +527,8 @@ public static partial class StreaikGateway
         var result = await call.Require<IRerankingProvider>().RerankAsync(request, call.Headers, call.Ct);
         result.Response.ModelId = call.Model;
         result.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, result.ProviderMetadata);
+        if (call.ProviderId == CheaperInferenceProvider.Id && result.Response.Body is JsonElement body)
+            call.ObserveUsage(MediaHttp.Property(MediaHttp.Property(body, "meta"), "billed_units"), GatewayPricing.Cost(result.ProviderMetadata));
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
     }
 

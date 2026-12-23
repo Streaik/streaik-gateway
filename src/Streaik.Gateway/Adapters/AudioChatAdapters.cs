@@ -389,10 +389,17 @@ public static partial class StreaikGateway
             return await nlp.TranscribeUrlAsync(call.NativeModel, data, null, options, call.Headers, call.Ct);
         if (call.Get<ITranscriptionProvider>() is VoiceMakerProvider maker && ChatAttachments.IsLink(data))
             return await maker.TranscribeUrlAsync(call.NativeModel, data, null, options, call.Headers, call.Ct);
-        var (bytes, mime) = ReadAudio(data, mediaType, allowVideo: call.ProviderId is NLPCloudProvider.Id or "khayaai");
+        var cheaperLink = call.ProviderId == CheaperInferenceProvider.Id && ChatAttachments.IsLink(data);
+        if (cheaperLink) (options ??= new()).TryAdd("file_url", JsonSerializer.SerializeToElement(data));
+        var (bytes, mime) = cheaperLink ? (Array.Empty<byte>(), mediaType ?? "audio/wav")
+            : ReadAudio(data, mediaType, allowVideo: call.ProviderId is NLPCloudProvider.Id or "khayaai");
         using var audio = new MemoryStream(bytes, writable: false);
-        return await call.Require<ITranscriptionProvider>().TranscribeAsync(call.NativeModel, audio, mime, filename ?? "audio",
+        var result = await call.Require<ITranscriptionProvider>().TranscribeAsync(call.NativeModel, audio, mime, filename ?? "audio",
             null, options, call.Headers, call.Ct);
+        if (call.ProviderId == CheaperInferenceProvider.Id)
+            call.ObserveUsage(new { input_audio_bytes = cheaperLink ? (int?)null : bytes.Length, audio_seconds = result.DurationInSeconds,
+                output_characters = result.Text.Length }, GatewayPricing.Cost(result.ProviderMetadata));
+        return result;
     }
 
     private static async Task SpeechViaResponsesAsync(GatewayCall call, ResponseRequest request)
@@ -481,6 +488,9 @@ public static partial class StreaikGateway
         }
         if (buffer.Length == 0) throw new IOException("The upstream returned no audio.");
         if (call.ProviderId == "khayaai" && mediaType == "audio/mp3") mediaType = "audio/mpeg";
-        return (Convert.ToBase64String(buffer.GetBuffer(), 0, (int)buffer.Length), mediaType, (upstream as SpeechProviderResponse)?.ProviderMetadata);
+        var metadata = (upstream as SpeechProviderResponse)?.ProviderMetadata;
+        if (call.ProviderId == CheaperInferenceProvider.Id)
+            call.ObserveUsage(new { input_characters = request.Input.Length, output_audio_bytes = buffer.Length }, GatewayPricing.Cost(metadata));
+        return (Convert.ToBase64String(buffer.GetBuffer(), 0, (int)buffer.Length), mediaType, metadata);
     }
 }

@@ -144,7 +144,7 @@ internal static class ImageAdapters
             yield return new StartStepUIPart();
             var metadata = ProviderMetadata(result, call.ProviderId);
             if (provider is FlexAIProvider or HelmcodeProvider or LibertAIProvider or Streaik.Providers.MumeAI.MumeAIProvider or MonicaProvider
-                or Streaik.Providers.Routeway.RoutewayProvider or Streaik.Providers.Requesty.RequestyProvider or SovereignEGProvider)
+                or Streaik.Providers.Routeway.RoutewayProvider or Streaik.Providers.Requesty.RequestyProvider or SovereignEGProvider or CheaperInferenceProvider)
             {
                 var generate = provider is Streaik.Providers.MumeAI.MumeAIProvider
                     || files.Length == 0 && !(provider is MonicaProvider && MonicaProvider.IsImageTool(call.NativeModel));
@@ -205,6 +205,9 @@ internal static class ImageAdapters
             });
         }
         if (provider is ApertisProvider apertis) await apertis.InlineImagesAsync(result, call.Ct);
+        if (provider is CheaperInferenceProvider)
+            call.ObserveUsage(result.Usage ?? (object)new { generated_images = result.Data?.Count },
+                GatewayPricing.ImageCost(call, result, files.Length > 0));
         return result;
     }
 

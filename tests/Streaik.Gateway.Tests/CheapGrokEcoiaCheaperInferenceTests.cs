@@ -13,17 +13,26 @@ public sealed class CheapGrokEcoiaCheaperInferenceTests
             ("cheapgrok.com", "/v1/models") when !request.Headers.ContainsKey("Authorization") =>
                 FixtureHost.Json("""{"data":[{"id":"vendor/grok","owned_by":"grok"}]}"""),
             ("api.cheaperinference.com", "/v1/models") when request.Headers.GetValueOrDefault("Authorization") == "Bearer fixture-cheaperinference" =>
-                FixtureHost.Json("""{"data":[{"id":"nova","context_length":8192,"max_output_tokens":512,"type":"chat"},{"id":"motion","capabilities":{"video":"true"}},{"id":"canvas","endpoint":"/v1/images/edits"}]}"""),
+                FixtureHost.Json("""
+                    {"data":[{"id":"nova","context_length":8192,"max_output_tokens":512,"supported_endpoints":["/v1/chat/completions","/v1/responses","/v1/decisions"],"capabilities":{"video":true},"pricing":{"currency":"USD","input_per_million":"2.000000","output_per_million":"3.000000"}},
+                    {"id":"motion","supported_endpoints":["/v1/videos/generations"]},{"id":"canvas","supported_endpoints":["/v1/images/edits"]},
+                    {"id":"audio","supported_endpoints":["/v1/audio/transcriptions","/v1/audio/translations"]},{"id":"not-supported","supported_endpoints":["/v1/realtime"]}]}
+                    """),
             _ => throw new InvalidOperationException(request.Path)
         });
         using var response = await host.GetAsync("/v1/models", Key("cheapgrok"), Key("ecoia"), Key("cheaperinference"));
-        var models = (await Read(response))["data"]!.AsArray().ToDictionary(model => model!["id"]!.GetValue<string>());
+        var catalog = (await Read(response))["data"]!.AsArray();
+        var models = catalog.Where(model => (string?)model!["type"] != "decision").ToDictionary(model => model!["id"]!.GetValue<string>());
         Assert.Equal("grok", models["cheapgrok/vendor/grok"]!["owned_by"]!.GetValue<string>());
         Assert.Equal("image", models["ecoia/gpt-image-2"]!["type"]!.GetValue<string>());
         Assert.Equal("image", models["cheaperinference/canvas"]!["type"]!.GetValue<string>());
         Assert.Equal("video", models["cheaperinference/motion"]!["type"]!.GetValue<string>());
         Assert.Equal(8192, models["cheaperinference/nova"]!["context_window"]!.GetValue<int>());
         Assert.Equal(512, models["cheaperinference/nova"]!["max_tokens"]!.GetValue<int>());
+        Assert.Equal(0.000002m, (decimal?)models["cheaperinference/nova"]!["pricing"]!["input"]);
+        Assert.Equal("translate", (string?)models["cheaperinference/audio"]!["tags"]![0]);
+        Assert.DoesNotContain("cheaperinference/not-supported", models.Keys);
+        Assert.Contains(catalog, model => (string?)model?["id"] == "cheaperinference/nova" && (string?)model?["type"] == "decision");
         Assert.DoesNotContain(host.Requests, request => request.Host == "api.ecoia.ai");
     }
 
@@ -35,6 +44,7 @@ public sealed class CheapGrokEcoiaCheaperInferenceTests
     {
         await using var host = await Start(request =>
         {
+            if (id == "cheaperinference" && request.Path == "/v1/models") return EmptyCatalog();
             Assert.Equal((hostName, path), (request.Host, request.Path));
             Assert.Equal($"Bearer fixture-{id}", request.Headers["Authorization"]);
             Assert.Equal("vendor/text", request.Body!["model"]!.GetValue<string>());
@@ -65,6 +75,7 @@ public sealed class CheapGrokEcoiaCheaperInferenceTests
     {
         await using var host = await Start(request =>
         {
+            if (id == "cheaperinference" && request.Path == "/v1/models") return EmptyCatalog();
             Assert.Equal(upstream, request.Path);
             Assert.Equal("text-model", request.Body!["model"]!.GetValue<string>());
             Assert.True(request.Body["trace"]!["deep"]![0]!.GetValue<bool>());
@@ -86,6 +97,97 @@ public sealed class CheapGrokEcoiaCheaperInferenceTests
     }
 
     [Theory]
+    [InlineData("/v1/responses")]
+    [InlineData("/v1/messages")]
+    public async Task ApiChatUsesCatalogAdvertisedProtocol(string path)
+    {
+        await using var host = await Start(request => request.Path == "/v1/models"
+            ? FixtureHost.Json($$"""{"data":[{"id":"native-only","endpoint":"{{path}}","supported_endpoints":["{{path}}"]}]}""")
+            : request.Path == path ? FixtureHost.Reply(request) : throw new InvalidOperationException(request.Path));
+        using var response = await host.PostAsync("/api/chat", """
+            {"id":"chat","model":"cheaperinference/native-only","messages":[{"id":"m1","role":"user","parts":[{"type":"text","text":"test"}]}]}
+            """, Key("cheaperinference"));
+        Assert.Contains("hello", await response.Content.ReadAsStringAsync());
+        Assert.Single(host.Requests, request => request.Path == path);
+    }
+
+    [Theory]
+    [InlineData("/v1/responses", false)]
+    [InlineData("/v1/responses", true)]
+    [InlineData("/v1/messages", false)]
+    [InlineData("/v1/messages", true)]
+    public async Task NativeTextNormalizesBufferedAndTerminalBilling(string route, bool stream)
+    {
+        const string bill = """{"status":"settled","billed_cost_usd":"0.012345","currency":"USD"}""";
+        await using var host = await Start(request =>
+        {
+            if (request.Path == "/v1/models") return EmptyCatalog();
+            if (route == "/v1/responses")
+            {
+                Assert.False((bool?)request.Body!["store"]);
+                Assert.Equal("a-call", (string?)request.Body["input"]![0]!["call_id"]);
+                const string result = """{"id":"resp_1","object":"response","status":"incomplete","model":"text","store":false,"output":[],"usage":{"input_tokens":8,"output_tokens":3,"total_tokens":11}}""";
+                var body = result[..^1] + ",\"request_id\":\"billed-request\",\"billing\":" + bill + "}";
+                return stream ? FixtureHost.Sse($$"""{"type":"response.incomplete","sequence_number":1,"response":{{body}}}""") : FixtureHost.Json(body);
+            }
+            if (stream)
+                return FixtureHost.Sse(FixtureHost.MessageStart,
+                    FixtureHost.MessageDelta[..^1] + ",\"request_id\":\"billed-request\",\"billing\":" + bill + "}", FixtureHost.MessageStop);
+            return FixtureHost.Json($$$"""{"id":"msg_1","type":"message","model":"text","role":"assistant","content":[],"usage":{"input_tokens":8,"output_tokens":3},"request_id":"billed-request","billing":{{{bill}}}}""");
+        });
+        var body = route == "/v1/responses" ? """
+            {"model":"cheaperinference/text","store":false,"input":[{"type":"function_call_output","call_id":"a-call","output":"{}"}]}
+            """ : """{"model":"cheaperinference/text","messages":[{"role":"user","content":"test"}],"max_tokens":16}""";
+        var request = JsonNode.Parse(body)!;
+        request["stream"] = stream;
+        using var response = await host.PostAsync(route, request.ToJsonString(), Key("cheaperinference"));
+        var wire = await response.Content.ReadAsStringAsync();
+        Assert.True(response.IsSuccessStatusCode, wire);
+        var frames = stream ? wire.Split('\n').Where(line => line.StartsWith("data: {")).Select(line => JsonNode.Parse(line[6..])).ToArray()
+            : [JsonNode.Parse(wire)];
+        Assert.Contains(frames, frame => (decimal?)((frame?["response"] ?? frame)?["metadata"]?["gateway"]?["cost"]) == 0.012345m);
+        Assert.Contains("billed-request", wire);
+    }
+
+    [Theory]
+    [InlineData(true, "0.000000")]
+    [InlineData(false, "0.000005")]
+    public async Task NativeChatReconcilesSettledChargesAndEstimatesWithoutUsageScope(bool settled, string expected)
+    {
+        const string requestId = "6f1c2a9e-3b4d-4c5e-8f70-1a2b3c4d5e6f";
+        await using var host = await Start(request =>
+        {
+            if (request.Path == "/v1/models") return FixtureHost.Json("""
+                {"data":[{"id":"metered","supported_endpoints":["/v1/chat/completions"],"pricing":{"currency":"USD","input_per_million":"1.0","output_per_million":"1.0"}}]}
+                """);
+            if (request.Path == $"/v1/usage/requests?request_ids={requestId}") return settled
+                ? FixtureHost.Json($$$"""{"data":[{"request_id":"{{{requestId}}}","currency":"USD","billing":{"status":"cached","billed_cost_usd":"0.000000"}}]}""")
+                : new HttpResponseMessage(HttpStatusCode.Forbidden);
+            Assert.Equal("/v1/chat/completions", request.Path);
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""
+                data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"metered","choices":[{"index":0,"delta":{"content":"hello"},"finish_reason":"stop"}]}
+
+                data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"metered","choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}
+
+                data: [DONE]
+
+
+                """, System.Text.Encoding.UTF8, "text/event-stream") };
+            response.Headers.Add("x-ci-request-id", requestId);
+            return response;
+        });
+        using var response = await host.PostAsync("/v1/chat/completions", """
+            {"model":"cheaperinference/metered","messages":[{"role":"user","content":"test"}],"stream":true,"stream_options":{"include_usage":true}}
+            """, Key("cheaperinference"));
+        var frames = await response.Content.ReadAsStringAsync();
+        Assert.Contains("[DONE]", frames);
+        var chunks = frames.Split('\n').Where(line => line.StartsWith("data: {")).Select(line => JsonNode.Parse(line[6..])).ToArray();
+        var usage = Assert.Single(chunks, item => item?["usage"] is not null);
+        Assert.Equal(decimal.Parse(expected, System.Globalization.CultureInfo.InvariantCulture), (decimal?)usage?["metadata"]?["gateway"]?["cost"]);
+        Assert.Single(host.Requests, request => request.Path == $"/v1/usage/requests?request_ids={requestId}");
+    }
+
+    [Theory]
     [InlineData("cheapgrok", "/v1/chat/completions")]
     [InlineData("ecoia", "/v1/chat")]
     [InlineData("cheaperinference", "/v1/chat/completions")]
@@ -93,6 +195,8 @@ public sealed class CheapGrokEcoiaCheaperInferenceTests
     {
         await using var host = await Start(request =>
         {
+            if (id == "cheaperinference" && request.Path == "/v1/models")
+                return FixtureHost.Json("""{"data":[{"id":"text-model","supported_endpoints":["/v1/chat/completions"]}]}""");
             Assert.Equal(upstream, request.Path);
             Assert.True(request.Stream);
             Assert.Equal("text-model", request.Body!["model"]!.GetValue<string>());
@@ -234,16 +338,22 @@ public sealed class CheapGrokEcoiaCheaperInferenceTests
             }
             Assert.Equal(("api.cheaperinference.com", "/v1/videos/generations"), (request.Host, request.Path));
             Assert.Equal("motion", request.Body!["model"]!.GetValue<string>());
-            Assert.False(request.Body["generate_audio"]!.GetValue<bool>());
+            Assert.False(request.Body["audio"]!.GetValue<bool>());
+            Assert.Equal(4, (int?)request.Body["duration_seconds"]);
+            Assert.Equal("https://inputs.example/seed.png", (string?)request.Body["image_url"]);
+            Assert.Equal("data:image/png;base64,AQI=", (string?)request.Body["input_references"]![0]);
             Assert.Equal(7, request.Body["native"]!["steps"]![0]!.GetValue<int>());
             return FixtureHost.Json("""
-                {"created":1700000000,"videos":[{"b64_json":"AQID","diagnostics":{"phase":"done"}},{"url":"https://cdn.example/movie.webm?sig=private"}],"cheaper_inference":{"request_id":"v-1","details":[true]}}
+                {"id":"video-1","status":"completed","created":1700000000,"videos":[{"b64_video":"AQID","diagnostics":{"phase":"done"}},{"url":"https://cdn.example/movie.webm?sig=private"}],"request_id":"v-1","billing":{"status":"settled","currency":"USD","billed_cost_usd":"0.012345"}}
                 """);
         });
         using var start = await host.PostAsync("/api/videos", """
-            {"model":"cheaperinference/motion","prompt":"video","generateAudio":false,"providerOptions":{"cheaperinference":{"native":{"steps":[7]},"prompt":"ignored"}}}
+            {"model":"cheaperinference/motion","prompt":"video","duration":4,"generateAudio":false,
+             "image":{"type":"url","url":"https://inputs.example/seed.png"},"inputReferences":[{"type":"file","mediaType":"image/png","data":"AQI="}],
+             "providerOptions":{"cheaperinference":{"native":{"steps":[7]},"prompt":"ignored"}}}
             """, Key("cheaperinference"));
         var job = await Read(start);
+        Assert.Equal(0.012345m, (decimal?)job["providerMetadata"]!["gateway"]!["cost"]);
         var operation = job["operation"]!.GetValue<string>();
         Assert.StartsWith("cheaperinference/", operation);
         Assert.True(operation.Length < 1024);
@@ -258,12 +368,114 @@ public sealed class CheapGrokEcoiaCheaperInferenceTests
         Assert.Equal("video/webm", result["videos"]![1]!["mediaType"]!.GetValue<string>());
         Assert.Equal("BAUG", result["videos"]![1]!["data"]!.GetValue<string>());
         var metadata = result["providerMetadata"]!["cheaperinference"]!;
-        Assert.Equal("v-1", metadata["cheaper_inference"]!["request_id"]!.GetValue<string>());
+        Assert.Equal("v-1", metadata["request_id"]!.GetValue<string>());
         Assert.Equal("done", metadata["videos"]![0]!["diagnostics"]!["phase"]!.GetValue<string>());
-        Assert.Null(metadata["videos"]![0]!["b64_json"]);
+        Assert.Null(metadata["videos"]![0]!["b64_video"]);
     }
 
     private static (string, string) Key(string id) => ($"x-{id}-key", $"fixture-{id}");
+
+    private static HttpResponseMessage EmptyCatalog() => FixtureHost.Json("""{"data":[]}""");
+
+    [Fact]
+    public async Task CheaperInferenceEmbedsReranksAndDecidesWithNativePayloads()
+    {
+        await using var host = await Start(request =>
+        {
+            const string billing = """{"status":"settled","currency":"USD","billed_cost_usd":"0.000123"}""";
+            switch (request.Path)
+            {
+                case "/v1/embeddings":
+                    Assert.Equal("embed", (string?)request.Body!["model"]);
+                    return FixtureHost.Json($$"""{"data":[{"index":0,"object":"embedding","embedding":[0.5]}],"model":"embed","usage":{"prompt_tokens":2,"total_tokens":2},"billing":{{billing}},"request_id":"embed-id"}""");
+                case "/v1/rerank":
+                    Assert.Equal("one", (string?)request.Body!["documents"]![0]!["title"]);
+                    Assert.Equal("title", (string?)request.Body["rank_fields"]![0]);
+                    return FixtureHost.Json($$$"""{"id":"rank-id","results":[{"index":0,"relevance_score":0.5}],"meta":{"billed_units":{"search_units":1}},"billing":{{{billing}}}}""");
+                case "/v1/decisions":
+                    Assert.Equal("predicate", (string?)request.Body!["questions"]![0]!["type"]);
+                    var name = request.Body["questions"]![0]!["name"]?.ToJsonString() ?? "null";
+                    return FixtureHost.Json($$$"""{"id":"decision-id","model":"decide","answers":[{"type":"predicate","name":{{{name}}},"probability":0.75}],"usage":{"input_tokens":3,"output_tokens":0,"total_tokens":3,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"billing":{{{billing}}}}""");
+                default: throw new InvalidOperationException(request.Path);
+            }
+        });
+        var key = Key("cheaperinference");
+        using var nativeEmbed = await host.PostAsync("/v1/embeddings", """{"model":"cheaperinference/embed","input":[1,2]}""", key);
+        Assert.Equal("embed-id", (string?)(await Read(nativeEmbed))["request_id"]);
+        using var sdkEmbed = await host.PostAsync("/api/embeddings", """{"model":"cheaperinference/embed","values":["test"]}""", key);
+        Assert.Equal(0.000123m, (decimal?)(await Read(sdkEmbed))["providerMetadata"]!["gateway"]!["cost"]);
+        using var rerank = await host.PostAsync("/api/rerank", """
+            {"model":"cheaperinference/rank","query":"find","documents":{"type":"object","values":[{"title":"one"}]},"topN":1,"providerOptions":{"cheaperinference":{"rank_fields":["title"]}}}
+            """, key);
+        Assert.Equal(0.000123m, (decimal?)(await Read(rerank))["providerMetadata"]!["gateway"]!["cost"]);
+        using var nativeDecision = await host.PostAsync("/v1/decisions", """
+            {"model":"cheaperinference/decide","input":"test","questions":[{"type":"predicate","instructions":"Check"}]}
+            """, key);
+        Assert.Equal("0.000123", (string?)(await Read(nativeDecision))["billing"]!["billed_cost_usd"]);
+        using var sdkDecision = await host.PostAsync("/api/decisions", """
+            {"model":"cheaperinference/decide","state":"test","questions":{"flag":{"type":"boolean","instructions":"Check"}}}
+            """, key);
+        Assert.Equal(0.000123m, (decimal?)(await Read(sdkDecision))["providerMetadata"]!["gateway"]!["cost"]);
+    }
+
+    [Fact]
+    public async Task CheaperInferenceAcceptsBinarySpeechAndFileUrlTranscripts()
+    {
+        await using var host = await Start(request =>
+        {
+            if (request.Path == "/v1/models") return FixtureHost.Json("""
+                {"data":[{"id":"asr","supported_endpoints":["/v1/audio/transcriptions","/v1/audio/translations"]}]}
+                """);
+            HttpResponseMessage result;
+            if (request.Path == "/v1/audio/speech")
+            {
+                Assert.Equal("hello", (string?)request.Body!["input"]);
+                Assert.Equal(5000, (int?)request.Body["music_length_ms"]);
+                result = new(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
+                result.Content.Headers.ContentType = new("audio/mpeg");
+            }
+            else
+            {
+                Assert.Contains("name=file_url", request.RawBody);
+                Assert.Contains("https://inputs.example/test.wav", request.RawBody);
+                Assert.DoesNotContain("filename=", request.RawBody);
+                if (request.Path == "/v1/audio/transcriptions")
+                {
+                    Assert.Contains("timestamp_granularities[]", request.RawBody);
+                    result = FixtureHost.Json("""{"text":"hello","words":[{"word":"hello","start":0,"end":0.5}]}""");
+                }
+                else
+                {
+                    Assert.Equal("/v1/audio/translations", request.Path);
+                    result = FixtureHost.Json("""{"text":"translated","duration":1.25}""");
+                }
+            }
+            result.Headers.Add("x-ci-billed-cost-usd", "0.000321");
+            return result;
+        });
+        var key = Key("cheaperinference");
+        using var nativeSpeech = await host.PostAsync("/v1/audio/speech", """
+            {"model":"cheaperinference/speech","input":"hello","music_length_ms":5000}
+            """, key);
+        Assert.Equal(new byte[] { 1, 2, 3 }, await nativeSpeech.Content.ReadAsByteArrayAsync());
+        Assert.Equal("0.000321", Assert.Single(nativeSpeech.Headers.GetValues("x-ci-billed-cost-usd")));
+        using var speech = await host.PostAsync("/api/speech", """
+            {"model":"cheaperinference/speech","text":"hello","providerOptions":{"cheaperinference":{"music_length_ms":5000}}}
+            """, key);
+        Assert.Equal(0.000321m, (decimal?)(await Read(speech))["providerMetadata"]!["gateway"]!["cost"]);
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent("cheaperinference/asr"), "model");
+        form.Add(new StringContent("https://inputs.example/test.wav"), "file_url");
+        form.Add(new StringContent("word"), "timestamp_granularities[]");
+        using var transcription = await host.PostFormAsync("/v1/audio/transcriptions", form, key);
+        Assert.Equal("hello", (string?)(await Read(transcription))["words"]![0]!["word"]);
+        using var translation = await host.PostAsync("/api/transcriptions", """
+            {"model":"cheaperinference/asr/translate","audio":"https://inputs.example/test.wav","mediaType":"audio/wav"}
+            """, key);
+        var translated = await Read(translation);
+        Assert.Equal("translated", (string?)translated["text"]);
+        Assert.Equal(0.000321m, (decimal?)translated["providerMetadata"]!["gateway"]!["cost"]);
+    }
 
     private static Task<FixtureHost> Start(Func<FixtureHost.UpstreamRequest, HttpResponseMessage> upstream)
         => FixtureHost.StartAsync(upstream, configure: services => services.AddStreaikReferences(), cheapGrokEcoiaCheaperInference: true);

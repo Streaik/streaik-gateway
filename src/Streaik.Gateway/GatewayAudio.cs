@@ -70,9 +70,11 @@ public static partial class StreaikGateway
                 if (nativeSpeech is not Streaik.Providers.NeuronAI.NeuronAIProvider) Need(request.Input, "input");
                 using var response = await nativeSpeech.SpeakNativeAsync(call.NativeModel, body, call.Headers, call.Ct);
                 var captured = nativeSpeech is Streaik.Providers.Hoppou.HoppouProvider or Streaik.Providers.NeuronAI.NeuronAIProvider
-                    or Streaik.Providers.Aderra.AderraProvider or Streaik.Providers.Speko.SpekoProvider
+                    or Streaik.Providers.Aderra.AderraProvider or Streaik.Providers.Speko.SpekoProvider or CheaperInferenceProvider
                     ? (response as SpeechProviderResponse)?.ResponseHeaders : null;
                 await WriteRawAudioResponseAsync(context, response, call.Ct, captured);
+                if (call.ProviderId == CheaperInferenceProvider.Id)
+                    call.ObserveUsage(new { input_characters = request.Input.Length }, GatewayPricing.Cost((response as SpeechProviderResponse)?.ProviderMetadata));
                 return;
             }
             if (nativeSpeech is not IStreamingSpeechProvider)
@@ -355,7 +357,8 @@ public static partial class StreaikGateway
             Warnings = warnings,
             ProviderMetadata = metadata, Request = requestBody is null ? null : new() { Body = requestBody },
             Response = SpeechDetails(call, upstream) }, Web, call.Ct);
-        if (GatewayPricing.Cost(metadata) is { } cost) call.ObserveUsage(null, cost);
+        if (GatewayPricing.Cost(metadata) is { } cost)
+            call.ObserveUsage(call.ProviderId == CheaperInferenceProvider.Id ? new { input_characters = request.Text?.Length } : null, cost);
     }
 
     private static async Task SpeechStreamAsync(HttpContext context)
@@ -424,7 +427,8 @@ public static partial class StreaikGateway
             await Part(new SpeechAudioPart { Audio = Convert.ToBase64String(chunk, 0, length), AudioFormat = new() { Type = format, Rate = actualRate } });
         var metadata = GatewayPricing.Speech(call, (upstream as SpeechProviderResponse)?.ProviderMetadata, text.Length);
         await Part(new SpeechFinishPart { ProviderMetadata = metadata });
-        if (GatewayPricing.Cost(metadata) is { } cost) call.ObserveUsage(null, cost);
+        if (GatewayPricing.Cost(metadata) is { } cost)
+            call.ObserveUsage(call.ProviderId == CheaperInferenceProvider.Id ? new { input_characters = text.Length } : null, cost);
 
         Task Part(StreamingSpeechPart part) => GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(part, Web), null, call.Ct);
     }
@@ -550,7 +554,11 @@ public static partial class StreaikGateway
         {
             using var response = await rawTranscription.TranscribeNativeAsync(call.NativeModel, form, call.Headers, call.Ct);
             await WriteRawAudioResponseAsync(context, response, call.Ct,
-                rawTranscription is Streaik.Providers.NeuronAI.NeuronAIProvider neuron ? neuron.NativeMediaHeaders(response) : null);
+                rawTranscription is Streaik.Providers.NeuronAI.NeuronAIProvider neuron ? neuron.NativeMediaHeaders(response)
+                : call.ProviderId == CheaperInferenceProvider.Id ? CheaperInferenceProvider.AudioHeaders(response) : null);
+            if (call.ProviderId == CheaperInferenceProvider.Id)
+                call.ObserveUsage(new { input_audio_bytes = form.Files.GetFile("file")?.Length, output_bytes = response.Content.Headers.ContentLength },
+                    CheaperInferenceProvider.AudioBilledCost(response) is { } billed ? new(billed) : null);
             return;
         }
         var file = form.Files.GetFile("file") ?? throw new ContractException("'file' is required.");
@@ -767,8 +775,11 @@ public static partial class StreaikGateway
         var token360Url = call.ProviderId == Token360Provider.Id && options?.TryGetValue("file_url", out var fileUrl) == true
             && fileUrl.ValueKind != JsonValueKind.Null;
         var input = request.Audio is JsonElement { ValueKind: JsonValueKind.String } text ? text : default;
-        if (!token360Url && input.ValueKind == JsonValueKind.Undefined) throw new ContractException("'audio' must be a base64 string.");
         var value = input.ValueKind == JsonValueKind.String ? input.GetString() : null;
+        var cheaperInputLink = call.ProviderId == CheaperInferenceProvider.Id && value is not null && ChatAttachments.IsLink(value);
+        if (cheaperInputLink) (options ??= new()).TryAdd("file_url", input);
+        var cheaperUrl = call.ProviderId == CheaperInferenceProvider.Id && options?.GetValueOrDefault("file_url").ValueKind == JsonValueKind.String;
+        if (!token360Url && !cheaperUrl && input.ValueKind == JsonValueKind.Undefined) throw new ContractException("'audio' must be a base64 string.");
         var deapiUrl = call.ProviderId == "deapi" && (options?.ContainsKey("source_url") == true
             || Uri.TryCreate(value, UriKind.Absolute, out var url) && url.Scheme is "https" or "http");
         if (deapiUrl) (options ??= new()).TryAdd("source_url", input);
@@ -781,7 +792,7 @@ public static partial class StreaikGateway
             result = await maker.TranscribeUrlAsync(call.NativeModel, value, language, options, call.Headers, call.Ct);
         else
         {
-            var (bytes, mediaType) = deapiUrl || token360Url ? (System.Array.Empty<byte>(), "audio/wav")
+            var (bytes, mediaType) = deapiUrl || token360Url || cheaperUrl ? (System.Array.Empty<byte>(), "audio/wav")
                 : ReadAudio(value, request.MediaType, allowVideo: call.ProviderId is "deapi" or NLPCloudProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Zoom.ZoomProvider.Id or EvomLabsRegistration.Id or KhayaAIProvider.Id or HasabProvider.Id);
             using var audio = new MemoryStream(bytes, writable: false);
             result = await provider.TranscribeAsync(call.NativeModel, audio, mediaType,
@@ -792,7 +803,9 @@ public static partial class StreaikGateway
         if (result.Response.Timestamp == default) result.Response.Timestamp = DateTime.UtcNow;
         result.ProviderMetadata = GatewayPricing.Transcription(call, result.ProviderMetadata);
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
-        if (GatewayPricing.Cost(result.ProviderMetadata) is { } cost) call.ObserveUsage(null, cost);
+        if (GatewayPricing.Cost(result.ProviderMetadata) is { } cost)
+            call.ObserveUsage(call.ProviderId == CheaperInferenceProvider.Id
+                ? new { audio_seconds = result.DurationInSeconds, output_characters = result.Text.Length } : null, cost);
     }
 
     private static async Task TranscriptionStreamAsync(HttpContext context)

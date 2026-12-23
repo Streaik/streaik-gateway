@@ -559,7 +559,7 @@ internal static partial class VercelAdapter
                         if (ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsDocumentOnlyOcr(call))
                             foreach (var card in OcrCards(call, scoped)) yield return card;
                     }
-                    var reportedCost = call.ProviderId == NeuralwattProvider.Id || ChatAttachments.IsCohereParse(call)
+                    var reportedCost = call.ProviderId is NeuralwattProvider.Id or CheaperInferenceProvider.Id || ChatAttachments.IsCohereParse(call)
                         ? GatewayPricing.Cost(part.Metadata) : null;
                     if (reportedCost is not null) metadata.Remove("gateway");
                     yield return Finish(call, stop switch { "tool_use" => "tool-calls", "max_tokens" or "model_context_window_exceeded" => "length",

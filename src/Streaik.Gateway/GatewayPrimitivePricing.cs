@@ -102,6 +102,7 @@ internal static partial class GatewayPricing
     public static GatewayPrice? ImageCost(GatewayCall call, OpenAIImagesResponse result, bool hasImageInput)
         => call.ProviderId switch
         {
+            CheaperInferenceProvider.Id => CheaperCost(Native(ImageAdapters.ProviderMetadata(result, call.ProviderId), call.ProviderId)),
             "openrouter" => Reported(call.ProviderId, ImageProviderUsage.Get(result)),
             LLM4AgentsProvider.Id => Amount(Property(ImageProviderUsage.Get(result), "cost")) is { } cost ? new(cost) : null,
             "lumenfall" => LumenfallImageCost(result.AdditionalProperties?.GetValueOrDefault("providerMetadata") ?? default),
@@ -113,6 +114,7 @@ internal static partial class GatewayPricing
     public static GatewayPrice? ImageEventCost(GatewayCall call, JsonElement usage, bool hasImageInput, JsonElement evt)
     {
         if (call.ProviderId == "lumenfall") return LumenfallImageCost(Property(evt, "providerMetadata"));
+        if (call.ProviderId == CheaperInferenceProvider.Id) return CheaperCost(Property(Property(evt, "providerMetadata"), call.ProviderId));
         if (usage.ValueKind != JsonValueKind.Object) return null;
         if (call.ProviderId != "openai") return Reported(call.ProviderId, usage);
         try { return OpenAiImage(call.NativeModel, usage.Deserialize<OpenAIImageUsage>(Json), hasImageInput); }
@@ -215,8 +217,32 @@ internal static partial class GatewayPricing
         return inputRate is { } i && outputRate is { } o ? new GatewayPrice(input * i + output * o) : null;
     }
 
-    public static async ValueTask<GatewayPrice?> EmbeddingCostAsync(GatewayCall call, OpenAIEmbeddingResponse result)
+    internal static GatewayPrice? CheaperCost(JsonElement body)
+        => CheaperInferenceProvider.BilledCost(body) is { } amount ? new(amount) : null;
+
+    internal static async Task<GatewayPrice?> CheaperInputEstimateAsync(GatewayCall call, string? model, string type, int? tokens)
     {
+        if (tokens is not > 0 || call.Get<IModelListingProvider>() is not CheaperInferenceProvider provider) return null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(call.Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(2));
+        try
+        {
+            decimal? fallback = null;
+            await foreach (var item in provider.ListModelsAsync(timeout.Token))
+            {
+                if (item.Type != type || item.Pricing is not { } rates) continue;
+                if (item.Id == model) return Scale(tokens, rates.Input);
+                if (item.Id == call.NativeModel) fallback = rates.Input;
+            }
+            return Scale(tokens, fallback);
+        }
+        catch (Exception ex) when (!call.Ct.IsCancellationRequested && ex is HttpRequestException or JsonException or IOException or OperationCanceledException) { return null; }
+    }
+
+    public static async ValueTask<GatewayPrice?> EmbeddingCostAsync(GatewayCall call, OpenAIEmbeddingResponse result, JsonElement body = default)
+    {
+        if (call.ProviderId == CheaperInferenceProvider.Id)
+            return CheaperCost(body) ?? await CheaperInputEstimateAsync(call, result.Model, "embedding", result.Usage?.PromptTokens);
         if (result.Usage?.PromptTokens is not > 0) return null;
         var model = string.IsNullOrEmpty(result.Model) ? call.NativeModel : result.Model;
         if (call.ProviderId == LLM4AgentsProvider.Id && call.Get<IModelListingProvider>() is { } listing)

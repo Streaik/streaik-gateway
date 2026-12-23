@@ -78,6 +78,7 @@ public static partial class StreaikGateway
             var id = $"call_{Guid.NewGuid():N}";
             var references = new GatewayReferences(call, "video");
             var started = await provider.StartVideoAsync(video, call.Headers, call.Ct);
+            ObserveVideoStart(call, started);
             var operation = ProtectVideo(call, references, started.Operation);
             yield return new StartStepUIPart();
             yield return new ToolCallPart { ToolCallId = id, ToolName = VideoTool, Input = VideoToolInput(call, video),
@@ -119,6 +120,7 @@ public static partial class StreaikGateway
             var created = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var references = new GatewayReferences(call, "video");
             var started = await provider.StartVideoAsync(video, call.Headers, call.Ct);
+            ObserveVideoStart(call, started);
             var operation = ProtectVideo(call, references, started.Operation);
             yield return Chunk(new() { Name = VideoTool, Arguments = JsonSerializer.Serialize(VideoToolInput(call, video), Web) }, started.ProviderMetadata);
             yield return Chunk(Output(VideoToolResult("submitted", operation, warnings: started.Warnings), true), started.ProviderMetadata);
@@ -166,6 +168,7 @@ public static partial class StreaikGateway
             var sequence = 0;
             var references = new GatewayReferences(call, "video");
             var started = await provider.StartVideoAsync(video, call.Headers, call.Ct);
+            ObserveVideoStart(call, started);
             var operation = ProtectVideo(call, references, started.Operation);
             var toolCall = new ResponseOutputItem<ResponseCustomToolCallItem>(new() { Id = itemId, CallId = tool, Name = VideoTool,
                 Input = JsonSerializer.Serialize(VideoToolInput(call, video), Web), AdditionalProperties = new() { ["provider_executed"] = JsonSerializer.SerializeToElement(true) } });
