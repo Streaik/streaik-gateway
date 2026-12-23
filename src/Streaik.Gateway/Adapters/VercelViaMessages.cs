@@ -34,6 +34,7 @@ internal static partial class VercelAdapter
             && Option(request, call.ProviderId, "tools") is { ValueKind: JsonValueKind.Array } requestedTools
             && requestedTools.EnumerateArray().Any(AnthropicProvider.IsCodeExecutionTool);
         var preserveDocuments = viaChat && ChatAttachments.PreserveDocuments(call);
+        var thauraMedia = viaChat && call.ProviderId == Streaik.Providers.Thaura.ThauraProvider.Id;
         var translation = viaChat && call.ProviderId == Streaik.Providers.LectoAI.LectoAIProvider.Id;
         var latestUser = stageAttachments || preserveDocuments || translation ? request.Messages.LastOrDefault(message => message.Role == Role.user) : null;
         var history = new MessagesHistory();
@@ -51,6 +52,7 @@ internal static partial class VercelAdapter
         foreach (var message in translation ? request.Messages.Where(message => ReferenceEquals(message, latestUser)) : request.Messages)
         foreach (var step in (anthropic || googleInteractions) && message.Role == Role.assistant ? MessageSteps(message.Parts) : [message.Parts])
         {
+            if (thauraMedia && message.Role == Role.user) history.StartTurn();
             if (asyncReplay?.TryAppend(message, history) == true) { lastAnthropicStep = null; continue; }
             if (anthropic && message.Role == Role.assistant)
             {
@@ -91,6 +93,10 @@ internal static partial class VercelAdapter
                             Citations = text.Citations.Select(citation => citation.Deserialize<MessageCitation>(MessagesJson.Default)!).ToList() });
                         break;
                     case TextUIPart text: history.Text(message.Role.ToString(), text.Text); break;
+                    case FileUIPart file when message.Role == Role.user && thauraMedia:
+                        if (file.ProviderReference is { Count: > 0 }) throw ChatAttachments.Unsupported();
+                        history.Add("user", ChatAttachments.ThauraAttachment(file.Url, file.MediaType, file.Filename));
+                        break;
                     case FileUIPart file when message.Role == Role.user:
                         var rekaVideo = viaChat && call.ProviderId == Streaik.Providers.RekaAI.RekaAIProvider.Id
                             && file.MediaType.StartsWith("video/", StringComparison.OrdinalIgnoreCase);

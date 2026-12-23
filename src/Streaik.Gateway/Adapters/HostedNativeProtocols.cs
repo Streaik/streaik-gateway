@@ -69,7 +69,8 @@ internal static partial class ProtocolAdapters
         RejectHostedHistory((request.Messages ?? []).SelectMany(message => message.Content.Blocks ?? [])
             .Where(block => block.Type == "tool_use").Select(block => block.Name));
         RejectHostedNames(MessagesMcp.WireTools(request).Select(tool => WireName(tool)));
-        if (call.Get<IMessagesProvider>() is { } messages && (tools.Provider.Length == 0 || call.ProviderId == "anthropic"))
+        var thauraMedia = call.ProviderId == Streaik.Providers.Thaura.ThauraProvider.Id && ChatAttachments.NeedsThauraChatMedia(request);
+        if (!thauraMedia && call.Get<IMessagesProvider>() is { } messages && (tools.Provider.Length == 0 || call.ProviderId == "anthropic"))
         {
             var reportActivity = request.Stream == true && call.Context.Request.Headers[HostedToolActivity.ResponsesHeader] == "1";
             var (result, events) = await HostedMessageRoundsAsync(call, messages, request, tools,
@@ -108,7 +109,8 @@ internal static partial class ProtocolAdapters
         if (google is not null) chat = google.InteractionChat(null, GoogleMcp.Tools(tools.Provider));
         var provider = call.Get<INativeChatOptionsProvider>() is not null ? call.ProviderId : null;
         var options = TakeChatOptions(call, provider, request.AdditionalProperties);
-        var native = ChatCompletionsBridge.Request(request, request.MaxTokens);
+        if (thauraMedia) ValidateThauraMessagesTranslation(request);
+        var native = ChatCompletionsBridge.Request(request, request.MaxTokens, thauraMedia: thauraMedia);
         native.AdditionalProperties = options;
         var (completion, updates) = await HostedChatRoundsAsync(call, chat, native, tools.Local);
         if (request.Stream == true)

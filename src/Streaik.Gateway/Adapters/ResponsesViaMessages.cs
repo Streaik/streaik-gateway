@@ -50,7 +50,8 @@ internal static partial class ProtocolAdapters
     }
 
     private static MessagesRequest ToMessages(ResponseRequest request, McpToolDefinition[]? mcp = null, bool listings = false, bool anthropic = false,
-        bool preserveDocuments = false, bool googleInteractions = false, bool preserveImages = false, bool openAIAudio = false, bool translatedTextFormat = false)
+        bool preserveDocuments = false, bool googleInteractions = false, bool preserveImages = false, bool openAIAudio = false,
+        bool translatedTextFormat = false, bool thauraMedia = false)
     {
         if (request.Text is not null && !translatedTextFormat || request.Prompt is not null
             || request.Include?.Any(include => !googleInteractions || include != "reasoning.encrypted_content") == true
@@ -72,11 +73,30 @@ internal static partial class ProtocolAdapters
             {
                 case ResponseInputMessage message when message.AdditionalProperties?.Count is null or 0:
                     var role = message.Role.ToString().ToLowerInvariant();
+                    if (thauraMedia && role == "user") history.StartTurn();
                     history.Text(role, message.Content.Text);
                     foreach (var part in message.Content.Parts ?? [])
                     {
                         if (part.AdditionalProperties?.Any(p => p.Key != "annotations" || p.Value.ValueKind != JsonValueKind.Array || p.Value.GetArrayLength() != 0) == true)
                             throw new ContractException("This Responses content has no Messages translation.");
+                        if (thauraMedia && role == "user")
+                        {
+                            var attachment = part switch
+                            {
+                                InputFilePart { FileId: null, FileUrl: null, FileData: { } file } input => ChatAttachments.ThauraAttachment(file, filename: input.Filename),
+                                InputAudioPart { FileId: null, PromptCacheBreakpoint: null, AudioUrl: { } audioUrl,
+                                    Format: null or { SampleRate: null, AdditionalProperties: null or { Count: 0 } } } audioPart
+                                    => ChatAttachments.ThauraAttachment(audioUrl, audioPart.Format?.Type is { } format
+                                        ? ChatAttachments.ThauraAudioMediaType(format) ?? throw ChatAttachments.Unsupported() : null),
+                                _ => null
+                            };
+                            if (attachment is not null)
+                            {
+                                if (part is InputAudioPart && !ChatAttachments.IsAudio(attachment.Source?.MediaType)) throw ChatAttachments.Unsupported();
+                                history.Add(role, attachment);
+                                continue;
+                            }
+                        }
                         if (openAIAudio && role == "user" && part is InputAudioPart { FileId: null, Format: null, PromptCacheBreakpoint: null } audio)
                         {
                             history.Add(role, OpenAIAudioBridge.Attachment(audio.AudioUrl));
@@ -88,7 +108,7 @@ internal static partial class ProtocolAdapters
                             history.Add(role, OpenAIAudioBridge.Attachment(fileData));
                             continue;
                         }
-                        if ((googleInteractions || preserveImages) && role == "user" && part is InputImagePart { FileId: null, ImageUrl: { } url })
+                        if ((googleInteractions || preserveImages || thauraMedia) && role == "user" && part is InputImagePart { FileId: null, ImageUrl: { } url })
                         {
                             if (ChatAttachments.IsLink(url)) history.Add(role, new() { Type = "image", Source = new() { Type = "url", Url = url } });
                             else

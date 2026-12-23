@@ -201,7 +201,8 @@ internal static partial class VercelAdapter
                     }
                     var native = ChatCompletionsBridge.Request(round, request.MaxOutputTokens, translatePresentation: mistralChat,
                         documentUrls: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
-                        preserveDocuments: ChatAttachments.PreserveDocuments(call), openAIAudio: call.OpenAIAudioChat);
+                        preserveDocuments: ChatAttachments.PreserveDocuments(call), openAIAudio: call.OpenAIAudioChat,
+                        thauraMedia: provider is Streaik.Providers.Thaura.ThauraProvider);
                     if (request.Reasoning is { } effort) native.ReasoningEffort = new(effort);
                     if (call.ProviderId is VoraComputeProvider.Id or CheaperInferenceProvider.Id) native.StreamOptions = new() { IncludeUsage = true };
                     if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web, hostedChat: true);
@@ -376,6 +377,7 @@ internal static partial class VercelAdapter
                 translatePresentation, documentUrls: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
                  preserveDocuments: ChatAttachments.PreserveDocuments(call),
                  openAIAudio: call.OpenAIAudioChat,
+                 thauraMedia: chat is Streaik.Providers.Thaura.ThauraProvider,
                  preserveTextParts: chat is Streaik.Providers.LectoAI.LectoAIProvider or PaxaLabsProvider or Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
             if (call.ProviderId is VoraComputeProvider.Id or CheaperInferenceProvider.Id) native.StreamOptions = new() { IncludeUsage = true };

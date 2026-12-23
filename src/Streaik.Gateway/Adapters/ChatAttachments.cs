@@ -45,6 +45,45 @@ internal static class ChatAttachments
         _ => null
     };
 
+    public static string? ThauraAudioFormat(string mediaType) => ChatAudioFormat(mediaType) ?? (mediaType.ToLowerInvariant() switch
+    {
+        "audio/mp4" or "audio/m4a" or "audio/x-m4a" => "m4a",
+        "audio/ogg" => "ogg",
+        "audio/webm" => "webm",
+        "audio/aac" or "audio/x-aac" => "aac",
+        "audio/flac" or "audio/x-flac" => "flac",
+        "audio/opus" => "opus",
+        _ => null
+    });
+
+    public static string? ThauraAudioMediaType(string format) => ChatAudioMediaType(format) ?? (format switch
+    {
+        "m4a" => "audio/mp4",
+        "ogg" => "audio/ogg",
+        "webm" => "audio/webm",
+        "aac" => "audio/aac",
+        "flac" => "audio/flac",
+        "opus" => "audio/opus",
+        _ => null
+    });
+
+    // Thaura fetches image URLs only. Keep other files inline and associated with their original turns.
+    public static MessageContentBlock ThauraAttachment(string url, string? mediaType = null, string? filename = null)
+    {
+        if (mediaType is not null && IsImage(mediaType) && IsLink(url))
+            return new() { Type = "image", Source = new() { Type = "url", Url = url } };
+        var separator = url.IndexOf(";base64,", StringComparison.Ordinal);
+        if (mediaType is null && separator > 5) mediaType = url[5..separator];
+        if (mediaType is null || InlineData(url, mediaType) is not { Length: > 0 } data) throw Unsupported();
+        var image = IsImage(mediaType);
+        return new() { Type = image ? "image" : "document", Title = image ? null : filename,
+            Source = new() { Type = "base64", MediaType = mediaType, Data = data } };
+    }
+
+    public static bool NeedsThauraChatMedia(MessagesRequest request) => request.Messages?.Any(message => message.Role == "user"
+        && message.Content.Blocks?.Any(block => block is { Type: "document", Source: { Type: "base64", MediaType: { } media } }
+            && !media.Equals("application/pdf", StringComparison.OrdinalIgnoreCase)) == true) == true;
+
     // Validate the input shape; never resolve or download an attached URL in the gateway.
     public static bool IsLink(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri)
         && uri.Scheme is "http" or "https" && !string.IsNullOrEmpty(uri.Host) && uri.UserInfo.Length == 0;

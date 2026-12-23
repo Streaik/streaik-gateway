@@ -15,7 +15,7 @@ internal static class ChatCompletionsBridge
 
     public static ChatCompletionOptions Request(MessagesRequest request, int? maxTokens, bool translatePresentation = false,
         bool documentUrls = false, bool googleInteractions = false, bool replayReasoning = false, bool preserveDocuments = false,
-        bool preserveTextParts = false, bool openAIAudio = false)
+        bool preserveTextParts = false, bool openAIAudio = false, bool thauraMedia = false)
     {
         if (request.CacheControl is not null || request.Container is not null || request.InferenceGeo is not null
             || request.Metadata is not null || request.ServiceTier is not null
@@ -97,7 +97,7 @@ internal static class ChatCompletionsBridge
                 {
                     case { Type: "mcp_tool_use", ServerName: OpenAIAudioBridge.Provider } when openAIAudio && OpenAIAudioBridge.IsReceipt(block.Id, block.Name):
                         break;
-                    case { Type: "text", Text: { } value } when preserveTextParts && message.Role == "user":
+                    case { Type: "text", Text: { } value } when (preserveTextParts || thauraMedia) && message.Role == "user":
                         parts.Add(new ChatMessageTextPart { Text = value }); break;
                     case { Type: "text", Text: { } value }: text.Append(value); break;
                     case { Type: "image", Source: { Type: "url", Url: { } url, AdditionalProperties: null } }
@@ -110,8 +110,17 @@ internal static class ChatCompletionsBridge
                         when googleInteractions && message.Role == "assistant" && GoogleMediaKind(block.Type) is { } kind:
                         replayMedia.Add(new { type = kind, mime_type = replayMime, data = replayData });
                         break;
+                    case { Type: "document", Context: null, Enabled: null,
+                        Source: { Type: "base64", MediaType: { } media, Data: { Length: > 0 } data, AdditionalProperties: null } }
+                        when thauraMedia && message.Role == "user":
+                        FlushText();
+                        if (ChatAttachments.ThauraAudioFormat(media) is { } audioFormat)
+                            parts.Add(new ChatMessageInputAudioPart { InputAudio = new() { Data = data, Format = audioFormat } });
+                        else if (ChatAttachments.IsAudio(media)) throw ChatAttachments.Unsupported();
+                        else parts.Add(new ChatMessageFilePart { File = new() { Filename = block.Title, FileData = $"data:{media};base64,{data}" } });
+                        break;
                     case { Type: "document", Source: { Type: "base64", MediaType: { } media, Data: { } data, AdditionalProperties: null } }
-                        when message.Role == "user" && ChatAttachments.ChatAudioFormat(media) is { } format:
+                        when !thauraMedia && message.Role == "user" && ChatAttachments.ChatAudioFormat(media) is { } format:
                         FlushText(); parts.Add(new ChatMessageInputAudioPart { InputAudio = new() { Data = data, Format = format } }); break;
                     case { Type: "document", Source: { Type: "base64", Data: { } data, AdditionalProperties: null } source }
                         when preserveDocuments && message.Role == "user":
@@ -121,7 +130,7 @@ internal static class ChatCompletionsBridge
                         when preserveDocuments && message.Role == "user" && ChatAttachments.IsLink(url):
                         FlushText(); parts.Add(new ChatMessageFilePart { File = new() { Filename = block.Title, FileData = url } }); break;
                     case { Type: "document", Source: { Type: "base64", MediaType: "application/pdf", Data: { } pdf, AdditionalProperties: null } }
-                        when message.Role == "user":
+                        when !thauraMedia && message.Role == "user":
                         FlushText(); parts.Add(new ChatMessageFilePart { File = new() { Filename = block.Title ?? "attachment.pdf",
                             FileData = $"data:application/pdf;base64,{pdf}" } }); break;
                     case { Type: "document", Source: { Type: "url", Url: { } url, AdditionalProperties: null } }

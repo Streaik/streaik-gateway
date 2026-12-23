@@ -15,6 +15,7 @@ using Streaik.Providers.Copilot;
 using Streaik.Providers.EmpirioLabsAI;
 using Streaik.Providers.EUrouter;
 using Streaik.Providers.Loynd;
+using Streaik.Providers.Thaura;
 using Streaik.Providers.Waslo;
 using Streaik.Responses;
 using Streaik.Vercel.Models;
@@ -296,12 +297,18 @@ public static partial class StreaikGateway
         await call.ResolveCatalogModelAsync();
         if (tools.Any)
         {
-            if (call.ProviderId == "anthropic" && call.Get<IMessagesProvider>() is not null) PreserveAnthropicOptions();
+            if (call.ProviderId == "anthropic" && call.Get<IMessagesProvider>() is not null
+                || call.ProviderId == ThauraProvider.Id && !ChatAttachments.NeedsThauraChatMedia(request)) PreserveNativeMessagesOptions();
             await ProtocolAdapters.HostedNativeMessagesAsync(call, request, tools);
             return;
         }
         if (call.ProviderId != Streaik.Providers.KalpaLabs.KalpaLabsProvider.Id && UseSpeechFileAdapter(call)) { await SpeechViaMessagesAsync(call, request); return; }
         if (UseTranscriptionFileAdapter(call)) { await TranscriptionViaMessagesAsync(call, request); return; }
+        if (call.ProviderId == ThauraProvider.Id && ChatAttachments.NeedsThauraChatMedia(request))
+        {
+            await ProtocolAdapters.MessagesViaChatAsync(call, request, call.Require<IChatCompletionsProvider>());
+            return;
+        }
         if (ChatAttachments.IsMunitoOcr(call)) { await ProtocolAdapters.MessagesViaChatAsync(call, request, call.Require<IChatCompletionsProvider>()); return; }
         if (await ImageRouteAsync(call) is { } image) { await ImageAdapters.MessagesAsync(call, request, image); return; }
         if (VideoRoute(call) is not null) throw new ContractException("Use the video endpoint for video generation with Messages.", 422);
@@ -318,15 +325,19 @@ public static partial class StreaikGateway
         ValidateAnthropicMessageInputs(call, request.MaxTokens);
         if (call.ProviderId == "anthropic")
         {
-            PreserveAnthropicOptions();
+            PreserveNativeMessagesOptions();
             var artifacts = new GatewayMessagesArtifacts.Turn(call);
             if (request.Stream == true) await call.WriteMessagesStreamAsync(artifacts.AppendAsync(native.StreamMessageAsync(request, call.Headers, call.Ct)));
             else await call.WriteAsync(await artifacts.AppendAsync(await native.CreateMessageAsync(request, call.Headers, call.Ct)));
         }
-        else if (request.Stream == true) await call.WriteMessagesStreamAsync(native.StreamMessageAsync(request, call.Headers, call.Ct));
-        else await call.WriteAsync(await native.CreateMessageAsync(request, call.Headers, call.Ct));
+        else
+        {
+            if (call.ProviderId == ThauraProvider.Id) PreserveNativeMessagesOptions();
+            if (request.Stream == true) await call.WriteMessagesStreamAsync(native.StreamMessageAsync(request, call.Headers, call.Ct));
+            else await call.WriteAsync(await native.CreateMessageAsync(request, call.Headers, call.Ct));
+        }
 
-        void PreserveAnthropicOptions()
+        void PreserveNativeMessagesOptions()
         {
             // Never restore stripped hosted descriptors from the original wire array.
             if (retainedWireTools is not null)

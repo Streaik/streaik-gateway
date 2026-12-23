@@ -17,10 +17,11 @@ public sealed class ThauraValyuVLMRunTests
     private static readonly (string, string) Vlm = ("X-VLMRun-Key", "vlmrun-fixture");
 
     [Fact]
-    public async Task Discovery_keeps_static_aliases_and_separate_dynamic_model_types()
+    public async Task Discovery_keeps_separate_model_types_and_static_aliases()
     {
         await using var host = await Start(request => request.Path switch
         {
+            "/v1/models" when request.Host == "backend.thaura.ai" => FixtureHost.Json("""{"data":[{"id":"thaura"},{"id":"thaura-transcribe"}]}"""),
             "/v1/openai/models" => FixtureHost.Json("""{"data":[{"id":"vendor/audio","task":"transcribe"},{"id":"vendor/chat"},{"id":"unavailable","task":"detect"}]}"""),
             "/v1/agent" => FixtureHost.Json("""[{"name":"document/extract","description":"Extract data"}]"""),
             _ => throw new InvalidOperationException(request.Path)
@@ -32,6 +33,7 @@ public sealed class ThauraValyuVLMRunTests
         var models = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray()
             .ToDictionary(model => (string)model!["id"]!, model => (string?)model!["type"]);
         Assert.Equal("language", models["thaura/thaura"]);
+        Assert.Equal("transcription", models["thaura/thaura-transcribe"]);
         Assert.Equal("language", models["valyu/deepresearch/max"]);
         Assert.Equal(8, models.Keys.Count(id => id.StartsWith("valyu/")));
         Assert.Equal("language", models["vlmrun/vlmrun-orion-2"]);
@@ -39,21 +41,29 @@ public sealed class ThauraValyuVLMRunTests
         Assert.Equal("transcription", models["vlmrun/vendor/audio"]);
         Assert.Equal("language", models["vlmrun/agent/document/extract"]);
         Assert.DoesNotContain("vlmrun/unavailable", models.Keys);
-        Assert.All(host.Requests, request => Assert.Equal("Bearer vlmrun-fixture", request.Headers["Authorization"]));
+        Assert.All(host.Requests, request => Assert.Equal(request.Host == "backend.thaura.ai" ? "Bearer thaura-fixture" : "Bearer vlmrun-fixture",
+            request.Headers["Authorization"]));
     }
 
     [Theory]
     [InlineData(Chat, false)]
     [InlineData(Responses, true)]
     [InlineData(Messages, false)]
+    [InlineData(Messages, true)]
     [InlineData(Web, true)]
-    public async Task Thaura_reuses_compatible_chat_and_preserves_native_options(string route, bool stream)
+    public async Task Thaura_selects_the_native_upstream_and_preserves_options(string route, bool stream)
     {
         await using var host = await Start(request =>
         {
             Assert.Equal("backend.thaura.ai", request.Host);
-            Assert.Equal(Chat, request.Path);
-            Assert.Equal("Bearer thaura-fixture", request.Headers["Authorization"]);
+            Assert.Equal(route == Messages ? Messages : Chat, request.Path);
+            if (route == Messages)
+            {
+                Assert.Equal("thaura-fixture", request.Headers["x-api-key"]);
+                Assert.Equal("2023-06-01", request.Headers["anthropic-version"]);
+                Assert.False(request.Headers.ContainsKey("Authorization"));
+            }
+            else Assert.Equal("Bearer thaura-fixture", request.Headers["Authorization"]);
             Assert.Equal("thaura", (string?)request.Body!["model"]);
             Assert.Equal(Future, request.Body["future_option"]!.ToJsonString());
             Assert.Null(request.Body["authorization"]);
@@ -62,6 +72,185 @@ public sealed class ThauraValyuVLMRunTests
         using var result = await host.PostAsync(route, WithOptions(route, "thaura/thaura", "thaura", stream), Thaura, Valyu, Vlm);
         Assert.NotEmpty(await GatewayTests.Success(result));
         Assert.Single(host.Requests);
+    }
+
+    [Fact]
+    public async Task Thaura_messages_keeps_images_pdfs_and_tool_definitions_native()
+    {
+        await using var host = await Start(request =>
+        {
+            Assert.Equal(Messages, request.Path);
+            var parts = request.Body!["messages"]![0]!["content"]!.AsArray();
+            Assert.Equal("https://example.test/image.png", (string?)parts[1]!["source"]!["url"]);
+            Assert.Equal("application/pdf", (string?)parts[2]!["source"]!["media_type"]);
+            Assert.Equal("report.pdf", (string?)parts[2]!["title"]);
+            Assert.True((bool?)request.Body["tools"]![0]!["future_tool_option"]);
+            return FixtureHost.Reply(request);
+        });
+        using var response = await host.PostAsync(Messages, """
+            {"model":"thaura/thaura","max_tokens":128,"messages":[{"role":"user","content":[
+              {"type":"text","text":"Compare these"},
+              {"type":"image","source":{"type":"url","url":"https://example.test/image.png"}},
+              {"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"AQID"},"title":"report.pdf"}
+            ]}],"tools":[{"name":"compare","input_schema":{"type":"object"},"future_tool_option":true}]}
+            """, Thaura);
+        Assert.Contains("future_content", await GatewayTests.Success(response));
+        Assert.Single(host.Requests);
+    }
+
+    [Theory]
+    [InlineData(Chat)]
+    [InlineData(Messages)]
+    [InlineData(Responses)]
+    [InlineData(Web)]
+    public async Task Thaura_chat_routes_keep_mixed_attachments_in_their_original_turn(string route)
+    {
+        await using var host = await Start(request =>
+        {
+            Assert.Equal(Chat, request.Path);
+            var messages = request.Body!["messages"]!.AsArray();
+            Assert.Equal(2, messages.Count);
+            var parts = messages[0]!["content"]!.AsArray();
+            Assert.Equal(new[] { "text", "image_url", "file", "input_audio", "text" }, parts.Select(part => (string?)part!["type"]));
+            Assert.Equal("data:image/png;base64,AQID", (string?)parts[1]!["image_url"]!["url"]);
+            Assert.Equal("data:text/plain;base64,AQID", (string?)parts[2]!["file"]!["file_data"]);
+            Assert.Equal("notes.txt", (string?)parts[2]!["file"]!["filename"]);
+            Assert.Equal("opus", (string?)parts[3]!["input_audio"]!["format"]);
+            Assert.Equal("AQID", (string?)parts[3]!["input_audio"]!["data"]);
+            Assert.DoesNotContain("base64", messages[1]!.ToJsonString());
+            return FixtureHost.Reply(request);
+        });
+        var (key, parts, text) = route switch
+        {
+            Chat => ("content", """
+                {"type":"text","text":"before"}, {"type":"image_url","image_url":{"url":"data:image/png;base64,AQID"}},
+                {"type":"file","file":{"filename":"notes.txt","file_data":"data:text/plain;base64,AQID"}},
+                {"type":"input_audio","input_audio":{"data":"AQID","format":"opus"}}, {"type":"text","text":"after"}
+                """, "text"),
+            Messages => ("content", """
+                {"type":"text","text":"before"}, {"type":"image","source":{"type":"base64","media_type":"image/png","data":"AQID"}},
+                {"type":"document","title":"notes.txt","source":{"type":"base64","media_type":"text/plain","data":"AQID"}},
+                {"type":"document","source":{"type":"base64","media_type":"audio/opus","data":"AQID"}}, {"type":"text","text":"after"}
+                """, "text"),
+            Responses => ("content", """
+                {"type":"input_text","text":"before"}, {"type":"input_image","image_url":"data:image/png;base64,AQID"},
+                {"type":"input_file","filename":"notes.txt","file_data":"data:text/plain;base64,AQID"},
+                {"type":"input_audio","audio_url":"data:audio/opus;base64,AQID"}, {"type":"input_text","text":"after"}
+                """, "input_text"),
+            _ => ("parts", """
+                {"type":"text","text":"before"}, {"type":"file","mediaType":"image/png","url":"data:image/png;base64,AQID"},
+                {"type":"file","filename":"notes.txt","mediaType":"text/plain","url":"data:text/plain;base64,AQID"},
+                {"type":"file","mediaType":"audio/opus","url":"data:audio/opus;base64,AQID"}, {"type":"text","text":"after"}
+                """, "text")
+        };
+        var body = $$"""
+            {"model":"thaura/thaura","max_tokens":128,"{{(route == Responses ? "input" : "messages")}}":[
+              {"role":"user","id":"first","{{key}}":[{{parts}}]},
+              {"role":"user","id":"second","{{key}}":[{"type":"{{text}}","text":"Next turn"}]}
+            ]}
+            """;
+        // Message IDs belong to the Vercel UI envelope, not to Responses or Messages.
+        var payload = JsonNode.Parse(body)!.AsObject();
+        if (route != Web)
+            foreach (var turn in payload[route == Responses ? "input" : "messages"]!.AsArray()) turn!.AsObject().Remove("id");
+        if (route is Responses or Web) payload.Remove("max_tokens");
+        using var response = await host.PostAsync(route, payload.ToJsonString(), Thaura);
+        Assert.Contains("hello", await GatewayTests.Success(response));
+        Assert.Single(host.Requests);
+    }
+
+    [Theory]
+    [InlineData(Chat)]
+    [InlineData(Responses)]
+    [InlineData(Web)]
+    public async Task Thaura_search_option_is_opt_in_and_does_not_replace_functions(string route)
+    {
+        await using var host = await Start(FixtureHost.Reply);
+        foreach (var enabled in new[] { false, true })
+        {
+            var body = GatewayTests.Request(route, "thaura/thaura", stream: route == Web);
+            var options = new JsonObject();
+            if (enabled) options["web_search_options"] = new JsonObject();
+            if (route == Web) body["providerMetadata"] = new JsonObject { ["thaura"] = options };
+            else body["thaura"] = options;
+            body["tools"] = JsonNode.Parse(route switch
+            {
+                Chat => """[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}]""",
+                Responses => """[{"type":"function","name":"lookup","parameters":{"type":"object"}}]""",
+                _ => """[{"name":"lookup","description":"Look it up","inputSchema":{"type":"object"}}]"""
+            });
+            using var response = await host.PostAsync(route, body.ToJsonString(), Thaura);
+            await GatewayTests.Success(response);
+            var sent = host.Requests.Last().Body!;
+            Assert.Equal(enabled, sent["web_search_options"] is JsonObject { Count: 0 });
+            Assert.Null(sent["thaura"]);
+            Assert.Equal("lookup", (string?)Assert.Single(sent["tools"]!.AsArray())!["function"]!["name"]);
+        }
+    }
+
+    [Fact]
+    public async Task Thaura_does_not_fetch_unsupported_document_links()
+    {
+        await using var host = await Start(FixtureHost.Reply);
+        using var response = await host.PostAsync(Web, """
+            {"model":"thaura/thaura","messages":[{"role":"user","id":"test","parts":[
+                {"type":"file","mediaType":"application/pdf","url":"https://example.test/document.pdf"}
+            ]}]}
+            """, Thaura);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Empty(host.Requests);
+    }
+
+    [Theory]
+    [InlineData("json")]
+    [InlineData("text")]
+    [InlineData("verbose_json")]
+    public async Task Thaura_multipart_preserves_the_native_transcript_format(string format)
+    {
+        const string endpoint = "/v1/audio/transcriptions";
+        const string json = """{"text":"hello","usage":{"type":"duration","seconds":2}}""";
+        const string verbose = """{"text":"hello","language":"en","duration":2,"segments":[{"text":"hello","start":0,"end":2}]}""";
+        await using var host = await Start(request =>
+        {
+            Assert.Equal(endpoint, request.Path);
+            Assert.Equal("Bearer thaura-fixture", request.Headers["Authorization"]);
+            Assert.DoesNotContain("thaura/thaura-transcribe", request.RawBody);
+            Assert.Contains("thaura-transcribe", request.RawBody);
+            Assert.Contains(format, request.RawBody);
+            Assert.Contains("clip.m4a", request.RawBody);
+            return format == "text" ? new(HttpStatusCode.OK) { Content = new StringContent("hello") }
+                : FixtureHost.Json(format == "json" ? json : verbose);
+        });
+        using var file = new ByteArrayContent([1, 2, 3]);
+        file.Headers.ContentType = new("audio/mp4");
+        using var form = new MultipartFormDataContent { { new StringContent("thaura/thaura-transcribe"), "model" },
+            { file, "file", "clip.m4a" }, { new StringContent(format), "response_format" }, { new StringContent("en"), "language" } };
+        using var response = await host.PostFormAsync(endpoint, form, Thaura);
+        Assert.Equal(format switch { "json" => json, "verbose_json" => verbose, _ => "hello" }, await GatewayTests.Success(response));
+        Assert.Single(host.Requests);
+    }
+
+    [Fact]
+    public async Task Thaura_transcription_model_uses_multipart_from_api_chat_and_preserves_duration()
+    {
+        await using var host = await Start(request =>
+        {
+            Assert.Equal("/v1/audio/transcriptions", request.Path);
+            Assert.DoesNotContain("name=stream", request.RawBody);
+            return FixtureHost.Json("""{"text":"hello from opus","usage":{"type":"duration","seconds":2}}""");
+        });
+        using var chat = await host.PostAsync(Web, """
+            {"model":"thaura/thaura-transcribe","messages":[{"role":"user","id":"first","parts":[
+              {"type":"file","filename":"clip.opus","mediaType":"audio/opus","url":"data:audio/opus;base64,AQID"}
+            ]}]}
+            """, Thaura);
+        var wire = await GatewayTests.Success(chat);
+        Assert.Contains("\"toolName\":\"transcribe_audio\"", wire);
+        Assert.Contains("hello from opus", wire);
+        using var sdk = await host.PostAsync("/api/transcriptions", """
+            {"model":"thaura/thaura-transcribe","audio":"AQID","mediaType":"audio/opus"}
+            """, Thaura);
+        Assert.Equal(2, (double?)JsonNode.Parse(await GatewayTests.Success(sdk))!["durationInSeconds"]);
     }
 
     [Theory]

@@ -85,7 +85,9 @@ public static partial class StreaikGateway
             if (parts?.OfType<ChatMessageInputAudioPart>().ToArray() is not [{ InputAudio: { } audio }]
                 || parts.Any(part => part is not (ChatMessageInputAudioPart or ChatMessageTextPart)))
                 throw new ContractException("Transcription turns require one input_audio part.", 422);
-            var inputType = audio.Format switch { "wav" => "audio/wav", "mp3" => "audio/mpeg", _ => throw new ContractException("Use wav or mp3 input audio.", 422) };
+            var thaura = call.ProviderId == Streaik.Providers.Thaura.ThauraProvider.Id;
+            var inputType = (thaura ? ChatAttachments.ThauraAudioMediaType(audio.Format) : ChatAttachments.ChatAudioMediaType(audio.Format))
+                ?? throw new ContractException(thaura ? "Unsupported Thaura input audio format." : "Use wav or mp3 input audio.", 422);
             var (bytes, mediaType) = ReadAudio(audio.Data, inputType);
             using var input = new MemoryStream(bytes, writable: false);
             var options = HttpFileTranscriptionProvider(call) || route is CompatibleInferenceProvider or AddisAIProvider || call.ProviderId is "bergetai" or "speechmatics" or "bineric" or "fishaudio" or "deapi" or "soniox" or "yourvoic" or "gradium" or "aicredits" or "aibadgr" or "smallestai" or "casedev" or "nagaai" or "sambanova" or "synexa" or EverypixelLabsProvider.Id or EvrocProvider.Id or WavenAIProvider.Id or OVHcloudProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id
