@@ -70,11 +70,12 @@ public static partial class StreaikGateway
                 if (nativeSpeech is not Streaik.Providers.NeuronAI.NeuronAIProvider) Need(request.Input, "input");
                 using var response = await nativeSpeech.SpeakNativeAsync(call.NativeModel, body, call.Headers, call.Ct);
                 var captured = nativeSpeech is Streaik.Providers.Hoppou.HoppouProvider or Streaik.Providers.NeuronAI.NeuronAIProvider
-                    or Streaik.Providers.Aderra.AderraProvider or Streaik.Providers.Speko.SpekoProvider or CheaperInferenceProvider
+                    or Streaik.Providers.Aderra.AderraProvider or Streaik.Providers.Speko.SpekoProvider or CheaperInferenceProvider or SperoProvider
                     ? (response as SpeechProviderResponse)?.ResponseHeaders : null;
                 await WriteRawAudioResponseAsync(context, response, call.Ct, captured);
                 if (call.ProviderId == CheaperInferenceProvider.Id)
                     call.ObserveUsage(new { input_characters = request.Input.Length }, GatewayPricing.Cost((response as SpeechProviderResponse)?.ProviderMetadata));
+                if (nativeSpeech is SperoProvider) ObserveSperoSpeech(call, response);
                 return;
             }
             if (nativeSpeech is not IStreamingSpeechProvider)
@@ -162,6 +163,7 @@ public static partial class StreaikGateway
             await GatewayCall.WriteFrameAsync(context.Response, terminal, null, call.Ct);
             if (call.ProviderId == LLM4AgentsProvider.Id && GatewayPricing.Cost((binary as SpeechProviderResponse)?.ProviderMetadata) is { } cost)
                 call.ObserveUsage(null, cost);
+            if (call.ProviderId == SperoProvider.Id) ObserveSperoSpeech(call, binary);
             return;
         }
         using var upstream = call.Get<ISpeechProvider>() switch
@@ -357,7 +359,8 @@ public static partial class StreaikGateway
             Warnings = warnings,
             ProviderMetadata = metadata, Request = requestBody is null ? null : new() { Body = requestBody },
             Response = SpeechDetails(call, upstream) }, Web, call.Ct);
-        if (GatewayPricing.Cost(metadata) is { } cost)
+        if (call.ProviderId == SperoProvider.Id) ObserveSperoSpeech(call, upstream);
+        else if (GatewayPricing.Cost(metadata) is { } cost)
             call.ObserveUsage(call.ProviderId == CheaperInferenceProvider.Id ? new { input_characters = request.Text?.Length } : null, cost);
     }
 
@@ -432,7 +435,8 @@ public static partial class StreaikGateway
             await Part(new SpeechAudioPart { Audio = Convert.ToBase64String(chunk, 0, length), AudioFormat = new() { Type = format, Rate = actualRate } });
         var metadata = GatewayPricing.Speech(call, (upstream as SpeechProviderResponse)?.ProviderMetadata, text.Length);
         await Part(new SpeechFinishPart { ProviderMetadata = metadata });
-        if (GatewayPricing.Cost(metadata) is { } cost)
+        if (call.ProviderId == SperoProvider.Id) ObserveSperoSpeech(call, upstream);
+        else if (GatewayPricing.Cost(metadata) is { } cost)
             call.ObserveUsage(call.ProviderId == CheaperInferenceProvider.Id ? new { input_characters = text.Length } : null, cost);
 
         Task Part(StreamingSpeechPart part) => GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(part, Web), null, call.Ct);
@@ -445,9 +449,17 @@ public static partial class StreaikGateway
             Headers = captured?.ResponseHeaders ?? (call.ProviderId == "openai" ? NativeHttp.SafeResponseMetadataHeaders(upstream) : null) };
     }
 
-    private static bool HttpSpeechProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id;
+    private static void ObserveSperoSpeech(GatewayCall call, HttpResponseMessage response)
+    {
+        var count = SperoProvider.Characters(response);
+        var seconds = SperoProvider.AudioSeconds(response);
+        call.ObserveUsage(count is not null || seconds is not null ? new { input_characters = count, audio_seconds = seconds } : null,
+            GatewayPricing.Cost((response as SpeechProviderResponse)?.ProviderMetadata));
+    }
+
+    private static bool HttpSpeechProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id;
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
-        or Streaik.Providers.Thaura.ThauraProvider.Id or BotnoiProvider.Id;
+        or Streaik.Providers.Thaura.ThauraProvider.Id or BotnoiProvider.Id or SperoProvider.Id;
 
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
         // PiAPI's native "input" is the task parameter object, not the public speech text field.
@@ -594,7 +606,11 @@ public static partial class StreaikGateway
                 ? type : "application/octet-stream";
             context.Response.Headers["X-Content-Type-Options"] = "nosniff";
             if (type == "text/event-stream") context.Response.Headers.CacheControl = "no-cache";
+            if (native is SperoProvider spero) ForwardMediaHeaders(context, spero.Headers(upstream), includeDisposition: false);
             await upstream.Content.CopyToAsync(context.Response.Body, call.Ct);
+            if (native is SperoProvider)
+                call.ObserveUsage(SperoProvider.AudioSeconds(upstream) is { } seconds ? new { audio_seconds = seconds } : null,
+                    SperoProvider.Cost(upstream) is { } cost ? new(cost) : null);
             return;
         }
         var format = form["response_format"].ToString();
@@ -814,7 +830,7 @@ public static partial class StreaikGateway
         else
         {
             var (bytes, mediaType) = deapiUrl || token360Url || cheaperUrl ? (System.Array.Empty<byte>(), "audio/wav")
-                : ReadAudio(value, request.MediaType, allowVideo: call.ProviderId is "deapi" or NLPCloudProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Zoom.ZoomProvider.Id or EvomLabsRegistration.Id or KhayaAIProvider.Id or HasabProvider.Id);
+                : ReadAudio(value, request.MediaType, allowVideo: call.ProviderId is "deapi" or NLPCloudProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Zoom.ZoomProvider.Id or EvomLabsRegistration.Id or KhayaAIProvider.Id or HasabProvider.Id or SperoProvider.Id);
             using var audio = new MemoryStream(bytes, writable: false);
             result = await provider.TranscribeAsync(call.NativeModel, audio, mediaType,
                 $"audio.{(mediaType == "audio/mpeg" ? "mp3" : mediaType.Split('/').Last())}", language, options, call.Headers, call.Ct);
@@ -825,7 +841,7 @@ public static partial class StreaikGateway
         result.ProviderMetadata = GatewayPricing.Transcription(call, result.ProviderMetadata);
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
         if (GatewayPricing.Cost(result.ProviderMetadata) is { } cost)
-            call.ObserveUsage(call.ProviderId == CheaperInferenceProvider.Id
+            call.ObserveUsage(call.ProviderId is CheaperInferenceProvider.Id or SperoProvider.Id
                 ? new { audio_seconds = result.DurationInSeconds, output_characters = result.Text.Length } : null, cost);
     }
 
@@ -846,7 +862,8 @@ public static partial class StreaikGateway
                 finish.ProviderMetadata = GatewayPricing.Transcription(call, finish.ProviderMetadata);
             await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(part, Web), null, call.Ct);
             if (part is TranscriptionFinishPart ended)
-                call.ObserveUsage(ended.Usage, GatewayPricing.Cost(ended.ProviderMetadata));
+                call.ObserveUsage(call.ProviderId == SperoProvider.Id && ended.Usage is null && ended.DurationInSeconds is { } seconds
+                    ? (object)new { audio_seconds = seconds } : ended.Usage, GatewayPricing.Cost(ended.ProviderMetadata));
         }
     }
 

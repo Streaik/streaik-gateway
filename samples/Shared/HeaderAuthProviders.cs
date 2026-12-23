@@ -257,7 +257,7 @@ internal static class HeaderAuthProviders
             .AddFlexAI().AddGrunden().AddHelmcode().AddLLM4Agents().AddNimblesite()
             .AddAntbase().AddARKLabs().AddApiAirforce()
             .AddBastionGPT().AddTensorBlock().AddUnrealSpeech().AddAichixia().AddIsaacus()
-            .AddAbliteration().AddAIMagicx().AddSpeechmatics().AddBreadTTS().AddSonexLabs().AddHoppouAI().AddNeuronAI()
+            .AddAbliteration().AddAIMagicx().AddSpeechmatics().AddBreadTTS().AddSonexLabs().AddHoppouAI().AddNeuronAI().AddSpero().AddMobilerun()
             .AddNextbit().AddLingvanex().AddInferexAI()
             .AddDandolo().AddBineric().AddAstria()
             .AddAndyAPI().AddARWriter().AddCortecs()
