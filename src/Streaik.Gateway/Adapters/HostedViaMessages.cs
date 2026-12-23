@@ -217,15 +217,17 @@ internal static partial class ProtocolAdapters
         {
             var message = await provider.CreateMessageAsync(request, headers, call.Ct);
             return new(MessagesRoundResult(call, message, nativeMcp, hosted: true, earlierMcp: earlierMcp), [],
-                NativeAssistantTurn: new NativeAssistantTurn(message.Content.ToList(), message.StopReason, message.Container));
+                NativeAssistantTurn: new NativeAssistantTurn(message.Content.ToList(), message.StopReason, message.Container),
+                MessagesPaused: request.Resumption?.Type == "enabled" && message.StopReason is "max_tokens" or "pause_turn" or "server_timeout");
         }
 
-        return await ReadHostedMessageUpdatesAsync(call, provider.StreamMessageAsync(request, headers, call.Ct), nativeMcp, captureChat, earlierMcp);
+        return await ReadHostedMessageUpdatesAsync(call, provider.StreamMessageAsync(request, headers, call.Ct), nativeMcp, captureChat, earlierMcp,
+            resumable: request.Resumption?.Type == "enabled");
     }
 
     internal static async Task<GatewayHostedTools.Round> ReadHostedMessageUpdatesAsync(GatewayCall call, IAsyncEnumerable<MessageStreamPart> source,
         bool nativeMcp = false, Action<IReadOnlyList<MessageStreamPart>>? captureChat = null, IReadOnlyList<ResponseInputItem>? earlierMcp = null,
-        bool requireToolStop = false)
+        bool requireToolStop = false, bool resumable = false)
     {
         var events = new List<MessageStreamPart>();
         var blocks = new SortedDictionary<int, (MessageContentBlock Block, StringBuilder Arguments)>();
@@ -257,7 +259,8 @@ internal static partial class ProtocolAdapters
                         if (delta.Citation is { } citation) (current.Block.Citations ??= []).Add(citation);
                         break;
                     case { Type: "content_block_stop" } when blocks.TryGetValue(index, out var current):
-                        if (current.Arguments.Length != 0) current.Block.Input = MessagesHistory.ParseArguments(current.Arguments.ToString());
+                        if (part.Incomplete == true) blocks.Remove(index);
+                        else if (current.Arguments.Length != 0) current.Block.Input = MessagesHistory.ParseArguments(current.Arguments.ToString());
                         break;
                     case { Type: "message_delta" }:
                         stop = part.Delta?.StopReason ?? stop; container = part.Delta?.Container ?? container; break;
@@ -280,7 +283,7 @@ internal static partial class ProtocolAdapters
         {
             await foreach (var _ in Read()) { }
             captureChat(events);
-            var calls = blocks.Where(entry => entry.Value.Block.Type == "tool_use")
+            var calls = blocks.Where(entry => (!resumable || stop == "tool_use") && entry.Value.Block.Type == "tool_use")
                 .Select(entry => OutputItem(id, entry.Key, entry.Value.Block)).ToList();
             result = ResponseResultFrom(id, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), calls, null, stop);
             if (requireToolStop && calls.Count != 0 && stop != "tool_use") result.Status = "incomplete";
@@ -296,6 +299,8 @@ internal static partial class ProtocolAdapters
             }
         }
         return new(result ?? throw new IOException("Missing hosted Messages result."), responseEvents,
-            NativeAssistantTurn: new NativeAssistantTurn(blocks.Values.Select(value => value.Block).ToList(), stop, container));
+            NativeAssistantTurn: new NativeAssistantTurn(blocks.Values.Where(value => !resumable || stop == "tool_use" || value.Block.Type != "tool_use")
+                .Select(value => value.Block).ToList(), stop, container),
+            MessagesPaused: resumable && stop is "max_tokens" or "pause_turn" or "server_timeout");
     }
 }

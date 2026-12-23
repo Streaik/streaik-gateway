@@ -186,7 +186,7 @@ internal static partial class GatewayHostedTools
 
     internal sealed record Round(ResponseResult Result, IReadOnlyList<ResponseStreamPart> Events, IReadOnlyList<UIMessagePart>? Approval = null,
         ResponseInputItem? NativeAssistantTurn = null, IReadOnlySet<string>? HostedNames = null, bool HostedProgramRan = false,
-        AnthropicHandoff? Handoff = null, bool AsyncApprovalPause = false, bool FormPause = false);
+        AnthropicHandoff? Handoff = null, bool AsyncApprovalPause = false, bool FormPause = false, bool MessagesPaused = false);
     internal sealed record AnthropicHandoff(List<MessageParam> Prefix, List<MessageContentBlock> Results);
     internal sealed record HostedMcpResult(ResponseMcpCallItem Item, string Receipt, JsonElement Output, string? Error);
 
@@ -478,6 +478,8 @@ internal static partial class GatewayHostedTools
                 // Only shorten the upstream window, never a caller's initial native input.
                 request.Input = new ResponseInput(asyncTools is null ? OpenAICompaction.Prune(history, checkpoints) : history);
                 var result = await (readRound is null ? ReadRoundAsync(call, request) : readRound(request));
+                // This stop is a boundary in a single Anthropic generation, not a tool round.
+                if (result.MessagesPaused) return result with { HostedNames = hostedNames, HostedProgramRan = hostedProgramRan };
                 // An internal round's container may not appear in the published response.
                 artifacts?.ObserveRound(result.Result, result.Events);
                 // A native approval response is a single upstream decision, not part of later internal tool rounds.

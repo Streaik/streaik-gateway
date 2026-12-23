@@ -175,14 +175,15 @@ internal static partial class ProtocolAdapters
             var roundHeaders = call.ProviderId == "anthropic" ? AnthropicToolSearch.Headers(headers, round.Tools) : headers;
             if (native.Stream == true)
                 return await ReadHostedMessageUpdatesAsync(call, provider.StreamMessageAsync(native, roundHeaders, call.Ct),
-                    captureChat: parts => events = parts, requireToolStop: true);
+                    captureChat: parts => events = parts, requireToolStop: true, resumable: native.Resumption?.Type == "enabled");
 
             result = await provider.CreateMessageAsync(native, roundHeaders, call.Ct);
             var id = result.Id ?? throw new IOException("Missing upstream message ID.");
             var calls = result.Content.Where(block => block.Type == "tool_use").Select((block, index) => OutputItem(id, index, block)).ToList();
             var projected = ResponseResultFrom(id, 0, calls, null, result.StopReason);
             if (calls.Count != 0 && result.StopReason != "tool_use") projected.Status = "incomplete";
-            return new(projected, [], NativeAssistantTurn: new NativeAssistantTurn(result.Content, result.StopReason, result.Container));
+            return new(projected, [], NativeAssistantTurn: new NativeAssistantTurn(result.Content, result.StopReason, result.Container),
+                MessagesPaused: native.Resumption?.Type == "enabled" && result.StopReason is "max_tokens" or "pause_turn" or "server_timeout");
         }, clientNames, clientHistory, observe, anthropicProgrammatic: programmatic,
             anthropicHistory: anthropic ? initial : null, anthropicContainer: originalContainer);
         return (result, events);

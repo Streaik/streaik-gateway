@@ -14,6 +14,7 @@ internal static partial class VercelAdapter
 {
     private const string ClientToolSearch = "client_tool_search";
     private const string McpListingsMetadata = "streaikAnthropicMcpListings";
+    private const string ResumptionContent = "resumptionContent";
     private static readonly HashSet<string> OwnedMessagesFields = new(StringComparer.OrdinalIgnoreCase)
     {
         "model", "messages", "system", "stream", "max_tokens", "tools", "tool_choice", "additionalProperties",
@@ -38,6 +39,12 @@ internal static partial class VercelAdapter
         var translation = viaChat && call.ProviderId == Streaik.Providers.LectoAI.LectoAIProvider.Id;
         var latestUser = stageAttachments || preserveDocuments || translation ? request.Messages.LastOrDefault(message => message.Role == Role.user) : null;
         var history = new MessagesHistory();
+        var resumption = anthropic ? ReadNativeOption<MessagesResumptionRequest>(Option(request, call.ProviderId, "resumption"), MessagesJson.Default, "resumption") : null;
+        var prefix = resumption is { Type: "enabled", Token.Length: > 0 }
+            && request.Messages.LastOrDefault() is { Role: Role.assistant, Parts: [ReasoningUIPart marker] } tail
+            && marker.ProviderMetadata?.GetValueOrDefault(AnthropicProvider.Id) is JsonElement { ValueKind: JsonValueKind.Object } providerMetadata
+            && providerMetadata.TryGetProperty(ResumptionContent, out var content) && content.ValueKind == JsonValueKind.Array
+            ? (Message: tail, Content: content) : default;
         var googleInteractions = viaChat && call.ProviderId == "google";
         var deferred = !viaChat && call.ProviderId == "anthropic" && request.Tools?.Any(tool => tool.Name == ClientToolSearch) == true
             ? request.Tools.Where(tool => tool.DeferLoading == true && tool.Name != ClientToolSearch).Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal)
@@ -49,7 +56,7 @@ internal static partial class VercelAdapter
         AnthropicStep? lastAnthropicStep = null;
         var asyncReplay = anthropic && HasClientWait(call, request) ? new AsyncReplay(call, "messages") : null;
         // LectoAI translates the latest turn only; select it before adjacent user turns are coalesced.
-        foreach (var message in translation ? request.Messages.Where(message => ReferenceEquals(message, latestUser)) : request.Messages)
+        foreach (var message in request.Messages.Where(message => !ReferenceEquals(message, prefix.Message) && (!translation || ReferenceEquals(message, latestUser))))
         foreach (var step in (anthropic || googleInteractions) && message.Role == Role.assistant ? MessageSteps(message.Parts) : [message.Parts])
         {
             if (thauraMedia && message.Role == Role.user) history.StartTurn();
@@ -211,6 +218,9 @@ internal static partial class VercelAdapter
             StreaikGateway.ValidateAnthropicMessageInputs(call, maxTokens);
         }
         var nativeRequest = history.Build(call.NativeModel, maxTokens, temperature: null, topP: null, stream: true);
+        nativeRequest.Resumption = resumption;
+        if (prefix.Message is not null && prefix.Content.GetArrayLength() > 0)
+            nativeRequest.Messages = [.. nativeRequest.Messages, new() { Role = "assistant", Content = new(prefix.Content) }];
         var tools = (request.Tools ?? []).DistinctBy(tool => tool.Name).Select(tool => new MessageToolDefinition
         { Name = tool.Name, Description = tool.Description, InputSchema = ToolInput(tool.InputSchema ?? new ToolSchema { Type = "object" }),
             DeferLoading = tool.DeferLoading,
@@ -226,7 +236,8 @@ internal static partial class VercelAdapter
             // options. Routing, translated history and tool policy still belong here.
             var extensions = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
             foreach (var property in supplied.EnumerateObject())
-                if (!OwnedMessagesFields.Contains(property.Name)) extensions[property.Name] = property.Value;
+                if (!OwnedMessagesFields.Contains(property.Name) && (!anthropic || !property.Name.Equals("resumption", StringComparison.OrdinalIgnoreCase)))
+                    extensions[property.Name] = property.Value;
             if (toolsAllowed && supplied.TryGetProperty("tools", out var rawTools))
             {
                 if (rawTools.ValueKind != JsonValueKind.Array) throw new ContractException("Invalid provider option 'tools'.");
@@ -296,7 +307,7 @@ internal static partial class VercelAdapter
     private static async IAsyncEnumerable<UIMessagePart> HostedMessageParts(GatewayCall call, IReadOnlyList<MessageStreamPart> events,
         IReadOnlyList<IReadOnlyList<MessageStreamPart>> earlierMcp, IReadOnlyList<UIMessagePart>? approval, bool stepStarted,
         GatewayMessagesArtifacts.Turn? artifacts = null, IReadOnlySet<string>? hostedNames = null, bool suppressProgramReplay = false,
-        GatewayHostedTools.AnthropicHandoff? handoff = null)
+        GatewayHostedTools.AnthropicHandoff? handoff = null, bool resumable = false)
     {
         var resolved = handoff?.Results.Select(block => block.ToolUseId).ToHashSet(StringComparer.Ordinal);
         HashSet<int> hidden = approval is null ? [] : events.Where(part => part.Index.HasValue && part.ContentBlock is { Type: "tool_use" } block
@@ -312,7 +323,7 @@ internal static partial class VercelAdapter
                 yield return part;
         var visible = events.Where(part => part.Index is not { } index || !hidden.Contains(index));
         await foreach (var part in MessageParts(call, Replay(visible), stepStarted, listings, artifacts: artifacts, suppressProgramReplay: suppressProgramReplay,
-            handoff: handoff, resolvedHostedCalls: resolved))
+            handoff: handoff, resolvedHostedCalls: resolved, resumable: resumable))
         {
             if (part is FinishUIPart && approval is not null)
                 foreach (var approvalPart in approval) yield return approvalPart;
@@ -323,13 +334,16 @@ internal static partial class VercelAdapter
     private static async IAsyncEnumerable<UIMessagePart> MessageParts(GatewayCall call, IAsyncEnumerable<MessageStreamPart> source,
         bool stepStarted = false, List<JsonElement>? listings = null, bool mcpActivityOnly = false,
         GatewayMessagesArtifacts.Turn? artifacts = null, bool observeArtifacts = false, bool suppressProgramReplay = false,
-         GatewayHostedTools.AnthropicHandoff? handoff = null, IReadOnlySet<string?>? resolvedHostedCalls = null, bool clientAsync = false)
+         GatewayHostedTools.AnthropicHandoff? handoff = null, IReadOnlySet<string?>? resolvedHostedCalls = null, bool clientAsync = false, bool resumable = false)
     {
         var blocks = new Dictionary<int, (MessageContentBlock Block, StringBuilder Arguments)>();
         var usage = new MessagesUsage();
         var id = "";
         string? upstreamModel = null;
         string? stop = null;
+        MessagesStopDetails? stopDetails = null;
+        HashSet<int> complete = [];
+        long estimatedThinkingTokens = 0;
         MessagesContainer? container = null;
         var anthropic = call.ProviderId == AnthropicProvider.Id && !mcpActivityOnly;
         var octen = call.ProviderId == OctenProvider.Id;
@@ -438,17 +452,24 @@ internal static partial class VercelAdapter
                         if (resolvedHostedCalls?.Contains(block.Id) != true) yield return new ToolCallStreamingStartPart
                     { ToolCallId = block.Id!, ToolName = block.Name!, ProviderExecuted = block.Type != "tool_use", Dynamic = true };
                     }
-                    else if (block.Type != "mcp_tool_listing" && !(call.ProviderId == "google" && ChatCompletionsBridge.GoogleMediaKind(block.Type) is not null)
+                    else if (!resumable && block.Type != "mcp_tool_listing" && !(call.ProviderId == "google" && ChatCompletionsBridge.GoogleMediaKind(block.Type) is not null)
                         && !IsServerResult(block.Type))
                         throw new IOException("Unsupported Messages content block for Vercel chat.");
                     break;
                 case { Type: "content_block_delta", Delta: { } delta } when blocks.TryGetValue(index, out var current):
+                    if (resumable && part.Replayed == true && (delta.Text is not null || !string.IsNullOrEmpty(delta.Thinking)))
+                        yield return ProviderProgressPart(call.ProviderId, new { resumptionEvent = new { id = partId, replayed = true } });
+                    if (anthropic && delta.Type == "thinking_delta" && part.Replayed != true && delta.EstimatedTokens is >= 0 and { } estimate)
+                    {
+                        estimatedThinkingTokens += estimate;
+                        yield return ProviderProgressPart(call.ProviderId, new { estimatedThinkingTokens });
+                    }
                     if (delta.Text is { } text)
                     {
                         if (anthropic) current.Block.Text += text;
-                        yield return new TextDeltaUIMessageStreamPart { Id = partId, Delta = text };
+                        if (!resumable || current.Block.Type == "text") yield return new TextDeltaUIMessageStreamPart { Id = partId, Delta = text };
                     }
-                    if (delta.Thinking is { } thought)
+                    if (delta.Thinking is { } thought && current.Block.Type == "thinking")
                     { current.Block.Thinking += thought; yield return new ReasoningDeltaUIPart { Id = partId, Delta = thought }; }
                     if (delta.Signature is { } signature) current.Block.Signature += signature;
                     if (octen && delta.AdditionalProperties?.GetValueOrDefault("thought_signature") is { ValueKind: JsonValueKind.String } thoughtSignature)
@@ -472,6 +493,15 @@ internal static partial class VercelAdapter
                     break;
                 case { Type: "content_block_stop" } when blocks.TryGetValue(index, out var completed):
                     var output = completed.Block;
+                    if (part.Incomplete == true)
+                    {
+                        blocks.Remove(index);
+                        if (resumable) yield return ProviderProgressPart(call.ProviderId, new { resumptionEvent = new { id = partId, incomplete = true } });
+                        if (output.Type == "text") yield return new TextEndUIMessageStreamPart { Id = partId };
+                        else if (output.Type is "thinking" or "redacted_thinking") yield return new ReasoningEndUIPart { Id = partId };
+                        break;
+                    }
+                    complete.Add(index);
                     if (output.Type == "text") yield return new TextEndUIMessageStreamPart { Id = partId,
                         Citations = output.Citations?.Select(citation => JsonSerializer.SerializeToElement(citation, MessagesJson.Default)).ToList() };
                     else if (output.Type is "thinking" or "redacted_thinking") yield return new ReasoningEndUIPart { Id = partId,
@@ -515,10 +545,16 @@ internal static partial class VercelAdapter
                     break;
                 case { Type: "message_delta" }:
                     stop = part.Delta?.StopReason ?? stop;
+                    stopDetails = part.Delta?.StopDetails ?? stopDetails;
                     container = part.Delta?.Container ?? container;
                     MessagesHistory.MergeUsage(usage, part.Usage); break;
                 case { Type: "message_stop" }:
                     if (mcpActivityOnly) yield break;
+                    if (resumable) yield return ProviderProgressPart(call.ProviderId, new { resumptionEvent = new
+                    {
+                        stop_reason = stop, stop_details = stopDetails, container, usage,
+                        content = blocks.Where(entry => complete.Contains(entry.Key)).OrderBy(entry => entry.Key).Select(entry => WireBlock(entry.Value.Block)).ToArray()
+                    } });
                     if (clientAsync && stop is "tool_use" or "end_turn")
                         yield return AsyncCapture(blocks.OrderBy(entry => entry.Key).Select(entry => (object)WireBlock(entry.Value.Block)).ToArray(), stop);
                     if (anthropic && (handoff is not null || !suppressProgramReplay && blocks.Values.Any(entry => CodeExecutionBlock(entry.Block))))
@@ -569,7 +605,7 @@ internal static partial class VercelAdapter
                         ? GatewayPricing.Cost(part.Metadata) : null;
                     if (reportedCost is not null) metadata.Remove("gateway");
                     yield return Finish(call, stop switch { "tool_use" => "tool-calls", "max_tokens" or "model_context_window_exceeded" => "length",
-                        "refusal" => "content-filter", "pause_turn" => "other", _ => "stop" }, MessagesHistory.TotalInput(usage), usage.OutputTokens,
+                        "refusal" => "content-filter", "pause_turn" or "server_timeout" => "other", "schema_enforcement_failed" => "error", _ => "stop" }, MessagesHistory.TotalInput(usage), usage.OutputTokens,
                         call.ProviderId, JsonSerializer.SerializeToElement(usage, MessagesJson.Default), metadata,
                         cost: reportedCost ?? await GatewayPricing.EstimateAsync(call, upstreamModel, usage), upstreamModel: upstreamModel);
                     yield break;

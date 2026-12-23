@@ -274,7 +274,7 @@ internal static partial class VercelAdapter
                 // presentation as ordinary text would duplicate it or change the resume prefix.
                 var visible = handled.FormPause ? [] : handled.AsyncApprovalPause ? events.Where(part => part.Type is "message_start" or "message_delta" or "message_stop").ToArray() : events;
                 return WithApprovals(HostedMessageParts(call, visible, earlierMcp, handled.Approval, started, artifacts, handled.HostedNames,
-                    suppressProgramReplay: handled.HostedProgramRan, handoff: handled.Handoff));
+                    suppressProgramReplay: handled.HostedProgramRan, handoff: handled.Handoff, resumable: native.Resumption?.Type == "enabled"));
             });
             return;
         }
@@ -349,7 +349,8 @@ internal static partial class VercelAdapter
             var upstream = messages.StreamMessageAsync(native, headers, call.Ct);
             if (opusCode || call.ProviderId == CondenseChatProvider.Id)
                 upstream = ProtocolAdapters.PreserveProxyMessageExtensions(upstream, call.Ct, call.ProviderId);
-            stream = MessageParts(call, upstream, artifacts: new(call), observeArtifacts: true, clientAsync: clientWait);
+            stream = MessageParts(call, upstream, artifacts: new(call), observeArtifacts: true, clientAsync: clientWait,
+                resumable: native.Resumption?.Type == "enabled");
         }
         else if (call.GetChatBridge() is { } chat)
         {
