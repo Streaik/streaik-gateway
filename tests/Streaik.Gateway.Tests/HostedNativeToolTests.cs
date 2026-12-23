@@ -1,7 +1,10 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Streaik.Tools;
+using Streaik.Vercel.Security;
 
 namespace Streaik.Gateway.Tests;
 
@@ -307,6 +310,229 @@ public sealed class HostedNativeToolTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("history must be generated", await response.Content.ReadAsStringAsync());
         Assert.Empty(host.Requests);
+    }
+
+    [Fact]
+    public async Task Api_chat_replays_browser_hosted_and_code_steps_in_order_on_a_fresh_gateway()
+    {
+        const string api = "/api/chat";
+        const string location = """{"type":"tool_use","id":"toolu_location","name":"get_location","input":{}}""";
+        const string code = """{"type":"server_tool_use","id":"srvtoolu_sheet","name":"bash_code_execution","input":{"command":"fixture"}}""";
+        const string codeResult = """{"type":"bash_code_execution_tool_result","tool_use_id":"srvtoolu_sheet","content":{"type":"bash_code_execution_result","stdout":"Sheet ready","stderr":"","return_code":0,"content":[]}}""";
+        var invocations = 0;
+        var keys = new EphemeralDataProtectionProvider();
+        var signer = new ToolApprovalSigner("anthropic-ordinary-replay-fixture");
+        void Configure(IServiceCollection services)
+        {
+            EnableMcp(services, () => Interlocked.Increment(ref invocations));
+            services.AddSingleton<IDataProtectionProvider>(keys).AddSingleton(signer);
+        }
+        var payload = GatewayTests.Request(api, "anthropic/test", true);
+        var messages = payload["messages"]!.AsArray();
+        payload["id"] = "countries-replay";
+        payload["tools"] = new JsonArray(JsonNode.Parse("""{"name":"get_location","inputSchema":{"type":"object"}}"""),
+            new JsonObject { ["name"] = "mcp", ["inputSchema"] = new JsonObject { ["type"] = "object", ["mcp"] = Mcp("never") } });
+        payload["providerMetadata"] = JsonNode.Parse("""{"anthropic":{"tools":[{"type":"code_execution_20250825","name":"code_execution"}]}}""");
+
+        await using (var first = await FixtureHost.StartAsync(request => request.Body!["messages"]!.AsArray().Count switch
+        {
+            1 => MessagesTurn(true, "msg_location", "tool_use", location),
+            3 => HostedLookup(request),
+            5 => MessagesTurn(true, "msg_borders", "end_turn", TextBlock("Belgium and Germany")),
+            _ => throw new InvalidOperationException("Unexpected replay on the initial turn.")
+        }, Configure))
+        {
+            using var approve = await first.PostAsync(api, payload.ToJsonString(), Headers);
+            var pending = await GatewayTests.Success(approve);
+            var decision = GatewayTests.Part(pending, "tool-approval-request");
+            var parts = AddAssistant(messages, "a1");
+            parts.Add(new JsonObject { ["type"] = "dynamic-tool", ["toolCallId"] = "toolu_location", ["toolName"] = "get_location",
+                ["input"] = new JsonObject(), ["output"] = new JsonObject { ["structuredContent"] = new JsonObject { ["country"] = "NL" } },
+                ["providerExecuted"] = false, ["state"] = "output-available",
+                ["approval"] = new JsonObject { ["id"] = decision["approvalId"]!.DeepClone(), ["approved"] = true,
+                    ["signature"] = decision["signature"]!.DeepClone() } });
+            using var answer = await first.PostAsync(api, payload.ToJsonString(), Headers);
+            var wire = await GatewayTests.Success(answer);
+            parts.Add(new JsonObject { ["type"] = "step-start" });
+            var card = Assert.Single(GatewayTests.StreamParts(wire), part => (string?)part["type"] == "tool-input-available"
+                && (string?)part["toolCallId"] == "toolu_borders");
+            parts.Add(new JsonObject { ["type"] = "dynamic-tool", ["state"] = "output-available", ["providerExecuted"] = true,
+                ["toolName"] = card["toolName"]!.DeepClone(), ["toolCallId"] = "toolu_borders", ["input"] = card["input"]!.DeepClone(),
+                ["output"] = GatewayTests.LastToolOutput(wire, "toolu_borders")["output"]!.DeepClone(),
+                ["toolMetadata"] = card["toolMetadata"]!.DeepClone() });
+            parts.Add(JsonNode.Parse(TextBlock("Belgium and Germany")));
+            parts.Add(SavedSnapshot(wire, hosted: true));
+            Assert.Equal(1, invocations);
+        }
+
+        messages.Add(User("u2", "Put it in a spreadsheet"));
+        await using (var second = await FixtureHost.StartAsync(request =>
+        {
+            AssertLookupHistory(request, lastIndex: 6, "Put it in a spreadsheet");
+            return MessagesTurn(true, "msg_sheet", "end_turn", code, codeResult, TextBlock("Made the spreadsheet"));
+        }, Configure))
+        {
+            using var answer = await second.PostAsync(api, payload.ToJsonString(), Headers);
+            var wire = await GatewayTests.Success(answer);
+            var parts = AddAssistant(messages, "a2");
+            parts.Add(JsonNode.Parse(TextBlock("Made the spreadsheet")));
+            parts.Add(SavedSnapshot(wire));
+            parts.Add(JsonNode.Parse("""{"type":"dynamic-tool","toolName":"download_file","toolCallId":"streaik_download_fixture","state":"output-available","providerExecuted":true,"input":{},"output":{"content":[]}}"""));
+        }
+
+        messages.Add(User("u3", "Thanks"));
+        await using var third = await FixtureHost.StartAsync(request =>
+        {
+            AssertLookupHistory(request, lastIndex: 8, "Thanks");
+            var sheet = request.Body!["messages"]![7]!["content"]!.AsArray();
+            Assert.Equal(new[] { "server_tool_use", "bash_code_execution_tool_result", "text" }, sheet.Select(block => (string?)block!["type"]));
+            Assert.Equal("srvtoolu_sheet", (string?)sheet[1]!["tool_use_id"]);
+            Assert.DoesNotContain("streaik_download_fixture", request.Body["messages"]!.ToJsonString());
+            return MessagesTurn(true, "msg_thanks", "end_turn", TextBlock("You're welcome"));
+        }, Configure);
+        using var followup = await third.PostAsync(api, payload.ToJsonString(), Headers);
+        Assert.Equal("You're welcome", (string?)GatewayTests.Part(await GatewayTests.Success(followup), "text-delta")["delta"]);
+        Assert.Equal(1, invocations);
+
+        var native = GatewayTests.Request(Messages, "anthropic/test", false);
+        var upstreamHistory = Assert.Single(third.Requests).Body!["messages"]!;
+        native["messages"] = upstreamHistory.DeepClone();
+        await using var control = await FixtureHost.StartAsync(request =>
+        {
+            Assert.Equal(Messages, request.Path);
+            Assert.True(JsonNode.DeepEquals(upstreamHistory, request.Body!["messages"]));
+            return MessagesTurn(false, "msg_control", "end_turn", TextBlock("Native control"));
+        });
+        using var raw = await control.PostAsync(Messages, native.ToJsonString(), Headers);
+        Assert.Contains("Native control", await GatewayTests.Success(raw));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Responses_restores_hosted_native_round_before_the_public_answer(bool stream)
+    {
+        var invocations = 0;
+        var keys = new EphemeralDataProtectionProvider();
+        void Configure(IServiceCollection services)
+        {
+            EnableMcp(services, () => Interlocked.Increment(ref invocations));
+            services.AddSingleton<IDataProtectionProvider>(keys);
+        }
+        var payload = GatewayTests.Request(Responses, "anthropic/test", stream);
+        payload["input"] = JsonNode.Parse("""[{"role":"user","content":"Find neighbors"},{"type":"function_call","call_id":"toolu_location","name":"get_location","arguments":"{}"},{"type":"function_call_output","call_id":"toolu_location","output":"NL"}]""");
+        var tool = Mcp("never");
+        tool["type"] = "mcp";
+        tool["name"] = "mcp";
+        payload["tools"] = new JsonArray(tool);
+        await using (var first = await FixtureHost.StartAsync(request => request.Body!["messages"]!.AsArray().Count == 3
+            ? HostedLookup(request) : MessagesTurn(stream, "msg_borders", "end_turn", TextBlock("Belgium and Germany")), Configure))
+        {
+            using var answer = await first.PostAsync(Responses, payload.ToJsonString(), Headers);
+            var wire = await GatewayTests.Success(answer);
+            var completed = stream ? GatewayTests.Part(wire, "response.completed")["response"]! : JsonNode.Parse(wire)!;
+            var output = completed["output"]!.AsArray();
+            Assert.Equal(new[] { "mcp_call", "message" }, output.Select(item => (string?)item!["type"]));
+            Assert.DoesNotContain("fixture-signed-thinking", wire);
+            payload["streaik_mcp_history"] = completed["metadata"]!["streaik_mcp_history"]!.DeepClone();
+            foreach (var item in output) payload["input"]!.AsArray().Add(item!.DeepClone());
+        }
+
+        if (!stream) payload.Remove("tools"); // A historical receipt is not a new tool authorization.
+        payload["input"]!.AsArray().Add(JsonNode.Parse("""{"role":"user","content":"Put it in a spreadsheet"}"""));
+        await using var next = await FixtureHost.StartAsync(request =>
+        {
+            AssertLookupHistory(request, lastIndex: 6, "Put it in a spreadsheet");
+            return MessagesTurn(stream, "msg_sheet", "end_turn", TextBlock("Made the spreadsheet"));
+        }, Configure);
+        using var followup = await next.PostAsync(Responses, payload.ToJsonString(), Headers);
+        Assert.Contains("Made the spreadsheet", await GatewayTests.Success(followup));
+        Assert.Equal(1, invocations);
+        Assert.Single(next.Requests);
+    }
+
+    [Fact]
+    public async Task Chat_completions_preserves_ordinary_tool_call_and_result_before_the_followup()
+    {
+        var payload = GatewayTests.Request(Chat, "anthropic/test", false);
+        payload["messages"] = JsonNode.Parse("""
+            [{"role":"user","content":"Find neighbors"},{"role":"assistant","content":null,"tool_calls":[
+              {"type":"function","id":"toolu_location","function":{"name":"get_location","arguments":"{}"}}]},
+             {"role":"tool","tool_call_id":"toolu_location","content":"NL"},
+             {"role":"assistant","content":"Belgium and Germany"},{"role":"user","content":"Thanks"}]
+            """);
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            Assert.Equal(Messages, request.Path);
+            var messages = request.Body!["messages"]!.AsArray();
+            Assert.Equal(new[] { "user", "assistant", "user", "assistant", "user" }, messages.Select(item => (string?)item!["role"]));
+            Assert.Equal("toolu_location", (string?)messages[1]!["content"]![0]!["id"]);
+            Assert.Equal("toolu_location", (string?)messages[2]!["content"]![0]!["tool_use_id"]);
+            return MessagesTurn(false, "msg_thanks", "end_turn", TextBlock("You're welcome"));
+        });
+        using var response = await host.PostAsync(Chat, payload.ToJsonString(), Headers);
+        Assert.Contains("You're welcome", await GatewayTests.Success(response));
+    }
+
+    private static JsonArray AddAssistant(JsonArray history, string id)
+    {
+        var parts = new JsonArray(new JsonObject { ["type"] = "step-start" });
+        history.Add(new JsonObject { ["id"] = id, ["role"] = "assistant", ["parts"] = parts });
+        return parts;
+    }
+
+    private static JsonObject User(string id, string text) => new() { ["id"] = id, ["role"] = "user", ["parts"] = new JsonArray(JsonNode.Parse(TextBlock(text))) };
+
+    private static JsonObject SavedSnapshot(string wire, bool hosted = false)
+    {
+        var part = Assert.Single(GatewayTests.StreamParts(wire), item => item["providerMetadata"]?["anthropic"]?["nativeMessagesStep"] is not null);
+        var provider = part["providerMetadata"]!;
+        Assert.Equal(hosted, provider["anthropic"]!["nativeMessagesStep"]!["hostedProof"] is not null);
+        return new JsonObject { ["type"] = "reasoning", ["text"] = "", ["providerMetadata"] = provider.DeepClone() };
+    }
+
+    private static HttpResponseMessage HostedLookup(FixtureHost.UpstreamRequest request)
+    {
+        var name = (string)Assert.Single(request.Body!["tools"]!.AsArray(), tool => (string?)tool!["name"] == "lookup")!["name"]!;
+        return MessagesTurn(request.Stream, "msg_lookup", "tool_use",
+            """{"type":"thinking","signature":"fixture-signed-thinking","thinking":""}""",
+            JsonSerializer.Serialize(new { type = "tool_use", id = "toolu_borders", name, input = new { cca = "NL" } }));
+    }
+
+    private static void AssertLookupHistory(FixtureHost.UpstreamRequest request, int lastIndex, string lastText)
+    {
+        Assert.Equal(Messages, request.Path);
+        var history = request.Body!["messages"]!.AsArray();
+        Assert.Equal(lastIndex + 1, history.Count);
+        Assert.Equal("toolu_location", (string?)history[1]!["content"]![0]!["id"]);
+        Assert.Equal("toolu_location", (string?)history[2]!["content"]![0]!["tool_use_id"]);
+        Assert.Equal("fixture-signed-thinking", (string?)history[3]!["content"]![0]!["signature"]);
+        Assert.Equal("toolu_borders", (string?)history[3]!["content"]![1]!["id"]);
+        Assert.Equal("toolu_borders", (string?)history[4]!["content"]![0]!["tool_use_id"]);
+        Assert.Contains("Found", history[4]!["content"]!.ToJsonString());
+        Assert.Equal("Belgium and Germany", (string?)history[5]!["content"]![0]!["text"]);
+        Assert.Equal(lastText, (string?)history[lastIndex]!["content"]![0]!["text"]);
+    }
+
+    private static string TextBlock(string text) => JsonSerializer.Serialize(new { type = "text", text });
+
+    private static HttpResponseMessage MessagesTurn(bool stream, string id, string stop, params string[] blocks)
+    {
+        var result = new JsonObject { ["type"] = "message", ["id"] = id, ["model"] = "test", ["role"] = "assistant",
+            ["content"] = new JsonArray(blocks.Select(block => JsonNode.Parse(block)).ToArray()), ["stop_reason"] = stop,
+            ["usage"] = new JsonObject { ["input_tokens"] = 10, ["output_tokens"] = 5 } };
+        if (!stream) return FixtureHost.Json(result.ToJsonString());
+        result["content"] = new JsonArray();
+        result["stop_reason"] = null;
+        var events = new List<string> { new JsonObject { ["type"] = "message_start", ["message"] = result }.ToJsonString() };
+        for (var index = 0; index < blocks.Length; index++)
+        {
+            events.Add(new JsonObject { ["type"] = "content_block_start", ["index"] = index, ["content_block"] = JsonNode.Parse(blocks[index]) }.ToJsonString());
+            events.Add(new JsonObject { ["type"] = "content_block_stop", ["index"] = index }.ToJsonString());
+        }
+        events.Add(new JsonObject { ["type"] = "message_delta", ["delta"] = new JsonObject { ["stop_reason"] = stop } }.ToJsonString());
+        events.Add(FixtureHost.MessageStop);
+        return FixtureHost.Sse(events.ToArray());
     }
 
     private static void EnableMcp(IServiceCollection services, Action invoke, bool allowUnreviewed = true)

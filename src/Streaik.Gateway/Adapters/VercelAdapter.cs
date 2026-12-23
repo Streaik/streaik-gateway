@@ -254,7 +254,9 @@ internal static partial class VercelAdapter
                     if (!started) { await write(new StartStepUIPart()); started = true; }
                     await write(HostedActivityPart(activity));
                 }
-                started = await WriteApprovedActivity(write);
+                // This earlier approval receipt is replayed separately from the native
+                // snapshot of the provider rounds that follow it.
+                await WriteApprovedActivity(write);
                 var handled = await GatewayHostedTools.RunAsync(call, round, hosted, hostedApproval, Observe, readRound: async next =>
                 {
                     if (McpActivityEvents(events) is { Length: > 0 } activity) earlierMcp.Add(activity);

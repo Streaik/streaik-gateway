@@ -53,6 +53,68 @@ public sealed class UsageTelemetryTests
         Assert.Single(writer.Rows);
     }
 
+    [Theory]
+    [InlineData("/v1/messages", false)]
+    [InlineData("/v1/messages", true)]
+    [InlineData("/v1/responses", false)]
+    [InlineData("/v1/responses", true)]
+    [InlineData("/api/chat", true)]
+    public async Task Anthropic_cache_tokens_are_counted_once_without_rewriting_native_usage(string route, bool stream)
+    {
+        const string model = "claude-haiku-5-5";
+        const string usage = """{"input_tokens":2,"cache_creation_input_tokens":12962,"cache_read_input_tokens":115202,"output_tokens":1465}""";
+        var writer = new TestWriter();
+        await using var host = await Start(writer, () => stream ? FixtureHost.Sse(
+            $$"""{"type":"message_start","message":{"id":"msg_usage","type":"message","model":"{{model}}","role":"assistant","content":[],"usage":{{usage}}} }""",
+            """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"OK"}}""",
+            """{"type":"content_block_stop","index":0}""",
+            $$"""{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{{usage}} }""",
+            """{"type":"message_stop"}""") : FixtureHost.Json($$"""
+                {"id":"msg_usage","type":"message","model":"{{model}}","role":"assistant","content":[{"type":"text","text":"OK"}],"stop_reason":"end_turn","usage":{{usage}} }
+                """));
+        using var response = await host.PostAsync(route, GatewayTests.Request(route, $"anthropic/{model}", stream).ToJsonString(),
+            ("X-Anthropic-Key", "fixture"), ("anthropic-version", "2023-06-01"));
+        var body = await GatewayTests.Success(response);
+        var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(128_166L, row.InputTokens);
+        Assert.Equal(1465L, row.OutputTokens);
+        if (route == "/api/chat")
+        {
+            var metadata = ReadLastFrame(body).GetProperty("messageMetadata");
+            Assert.True(JsonElement.DeepEquals(row.Usage, metadata.GetProperty("usage")));
+            Assert.Equal(128_166, row.Usage.GetProperty("promptTokens").GetInt32());
+            Assert.Equal(129_631, row.Usage.GetProperty("totalTokens").GetInt32());
+            var provider = metadata.GetProperty("providerMetadata");
+            AssertNativeUsage(provider.GetProperty("anthropic").GetProperty("usage"));
+            Assert.Equal(0.00350497m, row.Cost);
+            Assert.Equal(row.Cost, provider.GetProperty("gateway").GetProperty("cost").GetDecimal());
+        }
+        else if (route == "/v1/messages")
+        {
+            AssertNativeUsage(row.Usage);
+            var native = stream
+                ? GatewayTests.Part(body, "message_start")["message"]!["usage"]!.ToJsonString()
+                : JsonSerializer.Deserialize<JsonElement>(body).GetProperty("usage").GetRawText();
+            AssertNativeUsage(JsonSerializer.Deserialize<JsonElement>(native));
+        }
+        else
+        {
+            Assert.Equal(128_166, row.Usage.GetProperty("input_tokens").GetInt32());
+            var details = row.Usage.GetProperty("input_tokens_details");
+            Assert.Equal(12_962, details.GetProperty("cache_write_tokens").GetInt32());
+            Assert.Equal(115_202, details.GetProperty("cached_tokens").GetInt32());
+        }
+        Assert.Single(writer.Rows);
+
+        static void AssertNativeUsage(JsonElement value)
+        {
+            Assert.Equal(2, value.GetProperty("input_tokens").GetInt32());
+            Assert.Equal(12_962, value.GetProperty("cache_creation_input_tokens").GetInt32());
+            Assert.Equal(115_202, value.GetProperty("cache_read_input_tokens").GetInt32());
+            Assert.Equal(1465, value.GetProperty("output_tokens").GetInt32());
+        }
+    }
+
     [Fact]
     public async Task No_client_header_or_unusable_client_name_does_not_drop_usage()
     {

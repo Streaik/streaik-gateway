@@ -144,7 +144,7 @@ internal static partial class VercelAdapter
         if (step?.StopReason != "tool_use") return;
         var program = step.Content.Any(ProgrammaticCall);
         var deferred = DeferredSandbox(step);
-        if (step.Hosted is null && !program && !deferred) return;
+        if (step.Hosted?.Results.Count is not > 0 && !program && !deferred) return;
         var pending = step.Content.Where(block => block.Type == "tool_use").Select(block => block.Id).ToHashSet(StringComparer.Ordinal);
         if (native.Messages.LastOrDefault() is not { Role: "user", Content.Blocks: { } results }
             || results.Count != pending.Count || results.Any(block => block.Type != "tool_result" || !pending.Remove(block.ToolUseId)))

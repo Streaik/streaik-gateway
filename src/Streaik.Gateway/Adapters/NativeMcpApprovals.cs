@@ -43,13 +43,18 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
     }
 
     internal static ResponseMcpCallItem RecordExecution(GatewayCall call, GatewayReferences replay, string id, string server, string tool,
-        ResponseFunctionCallItem function, string output, string? error, Dictionary<string, string> receipts)
+        ResponseFunctionCallItem function, string output, string? error, Dictionary<string, string> receipts,
+        GatewayAsyncContinuation.Frame[]? transcript = null)
     {
         var item = new ResponseMcpCallItem { Id = id, ServerLabel = server, Name = tool, Arguments = function.Arguments,
             Output = JsonSerializer.SerializeToElement(output), Error = error is null ? null : JsonSerializer.SerializeToElement(error),
             Status = error is null ? "completed" : "failed" };
-        receipts[id] = replay.Protect(new Completed(call.NativeModel, ItemHash(item), function.Name, function.CallId,
-            function.Id, function.Namespace, function.Status, function.Caller), historical: true);
+        var completed = new Completed(call.NativeModel, ItemHash(item), function.Name, function.CallId,
+            function.Id, function.Namespace, function.Status, function.Caller);
+        // Carry the original Messages round when it fits the existing receipt limit.
+        // Otherwise preserve the portable function/result pair instead of failing the answer.
+        var receipt = transcript is null ? null : replay.Protect(completed with { Transcript = transcript, Anchor = id }, historical: true);
+        receipts[id] = receipt is { Length: <= MaxHistoryProofLength } ? receipt : replay.Protect(completed, historical: true);
         return item;
     }
 
@@ -202,7 +207,8 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
         restored.Add(new ResponseFunctionCallItem { CallId = receipt.CallId, Name = receipt.Function, Arguments = mcp.Arguments!,
             Id = receipt.FunctionItemId, Namespace = receipt.Namespace, Status = receipt.Status, Caller = receipt.Caller });
         restored.Add(new ResponseFunctionCallOutputItem { CallId = receipt.CallId, Caller = receipt.Caller,
-            Output = HostedToolOutput.Serialized(Text(mcp.Output) ?? Text(mcp.Error) ?? "") });
+            Output = HostedToolOutput.Serialized(Text(mcp.Output) ?? Text(mcp.Error) ?? ""),
+            Status = call.ProviderId == "anthropic" && mcp.Status == "failed" ? "failed" : null });
     }
 
     private static string? Text(JsonElement? value) => value is { ValueKind: JsonValueKind.String } text ? text.GetString() : value?.GetRawText();

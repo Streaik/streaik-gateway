@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Streaik.Messages;
+using Streaik.Providers;
 using Streaik.Providers.Anthropic;
 using Streaik.Providers.OpenAI;
 using Streaik.Responses;
@@ -451,7 +452,9 @@ internal static partial class GatewayHostedTools
             var codeContainer = ProtocolAdapters.AnthropicContainerId(anthropicContainer);
             var codeParents = ProtocolAdapters.ResumingCodeParents(anthropicHistory, codeContainer);
             if (codeParents.Count == 0) codeContainer = null;
-            var replay = !nativeProtocol && (nativeSearch || programmatic && programTurn is not null) ? NativeMcpApprovals.HistoryProtection(call) : null;
+            var replayMessages = anthropic && nativeApprovals is not null && readRound is not null;
+            var replay = !nativeProtocol && (nativeSearch || programmatic && programTurn is not null || replayMessages)
+                ? NativeMcpApprovals.HistoryProtection(call) : null;
             var automaticCompaction = call.ProviderId == OpenAIProvider.Id && readRound is null && OpenAICompaction.IsAutomatic(request);
             var checkpoints = request.ExecutionMetadata?.GetValueOrDefault(OpenAICompaction.CheckpointsKey) as HashSet<ResponseInputItem>
                 ?? new HashSet<ResponseInputItem>(ReferenceEqualityComparer.Instance);
@@ -681,16 +684,21 @@ internal static partial class GatewayHostedTools
                     foreach (var block in native.Blocks) ProtocolAdapters.TrackCodeParent(codeParents, block);
                     if (hostedProgramRan && calls.Any(function => !HostedTarget(function)))
                         throw new ContractException("An Anthropic program started by the gateway cannot be handed off on this route.", 422);
-                    if (hostedProgramRan && calls.Length == 0 && anthropicClientTools is not null && native.StopReason == "end_turn")
+                    // The client sees only the last native assistant turn. Carry earlier
+                    // provider rounds and their results even for ordinary direct hosted calls.
+                    if (!hasHostedCall && anthropicClientTools is not null && native.Blocks.Count > 0
+                        && history.Skip(prefixLength).Any(item => item is ProtocolAdapters.NativeAssistantTurn)
+                        && (native.StopReason is "end_turn" or "stop_sequence" || native.StopReason == "tool_use" && calls.Length != 0))
                     {
                         // Replay completed hosted rounds when the caller has a stable protection scope.
                         // Hosts without one can still run hosted-only batches, but cannot export protected history.
                         try
                         {
                             _ = new GatewayReferences(call, AnthropicHostedHistoryPurpose);
-                            result = result with { Handoff = new(ProtocolAdapters.HostedMessagesPrefix(history, request.Tools), []) };
+                            result = result with { Handoff = new(ProtocolAdapters.HostedMessagesPrefix(history.Skip(prefixLength), request.Tools), []) };
                         }
                         catch (ContractException error) when (error.Status is 403 or 501) { }
+                        catch (ProviderCredentialException) { }
                     }
                 }
                 if (!calls.Any(HostedTarget))
@@ -734,7 +742,8 @@ internal static partial class GatewayHostedTools
                 // Give the synthetic result and its live chat card the same ID. Native Responses
                 // keeps the opt-in activity events independent of its terminal output.
                 var mcp = replay is not null ? ownerTurn.McpIdentity(function.Name) : null;
-                if (programCall) mcp ??= ("streaik", function.Name);
+                if (programCall || replayMessages && result.NativeAssistantTurn is ProtocolAdapters.NativeAssistantTurn)
+                    mcp ??= ("streaik", function.Name);
                 var replayId = mcp is not null ? NativeMcpApprovals.NewHostedId() : null;
                 string? activityError = null;
                 var activityStarted = false;
@@ -742,7 +751,7 @@ internal static partial class GatewayHostedTools
                 {
                     activityError = activity.Error;
                     if (observe is null) return;
-                    if (reportMcpResult is null) await observe(activity);
+                    if (reportMcpResult is null) await observe(replayMessages ? activity with { CallId = replayId! } : activity);
                     else if (activity.Output is null && activity.Error is null)
                     {
                         await observe(activity with { CallId = replayId! });
@@ -802,11 +811,17 @@ internal static partial class GatewayHostedTools
                 if (outcome is McpCallOutcome.Completed done)
                 {
                     var resultOutput = HostedToolOutput.Text(done.Output);
-                    history.Add(Output(function.CallId, resultOutput, function.Caller));
+                    var output = Output(function.CallId, resultOutput, function.Caller);
+                    if (anthropic && done.Output.ValueKind == JsonValueKind.Object
+                        && done.Output.TryGetProperty("isError", out var failed) && failed.ValueKind == JsonValueKind.True)
+                        output.Status = "failed";
+                    history.Add(output);
                     if (replayId is not null && mcp is { } identity)
                     {
+                        var transcript = replayMessages && result.NativeAssistantTurn is ProtocolAdapters.NativeAssistantTurn roundTurn
+                            ? GatewayAsyncContinuation.Pack([roundTurn, output]) : null;
                         var item = NativeMcpApprovals.RecordExecution(call, replay!, replayId, identity.ServerLabel, identity.Name,
-                            function, resultOutput, activityError, receipts);
+                            function, resultOutput, activityError, receipts, transcript);
                         priorNativeOutput.Add(item);
                         if (reportMcpResult is not null) await reportMcpResult(new(item, receipts[replayId], done.Output, activityError));
                     }
