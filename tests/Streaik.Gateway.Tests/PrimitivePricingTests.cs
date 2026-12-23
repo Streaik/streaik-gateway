@@ -199,7 +199,7 @@ public sealed class PrimitivePricingTests
                    : """{"model":"mistral/voxtral-mini-tts-3-0","text":"hello","outputFormat":"wav"}""", MistralKey);
         var speechWire = await GatewayTests.Success(speech);
         var speechResult = stream ? GatewayTests.Part(speechWire, "finish") : JsonNode.Parse(speechWire)!;
-        Assert.Equal(0.000117m, Cost(speechResult));
+        Assert.Equal(0.00009945m, Cost(speechResult));
         Assert.Null(speechResult["providerMetadata"]!["mistral"]!["audio_data"]);
         AssertHeaders(stream ? GatewayTests.Part(speechWire, "response-metadata") : speechResult["response"]!);
         if (!stream) Assert.Equal("hello", (string?)speechResult["request"]!["body"]!["input"]);
@@ -209,7 +209,7 @@ public sealed class PrimitivePricingTests
                    : """{"model":"mistral/voxtral-mini-transcribe-3-0","audio":"AQID","mediaType":"audio/wav"}""", MistralKey);
         var transcriptWire = await GatewayTests.Success(transcript);
         var transcription = stream ? GatewayTests.Part(transcriptWire, "finish") : JsonNode.Parse(transcriptWire)!;
-        Assert.Equal(0.00525m, Cost(transcription));
+        Assert.Equal(0.0044625m, Cost(transcription));
         Assert.True((bool?)transcription["providerMetadata"]!["mistral"]!["extra"]);
         AssertHeaders(stream ? GatewayTests.Part(transcriptWire, "response-metadata") : transcription["response"]!);
     }
