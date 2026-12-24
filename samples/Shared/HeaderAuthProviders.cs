@@ -386,6 +386,7 @@ internal static class HeaderAuthProviders
             .AddAlibaba().AddDevicAI().AddCursor()
             .AddPerceptron().AddPaxaLabs().AddMunito()
             .AddNabrah().AddNataris().AddVoraCompute().AddVoiceMaker().AddEverlit().AddTabbly().AddOpenSpeech().AddVoicely()
+            .AddGiggy().AddModulate()
             .AddSimplismart().AddSitura().AddSovereignEG()
             .AddWiseRouter().AddXpersona().AddXiaomiMIMO()
             .AddVikasit().AddPuter().AddPiAPI()

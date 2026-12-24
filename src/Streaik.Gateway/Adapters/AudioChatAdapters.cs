@@ -404,6 +404,7 @@ public static partial class StreaikGateway
         if (call.ProviderId == CheaperInferenceProvider.Id)
             call.ObserveUsage(new { input_audio_bytes = cheaperLink ? (int?)null : bytes.Length, audio_seconds = result.DurationInSeconds,
                 output_characters = result.Text.Length }, GatewayPricing.Cost(result.ProviderMetadata));
+        else if (UsesBatchAudioMeter(call)) ObserveBatchAudio(call, result);
         return result;
     }
 
@@ -496,6 +497,7 @@ public static partial class StreaikGateway
         var metadata = (upstream as SpeechProviderResponse)?.ProviderMetadata;
         if (call.ProviderId == CheaperInferenceProvider.Id)
             call.ObserveUsage(new { input_characters = request.Input.Length, output_audio_bytes = buffer.Length }, GatewayPricing.Cost(metadata));
+        else if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, upstream);
         return (Convert.ToBase64String(buffer.GetBuffer(), 0, (int)buffer.Length), mediaType, metadata);
     }
 }
