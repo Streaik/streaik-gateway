@@ -111,7 +111,7 @@ internal sealed class GatewayPerformance(TimeProvider clock)
             _ => false
         });
         if (first is null || part is not FinishUIPart { MessageMetadata: { } metadata } finish) return part;
-        Usage(metadata.Usage.CompletionTokens);
+        Usage(metadata.Usage?.CompletionTokens);
         return new FinishUIPart { Type = finish.Type, FinishReason = finish.FinishReason,
             MessageMetadata = metadata with { ProviderMetadata = Merge(metadata.ProviderMetadata) } };
     }

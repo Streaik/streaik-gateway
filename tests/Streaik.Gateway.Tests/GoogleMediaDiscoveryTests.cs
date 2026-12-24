@@ -87,6 +87,7 @@ public sealed class GoogleMediaDiscoveryTests
         response.EnsureSuccessStatusCode();
         Assert.Equal(mime, response.Content.Headers.ContentType?.MediaType);
         Assert.Equal("ID3"u8.ToArray(), await response.Content.ReadAsByteArrayAsync());
+        Assert.DoesNotContain(response.Headers, header => header.Key.Contains("cost", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

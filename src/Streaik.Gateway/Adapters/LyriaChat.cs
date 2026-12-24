@@ -62,7 +62,10 @@ public static partial class StreaikGateway
         var args = JsonSerializer.SerializeToElement(new { edit });
         var created = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var text = string.Concat(song.Text);
-        var messagesUsage = new MessagesUsage { InputTokens = song.InputTokens, OutputTokens = song.OutputTokens };
+        var cost = new GatewayPrice(song.Cost);
+        var metadata = GatewayPricing.CostMetadata(cost);
+        var hasUsage = song.InputTokens.HasValue || song.OutputTokens.HasValue;
+        var messagesUsage = hasUsage ? new MessagesUsage { InputTokens = song.InputTokens, OutputTokens = song.OutputTokens } : null;
         var mcp = new ResponseMcpCallItem { Id = toolId, Name = LyriaTool, ServerLabel = "google", Arguments = args.GetRawText(),
             Status = "completed", Output = output };
 
@@ -79,10 +82,14 @@ public static partial class StreaikGateway
                 break;
             default:
                 var extras = new Dictionary<string, JsonElement> { [LyriaChatExtension] = JsonSerializer.SerializeToElement(mcp, ResponseJson.Default) };
-                var usage = new ChatCompletionUsage { PromptTokens = song.InputTokens, CompletionTokens = song.OutputTokens,
-                    TotalTokens = song.InputTokens + song.OutputTokens };
-                if (stream) await call.WriteChatStreamAsync(Completions(extras, usage), Field(Field(request, "stream_options"), "include_usage").ValueKind == JsonValueKind.True);
-                else await call.WriteAsync(new ChatCompletion { Id = "chatcmpl_" + key, Model = call.NativeModel, Created = created, Usage = usage,
+                var usage = hasUsage ? new ChatCompletionUsage { PromptTokens = song.InputTokens ?? 0, CompletionTokens = song.OutputTokens ?? 0,
+                    TotalTokens = song.InputTokens.GetValueOrDefault() + song.OutputTokens.GetValueOrDefault() } : null;
+                if (stream)
+                {
+                    var includeUsage = Field(Field(request, "stream_options"), "include_usage").ValueKind == JsonValueKind.True;
+                    await call.WriteChatStreamAsync(Completions(extras, includeUsage ? usage : null), includeUsage);
+                }
+                else await call.WriteAsync(new ChatCompletion { Id = "chatcmpl_" + key, Model = call.NativeModel, Created = created, Usage = usage, MetadataExtensions = metadata,
                     Choices = [new() { Index = 0, FinishReason = "stop", Message = new() { Role = "assistant", Content = text, AdditionalProperties = extras } }] });
                 break;
         }
@@ -100,7 +107,8 @@ public static partial class StreaikGateway
             yield return new ToolCallPart { ToolCallId = toolId, ToolName = LyriaTool, Title = "Generate music", Input = args, ProviderExecuted = true, Dynamic = true };
             yield return new ToolOutputAvailablePart { ToolCallId = toolId, Output = output, ProviderExecuted = true, Dynamic = true };
             yield return new FinishUIPart { FinishReason = "stop", MessageMetadata = new()
-                { Model = call.Model, Timestamp = DateTimeOffset.UtcNow, Usage = new() { PromptTokens = song.InputTokens, CompletionTokens = song.OutputTokens } } };
+                { Model = call.Model, Timestamp = DateTimeOffset.UtcNow, ProviderMetadata = metadata,
+                    Usage = hasUsage ? new() { PromptTokens = song.InputTokens, CompletionTokens = song.OutputTokens } : null } };
         }
 
         MessagesResponse Message(bool done) => new() { Id = "msg_" + key, Model = call.NativeModel, Type = "message", Role = "assistant",
@@ -108,7 +116,7 @@ public static partial class StreaikGateway
                 new() { Type = "mcp_tool_use", Id = toolId, Name = LyriaTool, ServerName = "google", Input = args },
                 new() { Type = "mcp_tool_result", ToolUseId = toolId, IsError = false,
                     Content = Field(output, "content").Deserialize<MessagesContent>(MessagesJson.Default), AdditionalProperties = new() { ["_meta"] = meta } }] : [],
-            Usage = messagesUsage, StopReason = done ? "end_turn" : null };
+            Usage = messagesUsage, StopReason = done ? "end_turn" : null, Metadata = done ? metadata : null };
 
         async IAsyncEnumerable<MessageStreamPart> Messages()
         {
@@ -123,15 +131,20 @@ public static partial class StreaikGateway
                 yield return new() { Type = "content_block_stop", Index = index++ };
             }
             yield return new() { Type = "message_delta", Delta = new() { StopReason = "end_turn" }, Usage = messagesUsage };
-            yield return new() { Type = "message_stop" };
+            yield return new() { Type = "message_stop", Metadata = metadata };
         }
 
         ResponseOutputMessage TextItem(bool done) => new() { Id = "msg_" + key, Role = ResponseRole.Assistant,
             Status = done ? "completed" : "in_progress", Content = done ? [new ResponseOutputText { Text = text, Annotations = [] }] : [] };
-        ResponseResult Response(bool done) => new() { Id = "resp_" + key, Model = call.NativeModel, CreatedAt = created,
-            Status = done ? "completed" : "in_progress", Output = !done ? [] : text.Length == 0 ? [mcp] : [TextItem(true), mcp],
-            Usage = done ? new ResponseUsage { InputTokens = song.InputTokens, OutputTokens = song.OutputTokens,
-                TotalTokens = song.InputTokens + song.OutputTokens } : null };
+        ResponseResult Response(bool done)
+        {
+            var result = new ResponseResult { Id = "resp_" + key, Model = call.NativeModel, CreatedAt = created,
+                Status = done ? "completed" : "in_progress", Output = !done ? [] : text.Length == 0 ? [mcp] : [TextItem(true), mcp],
+                Usage = done && hasUsage ? new ResponseUsage { InputTokens = song.InputTokens, OutputTokens = song.OutputTokens,
+                    TotalTokens = song.InputTokens + song.OutputTokens } : null };
+            if (done) GatewayPricing.Attach(result, cost);
+            return result;
+        }
 
         async IAsyncEnumerable<ResponseStreamPart> Responses()
         {
@@ -161,14 +174,17 @@ public static partial class StreaikGateway
         ResponseStreamItem Item(object item) => JsonSerializer.SerializeToElement(item, item.GetType(), ResponseJson.Default)
             .Deserialize<ResponseStreamItem>(ResponseJson.Default)!;
 
-        async IAsyncEnumerable<ChatCompletionUpdate> Completions(Dictionary<string, JsonElement> extras, ChatCompletionUsage usage)
+        async IAsyncEnumerable<ChatCompletionUpdate> Completions(Dictionary<string, JsonElement> extras, ChatCompletionUsage? usage)
         {
             await Task.CompletedTask;
             yield return new() { Id = "chatcmpl_" + key, Created = created, Model = call.NativeModel,
                 Choices = [new() { Index = 0, Delta = new() { Role = "assistant", Content = text } }] };
             yield return new() { Id = "chatcmpl_" + key, Created = created, Model = call.NativeModel,
-                Choices = [new() { Index = 0, Delta = new() { AdditionalProperties = extras }, FinishReason = "stop" }] };
-            yield return new() { Id = "chatcmpl_" + key, Created = created, Model = call.NativeModel, Choices = [], Usage = usage };
+                Choices = [new() { Index = 0, Delta = new() { AdditionalProperties = extras }, FinishReason = "stop" }],
+                AdditionalProperties = usage is null ? GatewayPricing.AttachChat(null, cost) : null };
+            if (usage is not null)
+                yield return new() { Id = "chatcmpl_" + key, Created = created, Model = call.NativeModel, Choices = [], Usage = usage,
+                    AdditionalProperties = GatewayPricing.AttachChat(null, cost) };
         }
     }
 

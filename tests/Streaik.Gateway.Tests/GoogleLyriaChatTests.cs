@@ -49,6 +49,7 @@ public sealed class GoogleLyriaChatTests
         Assert.Contains("Here are the lyrics", body);
         var wire = stream ? body.Split('\n').Where(line => line.StartsWith("data: {")).Select(line => JsonNode.Parse(line[6..])!).ToArray()
             : [JsonNode.Parse(body)!];
+        AssertCost(path, stream, body);
         JsonNode assistant;
         JsonNode result;
         if (path == "/api/chat")
@@ -88,8 +89,30 @@ public sealed class GoogleLyriaChatTests
         Assert.Equal("+/c=", (string?)result["_meta"]![Model]!["thoughtSignature"]);
         Assert.Null(result["_meta"]![Model]!["inlineData"]!["data"]);
         using var edit = await host.PostAsync(path, Body(path, stream, "Replace the bridge", assistant).ToJsonString(), Key);
-        Assert.Contains("Here are the lyrics", await GatewayTests.Success(edit));
+        var editBody = await GatewayTests.Success(edit);
+        Assert.Contains("Here are the lyrics", editBody);
+        AssertCost(path, stream, editBody);
         Assert.Equal(2, turn);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Chat_completions_stream_shows_the_fixed_charge_once_with_or_without_usage(bool includeUsage)
+    {
+        const string path = "/v1/chat/completions";
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""
+            {"candidates":[{"content":{"parts":[{"thoughtSignature":"c2ln","inlineData":{"mimeType":"audio/mpeg","data":"SUQz"}}]}}],
+             "usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":42}}
+            """), liveProviders: true);
+        var request = Body(path, true, "Fixture");
+        request["stream_options"] = new JsonObject { ["include_usage"] = includeUsage };
+        using var response = await host.PostAsync(path, request.ToJsonString(), Key);
+        var body = await GatewayTests.Success(response);
+        AssertCost(path, true, body);
+        var usageFrames = GatewayTests.StreamParts(body).Where(part => part["usage"] is not null);
+        if (includeUsage) Assert.Equal(54, (int?)Assert.Single(usageFrames)["usage"]?["total_tokens"]);
+        else Assert.Empty(usageFrames);
     }
 
     [Theory]
@@ -101,6 +124,7 @@ public sealed class GoogleLyriaChatTests
         const string path = "/v1/responses";
         using var response = await host.PostAsync(path, Body(path, true, "Create a song").ToJsonString(), Key);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.DoesNotContain("\"cost\"", await response.Content.ReadAsStringAsync());
         Assert.Single(host.Requests);
     }
 
@@ -122,6 +146,8 @@ public sealed class GoogleLyriaChatTests
             """, Key);
         var result = JsonNode.Parse(await GatewayTests.Success(response));
         Assert.Equal("audio/wav", (string?)result!["output"]![0]!["output"]!["content"]![0]!["mimeType"]);
+        Assert.Null(result["usage"]);
+        Assert.Equal(0.10m, (decimal?)result["metadata"]?["gateway"]?["cost"]);
     }
 
     [Theory]
@@ -133,6 +159,18 @@ public sealed class GoogleLyriaChatTests
         using var response = await host.PostAsync("/v1/responses", $$"""{"model":"google/lyria-4","input":[{{input}}]}""", Key);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Empty(host.Requests);
+    }
+
+    private static void AssertCost(string path, bool stream, string body)
+    {
+        JsonNode? metadata = !stream ? JsonNode.Parse(body)?["metadata"] : path switch
+        {
+            "/api/chat" => GatewayTests.Part(body, "finish")["messageMetadata"]?["providerMetadata"],
+            "/v1/messages" => GatewayTests.Part(body, "message_stop")["metadata"],
+            "/v1/responses" => GatewayTests.Part(body, "response.completed")["response"]?["metadata"],
+            _ => Assert.Single(GatewayTests.StreamParts(body), part => part["metadata"]?["gateway"]?["cost"] is not null)["metadata"]
+        };
+        Assert.Equal(0.10m, (decimal?)metadata?["gateway"]?["cost"]);
     }
 
     private static JsonObject Body(string path, bool stream, string text, JsonNode? assistant = null)

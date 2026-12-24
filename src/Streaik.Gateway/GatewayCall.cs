@@ -52,6 +52,7 @@ internal sealed class GatewayCall
         }
         Ct = cancellationToken ?? context.RequestAborted;
         CatalogModelType = catalogModelType;
+        if (activateProvider && ProviderId == "google") GatewayUsage.TrackGoogle(this);
     }
 
     public HttpContext Context { get; }

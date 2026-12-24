@@ -13,6 +13,8 @@ public sealed class UsageTelemetryTests
     private const string ObjectId = "55555555-5555-4555-8555-555555555555";
     private const string Model = "openrouter/vendor/model";
     private const string Result = """{"id":"resp","model":"vendor/model","status":"completed","object":"response","created_at":1700000000,"output":[],"usage":{"input_tokens":2,"output_tokens":6,"total_tokens":8,"cost":0.125}}""";
+    private const string GoogleUsage = """{"total_input_tokens":100,"total_output_tokens":30,"total_cached_tokens":20,"total_tool_use_tokens":7,"total_thought_tokens":10,"total_tokens":147,"unknown":{"items":[{"count":3},null]}}""";
+    private static readonly (string, string) GoogleKey = ("X-Google-Key", "fixture");
 
     [Theory]
     [InlineData("/v1/responses", false)]
@@ -129,6 +131,111 @@ public sealed class UsageTelemetryTests
             await GatewayTests.Success(response);
             Assert.Null((await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5))).ClientName);
         }
+    }
+
+    [Theory]
+    [InlineData("/api/chat", true, false)]
+    [InlineData("/api/chat", true, true)]
+    [InlineData("/v1/responses", true, false)]
+    [InlineData("/v1/responses", false, false)]
+    [InlineData("/v1/messages", true, false)]
+    [InlineData("/v1/messages", false, false)]
+    public async Task Google_Interactions_records_original_usage_without_changing_client_usage(string route, bool stream, bool cumulativeOnly)
+    {
+        const string model = "google/gemini-3.8-flash";
+        var terminalUsage = cumulativeOnly ? "{}" : GoogleUsage;
+        var cumulativeUsage = cumulativeOnly ? GoogleUsage : """{"total_input_tokens":1,"total_output_tokens":1}""";
+        var result = $$$"""{"id":"private-run","status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"OK"}]}],"usage":{{{terminalUsage}}}}""";
+        var writer = new TestWriter();
+        await using var host = await Start(writer, () => stream ? FixtureHost.Sse(
+            """{"event_type":"step.delta","index":0,"delta":{"type":"text","text":"OK"}}""",
+            $$$"""{"event_type":"interaction.completed","interaction":{{{result}}},"metadata":{"total_usage":{{{cumulativeUsage}}}}}""") : FixtureHost.Json(result), liveProviders: true);
+        using var response = await host.PostAsync(route, GatewayTests.Request(route, model, stream).ToJsonString(), GoogleKey);
+        var body = await GatewayTests.Success(response);
+        var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(route, row.Endpoint);
+        Assert.Equal($"entra:{Tenant}:{ObjectId}", row.UserId);
+        Assert.Equal("gemini-3.8-flash", row.Model);
+        Assert.Equal(107L, row.InputTokens);
+        Assert.Equal(40L, row.OutputTokens);
+        Assert.Equal(GoogleUsage, row.Usage.GetRawText());
+        Assert.Equal("/v1beta/interactions", Assert.Single(host.Requests).Path);
+        Assert.DoesNotContain("unknown", body);
+        if (route == "/api/chat")
+        {
+            var metadata = ReadLastFrame(body).GetProperty("messageMetadata");
+            Assert.Equal(107, metadata.GetProperty("usage").GetProperty("promptTokens").GetInt32());
+            Assert.Equal(40, metadata.GetProperty("usage").GetProperty("completionTokens").GetInt32());
+            Assert.Equal(metadata.GetProperty("providerMetadata").GetProperty("gateway").GetProperty("cost").GetDecimal(), row.Cost);
+        }
+        Assert.Single(writer.Rows);
+    }
+
+    [Theory]
+    [InlineData("/api/speech", "lyria-4", 10, true)]
+    [InlineData("/api/speech/stream", "lyria-3.5", 8, true)]
+    [InlineData("/api/speech", "lyria-3.5", 8, false)]
+    [InlineData("/api/speech/stream", "lyria-4", 10, false)]
+    [InlineData("/api/chat", "lyria-3.5", 8, true)]
+    public async Task Lyria_Interactions_returns_fixed_cost_and_records_only_reported_usage(string route, string model, int cents, bool includeUsage)
+    {
+        var writer = new TestWriter();
+        // Audio payload is a fixture marker, not a recording.
+        var payload = """{"status":"completed","steps":[{"type":"model_output","content":[{"type":"audio","mime_type":"audio/mpeg","data":"SUQz"}]}]"""
+            + (includeUsage ? ",\"usage\":" + GoogleUsage : "") + "}";
+        var request = route switch
+        {
+            "/api/chat" => GatewayTests.Request(route, "google/" + model, true).ToJsonString(),
+            "/api/speech/stream" => $$"""{"model":"google/{{model}}","text":[{"type":"text","text":"fixture"}]}""",
+            _ => $$"""{"model":"google/{{model}}","text":"fixture"}"""
+        };
+        await using (var host = await Start(writer, () => FixtureHost.Json(payload), liveProviders: true))
+        using (var response = await host.PostAsync(route, request, GoogleKey))
+        {
+            var body = await GatewayTests.Success(response);
+            var wire = route == "/api/speech" ? JsonSerializer.Deserialize<JsonElement>(body) : ReadLastFrame(body);
+            if (route == "/api/chat") wire = wire.GetProperty("messageMetadata");
+            var metadata = wire.GetProperty("providerMetadata");
+            Assert.Equal(cents / 100m, metadata.GetProperty("gateway").GetProperty("cost").GetDecimal());
+            Assert.Equal("/v1beta/interactions", Assert.Single(host.Requests).Path);
+            if (includeUsage)
+            {
+                var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Equal(GoogleUsage, row.Usage.GetRawText());
+                Assert.Equal(cents / 100m, row.Cost);
+                Assert.Single(writer.Rows);
+            }
+        }
+        if (!includeUsage) Assert.Empty(writer.Rows);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Lyria_4_chat_records_native_GenerateContent_usage_only_when_reported(bool includeUsage)
+    {
+        const string route = "/api/chat";
+        const string usage = """{"promptTokenCount":8,"candidatesTokenCount":0,"modalityDetails":[{"modality":"AUDIO"}]}""";
+        var writer = new TestWriter();
+        var payload = """{"candidates":[{"finishReason":"STOP","content":{"parts":[{"thoughtSignature":"c2ln","inlineData":{"mimeType":"audio/mpeg","data":"SUQz"}}]}}]"""
+            + (includeUsage ? ",\"usageMetadata\":" + usage : "") + "}";
+        await using (var host = await Start(writer, () => FixtureHost.Json(payload), liveProviders: true))
+        using (var response = await host.PostAsync(route, GatewayTests.Request(route, "google/lyria-4", true).ToJsonString(), GoogleKey))
+        {
+            var metadata = ReadLastFrame(await GatewayTests.Success(response)).GetProperty("messageMetadata");
+            Assert.Equal(0.10m, metadata.GetProperty("providerMetadata").GetProperty("gateway").GetProperty("cost").GetDecimal());
+            if (includeUsage)
+            {
+                var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Equal(usage, row.Usage.GetRawText());
+                Assert.Equal(8L, row.InputTokens);
+                Assert.Equal(0L, row.OutputTokens);
+                Assert.Equal(0.10m, row.Cost);
+                Assert.Single(writer.Rows);
+            }
+            else Assert.True(!metadata.TryGetProperty("usage", out var wireUsage) || wireUsage.ValueKind == JsonValueKind.Null);
+        }
+        if (!includeUsage) Assert.Empty(writer.Rows);
     }
 
     [Theory]

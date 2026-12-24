@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Streaik.Providers;
 using Streaik.Telemetry;
 
 namespace Streaik.Gateway;
@@ -17,29 +18,63 @@ internal static class GatewayUsage
         public string Model { get; set; } = null!;
         public JsonElement Usage { get; set; }
         public decimal? Cost { get; set; }
+        public bool NativeGoogle { get; set; }
+        public string? NativeModel { get; set; }
 
-        public Task WriteAsync() => recorder.RecordAsync(context.User, endpoint, Provider, Model, Usage, Cost, _clientName);
+        public Task WriteAsync() => NativeGoogle
+            ? context.Response.StatusCode is >= 200 and < 300 && !context.RequestAborted.IsCancellationRequested
+                ? recorder.RecordNativeGoogleAsync(context.User, endpoint, Provider, NativeModel ?? Model, Usage, Cost, _clientName) : Task.CompletedTask
+            : recorder.RecordAsync(context.User, endpoint, Provider, Model, Usage, Cost, _clientName);
+    }
+
+    internal static void TrackGoogle(GatewayCall call)
+    {
+        if (call.Context.RequestServices.GetService<UsageRecorder>() is not { } recorder ||
+            call.Get<IChatBridgeProvider>() is not GoogleGeminiProvider google) return;
+
+        google.NativeUsageObserver = (usage, cost, model) =>
+        {
+            if (GetCapture(call, recorder) is not { } capture) return;
+            SetTarget(capture, call);
+            capture.NativeGoogle = true;
+            capture.NativeModel = model;
+            capture.Usage = usage.ValueKind == JsonValueKind.Object ? usage.Clone() : default;
+            capture.Cost = cost;
+        };
     }
 
     internal static void Observe(GatewayCall call, object? usage, GatewayPrice? cost, JsonSerializerOptions? options)
     {
-        if (usage is null || call.Context.RequestServices.GetService<UsageRecorder>() is not { } recorder ||
-            call.Context.GetEndpoint() is not RouteEndpoint { RoutePattern.RawText: { } path }) return;
-
-        // Serialize only the endpoint's usage DTO, never the response or provider metadata.
-        var json = UsagePayload.Serialize(usage, options ?? JsonSerializerOptions.Web);
-        if (!UsagePayload.HasMeasurements(json)) return;
-
-        var capture = call.Context.Features.Get<Capture>();
-        if (capture is null)
+        if (call.Context.Features.Get<Capture>() is { NativeGoogle: true } native &&
+            native.Provider == call.ProviderId && native.Model == call.NativeModel)
         {
-            capture = new(recorder, call.Context, path.StartsWith('/') ? path : "/" + path);
-            call.Context.Features.Set(capture);
-            call.Context.Response.OnCompleted(capture.WriteAsync);
+            // The endpoint may supply an estimate, but must never replace native usage with its projection.
+            native.Cost ??= cost?.Amount;
+            return;
         }
-        capture.Provider = call.ProviderId;
-        capture.Model = call.NativeModel;
+        if (usage is null || call.Context.RequestServices.GetService<UsageRecorder>() is not { } recorder) return;
+
+        var json = UsagePayload.Serialize(usage, options ?? JsonSerializerOptions.Web);
+        if (!UsagePayload.HasMeasurements(json) || GetCapture(call, recorder) is not { } capture) return;
+        SetTarget(capture, call);
+        capture.NativeGoogle = false;
         capture.Usage = json.Clone();
         capture.Cost = cost?.Amount;
+    }
+
+    private static Capture? GetCapture(GatewayCall call, UsageRecorder recorder)
+    {
+        if (call.Context.Features.Get<Capture>() is { } existing) return existing;
+        if (call.Context.GetEndpoint() is not RouteEndpoint { RoutePattern.RawText: { } path }) return null;
+        var capture = new Capture(recorder, call.Context, path.StartsWith('/') ? path : "/" + path);
+        call.Context.Features.Set(capture);
+        call.Context.Response.OnCompleted(capture.WriteAsync);
+        return capture;
+    }
+
+    private static void SetTarget(Capture capture, GatewayCall call)
+    {
+        capture.Provider = call.ProviderId;
+        capture.Model = call.NativeModel;
     }
 }
