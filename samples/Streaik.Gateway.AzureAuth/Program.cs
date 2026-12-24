@@ -134,6 +134,8 @@ using Streaik.Providers.BreadTTS;
 using Streaik.Providers.Hoppou;
 using Streaik.Providers.NeuronAI;
 using Streaik.Providers.Aderra;
+using Streaik.Providers.AudioPodAI;
+using Streaik.Providers.BroadRouter;
 using Streaik.Providers.Ditfa;
 using Streaik.Providers.Speko;
 using Streaik.Providers.Anthropic;
@@ -379,6 +381,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddHicap().AddMixlayer().AddVogent()
     .AddAllternit().AddAmnt().AddApertis()
     .AddAderra().AddSpeko().AddDitfa()
+    .AddBroadRouter().AddAudioPodAI(builder.Configuration.GetValue<bool>("Providers:audiopodai:AllowPrivateClones"))
     .AddDeProcess().AddMihuAI()
     .AddConway().AddCoze().AddEliza()
     .AddOmneity().AddNeuralRing().AddLogfare()
