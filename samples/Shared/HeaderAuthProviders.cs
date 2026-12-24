@@ -28,6 +28,8 @@ using Streaik.Providers.Thaura;
 using Streaik.Providers.Valyu;
 using Streaik.Providers.VLMRun;
 using Streaik.Providers.Dowse;
+using Streaik.Providers.ClicheFactory;
+using Streaik.Providers.Twigg;
 using Streaik.Providers.UncensoredChat;
 using Streaik.Providers.WebCrawlerAPI;
 using Streaik.Providers.WebsearchAPI;
@@ -368,7 +370,7 @@ internal static class HeaderAuthProviders
             .AddOpenCodeGo().AddStepFun().AddHeyGen()
             .AddTextSynth().AddYouCom().AddYutori().AddHyperresearch().AddSproutsData()
             .AddThaura().AddValyu().AddVLMRun()
-            .AddDowse().AddExa().AddFikra().AddKeyplex()
+            .AddDowse().AddExa().AddFikra().AddKeyplex().AddTwigg().AddClicheFactory()
             .AddUncensoredChat().AddWebCrawlerAPI().AddWebsearchAPI()
             .AddMaritacaAI().AddGnani().AddGMICloud()
             .AddAlibaba().AddDevicAI().AddCursor()

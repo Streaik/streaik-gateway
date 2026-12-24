@@ -4,6 +4,8 @@ using Streaik.Providers;
 using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.CamelAI;
 using Streaik.Providers.Dowse;
+using Streaik.Providers.ClicheFactory;
+using Streaik.Providers.Twigg;
 using Streaik.Providers.WebCrawlerAPI;
 using Streaik.Providers.WebsearchAPI;
 using Streaik.Providers.Exa;
@@ -30,24 +32,25 @@ internal static partial class ProtocolAdapters
         var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or SpaceXSIProvider.Id or EuGPTProvider.Id or SubQProvider.Id or ClankieProvider.Id
             or CondenseChatProvider.Id or AgDevProvider.Id or Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id
             or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or PawaAIProvider.Id
-             or Streaik.Providers.TigerCity.TigerCityProvider.Id or TrustedRouterProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id
+             or Streaik.Providers.TigerCity.TigerCityProvider.Id or TrustedRouterProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id or ClicheFactoryProvider.Id
             || PortedAgent(call.ProviderId) || IsWebTaskProvider(call.ProviderId) ? call.ProviderId : null;
         var nativeOptions = providerId == BrowserUseProvider.Id ? TakeBrowserUseOptions(request.AdditionalProperties)
             : PortedAgent(providerId) || providerId is Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id
                 or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or PawaAIProvider.Id
                 or Streaik.Providers.TigerCity.TigerCityProvider.Id
                 ? TakeAgentOptions(request.AdditionalProperties, providerId!)
-            : providerId is TrustedRouterProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id || IsWebTaskProvider(providerId) ? TakeChatOptions(call, providerId, request.AdditionalProperties)
+            : providerId is TrustedRouterProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id or ClicheFactoryProvider.Id || IsWebTaskProvider(providerId) ? TakeChatOptions(call, providerId, request.AdditionalProperties)
             : providerId is not null ? TakeScopedOptions(request.AdditionalProperties, providerId) : null;
         var dowseFiles = providerId == DowseProvider.Id && DowseProvider.IsDocumentModel(call.NativeModel);
         var native = ToResponses(request, agent: HostedAgentResponse(providerId), receiptPrefix: AgentReceiptPrefix(providerId),
             agentFiles: providerId is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
                 or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
                 or Streaik.Providers.Runtype.RuntypeProvider.Id or PawaAIProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or EverrunsProvider.Id or SciSpaceProvider.Id or RushProvider.Id
-                || vlmFiles || dowseFiles || IsWebTaskProvider(providerId) || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
+                || vlmFiles || dowseFiles || providerId is TwiggProvider.Id or ClicheFactoryProvider.Id || IsWebTaskProvider(providerId) || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
                 || providerId == Streaik.Providers.EasyAgent.EasyAgentProvider.Id,
             groupUserText: providerId is MireyeProvider.Id or Streaik.Providers.Valyu.ValyuProvider.Id or DowseProvider.Id, vlmFiles: vlmFiles, dowseFiles: dowseFiles,
-            webUrls: IsWebTaskProvider(providerId), structuredOutput: providerId == Streaik.Providers.Tavily.TavilyProvider.Id);
+            webUrls: IsWebTaskProvider(providerId), structuredOutput: providerId is Streaik.Providers.Tavily.TavilyProvider.Id or TwiggProvider.Id or ClicheFactoryProvider.Id,
+            documentFiles: providerId == ClicheFactoryProvider.Id);
         // Messages requires max_tokens even for agents whose generation limits are configured upstream.
         if (providerId is ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id) native.MaxOutputTokens = null;
         native.AdditionalProperties = nativeOptions;
@@ -84,7 +87,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id or PloriProvider.Id
         or Streaik.Providers.EasyAgent.EasyAgentProvider.Id
         or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or AmpProvider.Id or EverrunsProvider.Id or T0Provider.Id or PlungeAIProvider.Id
-        or AuthoricProvider.Id or RushProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id or NaiveProvider.Id or MobilerunProvider.Id
+        or AuthoricProvider.Id or RushProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id or NaiveProvider.Id or MobilerunProvider.Id or TwiggProvider.Id
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
         or ExaProvider.Id or MireyeProvider.Id
@@ -139,6 +142,7 @@ internal static partial class ProtocolAdapters
         NaiveProvider.Id => NaiveProvider.ReceiptPrefix,
         MobilerunProvider.Id => MobilerunProvider.ReceiptPrefix,
         NimblesiteProvider.Id => NimblesiteProvider.ReceiptPrefix,
+        TwiggProvider.Id => TwiggProvider.ReceiptPrefix,
         Streaik.Providers.Cursor.CursorProvider.Id => Streaik.Providers.Cursor.CursorProvider.ReceiptPrefix,
         Streaik.Providers.DevicAI.DevicAIProvider.Id => Streaik.Providers.DevicAI.DevicAIProvider.ReceiptPrefix,
         Streaik.Providers.Buildprint.BuildprintProvider.Id => Streaik.Providers.Buildprint.BuildprintProvider.ReceiptPrefix,
@@ -165,6 +169,7 @@ internal static partial class ProtocolAdapters
             NaiveProvider.Id => name == NaiveProvider.SessionTool && id.StartsWith(NaiveProvider.ReceiptPrefix, StringComparison.Ordinal),
             MobilerunProvider.Id => name == MobilerunProvider.SessionTool && id.StartsWith(MobilerunProvider.ReceiptPrefix, StringComparison.Ordinal),
             NimblesiteProvider.Id => name == NimblesiteProvider.SessionTool && id.StartsWith(NimblesiteProvider.ReceiptPrefix, StringComparison.Ordinal),
+            TwiggProvider.Id => name == TwiggProvider.SessionTool && id.StartsWith(TwiggProvider.ReceiptPrefix, StringComparison.Ordinal),
             FoundenProvider.Id => name == FoundenProvider.ReceiptTool && id.StartsWith(FoundenProvider.ReceiptPrefix, StringComparison.Ordinal),
             KiosapiProvider.Id => name == KiosapiProvider.ReceiptTool && id.StartsWith(KiosapiProvider.ReceiptPrefix, StringComparison.Ordinal),
             TeamDayProvider.Id => name == TeamDayProvider.SessionTool && id.StartsWith(TeamDayProvider.ReceiptPrefix, StringComparison.Ordinal),
@@ -204,7 +209,7 @@ internal static partial class ProtocolAdapters
 
     internal static bool HostedAgentResponse(string? provider)
         => provider is "allternit" or "amnt" or AgDevProvider.Id or Streaik.Providers.TigerCity.TigerCityProvider.Id
-            or Streaik.Providers.Tavily.TavilyProvider.Id || PortedAgent(provider);
+            or Streaik.Providers.Tavily.TavilyProvider.Id or ClicheFactoryProvider.Id || PortedAgent(provider);
 
     private static (string Provider, string Tool)? ProtectedAgentSession(string? prefix) => prefix switch
     {
@@ -221,6 +226,7 @@ internal static partial class ProtocolAdapters
         NaiveProvider.ReceiptPrefix => (NaiveProvider.Id, NaiveProvider.SessionTool),
         MobilerunProvider.ReceiptPrefix => (MobilerunProvider.Id, MobilerunProvider.SessionTool),
         NimblesiteProvider.ReceiptPrefix => (NimblesiteProvider.Id, NimblesiteProvider.SessionTool),
+        TwiggProvider.ReceiptPrefix => (TwiggProvider.Id, TwiggProvider.SessionTool),
         _ => null
     };
 
@@ -236,7 +242,7 @@ internal static partial class ProtocolAdapters
     };
 
     private static ResponseRequest ToResponses(MessagesRequest request, bool agent = false, string? receiptPrefix = null, bool agentFiles = false,
-        bool groupUserText = false, bool vlmFiles = false, bool dowseFiles = false, bool webUrls = false, bool structuredOutput = false)
+        bool groupUserText = false, bool vlmFiles = false, bool dowseFiles = false, bool webUrls = false, bool structuredOutput = false, bool documentFiles = false)
     {
         if (request.StopSequences?.Count > 0 || request.TopK is not null
             || request.Container is not null || request.CacheControl is not null || request.InferenceGeo is not null || request.Speed is not null
@@ -252,6 +258,31 @@ internal static partial class ProtocolAdapters
             if (message.Content.Text is { } text) input.Add(ResponseTextMessage(role, text));
             else if (message.Content.Blocks is { } blocks)
             {
+                if (receiptPrefix == TwiggProvider.ReceiptPrefix && role == ResponseRole.User)
+                {
+                    var parts = new List<ResponseContentPart>();
+                    foreach (var block in blocks)
+                    {
+                        if (block is { Type: "tool_result", ToolUseId: { } callId, Content: { } result })
+                        {
+                            Flush();
+                            input.Add(new ResponseFunctionCallOutputItem { CallId = callId, Output = result.Text ?? "",
+                                StructuredOutput = result.Blocks is { } output ? JsonSerializer.SerializeToElement(
+                                    output.Select(TwiggInput).ToArray(), ResponseJson.Default) : null,
+                                Status = block.IsError == true ? "failed" : null });
+                        }
+                        else parts.Add(TwiggInput(block));
+                    }
+                    Flush();
+                    continue;
+
+                    void Flush()
+                    {
+                        if (parts.Count == 0) return;
+                        input.Add(new ResponseInputMessage { Role = role, Content = new ResponseMessageContent(parts.ToArray()) });
+                        parts.Clear();
+                    }
+                }
                 if (agentFiles && role == ResponseRole.User)
                 {
                     var parts = blocks.Select<MessageContentBlock, ResponseContentPart>(block => block switch
@@ -264,7 +295,7 @@ internal static partial class ProtocolAdapters
                             when receiptPrefix == Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix => new InputImagePart { ImageUrl = imageUrl },
                         _ when IsAudioDocument(block) => ResponseAudio(block.Source!),
                         { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "base64", Data: { Length: > 0 } data } source }
-                            when vlmFiles || dowseFiles && block.Type == "document" || receiptPrefix is Agent37Provider.ReceiptPrefix or AgentSkyProvider.ReceiptPrefix or BrowserUseProvider.ReceiptPrefix or "agentcontainer-" or "ellipsis-create-session-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix or EverrunsProvider.ReceiptPrefix or SciSpaceProvider.ReceiptPrefix or RushProvider.ReceiptPrefix => new InputFilePart { Filename = block.Title,
+                            when documentFiles || vlmFiles || dowseFiles && block.Type == "document" || receiptPrefix is Agent37Provider.ReceiptPrefix or AgentSkyProvider.ReceiptPrefix or BrowserUseProvider.ReceiptPrefix or "agentcontainer-" or "ellipsis-create-session-" or Streaik.Providers.NaceAI.NaceAIProvider.BrowserReceiptPrefix or EverrunsProvider.ReceiptPrefix or SciSpaceProvider.ReceiptPrefix or RushProvider.ReceiptPrefix => new InputFilePart { Filename = block.Title,
                                 FileData = !data.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && source.MediaType is { Length: > 0 } mime
                                     ? $"data:{mime};base64,{data}" : data },
                         { Type: "document" or "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "url", Url: { Length: > 0 } url } }
@@ -305,6 +336,7 @@ internal static partial class ProtocolAdapters
                         continue;
                     }
                     if (agent && role == ResponseRole.Assistant && block.Type is "mcp_tool_use" or "mcp_tool_result") continue;
+                    if (receiptPrefix == TwiggProvider.ReceiptPrefix && role == ResponseRole.Assistant) continue;
                     if (receiptPrefix == SciSpaceProvider.ReceiptPrefix && role == ResponseRole.Assistant && block.Type == "text") continue;
                     if (block.CacheControl is not null || block.AdditionalProperties?.Count > 0)
                         throw new ContractException("This Messages block has no Responses translation.");
@@ -348,16 +380,18 @@ internal static partial class ProtocolAdapters
                 ? b.Text : throw new ContractException("Unsupported Messages system content.")));
         var native = new ResponseRequest { Model = request.Model, Store = false, Input = new ResponseInput(input), Instructions = instructions,
             Stream = request.Stream, MaxOutputTokens = request.MaxTokens, Temperature = request.Temperature, TopP = request.TopP };
-        if (structuredOutput && request.Thinking is null && request.OutputConfig is
-            { Format: { Type: "json_schema" } format, Effort: null, AdditionalProperties: null or { Count: 0 } })
+        if (structuredOutput && request.OutputConfig?.Format is { Type: "json_schema" } format
+            && (receiptPrefix == TwiggProvider.ReceiptPrefix || request.Thinking is null && request.OutputConfig is { Effort: null, AdditionalProperties: null or { Count: 0 } }))
             native.Text = new { format };
-        else if (ReasoningBridge.FromMessages(request) is { } effort) native.Reasoning = new Reasoning { Effort = effort };
-        if (request.ToolChoice?.Type != "none") native.Tools = request.Tools?.Select(tool =>
+        if ((native.Text is null || receiptPrefix == TwiggProvider.ReceiptPrefix) && ReasoningBridge.FromMessages(request) is { } effort)
+            native.Reasoning = new Reasoning { Effort = effort };
+        if (request.ToolChoice?.Type != "none" || receiptPrefix == TwiggProvider.ReceiptPrefix) native.Tools = request.Tools?.Select(tool =>
         {
             if (tool.Type is not (null or "custom") || tool.Name is null || tool.InputSchema is null || tool.CacheControl is not null
                 || tool.AllowedCallers is not null || tool.InputExamples is not null || tool.AdditionalProperties?.Count > 0)
                 throw new ContractException("Only client function tools can be translated to Responses.");
-            return ResponseFunction(tool.Name, tool.Description, tool.InputSchema, tool.Strict, tool.DeferLoading);
+            return ResponseFunction(tool.Name, tool.Description, tool.InputSchema, tool.Strict, tool.DeferLoading,
+                omitDefaultStrict: receiptPrefix == TwiggProvider.ReceiptPrefix);
         }).ToList();
         if (request.ToolChoice is { } choice)
         {
@@ -373,16 +407,29 @@ internal static partial class ProtocolAdapters
             Source: { Type: "base64", MediaType: { } mime, Data.Length: > 0, AdditionalProperties: null or { Count: 0 } } }
         && ChatAttachments.IsAudio(mime);
 
+    private static ResponseContentPart TwiggInput(MessageContentBlock block) => block switch
+    {
+        { Type: "text" } => new InputTextPart(block.Text ?? ""),
+        { Type: "image" or "document", Source: { Type: "base64", Data: { Length: > 0 } data } source } => new InputFilePart
+        {
+            Filename = block.Title, FileData = !data.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && source.MediaType is { Length: > 0 } mime
+                ? $"data:{mime};base64,{data}" : data
+        },
+        _ => throw new ContractException("Twigg accepts text and inline media.", 422)
+    };
+
     private static InputAudioPart ResponseAudio(MessageSource source) =>
         new() { AudioUrl = $"data:{source.MediaType};base64,{source.Data}" };
 
     internal static ResponseInputMessage ResponseTextMessage(ResponseRole role, string text) => new()
     { Role = role, Content = new ResponseMessageContent([role == ResponseRole.Assistant ? new OutputTextPart(text) : new InputTextPart(text)]) };
 
-    internal static ResponseToolDefinition ResponseFunction(string name, string? description, JsonElement? schema, bool? strict = null, bool? deferLoading = null)
+    internal static ResponseToolDefinition ResponseFunction(string name, string? description, JsonElement? schema, bool? strict = null,
+        bool? deferLoading = null, bool omitDefaultStrict = false)
     {
         var fields = new Dictionary<string, JsonElement> { ["name"] = JsonSerializer.SerializeToElement(name),
-            ["parameters"] = schema ?? JsonSerializer.SerializeToElement(new { type = "object" }), ["strict"] = JsonSerializer.SerializeToElement(strict ?? false) };
+            ["parameters"] = schema ?? JsonSerializer.SerializeToElement(new { type = "object" }) };
+        if (strict is not null || !omitDefaultStrict) fields["strict"] = JsonSerializer.SerializeToElement(strict ?? false);
         if (description is not null) fields["description"] = JsonSerializer.SerializeToElement(description);
         if (deferLoading is { } deferred) fields["defer_loading"] = JsonSerializer.SerializeToElement(deferred);
         return new ResponseToolDefinition { Type = "function", Extra = fields };
@@ -414,6 +461,7 @@ internal static partial class ProtocolAdapters
                         content.Add(part is OutputTextPart text ? new MessageContentBlock { Type = "text", Text = text.Text,
                             Citations = scispace ? text.Annotations?.Select(annotation => SciSpaceOutput.MessageCitation(JsonSerializer.SerializeToElement(annotation))).ToList()
                                 : urlCitations ? text.Annotations?.Select(annotation => UrlMessageCitation(JsonSerializer.SerializeToElement(annotation))).ToList() : null }
+                            : part is RefusalContentPart refusal ? new MessageContentBlock { Type = "text", Text = refusal.Refusal }
                             : throw new IOException("This Responses content cannot be represented as Messages."));
                     break;
                 case ResponseFunctionCallItem function:
@@ -442,7 +490,10 @@ internal static partial class ProtocolAdapters
             && native.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String && status.GetString() == "input_required";
 
     private static string MessageStop(ResponseResult result, bool tools)
-        => SciSpaceOutput.Status(result) is "cancelled" or "failed" ? "pause_turn"
+        => result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } native
+            && native.TryGetProperty(TwiggProvider.Id, out var twigg) && MediaHttp.String(twigg, "stop_reason") is { } stop
+            ? stop switch { "max_tokens" => "max_tokens", "tool_use" => "tool_use", "refusal" => "refusal", "aborted" => "pause_turn", "stop_sequence" => "stop_sequence", _ => "end_turn" }
+            : SciSpaceOutput.Status(result) is "cancelled" or "failed" ? "pause_turn"
             : result.Status == "incomplete" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
             && (metadata.TryGetProperty(AmpProvider.Id, out var amp) && MediaHttp.String(amp, "status") == "tool_approval"
                 || metadata.TryGetProperty(EverrunsProvider.Id, out var everruns) && MediaHttp.String(everruns, "status") is "tool_approval" or "user_input" or "requires_action"
@@ -475,7 +526,7 @@ internal static partial class ProtocolAdapters
         // Messages has no total_tokens field; keep the upstream total in the provider-scoped usage.
         var includeUsage = provider is "carouter" or SpaceXSIProvider.Id or TrustedRouterProvider.Id or HatzAIProvider.Id;
         var metadata = GatewayPricing.CostMetadata(GatewayPricing.Cost(response) ?? (includeUsage ? GatewayPricing.Reported(provider!, response.Usage) : null));
-        if ((HostedAgentResponse(provider) || IsWebTaskProvider(provider) || provider is Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or DowseProvider.Id)
+        if ((HostedAgentResponse(provider) || IsWebTaskProvider(provider) || provider is Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or DowseProvider.Id or ClicheFactoryProvider.Id)
             && response.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } scoped
             && scoped.TryGetProperty(provider!, out var raw))
         {
@@ -600,7 +651,7 @@ internal static partial class ProtocolAdapters
                     }
                     if (summaries.ContainsKey(doneKey) && closed.Add(doneSummary)) yield return End(doneSummary);
                     break;
-                case ResponseContentPartAdded { Part.Type: "output_text" } evt:
+                case ResponseContentPartAdded { Part.Type: "output_text" or "refusal" } evt:
                     var textIndex = NextIndex();
                     if (blocks.TryAdd((evt.ItemId, evt.ContentIndex), textIndex))
                         yield return Start(textIndex, new MessageContentBlock { Type = "text", Text = evt.Part.Text ?? "" });
@@ -613,6 +664,8 @@ internal static partial class ProtocolAdapters
                         yield return Start(index, new MessageContentBlock { Type = "text", Text = "" });
                     }
                     yield return Delta(index, new MessageStreamDelta { Type = "text_delta", Text = evt.Delta }); break;
+                case ResponseRefusalDelta evt when blocks.TryGetValue((evt.ItemId, evt.ContentIndex), out var i):
+                    yield return Delta(i, new MessageStreamDelta { Type = "text_delta", Text = evt.Delta }); break;
                 case ResponseFunctionCallArgumentsDelta evt when blocks.TryGetValue((evt.ItemId, tool), out var i):
                     argumentDeltas.Add(i);
                     yield return Delta(i, new MessageStreamDelta { Type = "input_json_delta", PartialJson = evt.Delta }); break;
@@ -633,7 +686,7 @@ internal static partial class ProtocolAdapters
                             ? arguments.GetString() : arguments.GetRawText() });
                     yield return End(i); break;
                 case ResponseError error: throw new UpstreamStreamException(GatewayCall.ResponseErrorMessage(error));
-                case ResponseFailed { Response: { } failed } when provider is DowseProvider.Id or WebCrawlerAPIProvider.Id or AuthoricProvider.Id or RushProvider.Id:
+                case ResponseFailed { Response: { } failed } when provider is DowseProvider.Id or WebCrawlerAPIProvider.Id or AuthoricProvider.Id or RushProvider.Id or TwiggProvider.Id:
                     yield return new MessageStreamPart { Type = "message_delta", Delta = new(), Metadata = ResponseBridgeMetadata(failed, provider) };
                     throw new UpstreamStreamException(failed.Error?.Message);
                 case ResponseFailed failed when provider != SciSpaceProvider.Id: throw new UpstreamStreamException(failed.Response?.Error?.Message);

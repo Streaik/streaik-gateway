@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Streaik.Providers.Dowse;
+using Streaik.Providers.ClicheFactory;
+using Streaik.Providers.Twigg;
 using Streaik.Providers.WebCrawlerAPI;
 using System.Runtime.CompilerServices;
 using Streaik.ChatCompletions.Models;
@@ -80,6 +82,8 @@ internal static partial class ProtocolAdapters
         var parallel = metadataProvider == Streaik.Providers.ParallelAI.ParallelProvider.Id;
         var hatz = metadataProvider == HatzAIProvider.Id;
         var dowse = metadataProvider == DowseProvider.Id;
+        var twigg = metadataProvider == TwiggProvider.Id;
+        var cliche = metadataProvider == ClicheFactoryProvider.Id;
         var webTask = IsWebTaskProvider(metadataProvider);
         var dowseFiles = dowse && DowseProvider.IsDocumentModel(call.NativeModel);
         var vlmFiles = metadataProvider == Streaik.Providers.VLMRun.VLMRunProvider.Id;
@@ -94,15 +98,15 @@ internal static partial class ProtocolAdapters
                 or Streaik.Providers.TigerCity.TigerCityProvider.Id
                 ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
             : hatz ? TakeHatzChatOptions(call, request)
-            : parallel || dowse || webTask ? TakeChatOptions(call, metadataProvider, request.AdditionalProperties)
+            : parallel || dowse || cliche || webTask ? TakeChatOptions(call, metadataProvider, request.AdditionalProperties)
             : metadataProvider is not null ? TakeScopedOptions(request.AdditionalProperties, metadataProvider) : null;
         var structuredAgent = metadataProvider is Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
             or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or "ellipsis"
             or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.Exa.ExaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
-            or Streaik.Providers.Tavily.TavilyProvider.Id || parallel || dowse || metadataProvider == WebCrawlerAPIProvider.Id;
+            or Streaik.Providers.Tavily.TavilyProvider.Id || parallel || dowse || twigg || cliche || metadataProvider == WebCrawlerAPIProvider.Id;
         var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
             or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
-            || everruns || rush || easyagent || vlmFiles || dowseFiles || webTask || metadataProvider == SciSpaceProvider.Id || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
+            || everruns || rush || easyagent || vlmFiles || dowseFiles || twigg || cliche || webTask || metadataProvider == SciSpaceProvider.Id || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var ampersand = metadataProvider == AmpersandProvider.Id;
         var upivia = metadataProvider == UpiviaProvider.Id;
         var sessionProvider = hostedSession || metadataProvider is FoundenProvider.Id or UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
@@ -120,18 +124,19 @@ internal static partial class ProtocolAdapters
         if (receiptBoundary is { } position)
         {
             // The provider already owns all the messages through its latest receipt. Keep the receipt before the new user turn or form result.
-            request.Messages = request.Messages.Skip(position + 1).ToList();
+            request.Messages = twigg ? request.Messages.Take(position + 1).Where(message => message.Role is "system" or "developer")
+                .Concat(request.Messages.Skip(position + 1)).ToList() : request.Messages.Skip(position + 1).ToList();
             receipts = [receipts[^1]];
         }
         var native = ToResponses(ToMessages(request, structuredAgent, agentFiles,
             metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis",
             everruns || rush || vlmFiles || metadataProvider is AgentSkyProvider.Id or "agentcontainer" or Streaik.Providers.NaceAI.NaceAIProvider.Id or SciSpaceProvider.Id, ampersand, viaResponses: true,
             preserveTurns: hostedSession || webTask || metadataProvider is SproutsDataProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or MireyeProvider.Id,
-            textSeparator: mireye || dowse ? "\n" : "", scispace: metadataProvider == SciSpaceProvider.Id, dowseFiles: dowseFiles, nativeResponseOptions: hatz,
-            webUrls: webTask, imageInput: easyagent || rush, rushFiles: rush),
+            textSeparator: mireye || dowse ? "\n" : "", scispace: metadataProvider == SciSpaceProvider.Id, dowseFiles: dowseFiles || twigg || cliche, nativeResponseOptions: hatz || twigg,
+            webUrls: webTask, imageInput: easyagent || rush || twigg || cliche, rushFiles: rush),
             agent: HostedAgentResponse(metadataProvider),
             receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles, groupUserText: mireye || valyu || dowse, vlmFiles: vlmFiles, dowseFiles: dowseFiles,
-            webUrls: webTask);
+            webUrls: webTask, documentFiles: cliche);
         if (receipts.Count != 0)
             native.Input = new ResponseInput([.. receipts, .. native.Input!.Items!]);
         if (ampersand && (request.ResponseFormat is not null || request.Verbosity is not null))
@@ -143,6 +148,7 @@ internal static partial class ProtocolAdapters
         }
         native.AdditionalProperties = nativeOptions;
         native.MaxOutputTokens = request.MaxCompletionTokens ?? request.MaxTokens;
+        if (twigg) native.ToolChoice = HatzAIProvider.ResponseToolChoice(request.ToolChoiceOption);
         if (hatz)
         {
             var text = new Dictionary<string, object>();

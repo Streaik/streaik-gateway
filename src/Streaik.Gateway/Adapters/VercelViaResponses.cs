@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Streaik.Providers.Dowse;
+using Streaik.Providers.ClicheFactory;
+using Streaik.Providers.Twigg;
 using Streaik.Providers.WebCrawlerAPI;
 using Streaik.Providers.WebsearchAPI;
 using Microsoft.Extensions.DependencyInjection;
@@ -246,14 +248,15 @@ internal static partial class VercelAdapter
                                 : new InputFilePart { FileUrl = file.Url, Filename = file.Filename };
                         else if (ChatAttachments.IsLink(file.Url))
                             attachment = call.ProviderId is EphoProvider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or "agentcontainer" or Streaik.Providers.NaceAI.NaceAIProvider.Id || call.ProviderId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
-                                || call.ProviderId == DowseProvider.Id
+                                || call.ProviderId is DowseProvider.Id or ClicheFactoryProvider.Id or TwiggProvider.Id
                                 || call.ProviderId == UpstageProvider.Id && UpstageProvider.IsDocumentParseModel(call.NativeModel)
                                 ? new InputFilePart { FileUrl = file.Url, Filename = file.Filename }
                                 : ChatAttachments.IsImage(file.MediaType) ? new InputImagePart { ImageUrl = file.Url }
                                 : file.MediaType == "application/pdf" ? new InputFilePart { FileUrl = file.Url }
                                 : new InputTextPart(ChatAttachments.LinkText(file.Url));
                         else if (ChatAttachments.InlineData(file.Url, file.MediaType) is not null)
-                            attachment = ChatAttachments.IsAudio(file.MediaType) ? new InputAudioPart { AudioUrl = file.Url }
+                            attachment = call.ProviderId is TwiggProvider.Id or ClicheFactoryProvider.Id ? new InputFilePart { FileData = file.Url, Filename = file.Filename }
+                                : ChatAttachments.IsAudio(file.MediaType) ? new InputAudioPart { AudioUrl = file.Url }
                                 : ChatAttachments.IsImage(file.MediaType) && call.ProviderId is not (Agent37Provider.Id or AgentSkyProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or WriterProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id) ? new InputImagePart { ImageUrl = file.Url }
                                 : new InputFilePart { FileData = file.Url, Filename = file.Filename ?? "attachment" };
                         else throw ChatAttachments.Unsupported();
@@ -331,10 +334,11 @@ internal static partial class VercelAdapter
                         {
                             "openai" => MemoryResponsesContent(tool),
                             NimblesiteProvider.Id => JsonSerializer.SerializeToElement(tool.Approval?.Approved == true && tool.ErrorText is null ? tool.Output : output, Web),
+                            TwiggProvider.Id when !failed => MemoryResponsesContent(tool),
                             _ => null
                         };
                         results.Add(new ResponseFunctionCallOutputItem { CallId = tool.ToolCallId, Output = structured is null ? output : "",
-                            StructuredOutput = structured, Caller = caller, Status = call.ProviderId == NimblesiteProvider.Id && failed ? "failed" : null });
+                            StructuredOutput = structured, Caller = caller, Status = (call.ProviderId is NimblesiteProvider.Id or TwiggProvider.Id) && failed ? "failed" : null });
                         break;
                     case StepStartUIPart or StartStepUIPart or SourceUIPart or SourceDocumentPart or MessageMetadataUIPart: break;
                     default: throw new ContractException($"Vercel part '{part.Type}' has no Responses translation.");
@@ -390,6 +394,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id or PloriProvider.Id
             or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or AmpProvider.Id or EverrunsProvider.Id or T0Provider.Id or PlungeAIProvider.Id
              or AuthoricProvider.Id or RushProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id or NaiveProvider.Id or MobilerunProvider.Id
+             or TwiggProvider.Id or ClicheFactoryProvider.Id
             or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
             or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id
@@ -425,7 +430,7 @@ internal static partial class VercelAdapter
         var tools = (request.Tools ?? []).DistinctBy(tool => tool.Name).Select(tool =>
         {
             var function = ProtocolAdapters.ResponseFunction(tool.Name, tool.Description, tool.InputSchema is null ? null : ToolInput(tool.InputSchema),
-                deferLoading: tool.DeferLoading);
+                deferLoading: tool.DeferLoading, omitDefaultStrict: provider == TwiggProvider.Id);
             var callers = tool.AllowedCallers?.Where(caller => caller is "direct" or "programmatic").Distinct().ToArray();
             if (callers is { Length: > 0 }) (function.Extra ??= [])["allowed_callers"] = JsonSerializer.SerializeToElement(callers);
             if (provider == "openai" && tool.OutputSchema is not null) (function.Extra ??= [])["output_schema"] = ToolInput(tool.OutputSchema);
@@ -632,7 +637,7 @@ internal static partial class VercelAdapter
                         Input = item.Arguments is { ValueKind: JsonValueKind.String } args ? MessagesHistory.ParseArguments(args.GetString()!) : ToolInput(item.Arguments) };
                     break;
                 case ResponseError error: throw new UpstreamStreamException(GatewayCall.ResponseErrorMessage(error));
-                case ResponseFailed failed when call.ProviderId is DowseProvider.Id or WebCrawlerAPIProvider.Id or AuthoricProvider.Id or RushProvider.Id:
+                case ResponseFailed failed when call.ProviderId is DowseProvider.Id or WebCrawlerAPIProvider.Id or AuthoricProvider.Id or RushProvider.Id or TwiggProvider.Id:
                     if (failed.Response?.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } failure
                         && failure.TryGetProperty(call.ProviderId, out var diagnostic))
                         yield return ProviderProgressPart(call.ProviderId, diagnostic);
@@ -831,7 +836,8 @@ internal static partial class VercelAdapter
             var researchStatus = SciSpaceOutput.Status(result);
             yield return Finish(call, researchStatus == "failed" ? "error" : researchStatus == "cancelled" ? "other" : refusal || filtered ? "content-filter" : call.ProviderId == UpiviaProvider.Id && ProtocolAdapters.UpiviaAwaitingInput(result)
                 || SessionAgentAwaitingAction(call.ProviderId, result) && sentCalls.Count > 0 ? "tool-calls"
-                : deadlineExceeded || call.ProviderId is AuthoricProvider.Id or RushProvider.Id && result.Status == "incomplete" ? "other"
+                : deadlineExceeded || call.ProviderId is AuthoricProvider.Id or RushProvider.Id && result.Status == "incomplete"
+                    || call.ProviderId == TwiggProvider.Id && incompleteReason == "cancelled" ? "other"
                 : result.Status == "incomplete" ? "length"
                 : sentCalls.Count > 0 || hostedApproval is not null ? "tool-calls" : "stop", usage?.InputTokens, usage?.OutputTokens, call.ProviderId,
                 result.Usage, result.AdditionalProperties, result.CreatedAt,

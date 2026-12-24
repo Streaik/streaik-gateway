@@ -47,6 +47,7 @@ internal sealed class T0SessionReceipts(IHttpContextAccessor accessor) : IT0Sess
 internal sealed class SessionAgentReceipts(IHttpContextAccessor accessor) : ISessionAgentReceipts
 {
     public void EnsureAvailable(string provider) => _ = References(provider);
+    public string CallerScope(string provider) => GatewayReferences.CallerBinding(Call(provider));
     public string Write(string provider, SessionAgentReference reference) => References(provider).Protect(reference, historical: true);
     public SessionAgentReference Read(string provider, string token)
     {
@@ -54,8 +55,10 @@ internal sealed class SessionAgentReceipts(IHttpContextAccessor accessor) : ISes
         catch (ContractException) { throw new ProviderRequestException("Invalid or unavailable agent session receipt.", 403); }
     }
 
-    private GatewayReferences References(string provider) => accessor.HttpContext is { } context
-        ? new(new GatewayCall(context, provider + "/agent", activateProvider: false), provider + "-session")
+    private GatewayReferences References(string provider) => new(Call(provider), provider + "-session");
+
+    private GatewayCall Call(string provider) => accessor.HttpContext is { } context
+        ? new(context, provider + "/agent", activateProvider: false)
         : throw new ProviderRequestException("Agent session protection requires an active gateway request.", 501);
 }
 
