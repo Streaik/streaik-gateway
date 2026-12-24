@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Streaik.OpenAI.Model.Providers.OpenAI.Live;
 using Streaik.OpenAI.Models;
@@ -537,7 +538,21 @@ public static partial class StreaikGateway
         context.Response.Headers.CacheControl = "no-store";
         var call = new GatewayCall(context, (string?)context.Request.RouteValues["model"]);
         var request = await ReadAsync<RealtimeTokenRequest>(context, Web);
-        var result = await call.Require<IRealtimeTokenProvider>().CreateRealtimeTokenAsync(call.NativeModel, request, call.Headers, call.Ct);
+        var provider = call.Require<IRealtimeTokenProvider>();
+        var headers = call.Headers;
+        if (provider is Streaik.Providers.PyAI.PyAIProvider)
+        {
+            // Never trust a client-supplied allowed_origins option or a wildcard CORS policy.
+            var origin = context.Request.Headers.Origin;
+            var policyProvider = context.RequestServices.GetService<Microsoft.AspNetCore.Cors.Infrastructure.ICorsPolicyProvider>();
+            var policy = policyProvider is null ? null : await policyProvider.GetPolicyAsync(context, null);
+            var configured = context.RequestServices.GetService<IConfiguration>()?.GetSection("Realtime:BrowserOrigins").Get<string[]>();
+            if (origin.Count != 1 || origin[0] is not { } exact || !Streaik.Providers.PyAI.PyAIProvider.IsBrowserOrigin(exact)
+                || !(configured?.Contains(exact, StringComparer.Ordinal) == true || policy?.Origins.Contains(exact, StringComparer.Ordinal) == true))
+                throw new ContractException("PyAI Omni requires an approved browser origin.", 403);
+            headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Origin"] = exact };
+        }
+        var result = await provider.CreateRealtimeTokenAsync(call.NativeModel, request, headers, call.Ct);
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
     }
 

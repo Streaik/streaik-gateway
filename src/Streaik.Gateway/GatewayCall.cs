@@ -348,6 +348,8 @@ internal sealed class GatewayCall
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == AgenticsRegistration.Id && (NativeModel == "agent"
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
+        if (ProviderId == Streaik.Providers.FlyMyAI.FlyMyAIProvider.Id && (Streaik.Providers.FlyMyAI.FlyMyAIProvider.IsAgent(NativeModel)
+            ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == PlungeAIProvider.Id && (PlungeAIProvider.IsAgent(NativeModel)
             ? typeof(T) == typeof(IChatCompletionsProvider) || typeof(T) == typeof(IMessagesProvider)
                 || typeof(T) == typeof(IEmbeddingsProvider) || typeof(T) == typeof(IEmbeddingMetadataProvider)

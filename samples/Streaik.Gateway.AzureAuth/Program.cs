@@ -38,6 +38,8 @@ using Streaik.Providers.Fikra;
 using Streaik.Providers.Keyplex;
 using Streaik.Providers.Hyperresearch;
 using Streaik.Providers.SproutsData;
+using Streaik.Providers.FlyMyAI;
+using Streaik.Providers.PyAI;
 using Streaik.Providers.FrontiereAI;
 using Streaik.Providers.Porten;
 using Streaik.Providers.SippulseAI;
@@ -362,7 +364,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddHaimaker().AddInfermatic().AddVapi()
     .AddFinora().AddInceptron().AddILMU()
     .AddOpenCodeGo().AddStepFun().AddHeyGen()
-    .AddTextSynth().AddYouCom().AddYutori().AddHyperresearch().AddSproutsData()
+    .AddTextSynth().AddYouCom().AddYutori().AddHyperresearch().AddSproutsData().AddFlyMyAI().AddPyAI()
     .AddThaura().AddValyu().AddVLMRun()
     .AddDowse().AddExa().AddFikra().AddKeyplex().AddTwigg().AddClicheFactory()
     .AddUncensoredChat().AddWebCrawlerAPI().AddWebsearchAPI()
