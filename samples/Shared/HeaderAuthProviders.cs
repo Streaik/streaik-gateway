@@ -68,6 +68,9 @@ using Streaik.Providers.BaguetteBot;
 using Streaik.Providers.ClawLite;
 using Streaik.Providers.AIRouter;
 using Streaik.Providers.DocsRouter;
+using Streaik.Providers.Nodion;
+using Streaik.Providers.Occludra;
+using Streaik.Providers.OCRSkill;
 using Streaik.Providers.OpenOCR;
 using Streaik.Providers.PennyOCR;
 using Streaik.Providers.ModelScope;
@@ -311,6 +314,7 @@ internal static class HeaderAuthProviders
             .AddDedalusLabs().AddAssisters().AddAIHubMix()
             .AddBotVerse().AddByteIT().AddEvoLinkAI()
             .AddAIRouter().AddDocsRouter().AddModelScope().AddOpenOCR().AddPennyOCR()
+            .AddNodion().AddOCRSkill().AddOccludra()
             .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
             .AddFal().AddRunware().AddTerminalSkills()
             .AddFoureverland().AddGetGoAPI().AddFreedomGPT()

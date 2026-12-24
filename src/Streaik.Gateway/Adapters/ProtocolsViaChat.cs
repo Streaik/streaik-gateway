@@ -6,6 +6,9 @@ using Streaik.Providers.Interfaze;
 using Streaik.Providers.LectoAI;
 using Streaik.Providers.Lingvanex;
 using Streaik.Providers.Munito;
+using Streaik.Providers.Nodion;
+using Streaik.Providers.Occludra;
+using Streaik.Providers.OCRSkill;
 using Streaik.Providers.PaxaLabs;
 using Streaik.Providers.Perceptron;
 using Streaik.Providers.ZyloAPI;
@@ -20,7 +23,10 @@ internal static partial class ProtocolAdapters
     private static bool PreservesChatImageInput(IChatCompletionsProvider provider)
         => provider is HetznerProvider or LucidQueryProvider or MonicaProvider or Streaik.Providers.Ditfa.DitfaProvider
             or Streaik.Providers.Requesty.RequestyProvider or Streaik.Providers.VLMRun.VLMRunProvider or SUFYProvider
-            or ModalProvider or ModelsLabProvider or VeniceProvider;
+            or ModalProvider or ModelsLabProvider or VeniceProvider or NodionProvider or OccludraProvider;
+
+    private static bool TranslatesChatResponseFormat(IChatCompletionsProvider provider)
+        => provider is NodionProvider or OccludraProvider or OCRSkillProvider;
 
     public static async Task MessagesViaChatAsync(GatewayCall call, MessagesRequest request, IChatCompletionsProvider provider)
     {
@@ -40,10 +46,21 @@ internal static partial class ProtocolAdapters
                     { Type: "mcp_tool_result" } => Streaik.Providers.VLMRun.VLMRunProvider.IsDownload(block.ToolUseId),
                     _ => false
                 }) > 0 && blocks.Count == 0);
+        ChatCompletionResponseFormat? format = null;
+        if (TranslatesChatResponseFormat(provider) && request.OutputConfig is { Format: { } output } config)
+        {
+            if (output.Type != "json_schema" || output.Schema is not { ValueKind: JsonValueKind.Object } schema || output.AdditionalProperties?.Count > 0)
+                throw new ContractException("Messages structured output requires a JSON object schema.", 422);
+            format = VercelAdapter.StructuredChatFormat(new { type = "json_schema", name = "output", schema });
+            // Let the bridge validate and translate any independent reasoning options.
+            config.Format = null;
+            if (config.Effort is null && config.AdditionalProperties?.Count is null or 0) request.OutputConfig = null;
+        }
         // Messages has a mandatory max_tokens field; Zoom's native summarizer has no token limit option.
         var native = ChatCompletionsBridge.Request(request, provider is Streaik.Providers.Zoom.ZoomProvider ? null : request.MaxTokens,
             preserveDocuments: ChatAttachments.PreserveDocuments(call), thauraMedia: thauraMedia,
             preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
+        if (format is not null) native.ResponseFormat = format;
         native.AdditionalProperties = options;
         if (request.Stream == true)
             await call.WriteMessagesStreamAsync(ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), metadataProvider is not null, metadataProvider));
@@ -71,11 +88,11 @@ internal static partial class ProtocolAdapters
                 || !Streaik.Providers.VLMRun.VLMRunProvider.IsDownload(file.Id)).ToList());
         var preserveDocuments = ChatAttachments.PreserveDocuments(call);
         var thauraMedia = provider is Streaik.Providers.Thaura.ThauraProvider;
-        var parallel = provider is Streaik.Providers.ParallelAI.ParallelProvider;
-        var nativeFormat = parallel ? ParallelResponseFormat(request.Text) : null;
+        var translateTextFormat = provider is Streaik.Providers.ParallelAI.ParallelProvider || TranslatesChatResponseFormat(provider);
+        var nativeFormat = translateTextFormat ? ResponsesChatFormat(request.Text) : null;
         var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments, googleInteractions: googleInteractions,
                 preserveImages: PreservesChatImageInput(provider) || provider is PerceptronProvider or GrundenProvider or HelmcodeProvider
-                    or Streaik.Providers.TencentHunyuan.TencentHunyuanProvider, openAIAudio: call.OpenAIAudioChat, translatedTextFormat: parallel,
+                    or Streaik.Providers.TencentHunyuan.TencentHunyuanProvider, openAIAudio: call.OpenAIAudioChat, translatedTextFormat: translateTextFormat,
                 thauraMedia: thauraMedia), request.MaxOutputTokens,
             preserveDocuments: preserveDocuments, googleInteractions: googleInteractions, openAIAudio: call.OpenAIAudioChat, thauraMedia: thauraMedia,
             preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
@@ -98,12 +115,12 @@ internal static partial class ProtocolAdapters
         }
     }
 
-    private static ChatCompletionResponseFormat? ParallelResponseFormat(object? text)
+    private static ChatCompletionResponseFormat? ResponsesChatFormat(object? text)
     {
         if (text is null) return null;
         var value = JsonSerializer.SerializeToElement(text, ResponseJson.Default);
         if (value.ValueKind != JsonValueKind.Object || value.EnumerateObject().Any(field => field.Name != "format"))
-            throw new ContractException("Parallel's Chat Completions bridge only translates the Responses text.format setting.");
+            throw new ContractException("This Chat Completions bridge only translates the Responses text.format setting.");
         return value.TryGetProperty("format", out var format) ? VercelAdapter.StructuredChatFormat(format) : null;
     }
 

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Streaik.Providers;
+using Streaik.Providers.OCRSkill;
 using Streaik.Providers.OpenOCR;
 using Streaik.Providers.PennyOCR;
 using Streaik.Tools;
@@ -17,6 +18,8 @@ internal static partial class VercelAdapter
 
     private static IEnumerable<UIMessagePart> OcrCards(GatewayCall call, JsonElement ocr)
     {
+        // OCRSkill already emits the extracted text. Its raw per-document result travels in finish metadata.
+        if (call.ProviderId == OCRSkillProvider.Id) yield break;
         var (tool, title, textField) = call.ProviderId switch
         {
             OpenOCRProvider.Id => ("openocr_ocr", "OpenOCR", "extracted_text"),
