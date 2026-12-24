@@ -513,10 +513,10 @@ public static partial class StreaikGateway
     }
 
     private static bool FileOnlySpeech(GatewayCall call) => call.ProviderId is EverlitProvider.Id or TabblyProvider.Id or OpenSpeechProvider.Id;
-    private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id or VoicelyProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id
+    private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id or VoicelyProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id
         or Streaik.Providers.PyAI.PyAIProvider.Id;
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
-        or Streaik.Providers.Thaura.ThauraProvider.Id or BotnoiProvider.Id or SperoProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id;
+        or Streaik.Providers.Thaura.ThauraProvider.Id or BotnoiProvider.Id or SperoProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id or AirCapsAIProvider.Id;
 
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
         // PiAPI's native "input" is the task parameter object, not the public speech text field.
@@ -572,6 +572,7 @@ public static partial class StreaikGateway
         if (call.ProviderId is not ("edgespeak" or MenaVoiceProvider.Id or BotnoiProvider.Id)
             && !(call.ProviderId == CrazyrouterProvider.Id && CrazyrouterProvider.IsSuno(call.NativeModel))) Need(request.Input, "input");
         if (stream && call.ProviderId == HasabProvider.Id) throw new ContractException("Hasab streaming speech uses a realtime ticket.", 422);
+        if (stream && call.ProviderId == SuisseSpeechProvider.Id) throw new ContractException("SuisseSpeech synthesis is batch-only.", 422);
         if (stream && call.Get<IStreamingSpeechProvider>() is { } streaming)
             return streaming.SpeakStreamingAsync(request, call.Headers, call.Ct);
         return call.Require<ISpeechProvider>().SpeakAsync(request, call.Headers, call.Ct);
@@ -684,7 +685,7 @@ public static partial class StreaikGateway
         if (stream && format is not ("" or "json")) throw new ContractException("Streaming transcription requires JSON response format.");
         var options = form.Where(k => k.Key is not ("model" or "file" or "language" or "response_format" or "stream"))
             .ToDictionary(k => k.Key, k => JsonSerializer.SerializeToElement(k.Value.ToString()));
-        if (call.ProviderId == "fishaudio" && form.TryGetValue("keyterms", out var keyterms))
+        if (call.ProviderId is "fishaudio" or AirCapsAIProvider.Id && form.TryGetValue("keyterms", out var keyterms))
             options["keyterms"] = JsonSerializer.SerializeToElement(keyterms.ToArray());
         if (call.ProviderId == "apiairforce" || nexos)
             foreach (var name in new[] { "timestamp_granularities", "timestamp_granularities[]" })
@@ -762,6 +763,13 @@ public static partial class StreaikGateway
             : await provider.TranscribeAsync(call.NativeModel, audio, file.ContentType, file.FileName, form["language"], options, call.Headers, call.Ct);
         if (HttpFileTranscriptionProvider(call) && result.Response?.Headers is { } transcriptHeaders)
             ForwardMediaHeaders(context, transcriptHeaders, includeDisposition: false);
+        if (call.ProviderId == AirCapsAIProvider.Id && !stream && format is "" or "json" && result.Response?.Body is JsonElement aircaps)
+        {
+            var body = JsonNode.Parse(aircaps.GetRawText())!.AsObject();
+            body["providerMetadata"] = JsonSerializer.SerializeToNode(result.ProviderMetadata, Web);
+            await context.Response.WriteAsJsonAsync(body, Web, call.Ct);
+            return;
+        }
         if (HttpFileTranscriptionProvider(call) && call.ProviderId is not (IntronProvider.Id or HamsaProvider.Id) && !stream && (format is "" or "json" || nexos && format == "verbose_json")
             && result.Response?.Body is JsonElement rawTranscript)
         {
@@ -808,7 +816,7 @@ public static partial class StreaikGateway
         {
             var verbose = new { text = result.Text, duration = result.DurationInSeconds, language = result.Language,
                 segments = result.Segments.Select((x, i) => new { id = i, start = x.StartSecond, end = x.EndSecond, text = x.Text }) };
-            if (greenPT) await context.Response.WriteAsJsonAsync(new { verbose.text, verbose.duration, verbose.language, verbose.segments,
+            if (greenPT || call.ProviderId is AirCapsAIProvider.Id or SuisseSpeechProvider.Id) await context.Response.WriteAsJsonAsync(new { verbose.text, verbose.duration, verbose.language, verbose.segments,
                 providerMetadata = result.ProviderMetadata }, Web, call.Ct);
             else await context.Response.WriteAsJsonAsync(verbose, Web, call.Ct);
         }
@@ -891,7 +899,7 @@ public static partial class StreaikGateway
         else
         {
             var (bytes, mediaType) = deapiUrl || token360Url || cheaperUrl ? (System.Array.Empty<byte>(), "audio/wav")
-                : ReadAudio(value, request.MediaType, allowVideo: call.ProviderId is "deapi" or NLPCloudProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Zoom.ZoomProvider.Id or EvomLabsRegistration.Id or KhayaAIProvider.Id or HasabProvider.Id or SperoProvider.Id);
+                : ReadAudio(value, request.MediaType, allowVideo: call.ProviderId is "deapi" or NLPCloudProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Zoom.ZoomProvider.Id or EvomLabsRegistration.Id or KhayaAIProvider.Id or HasabProvider.Id or SperoProvider.Id or AirCapsAIProvider.Id or SuisseSpeechProvider.Id);
             using var audio = new MemoryStream(bytes, writable: false);
             result = await provider.TranscribeAsync(call.NativeModel, audio, mediaType,
                 $"audio.{(mediaType == "audio/mpeg" ? "mp3" : mediaType.Split('/').Last())}", language, options, call.Headers, call.Ct);

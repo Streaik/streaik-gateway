@@ -314,6 +314,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAnyRouter().AddAether().AddRunway()
     .AddAmbient().AddAllToken().AddCirrascale()
     .AddWafer().AddSpeechactors().AddVanceAI().AddVakyam().AddHasab().AddWhissle().AddTelenow().AddHamsa()
+    .AddSuisseSpeech().AddAirCapsAI()
     .AddBuildprint().AddRenderful().AddRuntimo()
     .AddLLM7().AddJigsawStack().AddCodebase()
     .AddAskCodi().AddReplicate().AddYourVoic()
