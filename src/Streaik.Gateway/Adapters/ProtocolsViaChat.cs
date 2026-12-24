@@ -260,6 +260,7 @@ internal static partial class ProtocolAdapters
             or "miromind" or "redpill" or "impossibl" or Streaik.Providers.LangbasePipe.LangbasePipeProvider.Id
             or Streaik.Providers.GeekAI.GeekAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id
              or Streaik.Providers.ReByteModels.ReByteModelsProvider.Id or Streaik.Providers.RewindAI.RewindAIProvider.Id
+             or Streaik.Providers.MemoryRouter.MemoryRouterProvider.Id or Streaik.Providers.RaxAI.RaxAIProvider.Id or Streaik.Providers.ModelMax.ModelMaxProvider.Id
              or SUFYProvider.Id or VivgridProvider.Id or TrustedRouterProvider.Id))
         {
             var scoped = new Dictionary<string, JsonElement>(StringComparer.Ordinal);

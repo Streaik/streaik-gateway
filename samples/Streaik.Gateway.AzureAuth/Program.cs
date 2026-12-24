@@ -6,6 +6,9 @@ using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.Blink;
 using Streaik.Providers.CamelAI;
 using Streaik.Providers;
+using Streaik.Providers.MemoryRouter;
+using Streaik.Providers.ModelMax;
+using Streaik.Providers.RaxAI;
 using Streaik.Providers.InferexAI;
 using Streaik.Providers.Lingvanex;
 using Streaik.Providers.Nextbit;
@@ -421,6 +424,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddGoogleTranslate().AddReGraph().AddRuntype()
     .AddRunAPI().AddPublicAI().AddQiniu()
     .AddParticle().AddLutheos().AddSundayPyjamas()
+    .AddMemoryRouter().AddRaxAI().AddModelMax()
     .AddHeabsy().AddPicklyone().AddMireye()
     .AddMangoBoost().AddTokenSpend().AddHush()
     .AddFlatseek().AddKalpaLabs().AddLevantoLabs()

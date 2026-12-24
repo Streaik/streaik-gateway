@@ -65,6 +65,7 @@ internal static partial class VercelAdapter
              or Streaik.Providers.MIAPI.MIAPIProvider.Id or Streaik.Providers.Sennoric.SennoricProvider.Id
              or Streaik.Providers.KissAPI.KissAPIProvider.Id or ModalProvider.Id or ModelsLabProvider.Id or MusherProvider.Id or PlungeAIProvider.Id;
         var preservePortMetadata = call.ProviderId is Streaik.Providers.GeneralCompute.GeneralComputeProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id
+            or Streaik.Providers.MemoryRouter.MemoryRouterProvider.Id or Streaik.Providers.RaxAI.RaxAIProvider.Id or Streaik.Providers.ModelMax.ModelMaxProvider.Id
             or Streaik.Providers.Inferel.InferelProvider.Id or Streaik.Providers.TokenFlux.TokenFluxProvider.Id or Streaik.Providers.VIABLELab.VIABLELabProvider.Id
             or Streaik.Providers.MonsterGaming.MonsterGamingProvider.Id or Streaik.Providers.Lyceum.LyceumProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id
             or Streaik.Providers.Nextbit.NextbitProvider.Id or Streaik.Providers.Lingvanex.LingvanexProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id

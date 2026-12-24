@@ -3,6 +3,9 @@ using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.Blink;
 using Streaik.Providers.CamelAI;
 using Streaik.Providers;
+using Streaik.Providers.MemoryRouter;
+using Streaik.Providers.ModelMax;
+using Streaik.Providers.RaxAI;
 using Streaik.Providers.InferexAI;
 using Streaik.Providers.Lingvanex;
 using Streaik.Providers.Nextbit;
@@ -418,6 +421,7 @@ internal static class HeaderAuthProviders
             .AddMIAPI().AddOpusCode().AddSennoric()
             .AddKissAPI().AddOfoxAI().AddTavily()
             .AddGeneralCompute().AddGreenPT().AddInferel()
+            .AddMemoryRouter().AddRaxAI().AddModelMax()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (configuration.GetValue<bool>("Providers:edgespeak:Enabled")) services.AddEdgeSpeak();
         // CondenseChat receives the selected upstream provider credential as well as its own.

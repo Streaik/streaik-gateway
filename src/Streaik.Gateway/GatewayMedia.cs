@@ -173,7 +173,8 @@ public static partial class StreaikGateway
                     or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id or "porten" or "synexa"
                     or Streaik.Providers.ZyloAPI.ZyloAPIProvider.Id or PiAPIProvider.Id or GlioProvider.Id or Streaik.Providers.Simplismart.SimplismartProvider.Id or LumenfallProvider.Id
                      or Streaik.Providers.RewindAI.RewindAIProvider.Id or Streaik.Providers.NetMind.NetMindProvider.Id or TokenLabProvider.Id or Streaik.Providers.InferenceClub.InferenceClubProvider.Id
-                     or Streaik.Providers.JouleCloud.JouleCloudProvider.Id or NexosAIProvider.Id or Streaik.Providers.Radient.RadientProvider.Id)) return;
+                     or Streaik.Providers.JouleCloud.JouleCloudProvider.Id or NexosAIProvider.Id or Streaik.Providers.Radient.RadientProvider.Id
+                     or Streaik.Providers.ModelMax.ModelMaxProvider.Id)) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }
@@ -231,7 +232,8 @@ public static partial class StreaikGateway
         var files = request.Files?.Select(ImageReference).ToArray();
         var lumenfall = call.ProviderId == LumenfallProvider.Id;
         var parasail = call.ProviderId == ParasailProvider.Id;
-        var usesSizeOnly = lumenfall || parasail || call.ProviderId == NexosAIProvider.Id || ofox;
+        var usesSizeOnly = lumenfall || parasail || call.ProviderId == NexosAIProvider.Id || ofox
+            || call.ProviderId == Streaik.Providers.ModelMax.ModelMaxProvider.Id;
         var inferenceClub = call.ProviderId == Streaik.Providers.InferenceClub.InferenceClubProvider.Id;
         var warnOnUnusedMask = warnOnUnusedFiles || call.ProviderId == "apiairforce" || parasail || lumenfall && files is not { Length: > 0 };
         if (!warnOnUnusedMask && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("A mask requires an image.");

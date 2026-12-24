@@ -278,6 +278,24 @@ internal sealed class GatewayCall
             CatalogModelType = PoeProvider.IsVideoModel(NativeModel) ? "video" : null;
             return;
         }
+        if (ProviderId == Streaik.Providers.ModelMax.ModelMaxProvider.Id && Get<IModelListingProvider>() is { } modelMax)
+        {
+            try
+            {
+                await foreach (var model in modelMax.ListModelsAsync(Ct))
+                {
+                    if (model.Id != NativeModel) continue;
+                    CatalogModelType = model.Type;
+                    return;
+                }
+            }
+            catch (Exception ex) when (!Ct.IsCancellationRequested && ex is HttpRequestException or JsonException or OperationCanceledException)
+            {
+                // Discovery is best effort for explicitly selected models.
+            }
+            CatalogModelType = Streaik.Providers.ModelMax.ModelMaxProvider.ModelType(NativeModel);
+            return;
+        }
         var evoLinkMedia = vercel && ProviderId == EvoLinkAIProvider.Id;
         var volinkMedia = vercel && ProviderId == VolinkProvider.Id;
         if (!evoLinkMedia && !volinkMedia && ProviderId is not ("deapi" or "hedra" or "bytez" or "aiml" or GlioProvider.Id or LiteRouterProvider.Id or GetimgProvider.Id or SynexaProvider.Id or ThalamProvider.Id
@@ -325,7 +343,7 @@ internal sealed class GatewayCall
         || ProviderId == Streaik.Providers.TokenFlux.TokenFluxProvider.Id
         || ProviderId is "groq" or "nebius" or "mixedbread" or "tetrate" or "upstage" or "akashml" or "coralbricks" or "doubleword" or "clarifai" or "tensorblock" or "aichixia" or "edgespeak" or "cognitivessai" or "baseapi" or "agnesai" or "aether" or "anyrouter" or "ambient" or "mistral" or "wafer" or "darkbloom" or "aicredits" or "aionlabs" or "aibadgr" or "aisa" or "depaza" or "byteplus" or "apipass" or "edgee"
             or "chainhub" or "aki" or "ai302" or "antbase" or "hostyourai" or "callmissed" or "lutheos" or "mangoboost" or "hush"
-            or "heabsy" or "picklyone" or "miromind" or "impossibl"
+             or "heabsy" or "picklyone" or "miromind" or "impossibl" or Streaik.Providers.ModelMax.ModelMaxProvider.Id
             or Streaik.Providers.ILMU.ILMUProvider.Id or LongCatProvider.Id or EvoLinkAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id
         || ProviderId == MusherProvider.Id && !musherMessagesOnly
         || ProviderId == PlungeAIProvider.Id && !PlungeAIProvider.IsAgent(NativeModel);
