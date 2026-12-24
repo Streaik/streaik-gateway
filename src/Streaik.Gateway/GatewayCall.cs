@@ -200,6 +200,11 @@ internal sealed class GatewayCall
             CatalogModelType = await deepInfra.ResolveModelTypeAsync(NativeModel, Ct);
             return;
         }
+        if (Get<IModelListingProvider>() is FastInfraProvider fastInfra)
+        {
+            CatalogModelType = await fastInfra.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (ProviderId == AIgatewayProvider.Id && Get<IModelListingProvider>() is AIgatewayProvider aiGateway)
         {
             CatalogModelType = await aiGateway.ResolveModelTypeAsync(NativeModel, Ct);

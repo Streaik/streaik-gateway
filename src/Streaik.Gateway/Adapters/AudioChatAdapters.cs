@@ -224,7 +224,7 @@ public static partial class StreaikGateway
         else
         {
             if (user.Parts.OfType<FileUIPart>().ToArray() is not [{ } file] || (file.Url?.StartsWith("data:audio/", StringComparison.OrdinalIgnoreCase) != true
-                    && !(call.ProviderId == "khayaai" && file.Url?.StartsWith("data:video/", StringComparison.OrdinalIgnoreCase) == true)
+                    && !(call.ProviderId is "khayaai" or MurmelProvider.Id && file.Url?.StartsWith("data:video/", StringComparison.OrdinalIgnoreCase) == true)
                     && !(call.ProviderId == SperoProvider.Id && file.Url?.StartsWith("data:video/mp4;base64,", StringComparison.OrdinalIgnoreCase) == true)
                     && !(call.ProviderId == VoiceMakerProvider.Id && file.MediaType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true && file.Url is { } url && ChatAttachments.IsLink(url)))
                 || user.Parts.Any(part => part is not (FileUIPart or TextUIPart)))
@@ -397,7 +397,7 @@ public static partial class StreaikGateway
         var cheaperLink = call.ProviderId == CheaperInferenceProvider.Id && ChatAttachments.IsLink(data);
         if (cheaperLink) (options ??= new()).TryAdd("file_url", JsonSerializer.SerializeToElement(data));
         var (bytes, mime) = cheaperLink ? (Array.Empty<byte>(), mediaType ?? "audio/wav")
-            : ReadAudio(data, mediaType, allowVideo: call.ProviderId is NLPCloudProvider.Id or "khayaai" or SperoProvider.Id or AirCapsAIProvider.Id or SuisseSpeechProvider.Id);
+            : ReadAudio(data, mediaType, allowVideo: call.ProviderId is NLPCloudProvider.Id or "khayaai" or SperoProvider.Id or AirCapsAIProvider.Id or SuisseSpeechProvider.Id or MurmelProvider.Id);
         using var audio = new MemoryStream(bytes, writable: false);
         var result = await call.Require<ITranscriptionProvider>().TranscribeAsync(call.NativeModel, audio, mime, filename ?? "audio",
             null, options, call.Headers, call.Ct);

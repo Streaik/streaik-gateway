@@ -36,6 +36,7 @@ internal static partial class GatewayPricing
             "mistral" when call.NativeModel is "voxtral-mini-transcribe-3-0" or "voxtral-small-transcribe-3-0"
                 => Scale(Meter(Property(Property(native, "usage"), "prompt_audio_seconds")) / 60m, CatalogInput(call.ProviderId, call.NativeModel)),
             "openai" => OpenAiTranscription(call.NativeModel, native),
+            FastInfraProvider.Id => Scale(Meter(Property(native, "duration")), CatalogInput(call.ProviderId, FastInfraProvider.Whisper)),
             _ => null
         };
         return Attach(metadata, cost);
@@ -184,6 +185,7 @@ internal static partial class GatewayPricing
             "openai" when call.NativeModel is "tts-1" or "tts-1-hd" or "tts-1-1106" or "tts-1-hd-1106"
                 => Scale(characters, CatalogInput(call.ProviderId, call.NativeModel)),
             "google" => GoogleSpeechCost(call, native),
+            FastInfraProvider.Id => Scale(characters, CatalogInput(call.ProviderId, FastInfraProvider.SpeechModel(call.NativeModel))),
             "mistral" => MistralSpeechCost(call.NativeModel, native),
             _ => null
         };

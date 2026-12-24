@@ -202,7 +202,7 @@ public static partial class StreaikGateway
         var prompt = string.Join('\n', input.Select(item => item.Text).Prepend(text).Where(value => !string.IsNullOrWhiteSpace(value)));
         if (call.ProviderId is not ("aderra" or "json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id)) Need(prompt, "prompt");
         // Native chat protocols can carry the same provider-scoped options inside an extension field.
-        if (call.ProviderId is "aderra" or "qiniu" or "spacexsi" or "together" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id && options?.GetValueOrDefault("providerOptions") is { ValueKind: JsonValueKind.Object } envelope
+        if (call.ProviderId is "aderra" or "qiniu" or "spacexsi" or "together" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id or FastInfraProvider.Id && options?.GetValueOrDefault("providerOptions") is { ValueKind: JsonValueKind.Object } envelope
             && envelope.TryGetProperty(call.ProviderId, out var scoped))
             options = new(options) { [call.ProviderId] = scoped };
         var files = input.Select(item => item.File).OfType<VideoFile>().ToArray();
@@ -245,6 +245,7 @@ public static partial class StreaikGateway
             Streaik.Providers.SandAI.SandAIProvider => Streaik.Providers.SandAI.SandAIProvider.PollSeconds,
             StorkAIProvider => StorkAIProvider.PollSeconds(call.NativeModel),
             FlexAIProvider => FlexAIProvider.VideoPollSeconds,
+            FastInfraProvider => FastInfraProvider.PollSeconds(call.NativeModel),
             _ => 2
         });
         if (provider is ZebracatProvider && ZebracatProvider.VideoWaitsForUser(started.ProviderMetadata))
@@ -253,7 +254,7 @@ public static partial class StreaikGateway
                 Warnings = ZebracatProvider.VideoPauseWarnings(started.ProviderMetadata) };
             yield break;
         }
-        if (sand) await Task.Delay(interval, timeout.Token);
+        if (sand || provider is FastInfraProvider) await Task.Delay(interval, timeout.Token);
         else if (provider is ZebracatProvider && ZebracatProvider.VideoPollDelay(started.ProviderMetadata) is { } initialDelay)
             await Task.Delay(initialDelay, timeout.Token);
         while (true)
