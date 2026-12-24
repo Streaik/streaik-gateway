@@ -512,9 +512,9 @@ public static partial class StreaikGateway
     }
 
     private static bool FileOnlySpeech(GatewayCall call) => call.ProviderId is EverlitProvider.Id or TabblyProvider.Id or OpenSpeechProvider.Id;
-    private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id or VoicelyProvider.Id;
+    private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id or VoicelyProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id;
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
-        or Streaik.Providers.Thaura.ThauraProvider.Id or BotnoiProvider.Id or SperoProvider.Id;
+        or Streaik.Providers.Thaura.ThauraProvider.Id or BotnoiProvider.Id or SperoProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id;
 
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
         // PiAPI's native "input" is the task parameter object, not the public speech text field.
@@ -658,11 +658,13 @@ public static partial class StreaikGateway
                 return;
             }
             var type = upstream.Content.Headers.ContentType?.MediaType;
-            context.Response.ContentType = type is "application/json" or "text/event-stream" or "text/plain" or "text/vtt"
+            context.Response.ContentType = type is "application/json" or "text/event-stream" or "text/plain" or "text/vtt" or "application/x-subrip"
                 ? type : "application/octet-stream";
             context.Response.Headers["X-Content-Type-Options"] = "nosniff";
             if (type == "text/event-stream") context.Response.Headers.CacheControl = "no-cache";
             if (native is SperoProvider spero) ForwardMediaHeaders(context, spero.Headers(upstream), includeDisposition: false);
+            if (native is ReadAloudAIProvider && upstream.Headers.TryGetValues("x-compat-ignored", out var ignored))
+                context.Response.Headers["x-compat-ignored"] = string.Join(", ", ignored);
             await upstream.Content.CopyToAsync(context.Response.Body, call.Ct);
             if (native is SperoProvider)
                 call.ObserveUsage(SperoProvider.AudioSeconds(upstream) is { } seconds ? new { audio_seconds = seconds } : null,
