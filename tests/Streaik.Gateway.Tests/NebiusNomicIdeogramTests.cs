@@ -35,7 +35,7 @@ public sealed class NebiusNomicIdeogramTests
         Assert.Equal(new[] { "nomic/nomic-embed-text-v1", "nomic/nomic-embed-text-v1.5", "nomic/nomic-embed-vision-v1", "nomic/nomic-embed-vision-v1.5" },
             nomicModels.Select(model => model.Key));
         Assert.All(nomicModels, model => Assert.Equal("embedding", model.Value));
-        Assert.Equal(7, models.Count(model => model.Key.StartsWith("ideogram/", StringComparison.Ordinal) && model.Value == "image"));
+        Assert.Equal(8, models.Count(model => model.Key.StartsWith("ideogram/", StringComparison.Ordinal) && model.Value == "image"));
         Assert.Single(host.Requests);
     }
 
