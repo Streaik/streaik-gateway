@@ -23,10 +23,10 @@ internal static partial class ProtocolAdapters
     private static bool PreservesChatImageInput(IChatCompletionsProvider provider)
         => provider is HetznerProvider or LucidQueryProvider or MonicaProvider or Streaik.Providers.Ditfa.DitfaProvider
             or Streaik.Providers.Requesty.RequestyProvider or Streaik.Providers.VLMRun.VLMRunProvider or SUFYProvider
-            or ModalProvider or ModelsLabProvider or VeniceProvider or NodionProvider or OccludraProvider;
+            or ModalProvider or ModelsLabProvider or VeniceProvider or NodionProvider or OccludraProvider or Streaik.Providers.Veralens.VeralensProvider;
 
     private static bool TranslatesChatResponseFormat(IChatCompletionsProvider provider)
-        => provider is NodionProvider or OccludraProvider or OCRSkillProvider;
+        => provider is NodionProvider or OccludraProvider or OCRSkillProvider or Streaik.Providers.Veralens.VeralensProvider;
 
     public static async Task MessagesViaChatAsync(GatewayCall call, MessagesRequest request, IChatCompletionsProvider provider)
     {

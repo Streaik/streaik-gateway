@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
+using Streaik.Providers.DecisionNode;
 using Streaik.Vercel.Models;
 
 namespace Streaik.Gateway;
@@ -64,12 +65,16 @@ internal static partial class GatewayPricing
         var nativeModel = Property(native, "model") is { ValueKind: JsonValueKind.String } model ? model.GetString() : null;
         var cost = call.ProviderId switch
         {
+            DecisionNodeProvider.Id => DecisionNodeCost(native),
             "openrouter" => Reported(call.ProviderId, Property(native, "usage")),
             "google" or "openai" => NativeDecisionCost(call, nativeModel, result.Usage?.InputTokens),
             _ => null
         };
         return Attach(metadata, cost);
     }
+
+    public static GatewayPrice? DecisionNodeCost(JsonElement native)
+        => Amount(Property(Property(Property(native, "usage"), "cost"), "usd")) is { } usd ? new(usd) : null;
 
     public static GatewayPrice? NativeDecisionCost(GatewayCall call, string? nativeModel, int? inputTokens)
     {

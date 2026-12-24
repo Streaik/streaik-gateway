@@ -3,6 +3,7 @@ using Streaik.Providers;
 using Streaik.Providers.OCRSkill;
 using Streaik.Providers.OpenOCR;
 using Streaik.Providers.PennyOCR;
+using Streaik.Providers.Veralens;
 using Streaik.Tools;
 using Streaik.Vercel.Models;
 using static Streaik.Providers.MediaHttp;
@@ -16,10 +17,31 @@ internal static partial class VercelAdapter
     private static bool IsMunitoOcrCard(ToolInvocationPart tool) => tool is { ProviderExecuted: true, Approval: null, State: "output-available" }
         && ToolName(tool) == MunitoOcrTool && tool.ToolCallId.StartsWith("munito-ocr-", StringComparison.Ordinal);
 
+    private const string VeralensOcrTool = "veralens_extract";
+
+    private static bool IsOcrReceipt(GatewayCall call, ToolInvocationPart tool)
+        => ChatAttachments.IsMunitoOcr(call) && IsMunitoOcrCard(tool)
+            || call.ProviderId == VeralensProvider.Id && tool is { ProviderExecuted: true, Approval: null, State: "output-available" }
+            && ToolName(tool) == VeralensOcrTool && tool.ToolCallId.StartsWith("veralens-ocr-", StringComparison.Ordinal);
+
     private static IEnumerable<UIMessagePart> OcrCards(GatewayCall call, JsonElement ocr)
     {
         // OCRSkill already emits the extracted text. Its raw per-document result travels in finish metadata.
         if (call.ProviderId == OCRSkillProvider.Id) yield break;
+        if (call.ProviderId == VeralensProvider.Id)
+        {
+            if (Property(ocr, "job") is { ValueKind: JsonValueKind.Object } job)
+            {
+                var callId = $"veralens-ocr-{String(job, "id")}";
+                yield return new ToolCallPart { ToolCallId = callId, ToolName = VeralensOcrTool, Title = "Veralens", ProviderExecuted = true, Dynamic = true,
+                    ToolMetadata = new() { [HostedToolActivity.UiMetadataKey] = JsonSerializer.SerializeToElement(true) },
+                    Input = new { model = call.NativeModel, target = String(job, "target"), sources = Property(job, "sources") is
+                        { ValueKind: JsonValueKind.Object } sources ? (JsonElement?)sources : null } };
+                yield return new ToolOutputAvailablePart { ToolCallId = callId, ProviderExecuted = true, Dynamic = true,
+                    Output = new { isError = false, content = System.Array.Empty<object>(), structuredContent = job } };
+            }
+            yield break;
+        }
         var (tool, title, textField) = call.ProviderId switch
         {
             OpenOCRProvider.Id => ("openocr_ocr", "OpenOCR", "extracted_text"),

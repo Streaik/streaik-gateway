@@ -369,7 +369,7 @@ internal static partial class VercelAdapter
                 || request.Messages.SelectMany(message => message.Parts).OfType<ToolInvocationPart>()
                     .Any(tool => tool.ProviderExecuted == true && (googleBridge is null || !IsGoogleReplayMediaCard(tool))
                         && !(call.OpenAIAudioChat && OpenAIAudioBridge.IsReceipt(tool.ToolCallId, tool.ToolName))
-                        && !(ChatAttachments.IsMunitoOcr(call) && IsMunitoOcrCard(tool))))
+                        && !IsOcrReceipt(call, tool)))
                 throw new ContractException("Provider-specific Vercel options require a native adapter.");
             var translatePresentation = call.ProviderId is "cohere" or "mistral" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id;
             var googleInteractions = call.ProviderId == "google";

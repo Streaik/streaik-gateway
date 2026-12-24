@@ -59,6 +59,8 @@ using Streaik.Providers.TigerCity;
 using Streaik.Providers.TokenFlux;
 using Streaik.Providers.VIABLELab;
 using Streaik.Providers.Keln;
+using Streaik.Providers.DecisionNode;
+using Streaik.Providers.Veralens;
 using Streaik.Providers.Nolgia;
 using Streaik.Providers.SurplusIntelligence;
 using Streaik.Providers.Buildprint;
@@ -319,7 +321,7 @@ internal static class HeaderAuthProviders
             .AddAiApiWorld().AddCaseDev().AddCometAPI()
             .AddDedalusLabs().AddAssisters().AddAIHubMix()
             .AddBotVerse().AddByteIT().AddEvoLinkAI()
-            .AddAIRouter().AddDocsRouter().AddModelScope().AddOpenOCR().AddPennyOCR()
+            .AddAIRouter().AddDocsRouter().AddModelScope().AddOpenOCR().AddPennyOCR().AddVeralens()
             .AddNodion().AddOCRSkill().AddOccludra()
             .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
             .AddFal().AddRunware().AddTerminalSkills()
@@ -390,7 +392,7 @@ internal static class HeaderAuthProviders
             .AddSimplismart().AddSitura().AddSovereignEG()
             .AddWiseRouter().AddXpersona().AddXiaomiMIMO()
             .AddVikasit().AddPuter().AddPiAPI()
-            .AddKeln().AddNolgia().AddSurplusIntelligence()
+            .AddKeln().AddNolgia().AddSurplusIntelligence().AddDecisionNode()
             .AddFiveDock().AddGlio().AddLiteRouter()
             .AddHicap().AddMixlayer().AddVogent()
             .AddLightcone().AddSenseNova().AddSecrypt()

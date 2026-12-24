@@ -570,7 +570,8 @@ public static partial class StreaikGateway
                 _ => null
             };
             if (error is UpstreamHttpException { RetryAfter: { } retryAfter }) context.Response.Headers.RetryAfter = retryAfter;
-            await GatewayCall.ErrorAsync(context, protocol, status, diagnostic ?? fallback, retryHint, (error as GatewayRetryException)?.Checkpoint);
+            await GatewayCall.ErrorAsync(context, protocol, status, diagnostic ?? fallback, retryHint, (error as GatewayRetryException)?.Checkpoint,
+                (error as UpstreamHttpException)?.NativeCode);
         }
     }
 }
