@@ -1,8 +1,11 @@
 using System.Text.Json;
 using Streaik.Providers;
+using Streaik.Providers.OCRRouter;
 using Streaik.Providers.OCRSkill;
 using Streaik.Providers.OpenOCR;
 using Streaik.Providers.PennyOCR;
+using Streaik.Providers.SimplyParse;
+using Streaik.Providers.TheParserCompany;
 using Streaik.Providers.Veralens;
 using Streaik.Tools;
 using Streaik.Vercel.Models;
@@ -19,10 +22,20 @@ internal static partial class VercelAdapter
 
     private const string VeralensOcrTool = "veralens_extract";
 
+    private static (string Tool, string Title)? DocumentResultTool(string provider) => provider switch
+    {
+        OCRRouterProvider.Id => ("ocrrouter_ocr", "OCRRouter"),
+        TheParserCompanyProvider.Id => ("theparsercompany_ocr", "The Parser Company"),
+        SimplyParseProvider.Id => ("simplyparse_parse", "SimplyParse"),
+        _ => null
+    };
+
     private static bool IsOcrReceipt(GatewayCall call, ToolInvocationPart tool)
         => ChatAttachments.IsMunitoOcr(call) && IsMunitoOcrCard(tool)
             || call.ProviderId == VeralensProvider.Id && tool is { ProviderExecuted: true, Approval: null, State: "output-available" }
-            && ToolName(tool) == VeralensOcrTool && tool.ToolCallId.StartsWith("veralens-ocr-", StringComparison.Ordinal);
+            && ToolName(tool) == VeralensOcrTool && tool.ToolCallId.StartsWith("veralens-ocr-", StringComparison.Ordinal)
+            || DocumentResultTool(call.ProviderId) is { } document && tool is { ProviderExecuted: true, Approval: null, State: "output-available" }
+            && ToolName(tool) == document.Tool && tool.ToolCallId.StartsWith($"{call.ProviderId}-ocr-", StringComparison.Ordinal);
 
     private static IEnumerable<UIMessagePart> OcrCards(GatewayCall call, JsonElement ocr)
     {
@@ -42,10 +55,12 @@ internal static partial class VercelAdapter
             }
             yield break;
         }
+        var documentResult = DocumentResultTool(call.ProviderId);
         var (tool, title, textField) = call.ProviderId switch
         {
             OpenOCRProvider.Id => ("openocr_ocr", "OpenOCR", "extracted_text"),
             PennyOCRProvider.Id => ("pennyocr_ocr", "PennyOCR", "text"),
+            _ when documentResult is { } result => (result.Tool, result.Title, null),
             _ => (MunitoOcrTool, "Munito OCR", null)
         };
         foreach (var file in Array(Property(ocr, "files")))
@@ -54,9 +69,9 @@ internal static partial class VercelAdapter
             if (raw.ValueKind != JsonValueKind.Object) continue;
             var id = $"{call.ProviderId}-ocr-{Guid.NewGuid():N}";
             yield return new ToolCallPart { ToolCallId = id, ToolName = tool, Title = title, ProviderExecuted = true, Dynamic = true,
-                ToolMetadata = textField is null ? null : new() { [HostedToolActivity.UiMetadataKey] = JsonSerializer.SerializeToElement(true) },
+                ToolMetadata = textField is null && documentResult is null ? null : new() { [HostedToolActivity.UiMetadataKey] = JsonSerializer.SerializeToElement(true) },
                 Input = new { model = call.NativeModel, filename = String(file, "filename"), media_type = String(file, "mediaType") } };
-            object[] content = textField is null ? OcrImages(raw) : String(raw, textField) is { Length: > 0 } text
+            object[] content = documentResult is not null ? [] : textField is null ? OcrImages(raw) : String(raw, textField) is { Length: > 0 } text
                 ? [new { type = "text", text }] : [];
             yield return new ToolOutputAvailablePart { ToolCallId = id, ProviderExecuted = true, Dynamic = true,
                 Output = new { isError = false, content, structuredContent = raw } };
