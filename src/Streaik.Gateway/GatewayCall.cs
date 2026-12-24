@@ -77,6 +77,13 @@ internal sealed class GatewayCall
         if (ProviderId == BlackForestLabsProvider.Id && NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Video, StringComparison.OrdinalIgnoreCase))
             throw new ContractException("Use the video endpoint for FLUX 3.1 Video.", 422);
         if (CatalogModelType is not null) return;
+        if (Get<IModelListingProvider>() is AudomeProvider audome)
+        {
+            CatalogModelType = await audome.ResolveModelTypeAsync(NativeModel, Ct);
+            if (!vercel && CatalogModelType is "music" or "sfx")
+                throw new ContractException("Use API Chat for Audome music and sound effects.", 422);
+            return;
+        }
         if (Get<IModelListingProvider>() is CheaperInferenceProvider cheaperInference)
         {
             CatalogModelType = await cheaperInference.ResolveModelTypeAsync(NativeModel, Ct);
@@ -353,9 +360,11 @@ internal sealed class GatewayCall
         || ProviderId == MusherProvider.Id && !musherMessagesOnly
         || ProviderId == PlungeAIProvider.Id && !PlungeAIProvider.IsAgent(NativeModel);
     public bool PreferResponsesForTranslatedChat => ProviderId is "bananapeel" or LumecoderProvider.Id or HatzAIProvider.Id
+        || ProviderId == AudomeProvider.Id && NativeModel == AudomeProvider.Agent
         || ProviderId == PlungeAIProvider.Id && PlungeAIProvider.IsAgent(NativeModel);
     public T? Get<T>() where T : class
     {
+        if (ProviderId == AudomeProvider.Id && NativeModel == AudomeProvider.Agent && typeof(T) == typeof(IChatCompletionsProvider)) return null;
         if (ProviderId == Streaik.Providers.ParallelAI.ParallelProvider.Id
             && (Streaik.Providers.ParallelAI.ParallelProvider.UsesResponses(NativeModel)
                 ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;

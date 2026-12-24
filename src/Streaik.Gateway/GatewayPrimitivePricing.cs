@@ -33,6 +33,7 @@ internal static partial class GatewayPricing
             "gladia" when call.NativeModel is "solaria-1" or "solaria-3" => Scale(
                 Amount(Property(Property(native, "metadata"), "billing_time")), CatalogInput(call.ProviderId, call.NativeModel)),
             "openrouter" => Reported(call.ProviderId, native), // Transcription adapter stores the usage object directly.
+            AudomeProvider.Id => Reported(call.ProviderId, Property(native, "usage")),
             // Voxtral's catalog rate is per audio minute; the API reports seconds.
             "mistral" when call.NativeModel is "voxtral-mini-transcribe-3-0" or "voxtral-small-transcribe-3-0"
                 => Scale(Meter(Property(Property(native, "usage"), "prompt_audio_seconds")) / 60m, CatalogInput(call.ProviderId, call.NativeModel)),
@@ -95,7 +96,7 @@ internal static partial class GatewayPricing
     {
         var metadata = ImageAdapters.ProviderMetadata(result, call.ProviderId);
         if (Cost(metadata) is not null) return metadata;
-        if (call.ProviderId == "openrouter")
+        if (call.ProviderId is "openrouter" or AudomeProvider.Id)
         {
             var usage = ImageProviderUsage.Get(result);
             if (usage.ValueKind == JsonValueKind.Object)
@@ -109,7 +110,7 @@ internal static partial class GatewayPricing
         => call.ProviderId switch
         {
             CheaperInferenceProvider.Id => CheaperCost(Native(ImageAdapters.ProviderMetadata(result, call.ProviderId), call.ProviderId)),
-            "openrouter" => Reported(call.ProviderId, ImageProviderUsage.Get(result)),
+            "openrouter" or AudomeProvider.Id => Reported(call.ProviderId, ImageProviderUsage.Get(result)),
             LLM4AgentsProvider.Id => Amount(Property(ImageProviderUsage.Get(result), "cost")) is { } cost ? new(cost) : null,
             "lumenfall" => LumenfallImageCost(result.AdditionalProperties?.GetValueOrDefault("providerMetadata") ?? default),
             // Do not report a rendering-only cost when an SVG authoring call was also billed.
@@ -248,6 +249,7 @@ internal static partial class GatewayPricing
 
     public static async ValueTask<GatewayPrice?> EmbeddingCostAsync(GatewayCall call, OpenAIEmbeddingResponse result, JsonElement body = default)
     {
+        if (call.ProviderId == AudomeProvider.Id) return Reported(call.ProviderId, Property(body, "usage"));
         if (call.ProviderId == CheaperInferenceProvider.Id)
             return CheaperCost(body) ?? await CheaperInputEstimateAsync(call, result.Model, "embedding", result.Usage?.PromptTokens);
         if (result.Usage?.PromptTokens is not > 0) return null;

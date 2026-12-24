@@ -477,7 +477,7 @@ public static partial class StreaikGateway
             result = embedding;
             ForwardMediaHeaders(context, headers.Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value!));
         }
-        else if (provider is IEmbeddingMetadataProvider raw && provider is LibertAIProvider or OpenAdapterProvider or CheaperInferenceProvider)
+        else if (provider is IEmbeddingMetadataProvider raw && provider is LibertAIProvider or OpenAdapterProvider or CheaperInferenceProvider or AudomeProvider)
         {
             var (embedding, body, _) = await raw.EmbedWithMetadataAsync(request, call.Headers, call.Ct);
             var wire = MediaHttp.ToObject(body);

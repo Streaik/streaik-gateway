@@ -122,7 +122,7 @@ internal static partial class GatewayPricing
             SpaceXSIProvider.Id => UsageAmount("cost_in_usd_ticks") / 10_000_000_000m
                 ?? UsageAmount("cost_in_nano_usd") / 1_000_000_000m,
             "cortecs" => UsageAmount("cost") / 1_000_000m,
-            "openrouter" or "carouter" or "eurouter" or VeralensProvider.Id => UsageAmount("cost"),
+            "openrouter" or "carouter" or "eurouter" or VeralensProvider.Id or AudomeProvider.Id => UsageAmount("cost"),
             "deepinfra" => UsageAmount("estimated_cost"),
             _ => null
         };

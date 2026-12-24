@@ -70,10 +70,10 @@ public static partial class StreaikGateway
                 if (nativeSpeech is not Streaik.Providers.NeuronAI.NeuronAIProvider) Need(request.Input, "input");
                 using var response = await nativeSpeech.SpeakNativeAsync(call.NativeModel, body, call.Headers, call.Ct);
                 var captured = nativeSpeech is Streaik.Providers.Hoppou.HoppouProvider or Streaik.Providers.NeuronAI.NeuronAIProvider
-                    or Streaik.Providers.Aderra.AderraProvider or Streaik.Providers.Speko.SpekoProvider or CheaperInferenceProvider or SperoProvider
+                    or Streaik.Providers.Aderra.AderraProvider or Streaik.Providers.Speko.SpekoProvider or CheaperInferenceProvider or SperoProvider or AudomeProvider
                     ? (response as SpeechProviderResponse)?.ResponseHeaders : null;
                 await WriteRawAudioResponseAsync(context, response, call.Ct, captured);
-                if (call.ProviderId == CheaperInferenceProvider.Id)
+                if (call.ProviderId is CheaperInferenceProvider.Id or AudomeProvider.Id)
                     call.ObserveUsage(new { input_characters = request.Input.Length }, GatewayPricing.Cost((response as SpeechProviderResponse)?.ProviderMetadata));
                 if (nativeSpeech is SperoProvider) ObserveSperoSpeech(call, response);
                 return;
@@ -145,6 +145,7 @@ public static partial class StreaikGateway
             }
             _ = AudioType(binary);
             if (call.ProviderId == SonexLabsRegistration.Id) ForwardSonexSpeechHeaders(context, binary);
+            if (call.ProviderId == RayaProvider.Id) ForwardMediaHeaders(context, RayaProvider.AudioHeaders(binary), includeDisposition: false);
             if (binary is SpeechProviderResponse { ResponseHeaders: { } captured } && call.ProviderId == Streaik.Providers.Hoppou.HoppouProvider.Id)
                 ForwardMediaHeaders(context, captured, includeDisposition: false);
             if (HttpSpeechProvider(call) && binary is SpeechProviderResponse { ResponseHeaders: { } streamHeaders })
@@ -183,6 +184,7 @@ public static partial class StreaikGateway
         };
         var type = upstream.Content.Headers.ContentType?.MediaType;
         if (call.ProviderId == SonexLabsRegistration.Id) ForwardSonexSpeechHeaders(context, upstream);
+        if (call.ProviderId == RayaProvider.Id) ForwardMediaHeaders(context, RayaProvider.AudioHeaders(upstream), includeDisposition: false);
         if (call.ProviderId is EvomLabsRegistration.Id or ZeligateRegistration.Id)
             foreach (var header in new[] { "X-OriAgent-Format", "X-OriAgent-Sample-Rate", "X-OriAgent-Chars-Deducted", "x-zeli-voice" })
                 if (upstream.Headers.TryGetValues(header, out var values)) context.Response.Headers[header] = string.Join(", ", values);
@@ -632,16 +634,33 @@ public static partial class StreaikGateway
             if (response.Headers.TryGetValues(name, out var values)) context.Response.Headers[name] = string.Join(", ", values);
     }
 
+    private static void ObserveAudomeMedia(GatewayCall call, HttpResponseMessage response)
+    {
+        var usage = AudomeProvider.Usage(default, response);
+        if (GatewayPricing.Reported(AudomeProvider.Id, usage) is { } cost) call.ObserveUsage(usage, cost);
+    }
+
     private static async Task NativeTranscriptionAsync(HttpContext context)
     {
         var requested = context.Request.Query["model"].ToString();
         if (context.Request.HasJsonContentType()
             && (context.RequestServices.GetKeyedService<IRawAudioTranscriptionProvider>(DeProcessProvider.Id) is DeProcessProvider
-                || context.RequestServices.GetKeyedService<IRawAudioTranscriptionProvider>(BotnoiProvider.Id) is BotnoiProvider))
+                || context.RequestServices.GetKeyedService<IRawAudioTranscriptionProvider>(BotnoiProvider.Id) is BotnoiProvider
+                || context.RequestServices.GetKeyedService<INativeAudioTranscriptionProvider>(AudomeProvider.Id) is AudomeProvider))
         {
             using var document = await ReadAsync<JsonDocument>(context, Web);
             var body = document.RootElement;
             var qualified = MediaHttp.String(body, "model") ?? requested;
+            if (qualified.StartsWith(AudomeProvider.Id + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                var audomeCall = new GatewayCall(context, qualified);
+                if (audomeCall.Get<INativeAudioTranscriptionProvider>() is not AudomeProvider audome)
+                    throw new ContractException("Audome transcription is unavailable.", 422);
+                using var upstream = await audome.TranscribeJsonAsync(audomeCall.NativeModel, body, audomeCall.Headers, audomeCall.Ct);
+                ObserveAudomeMedia(audomeCall, upstream);
+                await WriteRawAudioResponseAsync(context, upstream, audomeCall.Ct, AudomeProvider.ChargeHeaders(upstream));
+                return;
+            }
             if (!qualified.StartsWith(DeProcessProvider.Id + "/", StringComparison.OrdinalIgnoreCase)
                 && !qualified.StartsWith(BotnoiProvider.Id + "/", StringComparison.OrdinalIgnoreCase))
                 throw new ContractException("Expected multipart/form-data.", 415);
@@ -702,6 +721,11 @@ public static partial class StreaikGateway
                 ? type : "application/octet-stream";
             context.Response.Headers["X-Content-Type-Options"] = "nosniff";
             if (type == "text/event-stream") context.Response.Headers.CacheControl = "no-cache";
+            if (native is AudomeProvider)
+            {
+                ObserveAudomeMedia(call, upstream);
+                ForwardMediaHeaders(context, AudomeProvider.ChargeHeaders(upstream), includeDisposition: false);
+            }
             if (native is SperoProvider spero) ForwardMediaHeaders(context, spero.Headers(upstream), includeDisposition: false);
             if (native is ReadAloudAIProvider && upstream.Headers.TryGetValues("x-compat-ignored", out var ignored))
                 context.Response.Headers["x-compat-ignored"] = string.Join(", ", ignored);

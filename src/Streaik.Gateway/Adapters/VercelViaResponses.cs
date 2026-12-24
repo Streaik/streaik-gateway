@@ -392,7 +392,7 @@ internal static partial class VercelAdapter
         // These parameters belong to the agent rather than to the Responses wire schema.
         else if (call.ProviderId is QuiverAIProvider.Id or Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or FoundenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
             or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id or PloriProvider.Id
-            or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or AmpProvider.Id or EverrunsProvider.Id or T0Provider.Id or PlungeAIProvider.Id
+            or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or AmpProvider.Id or EverrunsProvider.Id or T0Provider.Id or PlungeAIProvider.Id or AudomeProvider.Id
              or AuthoricProvider.Id or RushProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id or NaiveProvider.Id or MobilerunProvider.Id
              or TwiggProvider.Id or ClicheFactoryProvider.Id
             or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
@@ -508,7 +508,8 @@ internal static partial class VercelAdapter
         var sentCalls = new HashSet<string>(StringComparer.Ordinal);
         var completedAgentTools = new HashSet<string>(StringComparer.Ordinal);
         string? pendingParelReceipt = null;
-        var hostedAgent = ProtocolAdapters.HostedAgentResponse(call.ProviderId);
+        var hostedAgent = ProtocolAdapters.HostedAgentResponse(call.ProviderId)
+            || call.ProviderId == AudomeProvider.Id && call.NativeModel == AudomeProvider.Agent;
         var searchItems = new HashSet<string>(StringComparer.Ordinal);
         var refusal = false;
         var step = stepStarted;
@@ -853,7 +854,7 @@ internal static partial class VercelAdapter
         throw new IOException("Responses ended without a terminal event.");
     }
 
-    private static bool SessionAgentAwaitingAction(string provider, ResponseResult result) => provider is AmpProvider.Id or EverrunsProvider.Id or LatentStackProvider.Id or PlungeAIProvider.Id
+    private static bool SessionAgentAwaitingAction(string provider, ResponseResult result) => provider is AmpProvider.Id or EverrunsProvider.Id or LatentStackProvider.Id or PlungeAIProvider.Id or AudomeProvider.Id
         && result.Status == "incomplete" && result.IncompleteDetails is { } details && StringField(details, "reason") == "requires_action";
 
     private static bool StreamsProviderProgress(string provider) => provider is

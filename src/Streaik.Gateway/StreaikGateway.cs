@@ -432,6 +432,13 @@ public static partial class StreaikGateway
         if (tools.Local.Length != 0 && context.RequestServices.GetService<HostedToolsEnabled>() is null)
             throw new ContractException("Streaik hosted tools are not enabled on this gateway.", 422);
         await call.ResolveCatalogModelAsync(vercel: true);
+        if (call.ProviderId == AudomeProvider.Id && call.CatalogModelType is "music" or "sfx")
+        {
+            RejectStructuredOutput(request);
+            if (tools.Any) throw new ContractException("Audome audio generation does not accept client tools.", 422);
+            await AudomeAudioChatAsync(call, request, call.CatalogModelType);
+            return;
+        }
         HostedMcpForms.ValidateTools(call, tools.Local);
         if (IsZaiAgent(call) && call.Get<IChatCompletionsProvider>() is ZaiProvider zai)
         {

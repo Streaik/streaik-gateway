@@ -159,6 +159,7 @@ internal static partial class ProtocolAdapters
                 && id.StartsWith(Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix, StringComparison.Ordinal),
             AmpProvider.Id => name == AmpProvider.SessionTool && id.StartsWith(AmpProvider.ReceiptPrefix, StringComparison.Ordinal),
             EverrunsProvider.Id => name == EverrunsProvider.SessionTool && id.StartsWith(EverrunsProvider.ReceiptPrefix, StringComparison.Ordinal),
+            AudomeProvider.Id => name == AudomeAgent.SessionTool && id.StartsWith(AudomeAgent.ReceiptPrefix, StringComparison.Ordinal),
             PlungeAIProvider.Id => name == PlungeAIAgents.SessionTool && id.StartsWith(PlungeAIAgents.ReceiptPrefix, StringComparison.Ordinal),
             AuthoricProvider.Id => name == AuthoricProvider.SessionTool && id.StartsWith(AuthoricProvider.ReceiptPrefix, StringComparison.Ordinal),
             RushProvider.Id => name == RushProvider.SessionTool && id.StartsWith(RushProvider.ReceiptPrefix, StringComparison.Ordinal),
@@ -215,6 +216,7 @@ internal static partial class ProtocolAdapters
     {
         AmpProvider.ReceiptPrefix => (AmpProvider.Id, AmpProvider.SessionTool),
         EverrunsProvider.ReceiptPrefix => (EverrunsProvider.Id, EverrunsProvider.SessionTool),
+        AudomeAgent.ReceiptPrefix => (AudomeProvider.Id, AudomeAgent.SessionTool),
         PlungeAIAgents.ReceiptPrefix => (PlungeAIProvider.Id, PlungeAIAgents.SessionTool),
         Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix => (Streaik.Providers.EasyAgent.EasyAgentProvider.Id, Streaik.Providers.EasyAgent.EasyAgentProvider.SessionTool),
         AuthoricProvider.ReceiptPrefix => (AuthoricProvider.Id, AuthoricProvider.SessionTool),
