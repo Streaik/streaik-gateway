@@ -193,6 +193,11 @@ internal sealed class GatewayCall
             CatalogModelType = audio.IsSpeechModel(NativeModel) ? "speech" : audio.IsTranscriptionModel(NativeModel) ? "transcription" : null;
             return;
         }
+        if (Get<IModelListingProvider>() is Streaik.Providers.VidmanAI.VidmanAIProvider vidman)
+        {
+            CatalogModelType = await vidman.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (ProviderId == QuiverAIProvider.Id && Get<IModelListingProvider>() is QuiverAIProvider quiver)
         {
             CatalogModelType = await quiver.ResolveModelTypeAsync(NativeModel, Ct);
@@ -380,6 +385,12 @@ internal sealed class GatewayCall
         || ProviderId == PlungeAIProvider.Id && PlungeAIProvider.IsAgent(NativeModel);
     public T? Get<T>() where T : class
     {
+        if (ProviderId == Streaik.Providers.VidmanAI.VidmanAIProvider.Id)
+        {
+            var agent = Streaik.Providers.VidmanAI.VidmanAIProvider.IsAgent(NativeModel);
+            if (typeof(T) == typeof(IResponsesProvider) && !agent || typeof(T) == typeof(IChatCompletionsProvider) && agent
+                || typeof(T) == typeof(IMessagesProvider) && (agent || ChatAttachments.IsDocumentOnlyOcr(this))) return null;
+        }
         if (ProviderId == AudomeProvider.Id && NativeModel == AudomeProvider.Agent && typeof(T) == typeof(IChatCompletionsProvider)) return null;
         if (ProviderId == Streaik.Providers.ParallelAI.ParallelProvider.Id
             && (Streaik.Providers.ParallelAI.ParallelProvider.UsesResponses(NativeModel)

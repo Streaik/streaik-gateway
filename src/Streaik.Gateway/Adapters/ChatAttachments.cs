@@ -30,7 +30,9 @@ internal static class ChatAttachments
     public static bool IsMunitoOcr(GatewayCall call) => call.ProviderId == MunitoProvider.Id && MunitoProvider.IsOcr(call.NativeModel);
 
     public static bool IsDocumentOnlyOcr(GatewayCall call) => call.ProviderId is OpenOCRProvider.Id or PennyOCRProvider.Id or OCRSkillProvider.Id
-        or VeralensProvider.Id or OCRRouterProvider.Id or TheParserCompanyProvider.Id or SimplyParseProvider.Id or EvalMatchProvider.Id;
+        or VeralensProvider.Id or OCRRouterProvider.Id or TheParserCompanyProvider.Id or SimplyParseProvider.Id or EvalMatchProvider.Id
+        or Streaik.Providers.PDFluent.PDFluentProvider.Id
+        || call.ProviderId == Streaik.Providers.VidmanAI.VidmanAIProvider.Id && Streaik.Providers.VidmanAI.VidmanAIProvider.IsDocument(call.NativeModel);
 
     public static bool IsCohereParse(GatewayCall call) => call.ProviderId == CohereProvider.Id && CohereProvider.IsParseModel(call.NativeModel);
 

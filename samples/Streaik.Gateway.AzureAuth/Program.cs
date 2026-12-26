@@ -84,6 +84,8 @@ using Streaik.Providers.OCRSkill;
 using Streaik.Providers.OpenOCR;
 using Streaik.Providers.OCRRouter;
 using Streaik.Providers.SimplyParse;
+using Streaik.Providers.PDFluent;
+using Streaik.Providers.VidmanAI;
 using Streaik.Providers.TheParserCompany;
 using Streaik.Providers.PennyOCR;
 using Streaik.Providers.ModelScope;
@@ -370,6 +372,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddBotVerse().AddByteIT().AddEvoLinkAI()
     .AddAIRouter().AddDocsRouter().AddModelScope().AddOpenOCR().AddPennyOCR().AddVeralens()
     .AddOCRRouter().AddTheParserCompany().AddSimplyParse().AddEvalMatch()
+    .AddPDFluent().AddVidmanAI()
     .AddNodion().AddOCRSkill().AddOccludra()
     .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
     .AddFal().AddRunware().AddTerminalSkills()
