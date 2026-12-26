@@ -52,10 +52,16 @@ internal static class GatewayUsage
             native.Cost ??= cost?.Amount;
             return;
         }
-        if (usage is null || call.Context.RequestServices.GetService<UsageRecorder>() is not { } recorder) return;
+        if (usage is null && cost is null || call.Context.RequestServices.GetService<UsageRecorder>() is not { } recorder) return;
 
-        var json = UsagePayload.Serialize(usage, options ?? JsonSerializerOptions.Web);
-        if (!UsagePayload.HasMeasurements(json) || GetCapture(call, recorder) is not { } capture) return;
+        var json = usage is null ? default : UsagePayload.Serialize(usage, options ?? JsonSerializerOptions.Web);
+        if (!UsagePayload.HasMeasurements(json))
+        {
+            // These adapters report settled charges even when the provider supplies no token counters.
+            if (cost is null || call.ProviderId is not ("evalmatch" or "decisionapi")) return;
+            json = JsonSerializer.SerializeToElement(new { });
+        }
+        if (GetCapture(call, recorder) is not { } capture) return;
         SetTarget(capture, call);
         capture.NativeGoogle = false;
         capture.Usage = json.Clone();

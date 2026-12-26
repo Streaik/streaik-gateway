@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Streaik.Providers;
+using Streaik.Providers.EvalMatch;
 using Streaik.Providers.OCRRouter;
 using Streaik.Providers.OCRSkill;
 using Streaik.Providers.OpenOCR;
@@ -25,6 +26,7 @@ internal static partial class VercelAdapter
     private static (string Tool, string Title)? DocumentResultTool(string provider) => provider switch
     {
         OCRRouterProvider.Id => ("ocrrouter_ocr", "OCRRouter"),
+        EvalMatchProvider.Id => ("evalmatch_parse", "EvalMatch"),
         TheParserCompanyProvider.Id => ("theparsercompany_ocr", "The Parser Company"),
         SimplyParseProvider.Id => ("simplyparse_parse", "SimplyParse"),
         _ => null

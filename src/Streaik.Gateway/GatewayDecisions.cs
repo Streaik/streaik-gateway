@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Routing;
 using Streaik.OpenAI.Models.Decisions;
 using Streaik.Providers;
 using Streaik.Providers.DecisionNode;
+using Streaik.Providers.DecisionAPI;
 using Streaik.Providers.SovereignEG;
 using Streaik.Vercel.Models;
 
@@ -39,11 +40,11 @@ public static partial class StreaikGateway
             cost = CheaperInferenceProvider.BilledCost(result.AdditionalProperties) is { } billed ? new(billed)
                 : await GatewayPricing.CheaperInputEstimateAsync(call, result.Model, "decision", result.Usage?.InputTokens);
         GatewayPricing.RemoveNativeCost(result.AdditionalProperties);
-        if (call.ProviderId == DecisionNodeProvider.Id && result.AdditionalProperties is { } extras
+        if (call.ProviderId is DecisionNodeProvider.Id or DecisionAPIProvider.Id && result.AdditionalProperties is { } extras
             && extras.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } decisionMetadata)
         {
             var decisionFields = decisionMetadata.Deserialize<Dictionary<string, JsonElement>>()!;
-            cost = GatewayPricing.DecisionNodeCost(decisionFields.GetValueOrDefault(call.ProviderId));
+            cost = GatewayPricing.ReportedDecisionCost(call.ProviderId, decisionFields.GetValueOrDefault(call.ProviderId));
             extras["providerMetadata"] = JsonSerializer.SerializeToElement(GatewayPricing.Attach(decisionFields, cost));
         }
         if (call.ProviderId == "google" && GatewayPricing.CostMetadata(cost) is { } metadata)

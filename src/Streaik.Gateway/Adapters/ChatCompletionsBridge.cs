@@ -250,6 +250,7 @@ internal static class ChatCompletionsBridge
             is { ValueKind: JsonValueKind.Object } replay)
             blocks.Add(new() { Type = GoogleGeminiProvider.InteractionReplayKey, Data = replay.GetRawText() });
         var metadata = result.MetadataExtensions;
+        if (metadataProvider == "evalmatch") metadata = GatewayPricing.Attach(metadata, GatewayPricing.EvalMatchCost(result.AdditionalProperties));
         if (metadataProvider == Streaik.Providers.VLMRun.VLMRunProvider.Id)
             foreach (var file in Streaik.Providers.VLMRun.VLMRunProvider.ChatDownloads(result.AdditionalProperties))
                 blocks.AddRange(ProtocolAdapters.AgentToolBlocks(file));
@@ -329,6 +330,7 @@ internal static class ChatCompletionsBridge
             }
             else usage = part.Usage ?? usage;
             cost = GatewayPricing.Cost(GatewayPricing.ChatMetadata(part.AdditionalProperties)) ?? cost;
+            if (metadataProvider == "evalmatch") cost = GatewayPricing.EvalMatchCost(part.AdditionalProperties) ?? cost;
             var choice = part.Choices?.FirstOrDefault(choice => choice.Index == 0);
             var structured = precontext is null ? [] : InterfazePrecontext.Tasks(part.AdditionalProperties?.GetValueOrDefault("precontext") ?? default)
                 .Concat(InterfazePrecontext.Tasks(choice?.Delta?.AdditionalProperties?.GetValueOrDefault("precontext") ?? default)).ToArray();

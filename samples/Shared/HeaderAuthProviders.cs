@@ -60,6 +60,8 @@ using Streaik.Providers.TokenFlux;
 using Streaik.Providers.VIABLELab;
 using Streaik.Providers.Keln;
 using Streaik.Providers.DecisionNode;
+using Streaik.Providers.DecisionAPI;
+using Streaik.Providers.EvalMatch;
 using Streaik.Providers.Veralens;
 using Streaik.Providers.Nolgia;
 using Streaik.Providers.SurplusIntelligence;
@@ -156,6 +158,9 @@ using Streaik.Providers.PaperInstruments;
 using Streaik.Providers.Upivia;
 using Streaik.Providers.CanopyWave;
 using Streaik.Providers.Daglo;
+using Streaik.Providers.Fortytwo;
+using Streaik.Providers.GooseAI;
+using Streaik.Providers.HiNow;
 using Streaik.Providers.Deepdub;
 using Streaik.Providers.Deepgram;
 using Streaik.Providers.ShunyaLabs;
@@ -251,11 +256,13 @@ internal static class HeaderAuthProviders
 {
     internal static void AddHeaderAuthProviders(this IServiceCollection services, IConfiguration configuration)
     {
+        configuration["Providers:evalmatch:AllowKeylessModelListing"] ??= "true";
         services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
             .AddDeepSeek().AddGroq().AddTogether().AddCerebras().AddLogits().AddGoogle().AddSpaceXSI().AddAssemblyAI()
             .AddPlamo().AddInterfaze().AddPrunaAI()
             .AddAgentPhone().AddDeepL().AddInworld().AddNapster().AddNiaVoice().AddOpperAI().AddPalabraAI().AddSpeakAI().AddXpectrum()
             .AddCanopyWave().AddDaglo().AddVoyageAI().AddSluis().AddZyphra().AddZeroEntropy()
+            .AddFortytwo().AddGooseAI().AddHiNow()
             .AddAI21().AddRekaAI().AddSunoAPI()
             .AddMoonshot().AddJina().AddBlackForestLabs().AddChutes().AddPinecone().AddRecraft()
             .AddMiniMax().AddScaleway().AddMorph()
@@ -328,7 +335,7 @@ internal static class HeaderAuthProviders
             .AddDedalusLabs().AddAssisters().AddAIHubMix()
             .AddBotVerse().AddByteIT().AddEvoLinkAI()
             .AddAIRouter().AddDocsRouter().AddModelScope().AddOpenOCR().AddPennyOCR().AddVeralens()
-            .AddOCRRouter().AddTheParserCompany().AddSimplyParse()
+            .AddOCRRouter().AddTheParserCompany().AddSimplyParse().AddEvalMatch()
             .AddNodion().AddOCRSkill().AddOccludra()
             .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
             .AddFal().AddRunware().AddTerminalSkills()
@@ -400,7 +407,7 @@ internal static class HeaderAuthProviders
             .AddSimplismart().AddSitura().AddSovereignEG()
             .AddWiseRouter().AddXpersona().AddXiaomiMIMO()
             .AddVikasit().AddPuter().AddPiAPI()
-            .AddKeln().AddNolgia().AddSurplusIntelligence().AddDecisionNode()
+            .AddKeln().AddNolgia().AddSurplusIntelligence().AddDecisionNode().AddDecisionAPI()
             .AddFiveDock().AddGlio().AddLiteRouter()
             .AddHicap().AddMixlayer().AddVogent()
             .AddLightcone().AddSenseNova().AddSecrypt()

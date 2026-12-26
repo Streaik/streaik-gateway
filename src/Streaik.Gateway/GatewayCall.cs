@@ -227,6 +227,11 @@ internal sealed class GatewayCall
             CatalogModelType = await gmiCloud.ResolveModelTypeAsync(NativeModel, Ct);
             return;
         }
+        if (ProviderId == Streaik.Providers.HiNow.HiNowProvider.Id && Get<IModelListingProvider>() is Streaik.Providers.HiNow.HiNowProvider hiNow)
+        {
+            CatalogModelType = await hiNow.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (ProviderId == XVoiceProvider.Id && Get<IModelListingProvider>() is XVoiceProvider xvoice)
         {
             CatalogModelType = await xvoice.ResolveModelTypeAsync(NativeModel, Ct);
@@ -449,7 +454,8 @@ internal sealed class GatewayCall
 
     public async Task WriteAsync(ChatCompletion result)
     {
-        var cost = GatewayPricing.Cost(result.MetadataExtensions) ?? await GatewayPricing.EstimateAsync(this, result.Model, result.Usage);
+        var cost = ProviderId == "evalmatch" ? GatewayPricing.EvalMatchCost(result.AdditionalProperties)
+            : GatewayPricing.Cost(result.MetadataExtensions) ?? await GatewayPricing.EstimateAsync(this, result.Model, result.Usage);
         if (result.Metadata?.ContainsKey("gateway") != true)
             result.MetadataExtensions = GatewayPricing.Attach(result.MetadataExtensions, cost);
         result.Model = ResponseModel(result.Model);
@@ -495,6 +501,11 @@ internal sealed class GatewayCall
         await foreach (var part in source.WithCancellation(Ct))
         {
             var cost = GatewayPricing.Cost(GatewayPricing.ChatMetadata(part.AdditionalProperties));
+            if (ProviderId == "evalmatch" && GatewayPricing.EvalMatchCost(part.AdditionalProperties) is { } reported)
+            {
+                cost = reported;
+                part.AdditionalProperties = GatewayPricing.AttachChat(part.AdditionalProperties, cost);
+            }
             if (ProviderId == CheaperInferenceProvider.Id
                 && part.AdditionalProperties?.GetValueOrDefault("type") is { ValueKind: JsonValueKind.String } discriminator
                 && discriminator.GetString() is "response.cheaper_inference.request" or "response.cheaper_inference.receipt")
@@ -508,7 +519,7 @@ internal sealed class GatewayCall
                 throw new UpstreamStreamException(ProviderErrorText.Message(error));
             }
             upstreamModel = part.Model ?? upstreamModel;
-            if (part.Usage is not null && cost is null)
+            if (part.Usage is not null && cost is null && ProviderId != "evalmatch")
             {
                 part.AdditionalProperties = GatewayPricing.AttachChat(part.AdditionalProperties,
                     await GatewayPricing.EstimateAsync(this, upstreamModel, part.Usage));
@@ -528,7 +539,7 @@ internal sealed class GatewayCall
                 ObserveUsage(usage, includeUsage.HasValue ? reportedCost : cost);
             }
         }
-        if (includeUsage.HasValue && authoritativeUsage is null && reportedCost is not null) ObserveUsage(null, reportedCost);
+        if ((includeUsage.HasValue || ProviderId == "evalmatch") && authoritativeUsage is null && reportedCost is not null) ObserveUsage(null, reportedCost);
         await WriteFrameAsync(Context.Response, "[DONE]", null, Ct);
 
         Task WritePartAsync(ChatCompletionUpdate part)

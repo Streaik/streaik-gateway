@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
 using Streaik.Providers.DecisionNode;
+using Streaik.Providers.DecisionAPI;
 using Streaik.Vercel.Models;
 
 namespace Streaik.Gateway;
@@ -66,7 +67,7 @@ internal static partial class GatewayPricing
         var nativeModel = Property(native, "model") is { ValueKind: JsonValueKind.String } model ? model.GetString() : null;
         var cost = call.ProviderId switch
         {
-            DecisionNodeProvider.Id => DecisionNodeCost(native),
+            DecisionNodeProvider.Id or DecisionAPIProvider.Id => ReportedDecisionCost(call.ProviderId, native),
             "openrouter" => Reported(call.ProviderId, Property(native, "usage")),
             "google" or "openai" => NativeDecisionCost(call, nativeModel, result.Usage?.InputTokens),
             _ => null
@@ -74,8 +75,25 @@ internal static partial class GatewayPricing
         return Attach(metadata, cost);
     }
 
-    public static GatewayPrice? DecisionNodeCost(JsonElement native)
-        => Amount(Property(Property(Property(native, "usage"), "cost"), "usd")) is { } usd ? new(usd) : null;
+    public static GatewayPrice? ReportedDecisionCost(string provider, JsonElement native) => provider switch
+    {
+        DecisionNodeProvider.Id when Amount(Property(Property(Property(native, "usage"), "cost"), "usd")) is { } usd => new(usd),
+        DecisionAPIProvider.Id when Amount(Property(Property(native, "data"), "creditsUsed")) is { } credits => new(credits / 10_000m),
+        _ => null
+    };
+
+    public static GatewayPrice? EvalMatchCost(Dictionary<string, JsonElement>? extras)
+    {
+        var files = Property(Property(extras?.GetValueOrDefault("providerMetadata") ?? default, "evalmatch"), "files");
+        if (files.ValueKind != JsonValueKind.Array || files.GetArrayLength() == 0) return null;
+        decimal total = 0;
+        foreach (var file in files.EnumerateArray())
+        {
+            if (Amount(Property(Property(file, "response"), "total_charged_usd")) is not { } charged || total > decimal.MaxValue - charged) return null;
+            total += charged;
+        }
+        return new(total);
+    }
 
     public static GatewayPrice? NativeDecisionCost(GatewayCall call, string? nativeModel, int? inputTokens)
     {

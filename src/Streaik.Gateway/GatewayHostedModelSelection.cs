@@ -48,7 +48,8 @@ internal static class GatewayHostedModelSelection
         var context = selector.Context;
         if (context.RequestServices.GetService<HostedToolsEnabled>() is null)
             throw new ContractException("Streaik hosted tools are not enabled on this gateway.", 422);
-        if (selector.Get<IDecisionsProvider>() is not { } provider || IsManagedAgent(selector))
+        if (selector.Get<IDecisionsProvider>() is not { } provider || IsManagedAgent(selector)
+            || provider is Streaik.Providers.DecisionAPI.DecisionAPIProvider && Streaik.Providers.DecisionAPI.DecisionAPIProvider.IsSpan(selector.NativeModel))
             throw UnavailableSelector();
 
         var candidates = selection.Models.Select(model => new GatewayCall(context, model, activateProvider: false)).ToArray();

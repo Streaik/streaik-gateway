@@ -603,7 +603,7 @@ internal static partial class VercelAdapter
                             foreach (var card in OcrCards(call, scoped)) yield return card;
                     }
                     var reportedCost = call.ProviderId is NeuralwattProvider.Id or CheaperInferenceProvider.Id or Streaik.Providers.Veralens.VeralensProvider.Id or InferenceAPIsProvider.Id
-                        || ChatAttachments.IsCohereParse(call)
+                        || ChatAttachments.IsCohereParse(call) || call.ProviderId == "evalmatch"
                         ? GatewayPricing.Cost(part.Metadata) : null;
                     if (reportedCost is not null) metadata.Remove("gateway");
                     yield return Finish(call, stop switch { "tool_use" => "tool-calls", "max_tokens" or "model_context_window_exceeded" => "length",

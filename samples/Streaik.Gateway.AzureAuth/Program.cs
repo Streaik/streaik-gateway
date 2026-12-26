@@ -60,6 +60,8 @@ using Streaik.Providers.TokenFlux;
 using Streaik.Providers.VIABLELab;
 using Streaik.Providers.Keln;
 using Streaik.Providers.DecisionNode;
+using Streaik.Providers.DecisionAPI;
+using Streaik.Providers.EvalMatch;
 using Streaik.Providers.Veralens;
 using Streaik.Providers.Nolgia;
 using Streaik.Providers.SurplusIntelligence;
@@ -178,6 +180,9 @@ using Streaik.Providers.PaperInstruments;
 using Streaik.Providers.Upivia;
 using Streaik.Providers.CanopyWave;
 using Streaik.Providers.Daglo;
+using Streaik.Providers.Fortytwo;
+using Streaik.Providers.GooseAI;
+using Streaik.Providers.HiNow;
 using Streaik.Providers.Deepdub;
 using Streaik.Providers.Deepgram;
 using Streaik.Providers.ShunyaLabs;
@@ -253,6 +258,7 @@ using Streaik.Telemetry.SqlServer;
 using Streaik.Vercel.Security;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Configuration["Providers:evalmatch:AllowKeylessModelListing"] ??= "true";
 
 builder.WebHost.ConfigureKestrel(o =>
 {
@@ -288,6 +294,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddPlamo().AddInterfaze().AddPrunaAI()
     .AddAgentPhone().AddDeepL().AddInworld().AddNapster().AddNiaVoice().AddOpperAI().AddPalabraAI().AddSpeakAI().AddXpectrum()
     .AddCanopyWave().AddDaglo().AddVoyageAI().AddSluis().AddZyphra().AddZeroEntropy()
+    .AddFortytwo().AddGooseAI().AddHiNow()
     .AddAI21().AddRekaAI().AddSunoAPI()
     .AddMoonshot().AddJina().AddBlackForestLabs().AddChutes().AddPinecone().AddRecraft()
     .AddMiniMax().AddScaleway().AddMorph()
@@ -360,7 +367,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddDedalusLabs().AddAssisters().AddAIHubMix()
     .AddBotVerse().AddByteIT().AddEvoLinkAI()
     .AddAIRouter().AddDocsRouter().AddModelScope().AddOpenOCR().AddPennyOCR().AddVeralens()
-    .AddOCRRouter().AddTheParserCompany().AddSimplyParse()
+    .AddOCRRouter().AddTheParserCompany().AddSimplyParse().AddEvalMatch()
     .AddNodion().AddOCRSkill().AddOccludra()
     .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
     .AddFal().AddRunware().AddTerminalSkills()
@@ -386,7 +393,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddUncensoredChat().AddWebCrawlerAPI().AddWebsearchAPI()
     .AddMaritacaAI().AddGnani().AddGMICloud()
     .AddVikasit().AddPuter().AddPiAPI()
-    .AddKeln().AddNolgia().AddSurplusIntelligence().AddDecisionNode()
+    .AddKeln().AddNolgia().AddSurplusIntelligence().AddDecisionNode().AddDecisionAPI()
     .AddFiveDock().AddGlio().AddLiteRouter()
     .AddHicap().AddMixlayer().AddVogent()
     .AddAllternit().AddAmnt().AddApertis()
