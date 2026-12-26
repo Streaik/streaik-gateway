@@ -269,7 +269,7 @@ public static partial class StreaikGateway
                 googleChatOptions: call.ProviderId == "google" ? googleOptions ?? default(JsonElement) : null);
             yield return new StartStepUIPart();
             if (HttpSpeechProvider(call) || route is CompatibleInferenceProvider or INativeAudioSpeechProvider or AddisAIProvider || call.ProviderId is SonexLabsRegistration.Id or PawaAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.NetMind.NetMindProvider.Id
-                or Streaik.Providers.Requesty.RequestyProvider.Id or Streaik.Providers.JouleCloud.JouleCloudProvider.Id)
+                or Streaik.Providers.Requesty.RequestyProvider.Id or Streaik.Providers.JouleCloud.JouleCloudProvider.Id or FastRouterProvider.Id)
             {
                 foreach (var part in MediaResult("synthesize_speech", "Synthesize speech", new { text = input },
                     [new { type = "audio", mimeType = mediaType, data = audio }], metadata)) yield return part;
@@ -284,7 +284,7 @@ public static partial class StreaikGateway
             const string id = "transcript";
             yield return new StartStepUIPart();
             if (HttpFileTranscriptionProvider(call) || route is CompatibleInferenceProvider or IRawAudioTranscriptionProvider or AddisAIProvider || call.ProviderId is SonexLabsRegistration.Id or PawaAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id
-                or Streaik.Providers.Requesty.RequestyProvider.Id)
+                or Streaik.Providers.Requesty.RequestyProvider.Id or FastRouterProvider.Id)
             {
                 foreach (var part in MediaResult("transcribe_audio", "Transcribe audio", new { model = call.NativeModel },
                     [new { type = "text", text = result.Text }], result.ProviderMetadata)) yield return part;

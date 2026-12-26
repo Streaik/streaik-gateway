@@ -47,6 +47,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.MatterAI.MatterAIProvider.Id or LiteRouterProvider.Id or LogitsProvider.Id or "situra" or "sovereigneg" or "simplismart" or VoraComputeProvider.Id
             || ChatAttachments.IsMunitoOcr(call)
             || call.ProviderId is PoeProvider.Id or VercelGatewayProvider.Id or Streaik.Providers.Inferel.InferelProvider.Id or TheRouterAIProvider.Id
+            || call.ProviderId is GPTProtoProvider.Id or FastRouterProvider.Id
             || openCode && !openCodeMessages && !call.NativeModel.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase)
             || call.ProviderId == InfercomProvider.Id && !InfercomProvider.UsesResponsesForChat(call.NativeModel)
             || call.ProviderId == HaimakerProvider.Id && call.Get<IResponsesProvider>() is HaimakerProvider haimaker
@@ -64,7 +65,8 @@ internal static partial class VercelAdapter
              or NeuralwattProvider.Id or PixserpProvider.Id or OpenAdapterProvider.Id
              or Streaik.Providers.MIAPI.MIAPIProvider.Id or Streaik.Providers.Sennoric.SennoricProvider.Id
              or Streaik.Providers.KissAPI.KissAPIProvider.Id or ModalProvider.Id or ModelsLabProvider.Id or MusherProvider.Id or PlungeAIProvider.Id
-             or Streaik.Providers.HCompany.HCompanyProvider.Id or Streaik.Providers.ShuttleAI.ShuttleAIProvider.Id;
+             or Streaik.Providers.HCompany.HCompanyProvider.Id or Streaik.Providers.ShuttleAI.ShuttleAIProvider.Id
+             or FredProvider.Id or GPTProtoProvider.Id or FastRouterProvider.Id;
         var preservePortMetadata = call.ProviderId is Streaik.Providers.GeneralCompute.GeneralComputeProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id
             or Streaik.Providers.MemoryRouter.MemoryRouterProvider.Id or Streaik.Providers.RaxAI.RaxAIProvider.Id or Streaik.Providers.ModelMax.ModelMaxProvider.Id
             or Streaik.Providers.Inferel.InferelProvider.Id or Streaik.Providers.TokenFlux.TokenFluxProvider.Id or Streaik.Providers.VIABLELab.VIABLELabProvider.Id

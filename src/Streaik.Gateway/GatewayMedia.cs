@@ -92,7 +92,7 @@ public static partial class StreaikGateway
             var monica = form["model"].ToString().StartsWith(MonicaProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var router = form["model"].ToString().Split('/', 2)[0].ToLowerInvariant();
             var scopedEdit = router is Streaik.Providers.Routeway.RoutewayProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id or TokenLabProvider.Id
-                or Streaik.Providers.InferenceClub.InferenceClubProvider.Id or Streaik.Providers.Radient.RadientProvider.Id or LogfareProvider.Id;
+                or Streaik.Providers.InferenceClub.InferenceClubProvider.Id or Streaik.Providers.Radient.RadientProvider.Id or LogfareProvider.Id or FastRouterProvider.Id;
             var wai = form["model"].ToString().StartsWith(WAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var flux31 = form["model"].ToString().Trim().Equals($"{BlackForestLabsProvider.Id}/{BlackForestLabsProvider.Flux31Image}", StringComparison.OrdinalIgnoreCase);
             try

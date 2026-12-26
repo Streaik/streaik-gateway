@@ -455,6 +455,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddRunAPI().AddPublicAI().AddQiniu()
     .AddParticle().AddLutheos().AddSundayPyjamas()
     .AddMemoryRouter().AddRaxAI().AddModelMax()
+    .AddFred().AddGPTProto().AddFastRouter()
     .AddHeabsy().AddPicklyone().AddMireye()
     .AddMangoBoost().AddTokenSpend().AddHush()
     .AddFlatseek().AddKalpaLabs().AddLevantoLabs()

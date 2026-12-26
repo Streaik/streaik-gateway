@@ -77,6 +77,11 @@ internal sealed class GatewayCall
         if (ProviderId == BlackForestLabsProvider.Id && NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Video, StringComparison.OrdinalIgnoreCase))
             throw new ContractException("Use the video endpoint for FLUX 3.1 Video.", 422);
         if (CatalogModelType is not null) return;
+        if (Get<IModelListingProvider>() is FastRouterProvider fastRouter)
+        {
+            CatalogModelType = await fastRouter.ResolveMediaTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (Get<IModelListingProvider>() is InferwayProvider inferway)
         {
             CatalogModelType = await inferway.ResolveModelTypeAsync(NativeModel, Ct);
