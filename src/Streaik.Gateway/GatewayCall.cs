@@ -416,6 +416,8 @@ internal sealed class GatewayCall
             : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == WriterProvider.Id && (WriterProvider.UsesResponses(NativeModel)
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
+        if (ProviderId == Streaik.Providers.HCompany.HCompanyProvider.Id && (Streaik.Providers.HCompany.HCompanyProvider.IsAgent(NativeModel)
+            ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == AinventedProvider.Id && (AinventedProvider.IsOperation(NativeModel)
             ? typeof(T) == typeof(IChatCompletionsProvider) : typeof(T) == typeof(IResponsesProvider))) return null;
         if (ProviderId == OctenProvider.Id && (OctenProvider.IsOperation(NativeModel)

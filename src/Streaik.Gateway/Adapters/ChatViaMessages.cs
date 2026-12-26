@@ -78,6 +78,7 @@ internal static partial class ProtocolAdapters
         var everruns = metadataProvider == EverrunsProvider.Id;
         var rush = metadataProvider == RushProvider.Id;
         var easyagent = metadataProvider == Streaik.Providers.EasyAgent.EasyAgentProvider.Id;
+        var hcompany = metadataProvider == Streaik.Providers.HCompany.HCompanyProvider.Id;
         var hostedSession = ProtectedAgentSession(AgentReceiptPrefix(metadataProvider)) is not null;
         var mireye = metadataProvider == MireyeProvider.Id;
         var valyu = metadataProvider == Streaik.Providers.Valyu.ValyuProvider.Id;
@@ -105,13 +106,13 @@ internal static partial class ProtocolAdapters
         var structuredAgent = metadataProvider is Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
             or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or "ellipsis"
             or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.Exa.ExaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
-            or Streaik.Providers.Tavily.TavilyProvider.Id or Streaik.Providers.Tako.TakoProvider.Id or TinyFishProvider.Id || parallel || dowse || twigg || cliche || metadataProvider == WebCrawlerAPIProvider.Id;
+            or Streaik.Providers.Tavily.TavilyProvider.Id or Streaik.Providers.Tako.TakoProvider.Id or TinyFishProvider.Id || parallel || dowse || twigg || cliche || hcompany || metadataProvider == WebCrawlerAPIProvider.Id;
         var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
             or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
-            || everruns || rush || easyagent || vlmFiles || dowseFiles || twigg || cliche || webTask || metadataProvider == SciSpaceProvider.Id || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
+            || everruns || rush || easyagent || vlmFiles || dowseFiles || twigg || cliche || webTask || hcompany || metadataProvider == SciSpaceProvider.Id || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var ampersand = metadataProvider == AmpersandProvider.Id;
         var upivia = metadataProvider == UpiviaProvider.Id;
-        var sessionProvider = hostedSession || metadataProvider is FoundenProvider.Id or UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
+        var sessionProvider = hostedSession || hcompany || metadataProvider is FoundenProvider.Id or UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
             or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
             or Streaik.Providers.Runtype.RuntypeProvider.Id or PloriProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id or EverrunsProvider.Id or T0Provider.Id
             ? metadataProvider : null;
@@ -133,9 +134,9 @@ internal static partial class ProtocolAdapters
         var native = ToResponses(ToMessages(request, structuredAgent, agentFiles,
             metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis",
             everruns || rush || vlmFiles || metadataProvider is AgentSkyProvider.Id or "agentcontainer" or Streaik.Providers.NaceAI.NaceAIProvider.Id or SciSpaceProvider.Id, ampersand, viaResponses: true,
-            preserveTurns: hostedSession || webTask || metadataProvider is SproutsDataProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or MireyeProvider.Id,
+            preserveTurns: hostedSession || webTask || hcompany || metadataProvider is SproutsDataProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or MireyeProvider.Id,
             textSeparator: mireye || dowse ? "\n" : "", scispace: metadataProvider == SciSpaceProvider.Id, dowseFiles: dowseFiles || twigg || cliche, nativeResponseOptions: hatz || twigg,
-            webUrls: webTask, imageInput: easyagent || rush || twigg || cliche, rushFiles: rush),
+            webUrls: webTask, imageInput: easyagent || rush || twigg || cliche || hcompany, rushFiles: rush),
             agent: HostedAgentResponse(metadataProvider),
             receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles, groupUserText: mireye || valyu || dowse, vlmFiles: vlmFiles, dowseFiles: dowseFiles,
             webUrls: webTask, documentFiles: cliche);
@@ -168,7 +169,7 @@ internal static partial class ProtocolAdapters
             native.Text = new { format = request.ResponseFormat };
         if (request.Stream == true)
             await call.WriteChatStreamAsync(ChatUpdates(call, MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), metadataProvider,
-                    showAgentTools: metadataProvider is PloriProvider.Id or FoundenProvider.Id, includeDownloads: vlmFiles || valyu || rush || metadataProvider == SciSpaceProvider.Id),
+                    showAgentTools: hcompany || metadataProvider is PloriProvider.Id or FoundenProvider.Id, includeDownloads: vlmFiles || valyu || rush || metadataProvider == SciSpaceProvider.Id),
                 request.StreamOptions?.IncludeUsage == true, metadataProvider));
         else
         {

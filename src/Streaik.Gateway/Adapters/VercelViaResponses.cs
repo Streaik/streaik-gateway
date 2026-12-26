@@ -871,7 +871,7 @@ internal static partial class VercelAdapter
         && result.Status == "incomplete" && result.IncompleteDetails is { } details && StringField(details, "reason") == "requires_action";
 
     private static bool StreamsProviderProgress(string provider) => provider is
-        AgDevProvider.Id or AgentSkyProvider.Id or AmpersandProvider.Id or Connect0Provider.Id or EphoProvider.Id or UpiviaProvider.Id or WriterProvider.Id
+        AgDevProvider.Id or AgentSkyProvider.Id or AmpersandProvider.Id or Connect0Provider.Id or EphoProvider.Id or UpiviaProvider.Id or WriterProvider.Id or Streaik.Providers.HCompany.HCompanyProvider.Id
         or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
         or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Softref.SoftrefProvider.Id or Streaik.Providers.WrenAI.WrenAIProvider.Id

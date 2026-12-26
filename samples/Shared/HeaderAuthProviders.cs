@@ -95,6 +95,9 @@ using Streaik.Providers.ByteIT;
 using Streaik.Providers.EvoLinkAI;
 using Streaik.Providers.Blackbox;
 using Streaik.Providers.Boundless;
+using Streaik.Providers.HCompany;
+using Streaik.Providers.ScrapeLLM;
+using Streaik.Providers.ShuttleAI;
 using Streaik.Providers.AgentCommons;
 using Streaik.Providers.EasyAgent;
 using Streaik.Providers.Incord;
@@ -446,6 +449,7 @@ internal static class HeaderAuthProviders
             .AddMIAPI().AddOpusCode().AddSennoric()
             .AddKissAPI().AddOfoxAI().AddTavily().AddTako()
             .AddGeneralCompute().AddGreenPT().AddInferel()
+            .AddHCompany().AddScrapeLLM().AddShuttleAI()
             .AddMemoryRouter().AddRaxAI().AddModelMax()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (configuration.GetValue<bool>("Providers:edgespeak:Enabled")) services.AddEdgeSpeak();

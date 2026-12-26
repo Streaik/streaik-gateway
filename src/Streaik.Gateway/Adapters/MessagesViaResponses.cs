@@ -49,9 +49,9 @@ internal static partial class ProtocolAdapters
                 or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
                 or Streaik.Providers.Runtype.RuntypeProvider.Id or PawaAIProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or EverrunsProvider.Id or SciSpaceProvider.Id or RushProvider.Id
                 || vlmFiles || dowseFiles || providerId is TwiggProvider.Id or ClicheFactoryProvider.Id || IsWebTaskProvider(providerId) || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
-                || providerId == Streaik.Providers.EasyAgent.EasyAgentProvider.Id,
+                || providerId is Streaik.Providers.EasyAgent.EasyAgentProvider.Id or Streaik.Providers.HCompany.HCompanyProvider.Id,
             groupUserText: providerId is MireyeProvider.Id or Streaik.Providers.Valyu.ValyuProvider.Id or DowseProvider.Id, vlmFiles: vlmFiles, dowseFiles: dowseFiles,
-            webUrls: IsWebTaskProvider(providerId), structuredOutput: providerId is Streaik.Providers.Tavily.TavilyProvider.Id or Streaik.Providers.Tako.TakoProvider.Id or TwiggProvider.Id or ClicheFactoryProvider.Id or TinyFishProvider.Id,
+            webUrls: IsWebTaskProvider(providerId), structuredOutput: providerId is Streaik.Providers.Tavily.TavilyProvider.Id or Streaik.Providers.Tako.TakoProvider.Id or TwiggProvider.Id or ClicheFactoryProvider.Id or TinyFishProvider.Id or Streaik.Providers.HCompany.HCompanyProvider.Id,
             documentFiles: providerId == ClicheFactoryProvider.Id);
         // Messages requires max_tokens even for agents whose generation limits are configured upstream.
         if (providerId is ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id) native.MaxOutputTokens = null;
@@ -70,7 +70,7 @@ internal static partial class ProtocolAdapters
     }
 
     internal static bool IsWebTaskProvider(string? provider) => provider is WebCrawlerAPIProvider.Id or WebsearchAPIProvider.Id
-        or Streaik.Providers.Tavily.TavilyProvider.Id or Streaik.Providers.Tako.TakoProvider.Id or TinyFishProvider.Id;
+        or Streaik.Providers.Tavily.TavilyProvider.Id or Streaik.Providers.Tako.TakoProvider.Id or TinyFishProvider.Id or Streaik.Providers.ScrapeLLM.ScrapeLLMProvider.Id;
 
     private static Dictionary<string, JsonElement>? TakeScopedOptions(Dictionary<string, JsonElement>? properties, string provider)
         => properties?.Remove(provider, out var options) == true ? new() { [provider] = options } : null;
@@ -84,7 +84,7 @@ internal static partial class ProtocolAdapters
     }
 
     private static bool PortedAgent(string? provider) => provider is AgentDiscussProvider.Id or CamelAIProvider.Id or Agent37Provider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id
-        or FoundenProvider.Id
+        or FoundenProvider.Id or Streaik.Providers.HCompany.HCompanyProvider.Id
         or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
         or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id or PloriProvider.Id
         or Streaik.Providers.EasyAgent.EasyAgentProvider.Id
@@ -104,6 +104,7 @@ internal static partial class ProtocolAdapters
         Connect0Provider.Id => "connect0-run-",
         AgencyOSXProvider.Id => AgencyOSXProvider.ReceiptPrefix,
         FoundenProvider.Id => FoundenProvider.ReceiptPrefix,
+        Streaik.Providers.HCompany.HCompanyProvider.Id => Streaik.Providers.HCompany.HCompanyProvider.ReceiptPrefix,
         EphoProvider.Id => EphoProvider.ReceiptPrefix,
         Streaik.Providers.Runtype.RuntypeProvider.Id => Streaik.Providers.Runtype.RuntypeProvider.ReceiptPrefix,
         AgenProvider.Id => AgenProvider.ReceiptPrefix,
@@ -176,6 +177,8 @@ internal static partial class ProtocolAdapters
             NimblesiteProvider.Id => name == NimblesiteProvider.SessionTool && id.StartsWith(NimblesiteProvider.ReceiptPrefix, StringComparison.Ordinal),
             TwiggProvider.Id => name == TwiggProvider.SessionTool && id.StartsWith(TwiggProvider.ReceiptPrefix, StringComparison.Ordinal),
             FoundenProvider.Id => name == FoundenProvider.ReceiptTool && id.StartsWith(FoundenProvider.ReceiptPrefix, StringComparison.Ordinal),
+            Streaik.Providers.HCompany.HCompanyProvider.Id => name == Streaik.Providers.HCompany.HCompanyProvider.SessionTool
+                && id.StartsWith(Streaik.Providers.HCompany.HCompanyProvider.ReceiptPrefix, StringComparison.Ordinal),
             KiosapiProvider.Id => name == KiosapiProvider.ReceiptTool && id.StartsWith(KiosapiProvider.ReceiptPrefix, StringComparison.Ordinal),
             TeamDayProvider.Id => name == TeamDayProvider.SessionTool && id.StartsWith(TeamDayProvider.ReceiptPrefix, StringComparison.Ordinal),
             Streaik.Providers.Runtype.RuntypeProvider.Id => name == Streaik.Providers.Runtype.RuntypeProvider.ReceiptTool
@@ -196,7 +199,7 @@ internal static partial class ProtocolAdapters
     private static Dictionary<string, JsonElement>? TakeAgentOptions(Dictionary<string, JsonElement>? properties, string provider)
     {
         var selected = TakeScopedOptions(properties, provider);
-        if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id or FoundenProvider.Id
+        if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id or FoundenProvider.Id or Streaik.Providers.HCompany.HCompanyProvider.Id
             && properties?.Remove("providerMetadata", out var replay) == true)
         {
             if (replay.ValueKind != JsonValueKind.Object) throw new ContractException("providerMetadata must be an object.");
@@ -296,7 +299,7 @@ internal static partial class ProtocolAdapters
                     {
                         { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } } => new InputTextPart(block.Text ?? ""),
                         { Type: "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "base64", Data: { Length: > 0 } image } imageSource }
-                            when receiptPrefix is Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix or RushProvider.ReceiptPrefix => new InputImagePart
+                            when receiptPrefix is Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix or RushProvider.ReceiptPrefix or Streaik.Providers.HCompany.HCompanyProvider.ReceiptPrefix => new InputImagePart
                             { ImageUrl = image.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? image : $"data:{imageSource.MediaType};base64,{image}" },
                         { Type: "image", CacheControl: null, AdditionalProperties: null, Source: { Type: "url", Url: { Length: > 0 } imageUrl } }
                             when receiptPrefix == Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix => new InputImagePart { ImageUrl = imageUrl },
