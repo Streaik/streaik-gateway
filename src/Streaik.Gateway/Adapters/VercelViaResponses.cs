@@ -10,6 +10,9 @@ using Streaik.Providers.OpenAI;
 using Streaik.Providers.SproutsData;
 using Streaik.Providers.Upivia;
 using Streaik.Responses;
+using Streaik.Providers.TinyFish;
+using Streaik.Providers.VibeKit;
+using Streaik.Providers.Viktor;
 using Streaik.Responses.Streaming;
 using Streaik.Tools;
 using Streaik.Vercel.Models;
@@ -26,7 +29,7 @@ internal static partial class VercelAdapter
     {
         var nativeOptions = call.Get<INativeChatOptionsProvider>() is not null;
         var quiver = call.ProviderId == QuiverAIProvider.Id;
-        var optionalReasoningInclude = quiver || call.ProviderId == TrustedRouterProvider.Id;
+        var optionalReasoningInclude = quiver || call.ProviderId is TrustedRouterProvider.Id or ViktorProvider.Id or VibeKitProvider.Id or TinyFishProvider.Id;
         var rawReasoning = Option(request, call.ProviderId, "reasoning", ignoreCase: nativeOptions);
         var persistent = call.ProviderId == "openai" && HasPersistentReasoning(rawReasoning ?? default);
         // The outgoing options and replay checks must use the same include setting.
@@ -405,7 +408,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
              or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Mireye.MireyeProvider.Id
              or Streaik.Providers.TigerCity.TigerCityProvider.Id
-             or Streaik.Providers.EasyAgent.EasyAgentProvider.Id
+              or Streaik.Providers.EasyAgent.EasyAgentProvider.Id or VibeKitProvider.Id
              && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
         else if ((vlmAgent || call.ProviderId == Streaik.Providers.Valyu.ValyuProvider.Id || ProtocolAdapters.IsWebTaskProvider(call.ProviderId))
@@ -538,8 +541,15 @@ internal static partial class VercelAdapter
                     ? error.GetString()! : "Provider tool failed.", ProviderExecuted = true, Dynamic = true,
                     ToolMetadata = new() { [call.ProviderId] = error } };
             else if (tool.Output is { } output)
+            {
                 yield return new ToolOutputAvailablePart { ToolCallId = handle, Output = output, ProviderExecuted = true,
                     Dynamic = true, ProviderMetadata = metadata };
+                if (call.ProviderId == TinyFishProvider.Id && tool.Name == TinyFishProvider.FetchImageTool
+                    && output.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.Array)
+                    foreach (var image in content.EnumerateArray())
+                        if (StringField(image, "type") == "image" && StringField(image, "data") is { } data && StringField(image, "mimeType") is { } mime)
+                            yield return new FileUIPart { Url = $"data:{mime};base64,{data}", MediaType = mime };
+            }
         }
 
         IEnumerable<UIMessagePart> SearchParts(ResponseInputItem item)
@@ -774,7 +784,7 @@ internal static partial class VercelAdapter
                 foreach (var file in Streaik.Providers.MaritacaAI.MaritacaAIProvider.GeneratedFiles(result))
                     yield return new FileUIPart { MediaType = file.Mime, Url = $"data:{file.Mime};base64,{file.Data}", Filename = file.Name };
             if (call.ProviderId is Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or Streaik.Providers.Exa.ExaProvider.Id
-                or Streaik.Providers.Mireye.MireyeProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id
+                or Streaik.Providers.Mireye.MireyeProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id or VibeKitProvider.Id
                 || ProtocolAdapters.IsWebTaskProvider(call.ProviderId))
             {
                 var dowseSources = call.ProviderId == DowseProvider.Id ? new HashSet<string>(StringComparer.Ordinal) : null;
@@ -846,7 +856,7 @@ internal static partial class VercelAdapter
                 nativeMetadata: deadlineExceeded ? new() { ["incomplete_details"] = result.IncompleteDetails!.Value }
                     : call.ProviderId is "carouter" or "edenai" or BazaarLinkProvider.Id or ClankieProvider.Id or TrustedRouterProvider.Id
                      or Streaik.Providers.Haimaker.HaimakerProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.SailResearch.SailResearchProvider.Id
-                      or Streaik.Providers.ParallelAI.ParallelProvider.Id or HatzAIProvider.Id or VultrProvider.Id
+                      or Streaik.Providers.ParallelAI.ParallelProvider.Id or HatzAIProvider.Id or VultrProvider.Id or ViktorProvider.Id
                     && result.Metadata?.Count > 0 ? result.Metadata : null,
                 total: usage?.TotalTokens);
             yield break;
@@ -864,7 +874,7 @@ internal static partial class VercelAdapter
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Softref.SoftrefProvider.Id or Streaik.Providers.WrenAI.WrenAIProvider.Id
         or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or Streaik.Providers.Exa.ExaProvider.Id
          or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NaiveProvider.Id or MobilerunProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id
-         or Streaik.Providers.Tavily.TavilyProvider.Id;
+          or Streaik.Providers.Tavily.TavilyProvider.Id or VibeKitProvider.Id or TinyFishProvider.Id;
 
     private static object ApplyPatchInput(ResponseApplyPatchCallItem item) => new
     {

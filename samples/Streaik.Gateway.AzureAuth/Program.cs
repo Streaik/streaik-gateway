@@ -234,6 +234,9 @@ using Streaik.Providers.ILMU;
 using Streaik.Providers.Inceptron;
 using Streaik.Providers.Vapi;
 using Streaik.Providers.WaveSpeed;
+using Streaik.Providers.TinyFish;
+using Streaik.Providers.VibeKit;
+using Streaik.Providers.Viktor;
 using Streaik.Providers.ZeroG;
 using Streaik.Providers.SandAI;
 using Streaik.Providers.Jenova;
@@ -370,6 +373,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAmp().AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse().AddStorkAI().AddPlori().AddEverruns().AddAuthoric().AddRush().AddT0().AddLatentStack().AddCloudeCodes().AddSciSpace().AddIntron().AddNaive()
     .AddAgentDiscuss().AddCamelAI().AddBlink()
     .AddTinfoil().AddWaveSpeed().AddWaslo()
+    .AddViktor().AddVibeKit().AddTinyFish()
     .AddUnbound().AddNetMind().AddNaceAI()
     .AddZeroG().AddSandAI()
     .AddJenova().AddModelSync().AddOnlyPixAI()

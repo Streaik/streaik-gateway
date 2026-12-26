@@ -20,6 +20,8 @@ using Streaik.Providers.WrenAI;
 using Streaik.Providers.TeamDay;
 using Streaik.Providers.WAYSCloud;
 using Streaik.Responses;
+using Streaik.Providers.TinyFish;
+using Streaik.Providers.VibeKit;
 using Streaik.Responses.Streaming;
 
 namespace Streaik.Gateway;
@@ -49,7 +51,7 @@ internal static partial class ProtocolAdapters
                 || vlmFiles || dowseFiles || providerId is TwiggProvider.Id or ClicheFactoryProvider.Id || IsWebTaskProvider(providerId) || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
                 || providerId == Streaik.Providers.EasyAgent.EasyAgentProvider.Id,
             groupUserText: providerId is MireyeProvider.Id or Streaik.Providers.Valyu.ValyuProvider.Id or DowseProvider.Id, vlmFiles: vlmFiles, dowseFiles: dowseFiles,
-            webUrls: IsWebTaskProvider(providerId), structuredOutput: providerId is Streaik.Providers.Tavily.TavilyProvider.Id or TwiggProvider.Id or ClicheFactoryProvider.Id,
+            webUrls: IsWebTaskProvider(providerId), structuredOutput: providerId is Streaik.Providers.Tavily.TavilyProvider.Id or TwiggProvider.Id or ClicheFactoryProvider.Id or TinyFishProvider.Id,
             documentFiles: providerId == ClicheFactoryProvider.Id);
         // Messages requires max_tokens even for agents whose generation limits are configured upstream.
         if (providerId is ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id) native.MaxOutputTokens = null;
@@ -61,14 +63,14 @@ internal static partial class ProtocolAdapters
             var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
             var result = ToMessages(response, agent: HostedAgentResponse(providerId), showAgentTools: true,
                 approvalNotice: SessionApprovalNotice(providerId), scispace: providerId == SciSpaceProvider.Id,
-                urlCitations: providerId == DowseProvider.Id || IsWebTaskProvider(providerId));
+                urlCitations: providerId is DowseProvider.Id or VibeKitProvider.Id || IsWebTaskProvider(providerId));
             if (providerId is not null) result.Metadata = ResponseBridgeMetadata(response, providerId);
             await call.WriteAsync(result);
         }
     }
 
     internal static bool IsWebTaskProvider(string? provider) => provider is WebCrawlerAPIProvider.Id or WebsearchAPIProvider.Id
-        or Streaik.Providers.Tavily.TavilyProvider.Id;
+        or Streaik.Providers.Tavily.TavilyProvider.Id or TinyFishProvider.Id;
 
     private static Dictionary<string, JsonElement>? TakeScopedOptions(Dictionary<string, JsonElement>? properties, string provider)
         => properties?.Remove(provider, out var options) == true ? new() { [provider] = options } : null;
@@ -95,7 +97,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.Softref.SoftrefProvider.Id or UpiviaProvider.Id or TeamDayProvider.Id or WAYSCloudProvider.Id
         or Streaik.Providers.Octen.OctenProvider.Id or HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
         or Streaik.Providers.Valyu.ValyuProvider.Id or Streaik.Providers.VLMRun.VLMRunProvider.Id
-        or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id;
+        or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id or VibeKitProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
@@ -107,6 +109,7 @@ internal static partial class ProtocolAdapters
         AgenProvider.Id => AgenProvider.ReceiptPrefix,
         Agent37Provider.Id => Agent37Provider.ReceiptPrefix,
         KiosapiProvider.Id => KiosapiProvider.ReceiptPrefix,
+        VibeKitProvider.Id => VibeKitProvider.ReceiptPrefix,
         "agentcontainer" => "agentcontainer-",
         "ellipsis" => "ellipsis-create-session-",
         Streaik.Providers.AgentCommons.AgentCommonsProvider.Id => Streaik.Providers.AgentCommons.AgentCommonsProvider.ReceiptPrefix,
@@ -159,6 +162,7 @@ internal static partial class ProtocolAdapters
                 && id.StartsWith(Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix, StringComparison.Ordinal),
             AmpProvider.Id => name == AmpProvider.SessionTool && id.StartsWith(AmpProvider.ReceiptPrefix, StringComparison.Ordinal),
             EverrunsProvider.Id => name == EverrunsProvider.SessionTool && id.StartsWith(EverrunsProvider.ReceiptPrefix, StringComparison.Ordinal),
+            VibeKitProvider.Id => name == VibeKitProvider.TaskTool && id.StartsWith(VibeKitProvider.ReceiptPrefix, StringComparison.Ordinal),
             AudomeProvider.Id => name == AudomeAgent.SessionTool && id.StartsWith(AudomeAgent.ReceiptPrefix, StringComparison.Ordinal),
             PlungeAIProvider.Id => name == PlungeAIAgents.SessionTool && id.StartsWith(PlungeAIAgents.ReceiptPrefix, StringComparison.Ordinal),
             AuthoricProvider.Id => name == AuthoricProvider.SessionTool && id.StartsWith(AuthoricProvider.ReceiptPrefix, StringComparison.Ordinal),
@@ -209,13 +213,14 @@ internal static partial class ProtocolAdapters
     }
 
     internal static bool HostedAgentResponse(string? provider)
-        => provider is "allternit" or "amnt" or AgDevProvider.Id or Streaik.Providers.TigerCity.TigerCityProvider.Id
+        => provider is "allternit" or "amnt" or AgDevProvider.Id or Streaik.Providers.TigerCity.TigerCityProvider.Id or TinyFishProvider.Id
             or Streaik.Providers.Tavily.TavilyProvider.Id or ClicheFactoryProvider.Id || PortedAgent(provider);
 
     private static (string Provider, string Tool)? ProtectedAgentSession(string? prefix) => prefix switch
     {
         AmpProvider.ReceiptPrefix => (AmpProvider.Id, AmpProvider.SessionTool),
         EverrunsProvider.ReceiptPrefix => (EverrunsProvider.Id, EverrunsProvider.SessionTool),
+        VibeKitProvider.ReceiptPrefix => (VibeKitProvider.Id, VibeKitProvider.TaskTool),
         AudomeAgent.ReceiptPrefix => (AudomeProvider.Id, AudomeAgent.SessionTool),
         PlungeAIAgents.ReceiptPrefix => (PlungeAIProvider.Id, PlungeAIAgents.SessionTool),
         Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix => (Streaik.Providers.EasyAgent.EasyAgentProvider.Id, Streaik.Providers.EasyAgent.EasyAgentProvider.SessionTool),
@@ -607,7 +612,7 @@ internal static partial class ProtocolAdapters
                     yield return new MessageStreamPart { Type = "message_start", Message = new MessagesResponse
                     { Id = evt.Response.Id, Role = "assistant", Type = "message", Usage = MessageUsage(evt.Response.NormalizedUsage) } };
                     break;
-                case ResponseInProgress progress when provider is SciSpaceProvider.Id or NaiveProvider.Id or MobilerunProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id && progress.Response is { } current:
+                case ResponseInProgress progress when provider is SciSpaceProvider.Id or NaiveProvider.Id or MobilerunProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id or TinyFishProvider.Id or VibeKitProvider.Id && progress.Response is { } current:
                     yield return new MessageStreamPart { Type = "message_delta", Delta = new(), Metadata = ResponseBridgeMetadata(current, provider) };
                     break;
                 case ResponseOutputItemAdded { Item: { Type: "function_call", Id: { } id } item }:
@@ -688,7 +693,7 @@ internal static partial class ProtocolAdapters
                             ? arguments.GetString() : arguments.GetRawText() });
                     yield return End(i); break;
                 case ResponseError error: throw new UpstreamStreamException(GatewayCall.ResponseErrorMessage(error));
-                case ResponseFailed { Response: { } failed } when provider is DowseProvider.Id or WebCrawlerAPIProvider.Id or AuthoricProvider.Id or RushProvider.Id or TwiggProvider.Id:
+                case ResponseFailed { Response: { } failed } when provider is DowseProvider.Id or WebCrawlerAPIProvider.Id or AuthoricProvider.Id or RushProvider.Id or TwiggProvider.Id or TinyFishProvider.Id or VibeKitProvider.Id:
                     yield return new MessageStreamPart { Type = "message_delta", Delta = new(), Metadata = ResponseBridgeMetadata(failed, provider) };
                     throw new UpstreamStreamException(failed.Error?.Message);
                 case ResponseFailed failed when provider != SciSpaceProvider.Id: throw new UpstreamStreamException(failed.Response?.Error?.Message);

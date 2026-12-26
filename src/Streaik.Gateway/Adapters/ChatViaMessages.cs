@@ -12,6 +12,8 @@ using Streaik.Providers.OpusCode;
 using Streaik.Providers.SproutsData;
 using Streaik.Providers.Upivia;
 using Streaik.Responses;
+using Streaik.Providers.TinyFish;
+using Streaik.Providers.VibeKit;
 
 namespace Streaik.Gateway;
 
@@ -103,7 +105,7 @@ internal static partial class ProtocolAdapters
         var structuredAgent = metadataProvider is Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
             or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or "ellipsis"
             or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.Exa.ExaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
-            or Streaik.Providers.Tavily.TavilyProvider.Id || parallel || dowse || twigg || cliche || metadataProvider == WebCrawlerAPIProvider.Id;
+            or Streaik.Providers.Tavily.TavilyProvider.Id or TinyFishProvider.Id || parallel || dowse || twigg || cliche || metadataProvider == WebCrawlerAPIProvider.Id;
         var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
             or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
             || everruns || rush || easyagent || vlmFiles || dowseFiles || twigg || cliche || webTask || metadataProvider == SciSpaceProvider.Id || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
@@ -176,7 +178,7 @@ internal static partial class ProtocolAdapters
             if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider, includeDownloads: vlmFiles || valyu || rush || metadataProvider == SciSpaceProvider.Id);
             if ((mireye || valyu || parallel) && result.Choices?.FirstOrDefault()?.Message is { } answer)
                 answer.Annotations = MireyeChatCitations(response);
-            if ((dowse || webTask) && result.Choices?.FirstOrDefault()?.Message is { } report)
+            if ((dowse || webTask || metadataProvider == VibeKitProvider.Id) && result.Choices?.FirstOrDefault()?.Message is { } report)
                 report.Annotations = response.OutputItems.OfType<ResponseInputMessage>().SelectMany(message => message.Content.Parts ?? [])
                     .OfType<OutputTextPart>().SelectMany(part => part.Annotations ?? [])
                     .Select(annotation => SciSpaceOutput.ChatCitation(JsonSerializer.SerializeToElement(annotation))).OfType<ChatCompletionMessageAnnotation>().ToArray();
@@ -428,7 +430,7 @@ internal static partial class ProtocolAdapters
                     yield return Chunk(ToolDelta(toolIndex, input != "{}" ? input : "", block.Id, block.Name)); break;
                 case { Type: "content_block_delta", Delta.Text: { } text }:
                     yield return Chunk(new ChatCompletionDelta { Content = text }); break;
-                case { Type: "content_block_delta", Delta: { Type: "citations_delta", Citation: { } citation } } when metadataProvider is SciSpaceProvider.Id or DowseProvider.Id || IsWebTaskProvider(metadataProvider):
+                case { Type: "content_block_delta", Delta: { Type: "citations_delta", Citation: { } citation } } when metadataProvider is SciSpaceProvider.Id or DowseProvider.Id or VibeKitProvider.Id || IsWebTaskProvider(metadataProvider):
                     if (citation.AdditionalProperties?.TryGetValue("raw", out var annotated) == true && SciSpaceOutput.ChatCitation(annotated) is { } link)
                         yield return Chunk(new() { AdditionalProperties = new() { ["annotations"] = JsonSerializer.SerializeToElement(new[] { link }) } });
                     break;
@@ -438,7 +440,7 @@ internal static partial class ProtocolAdapters
                 case { Type: "content_block_stop" } when tools.TryGetValue(index, out var empty) && !empty.HasInput:
                     yield return Chunk(ToolDelta(empty.Index, "{}")); break;
                 case { Type: "message_delta" }:
-                    if (metadataProvider is SciSpaceProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id && part.Metadata?.TryGetValue(metadataProvider, out var progress) == true)
+                    if (metadataProvider is SciSpaceProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id or TinyFishProvider.Id or VibeKitProvider.Id && part.Metadata?.TryGetValue(metadataProvider, out var progress) == true)
                         yield return Chunk(new() { AdditionalProperties = new() { ["metadata"] = JsonSerializer.SerializeToElement(new Dictionary<string, JsonElement> { [metadataProvider] = progress }) } });
                     cost = GatewayPricing.Cost(part.Metadata) ?? cost;
                     stop = part.Delta?.StopReason ?? stop;
