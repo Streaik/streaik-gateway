@@ -5,6 +5,7 @@ using Streaik.OpenAI.Models.Decisions;
 using Streaik.Providers;
 using Streaik.Providers.DecisionNode;
 using Streaik.Providers.DecisionAPI;
+using Streaik.Providers.DecisionsAPI;
 using Streaik.Providers.SovereignEG;
 using Streaik.Vercel.Models;
 
@@ -40,7 +41,7 @@ public static partial class StreaikGateway
             cost = CheaperInferenceProvider.BilledCost(result.AdditionalProperties) is { } billed ? new(billed)
                 : await GatewayPricing.CheaperInputEstimateAsync(call, result.Model, "decision", result.Usage?.InputTokens);
         GatewayPricing.RemoveNativeCost(result.AdditionalProperties);
-        if (call.ProviderId is DecisionNodeProvider.Id or DecisionAPIProvider.Id && result.AdditionalProperties is { } extras
+        if (call.ProviderId is DecisionNodeProvider.Id or DecisionAPIProvider.Id or DecisionsApiProvider.Id && result.AdditionalProperties is { } extras
             && extras.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } decisionMetadata)
         {
             var decisionFields = decisionMetadata.Deserialize<Dictionary<string, JsonElement>>()!;

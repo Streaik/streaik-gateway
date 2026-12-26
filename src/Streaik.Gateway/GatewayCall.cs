@@ -539,7 +539,8 @@ internal sealed class GatewayCall
                 ObserveUsage(usage, includeUsage.HasValue ? reportedCost : cost);
             }
         }
-        if ((includeUsage.HasValue || ProviderId == "evalmatch") && authoritativeUsage is null && reportedCost is not null) ObserveUsage(null, reportedCost);
+        if ((includeUsage.HasValue || ProviderId is "evalmatch" or Streaik.Providers.Tako.TakoProvider.Id)
+            && authoritativeUsage is null && reportedCost is not null) ObserveUsage(null, reportedCost);
         await WriteFrameAsync(Context.Response, "[DONE]", null, Ct);
 
         Task WritePartAsync(ChatCompletionUpdate part)

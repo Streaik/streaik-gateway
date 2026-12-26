@@ -61,6 +61,7 @@ using Streaik.Providers.VIABLELab;
 using Streaik.Providers.Keln;
 using Streaik.Providers.DecisionNode;
 using Streaik.Providers.DecisionAPI;
+using Streaik.Providers.DecisionsAPI;
 using Streaik.Providers.EvalMatch;
 using Streaik.Providers.Veralens;
 using Streaik.Providers.Nolgia;
@@ -172,6 +173,7 @@ using Streaik.Providers.JouleCloud;
 using Streaik.Providers.KissAPI;
 using Streaik.Providers.OfoxAI;
 using Streaik.Providers.Tavily;
+using Streaik.Providers.Tako;
 using Streaik.Providers.GeneralCompute;
 using Streaik.Providers.GreenPT;
 using Streaik.Providers.Inferel;
@@ -393,7 +395,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddUncensoredChat().AddWebCrawlerAPI().AddWebsearchAPI()
     .AddMaritacaAI().AddGnani().AddGMICloud()
     .AddVikasit().AddPuter().AddPiAPI()
-    .AddKeln().AddNolgia().AddSurplusIntelligence().AddDecisionNode().AddDecisionAPI()
+    .AddKeln().AddNolgia().AddSurplusIntelligence().AddDecisionNode().AddDecisionAPI().AddDecisionsApi()
     .AddFiveDock().AddGlio().AddLiteRouter()
     .AddHicap().AddMixlayer().AddVogent()
     .AddAllternit().AddAmnt().AddApertis()
@@ -469,7 +471,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddSUMMA().AddHatzAI().AddNexosAI()
     .AddNeuralwatt().AddPixserp().AddOpenAdapter()
     .AddMIAPI().AddOpusCode().AddSennoric()
-    .AddKissAPI().AddOfoxAI().AddTavily()
+    .AddKissAPI().AddOfoxAI().AddTavily().AddTako()
     .AddGeneralCompute().AddGreenPT().AddInferel()
     .AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();

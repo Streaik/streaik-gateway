@@ -1,8 +1,11 @@
 using System.Collections.Concurrent;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Streaik.Providers.DecisionsAPI;
+using Streaik.Providers.Tako;
 using Streaik.Telemetry;
 
 namespace Streaik.Gateway.Tests;
@@ -15,6 +18,49 @@ public sealed class UsageTelemetryTests
     private const string Result = """{"id":"resp","model":"vendor/model","status":"completed","object":"response","created_at":1700000000,"output":[],"usage":{"input_tokens":2,"output_tokens":6,"total_tokens":8,"cost":0.125}}""";
     private const string GoogleUsage = """{"total_input_tokens":100,"total_output_tokens":30,"total_cached_tokens":20,"total_tool_use_tokens":7,"total_thought_tokens":10,"total_tokens":147,"unknown":{"items":[{"count":3},null]}}""";
     private static readonly (string, string) GoogleKey = ("X-Google-Key", "fixture");
+
+    [Theory]
+    [InlineData("/api/decisions", "decisionsapi")]
+    [InlineData("/v1/decisions", "decisionsapi")]
+    [InlineData("/v1/responses", "tako")]
+    [InlineData("/api/chat", "tako")]
+    [InlineData("/v1/chat/completions", "tako")]
+    public async Task Records_Tako_and_Decisions_API_reported_costs_once(string route, string provider)
+    {
+        var writer = new TestWriter();
+        var decisions = provider == "decisionsapi";
+        var tokens = route == "/api/decisions";
+        var decisionBody = JsonNode.Parse("""
+            {"code":0,"data":{"creditsUsed":15,"result":{"model":"parallel/decisions-fast","answers":{"pass":{"type":"noul","noul":0.6}},"usage":{"input_tokens":8,"output_tokens":2}}}}
+            """)!;
+        if (!tokens) decisionBody["data"]!["result"]!.AsObject().Remove("usage");
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json(decisions ? decisionBody.ToJsonString() : """
+            {"request_id":"req_search","cards":[],"usage":{"total_cost_usd":0.002,"compute":{"cost_usd":0.002}}}
+            """), services =>
+        {
+            services.AddDecisionsApi().AddTako();
+            services.AddSingleton<IUsageWriter>(writer);
+            services.AddSingleton<IUsageUserIdResolver, EntraUsageUserIdResolver>();
+            services.AddSingleton<UsageRecorder>();
+        }, configureApp: app => app.Use((context, next) =>
+        {
+            context.User = new(new ClaimsIdentity([new("tid", Tenant), new("oid", ObjectId)], "test"));
+            return next(context);
+        }), additionalHttpClients: ["tako", "decisionsapi"]);
+        var request = route == "/api/decisions" ? """
+            {"model":"decisionsapi/parallel/decisions-fast","state":"Evidence","questions":{"pass":{"type":"boolean","instructions":"Does it pass?"}}}
+            """ : decisions ? """
+            {"model":"decisionsapi/parallel/decisions-fast","input":"Evidence","questions":[{"name":"pass","type":"predicate","instructions":"Does it pass?"}]}
+            """ : GatewayTests.Request(route, "tako/search", stream: route != "/v1/responses").ToJsonString();
+        using var response = await host.PostAsync(route, request, ($"X-{provider}-Key", "telemetry-fixture"));
+        await GatewayTests.Success(response);
+        var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(provider, row.Provider);
+        Assert.Equal(decisions ? 0.0015m : 0.002m, row.Cost);
+        Assert.Equal(tokens ? 8L : (long?)null, row.InputTokens);
+        Assert.Equal(tokens ? 2L : (long?)null, row.OutputTokens);
+        Assert.Single(writer.Rows);
+    }
 
     [Theory]
     [InlineData("/v1/responses", false)]

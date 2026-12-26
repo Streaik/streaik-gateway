@@ -51,7 +51,7 @@ internal static partial class ProtocolAdapters
                 || vlmFiles || dowseFiles || providerId is TwiggProvider.Id or ClicheFactoryProvider.Id || IsWebTaskProvider(providerId) || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
                 || providerId == Streaik.Providers.EasyAgent.EasyAgentProvider.Id,
             groupUserText: providerId is MireyeProvider.Id or Streaik.Providers.Valyu.ValyuProvider.Id or DowseProvider.Id, vlmFiles: vlmFiles, dowseFiles: dowseFiles,
-            webUrls: IsWebTaskProvider(providerId), structuredOutput: providerId is Streaik.Providers.Tavily.TavilyProvider.Id or TwiggProvider.Id or ClicheFactoryProvider.Id or TinyFishProvider.Id,
+            webUrls: IsWebTaskProvider(providerId), structuredOutput: providerId is Streaik.Providers.Tavily.TavilyProvider.Id or Streaik.Providers.Tako.TakoProvider.Id or TwiggProvider.Id or ClicheFactoryProvider.Id or TinyFishProvider.Id,
             documentFiles: providerId == ClicheFactoryProvider.Id);
         // Messages requires max_tokens even for agents whose generation limits are configured upstream.
         if (providerId is ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id) native.MaxOutputTokens = null;
@@ -70,7 +70,7 @@ internal static partial class ProtocolAdapters
     }
 
     internal static bool IsWebTaskProvider(string? provider) => provider is WebCrawlerAPIProvider.Id or WebsearchAPIProvider.Id
-        or Streaik.Providers.Tavily.TavilyProvider.Id or TinyFishProvider.Id;
+        or Streaik.Providers.Tavily.TavilyProvider.Id or Streaik.Providers.Tako.TakoProvider.Id or TinyFishProvider.Id;
 
     private static Dictionary<string, JsonElement>? TakeScopedOptions(Dictionary<string, JsonElement>? properties, string provider)
         => properties?.Remove(provider, out var options) == true ? new() { [provider] = options } : null;
@@ -532,7 +532,8 @@ internal static partial class ProtocolAdapters
     {
         // Messages has no total_tokens field; keep the upstream total in the provider-scoped usage.
         var includeUsage = provider is "carouter" or SpaceXSIProvider.Id or TrustedRouterProvider.Id or HatzAIProvider.Id;
-        var metadata = GatewayPricing.CostMetadata(GatewayPricing.Cost(response) ?? (includeUsage ? GatewayPricing.Reported(provider!, response.Usage) : null));
+        var metadata = GatewayPricing.CostMetadata(GatewayPricing.Cost(response) ?? (includeUsage || provider == Streaik.Providers.Tako.TakoProvider.Id
+            ? GatewayPricing.Reported(provider!, response.Usage) : null));
         if ((HostedAgentResponse(provider) || IsWebTaskProvider(provider) || provider is Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or DowseProvider.Id or ClicheFactoryProvider.Id)
             && response.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } scoped
             && scoped.TryGetProperty(provider!, out var raw))

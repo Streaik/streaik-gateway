@@ -4,6 +4,7 @@ using Streaik.OpenAI.Models;
 using Streaik.Providers;
 using Streaik.Providers.DecisionNode;
 using Streaik.Providers.DecisionAPI;
+using Streaik.Providers.DecisionsAPI;
 using Streaik.Vercel.Models;
 
 namespace Streaik.Gateway;
@@ -67,7 +68,7 @@ internal static partial class GatewayPricing
         var nativeModel = Property(native, "model") is { ValueKind: JsonValueKind.String } model ? model.GetString() : null;
         var cost = call.ProviderId switch
         {
-            DecisionNodeProvider.Id or DecisionAPIProvider.Id => ReportedDecisionCost(call.ProviderId, native),
+            DecisionNodeProvider.Id or DecisionAPIProvider.Id or DecisionsApiProvider.Id => ReportedDecisionCost(call.ProviderId, native),
             "openrouter" => Reported(call.ProviderId, Property(native, "usage")),
             "google" or "openai" => NativeDecisionCost(call, nativeModel, result.Usage?.InputTokens),
             _ => null
@@ -79,6 +80,8 @@ internal static partial class GatewayPricing
     {
         DecisionNodeProvider.Id when Amount(Property(Property(Property(native, "usage"), "cost"), "usd")) is { } usd => new(usd),
         DecisionAPIProvider.Id when Amount(Property(Property(native, "data"), "creditsUsed")) is { } credits => new(credits / 10_000m),
+        DecisionsApiProvider.Id when Property(Property(native, "data"), "creditsUsed") is { ValueKind: JsonValueKind.Number } used
+            && used.TryGetInt64(out var credits) && credits >= 1 => new(credits / 10_000m),
         _ => null
     };
 

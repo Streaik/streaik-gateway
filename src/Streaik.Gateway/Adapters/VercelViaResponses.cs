@@ -799,7 +799,7 @@ internal static partial class VercelAdapter
                         || Uri.TryCreate(url, UriKind.Absolute, out var link) && link.Scheme is "http" or "https" && link.UserInfo.Length == 0))
                         yield return new SourceUIPart { SourceId = url, Url = url, Title = StringField(citation, "title"),
                             ProviderMetadata = call.ProviderId is Streaik.Providers.Exa.ExaProvider.Id or Streaik.Providers.Mireye.MireyeProvider.Id or WebsearchAPIProvider.Id
-                                or Streaik.Providers.Tavily.TavilyProvider.Id
+                                or Streaik.Providers.Tavily.TavilyProvider.Id or Streaik.Providers.Tako.TakoProvider.Id
                                 && citation.TryGetProperty("raw", out var rawCitation)
                                 ? new() { [call.ProviderId] = new() { ["raw"] = rawCitation } }
                                  : call.ProviderId is Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id

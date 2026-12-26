@@ -126,6 +126,7 @@ internal static partial class GatewayPricing
             "cortecs" => UsageAmount("cost") / 1_000_000m,
             "openrouter" or "carouter" or "eurouter" or VeralensProvider.Id or AudomeProvider.Id or InferenceAPIsProvider.Id => UsageAmount("cost"),
             "deepinfra" => UsageAmount("estimated_cost"),
+            Streaik.Providers.Tako.TakoProvider.Id => UsageAmount("total_cost_usd"),
             _ => null
         };
         return amount is { } value ? new GatewayPrice(value) : null;
