@@ -272,7 +272,7 @@ internal static class HeaderAuthProviders
             .AddFortytwo().AddGooseAI().AddHiNow()
             .AddAI21().AddRekaAI().AddSunoAPI()
             .AddMoonshot().AddJina().AddBlackForestLabs().AddChutes().AddPinecone().AddRecraft()
-            .AddMiniMax().AddScaleway().AddMorph()
+            .AddMiniMax().AddScaleway().AddMorph().AddOptidata().AddLegionEdge()
             .AddArliAI().AddCartesia().AddCeleris().AddShunyaLabs().AddTrelis()
             .AddBaseten().AddCohere().AddBria()
             .AddCencori().AddDecart().AddElevenLabs().AddEvomLabs().AddZeligate()
