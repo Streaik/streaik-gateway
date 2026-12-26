@@ -76,6 +76,8 @@ internal static partial class GatewayPricing
             ? call.Get<IModelListingProvider>() is TogetherProvider together
                 ? await together.ServerlessPricingAsync(call.NativeModel, upstreamModel, call.Ct) : null
             : (upstreamModel is null ? null : TurnRates(upstreamModel)) ?? TurnRates(call.NativeModel);
+        if (rates is null && call.Get<IModelListingProvider>() is InferenceAPIsProvider inferenceApis)
+            rates = await inferenceApis.RatesAsync(call.NativeModel, call.Ct);
         if (rates is null && call.ProviderId is ("arceeai" or "aionlabs" or "hyperbolic" or "eurouter" or LLM4AgentsProvider.Id or CheaperInferenceProvider.Id) && call.Get<IModelListingProvider>() is { } listing)
         {
             // These providers publish rates via model discovery rather than the static catalog.
@@ -122,7 +124,7 @@ internal static partial class GatewayPricing
             SpaceXSIProvider.Id => UsageAmount("cost_in_usd_ticks") / 10_000_000_000m
                 ?? UsageAmount("cost_in_nano_usd") / 1_000_000_000m,
             "cortecs" => UsageAmount("cost") / 1_000_000m,
-            "openrouter" or "carouter" or "eurouter" or VeralensProvider.Id or AudomeProvider.Id => UsageAmount("cost"),
+            "openrouter" or "carouter" or "eurouter" or VeralensProvider.Id or AudomeProvider.Id or InferenceAPIsProvider.Id => UsageAmount("cost"),
             "deepinfra" => UsageAmount("estimated_cost"),
             _ => null
         };

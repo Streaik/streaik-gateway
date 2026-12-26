@@ -358,7 +358,7 @@ public sealed class ChutesPineconeRecraftTests
     {
         Assert.Equal("api.pinecone.io", request.Host);
         Assert.Equal("fixture-pinecone", request.Headers["Api-Key"]);
-        Assert.Equal("2025-10", request.Headers["X-Pinecone-Api-Version"]);
+        Assert.Equal("2026-10", request.Headers["X-Pinecone-Api-Version"]);
         Assert.False(request.Headers.ContainsKey("Authorization"));
         var response = FixtureHost.Json(json);
         response.Headers.Add("X-Pinecone-Request-Id", "fixture-request");

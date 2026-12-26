@@ -247,8 +247,15 @@ internal static partial class GatewayPricing
         catch (Exception ex) when (!call.Ct.IsCancellationRequested && ex is HttpRequestException or JsonException or IOException or OperationCanceledException) { return null; }
     }
 
-    public static async ValueTask<GatewayPrice?> EmbeddingCostAsync(GatewayCall call, OpenAIEmbeddingResponse result, JsonElement body = default)
+    public static async ValueTask<GatewayPrice?> EmbeddingCostAsync(GatewayCall call, OpenAIEmbeddingResponse result, JsonElement body = default,
+        IReadOnlyDictionary<string, string?>? headers = null)
     {
+        if (call.Get<IModelListingProvider>() is InferenceAPIsProvider inferenceApis)
+        {
+            var cost = InferenceAPIsProvider.Cost(body, headers)
+                ?? await inferenceApis.EstimateAsync(call.NativeModel, "USD per 1M tokens", result.Usage?.PromptTokens is > 0 and var tokens ? tokens : null, 1_000_000m, call.Ct);
+            return cost is { } amount ? new(amount) : null;
+        }
         if (call.ProviderId == AudomeProvider.Id) return Reported(call.ProviderId, Property(body, "usage"));
         if (call.ProviderId == CheaperInferenceProvider.Id)
             return CheaperCost(body) ?? await CheaperInputEstimateAsync(call, result.Model, "embedding", result.Usage?.PromptTokens);

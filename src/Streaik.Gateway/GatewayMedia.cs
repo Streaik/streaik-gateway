@@ -477,13 +477,14 @@ public static partial class StreaikGateway
             result = embedding;
             ForwardMediaHeaders(context, headers.Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value!));
         }
-        else if (provider is IEmbeddingMetadataProvider raw && provider is LibertAIProvider or OpenAdapterProvider or CheaperInferenceProvider or AudomeProvider)
+        else if (provider is IEmbeddingMetadataProvider raw && provider is LibertAIProvider or OpenAdapterProvider or CheaperInferenceProvider or AudomeProvider or InferenceAPIsProvider)
         {
-            var (embedding, body, _) = await raw.EmbedWithMetadataAsync(request, call.Headers, call.Ct);
+            var (embedding, body, headers) = await raw.EmbedWithMetadataAsync(request, call.Headers, call.Ct);
             var wire = MediaHttp.ToObject(body);
             wire["model"] = call.Model;
             await context.Response.WriteAsJsonAsync(wire, Web, call.Ct);
-            call.ObserveUsage(embedding.Usage, await GatewayPricing.EmbeddingCostAsync(call, embedding, body));
+            call.ObserveUsage(provider is InferenceAPIsProvider ? MediaHttp.Property(body, "usage") : embedding.Usage,
+                await GatewayPricing.EmbeddingCostAsync(call, embedding, body, headers));
             return;
         }
         else result = await provider.EmbedAsync(request, call.Headers, call.Ct);
@@ -505,22 +506,26 @@ public static partial class StreaikGateway
                 : SelectedOptions(call, request.ProviderOptions, "model", "input", "dimensions", "encoding_format") };
         OpenAIEmbeddingResponse result;
         EmbeddingResponseMetadata? metadata = null;
+        Dictionary<string, string?>? upstreamHeaders = null;
         if (call.Get<IEmbeddingMetadataProvider>() is { } provider)
         {
             var (embedding, body, headers) = await provider.EmbedWithMetadataAsync(native, call.Headers, call.Ct);
             result = embedding;
+            upstreamHeaders = headers;
             metadata = new() { Body = body,
-                Headers = headers.Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value!, StringComparer.OrdinalIgnoreCase) };
+                Headers = (provider is InferenceAPIsProvider ? InferenceAPIsProvider.PublicHeaders(headers) : headers)
+                    .Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value!, StringComparer.OrdinalIgnoreCase) };
         }
         else result = await call.Require<IEmbeddingsProvider>().EmbedAsync(native, call.Headers, call.Ct);
         var outbound = new EmbeddingResponse
         {
             Embeddings = result.Data.OrderBy(item => item.Index).Select(item => item.Embedding.Deserialize<double[]>() ?? throw new JsonException()).ToArray(),
-            ProviderMetadata = GatewayPricing.CostMetadata(await GatewayPricing.EmbeddingCostAsync(call, result, metadata?.Body is JsonElement raw ? raw : default)),
+            ProviderMetadata = GatewayPricing.CostMetadata(await GatewayPricing.EmbeddingCostAsync(call, result, metadata?.Body is JsonElement raw ? raw : default, upstreamHeaders)),
             Usage = result.Usage is { } usage ? new() { Tokens = usage.TotalTokens } : null, Response = metadata
         };
         await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
-        call.ObserveUsage(outbound.Usage, GatewayPricing.Cost(outbound.ProviderMetadata));
+        call.ObserveUsage(call.ProviderId == InferenceAPIsProvider.Id && metadata?.Body is JsonElement wire
+            ? MediaHttp.Property(wire, "usage") : outbound.Usage, GatewayPricing.Cost(outbound.ProviderMetadata));
     }
 
     private static async Task RerankAsync(HttpContext context)
@@ -536,6 +541,8 @@ public static partial class StreaikGateway
         result.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, result.ProviderMetadata);
         if (call.ProviderId == CheaperInferenceProvider.Id && result.Response.Body is JsonElement body)
             call.ObserveUsage(MediaHttp.Property(MediaHttp.Property(body, "meta"), "billed_units"), GatewayPricing.Cost(result.ProviderMetadata));
+        else if (call.ProviderId == InferenceAPIsProvider.Id && result.Response.Body is JsonElement native)
+            call.ObserveUsage(MediaHttp.Property(native, "usage"), GatewayPricing.Cost(result.ProviderMetadata));
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
     }
 

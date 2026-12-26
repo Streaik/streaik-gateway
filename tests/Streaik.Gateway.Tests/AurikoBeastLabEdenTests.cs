@@ -37,9 +37,6 @@ public sealed class AurikoBeastLabEdenTests
 
     [Theory]
     [InlineData("auriko", Chat, false)]
-    [InlineData("auriko", Messages, true)]
-    [InlineData("auriko", Responses, true)]
-    [InlineData("auriko", Web, true)]
     [InlineData("beastlabai", Chat, false)]
     [InlineData("beastlabai", Responses, false)]
     [InlineData("beastlabai", Messages, true)]
@@ -54,15 +51,33 @@ public sealed class AurikoBeastLabEdenTests
         Assert.Contains("future_native", wire);
         Assert.Contains(provider == "auriko" ? "0.041" : "0.062", wire);
         Assert.Contains("gateway", wire);
-        if (provider == "auriko" && stream)
-        {
-            Assert.Contains("chosen_route", wire);
-            Assert.Contains("estimated_cost", wire);
-            Assert.Contains("routing_usage", wire);
-        }
         var sent = Assert.Single(host.Requests);
         Assert.Equal(Chat, sent.Path);
         CheckTextRequest(sent, provider, stream);
+    }
+
+    [Theory]
+    [InlineData(Messages, Messages)]
+    [InlineData(Responses, Responses)]
+    [InlineData(Web, Responses)]
+    public async Task Auriko_streams_native_messages_and_responses(string route, string upstream)
+    {
+        await using var host = await Start();
+        using var response = await host.PostAsync(route, TextRequest("auriko", route, true).ToJsonString(), Key("auriko"));
+        var wire = await GatewayTests.Success(response);
+        Assert.Contains("hello", wire);
+        Assert.Contains("future_native", wire);
+        Assert.Contains("0.041", wire);
+        if (route == Web)
+            Assert.Equal("hello", (string?)GatewayTests.Part(wire, "text-delta")["delta"]);
+        else
+            Assert.Contains(upstream == Messages ? "event: message_stop" : "event: response.completed", wire);
+
+        var sent = Assert.Single(host.Requests);
+        Assert.Equal(("POST", "api.auriko.ai", upstream), (sent.Method, sent.Host, sent.Path));
+        CheckTextRequest(sent, "auriko", true);
+        if (upstream == Messages)
+            Assert.Equal("2023-06-01", sent.Headers["anthropic-version"]);
     }
 
     [Fact]
@@ -74,8 +89,12 @@ public sealed class AurikoBeastLabEdenTests
         Assert.Equal(3, frames.Length);
         Assert.Equal(0.041m, (decimal?)frames[1]["metadata"]!["gateway"]!["cost"]);
         Assert.Equal(3, (int?)frames[1]["usage"]!["prompt_tokens"]);
+        Assert.Equal("0.041", (string?)frames[1]["usage"]!["estimated_cost"]);
         Assert.Equal("best", (string?)frames[2]["usage"]!["chosen_route"]);
         Assert.Null(frames[2]["metadata"]?["gateway"]?["cost"]);
+        var sent = Assert.Single(host.Requests);
+        Assert.Equal(Chat, sent.Path);
+        CheckTextRequest(sent, "auriko", true);
     }
 
     [Theory]
@@ -247,9 +266,16 @@ public sealed class AurikoBeastLabEdenTests
             sent.Host == "api.auriko.ai" ? AurikoFinish : BeastFinish,
             sent.Host == "api.auriko.ai" ? AurikoSummary : BeastUsage, "[DONE]"),
         Chat => FixtureHost.Json(ChatBody.Replace("$usage", sent.Host == "api.auriko.ai" ? "\"estimated_cost\":\"0.041\"" : "\"cost\":0.062")),
+        Messages when sent.Host == "api.auriko.ai" && sent.Stream => FixtureHost.Sse(FixtureHost.MessageStart,
+            """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}""",
+            """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello","future_native":true}}""",
+            """{"type":"content_block_stop","index":0}""",
+            """{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2,"estimated_cost":"0.041"}}""",
+            FixtureHost.MessageStop),
+        Responses when sent.Host == "api.auriko.ai" && sent.Stream => FixtureHost.Sse(ResponseTextDelta,
+            $$"""{"type":"response.completed","sequence_number":2,"response":{{AurikoResponse}}}"""),
         "/v3/chat/completions" => FixtureHost.Reply(sent with { Path = Chat }),
-        "/v3/responses" when sent.Stream => FixtureHost.Sse(
-            """{"type":"response.output_text.delta","sequence_number":1,"item_id":"msg_1","output_index":0,"content_index":0,"delta":"hello"}""",
+        "/v3/responses" when sent.Stream => FixtureHost.Sse(ResponseTextDelta,
             $$"""{"type":"response.completed","sequence_number":2,"cost":"0.093","response":{{EdenResponse}}}"""),
         "/v3/responses" => FixtureHost.Json(EdenResponse),
         "/v3/v1/messages" => FixtureHost.Reply(sent with { Path = Messages }),
@@ -293,6 +319,10 @@ public sealed class AurikoBeastLabEdenTests
         """;
     private const string BeastUsage = """
         {"id":"chat_1","object":"chat.completion.chunk","created":1,"model":"vendor/text","choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}
+        """;
+    private const string ResponseTextDelta = """{"type":"response.output_text.delta","sequence_number":1,"item_id":"msg_1","output_index":0,"content_index":0,"delta":"hello"}""";
+    private const string AurikoResponse = """
+        {"id":"resp_1","object":"response","model":"vendor/text","status":"completed","created_at":1,"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5},"output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"hello","annotations":[]}]}],"cost":0.041,"future_native":{"chosen":true}}
         """;
     private const string EdenResponse = """
         {"id":"resp_1","object":"response","model":"vendor/text","status":"completed","created_at":1,"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5},"output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"hello","annotations":[]}]}],"cost":0.093,"metadata":{"trace":"provider-trace"},"future_native":{"chosen":true}}

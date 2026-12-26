@@ -215,6 +215,7 @@ public static partial class StreaikGateway
         if (call.ProviderId == LLM4AgentsProvider.Id && GatewayPricing.Cost((upstream as SpeechProviderResponse)?.ProviderMetadata) is { } speechCost)
             call.ObserveUsage(null, speechCost);
         if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, upstream);
+        if (SynchronousSpeechMeter(call)) ObserveSynchronousSpeech(call, (upstream as SpeechProviderResponse)?.ProviderMetadata, upstream.Content.Headers.ContentLength);
     }
 
     private static async Task SpeechAsync(HttpContext context)
@@ -224,7 +225,8 @@ public static partial class StreaikGateway
         CheckStructuredSpeech(call, structured);
         var options = SpeechOptions(call, request.ProviderOptions);
         if (request.Language is { } language && call.ProviderId is not (ElizaProvider.Id or FeatherlessProvider.Id or VogentProvider.Id or BreadTTSProvider.Id or OpenAdapterProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id) && (call.ProviderId is "deapi" or "evolinkai" or PreAPIProvider.Id or TokenLabProvider.Id || call.Get<IStreamingSpeechEventsProvider>() is not null
-                || call.ProviderId == Streaik.Providers.InferenceClub.InferenceClubProvider.Id || call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true))
+                || call.ProviderId is Streaik.Providers.InferenceClub.InferenceClubProvider.Id or InferenceAPIsProvider.Id
+                || call.Get<IChatAudioRoutingProvider>()?.IsSpeechModel(call.NativeModel) == true))
         {
             if (call.ProviderId == NavanaProvider.Id) NativeVideoMedia.Default(options ??= new(), "lang", language);
             else if (call.ProviderId is VoicelyProvider.Id or GiggyProvider.Id) NativeVideoMedia.Default(options ??= new(), "language_code", language);
@@ -248,7 +250,7 @@ public static partial class StreaikGateway
         }
         var captured = upstream as SpeechProviderResponse;
         var metadata = captured?.ProviderMetadata;
-        var format = call.ProviderId is "google" or "mistral" or "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or "synexa" or GlioProvider.Id or EverypixelLabsProvider.Id or PreAPIProvider.Id
+        var format = call.ProviderId is "google" or "mistral" or "astica" or "unrealspeech" or "edgespeak" or "speechmatics" or "bineric" or "stabilityai" or "cambai" or "addisai" or "murfai" or "resembleai" or "runway" or "speechactors" or "yourvoic" or "vidu" or "voiceai" or "verbatik" or "evolinkai" or "synexa" or GlioProvider.Id or EverypixelLabsProvider.Id or PreAPIProvider.Id or LyravoxProvider.Id
             or VoiceMakerProvider.Id or RewindAIProvider.Id or EvomLabsRegistration.Id or ZeligateRegistration.Id or VivgridProvider.Id
             or Streaik.Providers.InferenceClub.InferenceClubProvider.Id ? AudioFormatName(type) : request.OutputFormat ?? AudioFormatName(type);
         if (HttpSpeechProvider(call) && metadata?.GetValueOrDefault(call.ProviderId) is { } actual)
@@ -259,9 +261,9 @@ public static partial class StreaikGateway
             && nativeFormat.ValueKind == JsonValueKind.String)
             format = nativeFormat.GetString() ?? format;
         var warnings = new List<object>();
-        if (FileOnlySpeech(call) && !string.IsNullOrWhiteSpace(request.Instructions))
+        if ((FileOnlySpeech(call) || SynchronousSpeechMeter(call)) && !string.IsNullOrWhiteSpace(request.Instructions))
             warnings.Add(new { type = "unsupported", feature = "instructions" });
-        if (call.ProviderId == TabblyProvider.Id && request.Speed is not null)
+        if (call.ProviderId is TabblyProvider.Id or LyravoxProvider.Id && request.Speed is not null)
             warnings.Add(new { type = "unsupported", feature = "speed" });
         if (call.ProviderId == OpenSpeechProvider.Id)
         {
@@ -395,6 +397,7 @@ public static partial class StreaikGateway
             Response = SpeechDetails(call, upstream) }, Web, call.Ct);
         if (call.ProviderId == SperoProvider.Id) ObserveSperoSpeech(call, upstream);
         else if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, upstream);
+        else if (SynchronousSpeechMeter(call)) ObserveSynchronousSpeech(call, metadata, buffer.Length);
         else if (GatewayPricing.Cost(metadata) is { } cost)
             call.ObserveUsage(call.ProviderId == CheaperInferenceProvider.Id ? new { input_characters = request.Text?.Length } : null, cost);
     }
@@ -403,6 +406,7 @@ public static partial class StreaikGateway
     {
         var request = await ReadAsync<StreamingSpeechRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
+        if (SynchronousSpeechMeter(call)) throw new ContractException("This provider returns a complete audio file.", 422);
         if (call.ProviderId == WavenAIProvider.Id) throw new ContractException("WavenAI does not support HTTP speech SSE.", 422);
         if (call.ProviderId == Streaik.Providers.NeuronAI.NeuronAIProvider.Id) throw new ContractException("NeuronAI does not support HTTP speech streaming.", 422);
         if (call.Get<IStreamingSpeechEventsProvider>() is { } events)
@@ -524,10 +528,20 @@ public static partial class StreaikGateway
 
     private static bool FileOnlySpeech(GatewayCall call) => call.ProviderId is EverlitProvider.Id or TabblyProvider.Id or OpenSpeechProvider.Id;
     private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id or VoicelyProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id
-        or Streaik.Providers.PyAI.PyAIProvider.Id or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id;
+        or Streaik.Providers.PyAI.PyAIProvider.Id or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or LyravoxProvider.Id or InferenceAPIsProvider.Id;
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
         or Streaik.Providers.Thaura.ThauraProvider.Id or BotnoiProvider.Id or SperoProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id or AirCapsAIProvider.Id
-        or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or ModulateProvider.Id;
+        or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or ModulateProvider.Id or InferenceAPIsProvider.Id;
+
+    private static bool SynchronousSpeechMeter(GatewayCall call) => call.ProviderId is LyravoxProvider.Id or InferenceAPIsProvider.Id;
+
+    private static void ObserveSynchronousSpeech(GatewayCall call, Dictionary<string, JsonElement>? metadata, long? bytes)
+    {
+        var usage = MediaHttp.Property(metadata?.GetValueOrDefault(call.ProviderId) ?? default, "usage");
+        var characters = MediaHttp.Property(usage, "input_characters");
+        call.ObserveUsage(new { input_characters = characters.ValueKind == JsonValueKind.Number ? characters.GetInt32() : (int?)null,
+            output_audio_bytes = bytes }, GatewayPricing.Cost(metadata));
+    }
 
     private static void ObserveGiggySpeech(GatewayCall call, HttpResponseMessage response)
     {
@@ -542,11 +556,16 @@ public static partial class StreaikGateway
         }
     }
 
-    private static bool UsesBatchAudioMeter(GatewayCall call) => call.ProviderId is GiggyProvider.Id or ModulateProvider.Id;
+    private static bool UsesBatchAudioMeter(GatewayCall call) => call.ProviderId is GiggyProvider.Id or ModulateProvider.Id or InferenceAPIsProvider.Id;
 
     private static void ObserveBatchAudio(GatewayCall call, TranscriptionResponse result)
     {
-        if (result.DurationInSeconds is not { } seconds) return;
+        if (result.DurationInSeconds is not { } seconds)
+        {
+            if (call.ProviderId == InferenceAPIsProvider.Id)
+                call.ObserveUsage(new { output_characters = result.Text.Length }, GatewayPricing.Cost(result.ProviderMetadata));
+            return;
+        }
         var usage = new Dictionary<string, object> { ["audio_seconds"] = seconds };
         if (call.ProviderId == GiggyProvider.Id && result.ProviderMetadata?.GetValueOrDefault(GiggyProvider.Id) is { } native
             && MediaHttp.Property(native, "credits_deducted") is { ValueKind: JsonValueKind.Number } credits)
@@ -557,6 +576,7 @@ public static partial class StreaikGateway
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
         // PiAPI's native "input" is the task parameter object, not the public speech text field.
         => call.ProviderId == PiAPIProvider.Id ? SelectedOptions(call, options, "model", "response_format", "stream_format", "stream")
+            : SynchronousSpeechMeter(call) ? SelectedOptions(call, options, "model", "input", "stream_format", "stream")
             : FileOnlySpeech(call) ? SelectedOptions(call, options, "model", "input", "stream_format")
             : call.ProviderId == GlioProvider.Id ? options is not null && options.TryGetValue(GlioProvider.Id, out var native) ? new() { [GlioProvider.Id] = native } : null
             : call.ProviderId == XVoiceProvider.Id ? SelectedOptions(call, options, "model", "input")
@@ -733,6 +753,8 @@ public static partial class StreaikGateway
             if (native is SperoProvider)
                 call.ObserveUsage(SperoProvider.AudioSeconds(upstream) is { } seconds ? new { audio_seconds = seconds } : null,
                     SperoProvider.Cost(upstream) is { } cost ? new(cost) : null);
+            if (native is InferenceAPIsProvider)
+                call.ObserveUsage(new { input_audio_bytes = file.Length }, InferenceAPIsProvider.HeaderCost(upstream) is { } billed ? new(billed) : null);
             return;
         }
         var format = form["response_format"].ToString();

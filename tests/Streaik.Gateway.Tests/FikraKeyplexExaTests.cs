@@ -16,6 +16,9 @@ public sealed class FikraKeyplexExaTests
     private const string SearchResult = """
         {"requestId":"search-1","results":[{"url":"https://article.example/result","title":"A result","highlights":["a highlight"],"image":"https://images.example/preview.png","future_source":{"x":null}}],"costDollars":{"total":0.03,"future_cost":true},"future_result":[null,false]}
         """;
+    private const string ContentsResult = """
+        {"requestId":"contents-1","results":[{"id":"native-id","url":"https://article.example/page","title":"Article","text":"Extracted article","summary":"Short summary","extras":{"links":["https://article.example/related"]}}],"statuses":[{"id":"native-id","status":"success"}],"costDollars":{"total":0.012}}
+        """;
     private static readonly (string, string) Fikra = ("x-fikra-key", "fixture-fikra");
     private static readonly (string, string) Keyplex = ("x-keyplex-key", "fixture-keyplex");
     private static readonly (string, string) Exa = ("x-exa-key", "fixture-exa-key");
@@ -36,6 +39,9 @@ public sealed class FikraKeyplexExaTests
         Assert.Equal(32768, (int?)models["fikra/fikra-pro-20b"]["context_window"]);
         Assert.Equal("language", (string?)models["exa/deep-reasoning"]["type"]);
         Assert.Equal("agent", (string?)models["exa/agent"]["tags"]![0]);
+        Assert.Equal("Contents", (string?)models["exa/contents"]["name"]);
+        Assert.Equal("language", (string?)models["exa/contents"]["type"]);
+        Assert.Null(models["exa/contents"]["tags"]);
         Assert.Equal("Vendor", (string?)models["keyplex/Vendor/Model"]["owned_by"]);
         Assert.Equal("language", (string?)models["keyplex/Vendor/Model"]["type"]);
         Assert.Equal(12345, (int?)models["keyplex/Vendor/Model"]["context_window"]);
@@ -125,6 +131,120 @@ public sealed class FikraKeyplexExaTests
             Assert.Equal(0.03m, (decimal?)GatewayTests.Part(output, "finish")["messageMetadata"]?["providerMetadata"]?["gateway"]?["cost"]);
         }
         Assert.Equal(route == Web ? 2 : 1, host.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Exa_contents_normalizes_urls_and_keeps_native_extraction_options(bool stream)
+    {
+        await using var host = await Start(_ => FixtureHost.Json(ContentsResult));
+        var body = GatewayTests.Request(Responses, "exa/contents", stream);
+        body["input"] = JsonNode.Parse("""
+            [{"role":"user","content":[{"type":"input_text","text":"Extract this"},{"type":"input_file","file_url":"https://article.example/file"}]}]
+            """);
+        SetOptions(body, Responses, "exa", """
+            {"url":"HTTPS://ARTICLE.EXAMPLE:443/page","urls":["https://article.example/page","http://article.example/second"],
+             "ids":["native-id"],"text":{"maxCharacters":100},"highlights":false,"summary":{"query":"What changed?"},
+             "extras":{"links":3},"stream":true,"query":"not a search","x-api-key":"wrong"}
+            """);
+        using var response = await host.PostAsync(Responses, body.ToJsonString(), Exa);
+        var wire = await GatewayTests.Success(response);
+        var result = stream ? GatewayTests.Part(wire, "response.completed")["response"]! : JsonNode.Parse(wire)!;
+        Assert.Equal("completed", (string?)result["status"]);
+        Assert.Contains("Short summary", (string?)result["output"]![0]!["content"]![0]!["text"]);
+        var native = result["providerMetadata"]!["exa"]!;
+        Assert.Equal("contents", (string?)native["backend"]);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(ContentsResult), native["raw"]));
+        Assert.Equal(0.012m, (decimal?)result["metadata"]!["gateway"]!["cost"]);
+
+        var sent = AssertContents(host);
+        Assert.Equal(["https://article.example/page", "http://article.example/second", "https://article.example/file"],
+            sent["urls"]!.AsArray().Select(url => (string?)url));
+        Assert.Equal("native-id", (string?)sent["ids"]![0]);
+        Assert.Equal(100, (int?)sent["text"]!["maxCharacters"]);
+        Assert.False((bool?)sent["highlights"]);
+        Assert.Equal("What changed?", (string?)sent["summary"]!["query"]);
+        Assert.Equal(3, (int?)sent["extras"]!["links"]);
+        Assert.False(sent.ContainsKey("url"));
+        Assert.False(sent.ContainsKey("x-api-key"));
+    }
+
+    [Fact]
+    public async Task Exa_contents_emits_chat_events_from_json_for_a_user_file_link()
+    {
+        await using var host = await Start(_ => FixtureHost.Json(ContentsResult));
+        using var response = await host.PostAsync(Web, """
+            {"model":"exa/contents","messages":[{"id":"user_1","role":"user",
+             "parts":[{"type":"file","mediaType":"text/html","url":"https://article.example/page"}]}],
+             "providerMetadata":{"exa":{"text":true}}}
+            """, Exa);
+        var wire = await GatewayTests.Success(response);
+        Assert.Contains("Short summary", (string?)GatewayTests.Part(wire, "text-delta")["delta"]);
+        Assert.Equal("https://article.example/page", (string?)GatewayTests.Part(wire, "source-url")["url"]);
+        var metadata = GatewayTests.Part(wire, "finish")["messageMetadata"]!["providerMetadata"]!;
+        Assert.Equal("contents-1", (string?)metadata["exa"]!["raw"]!["requestId"]);
+        Assert.Equal(0.012m, (decimal?)metadata["gateway"]!["cost"]);
+        var sent = AssertContents(host);
+        Assert.Equal("https://article.example/page", (string?)Assert.Single(sent["urls"]!.AsArray()));
+        Assert.True((bool?)sent["text"]);
+    }
+
+    [Fact]
+    public async Task Exa_contents_accepts_native_ids_without_urls_or_text_input()
+    {
+        await using var host = await Start(_ => FixtureHost.Json(ContentsResult));
+        using var response = await host.PostAsync(Responses, """
+            {"model":"exa/contents","exa":{"ids":["Native/ID","other-id"],"text":true}}
+            """, Exa);
+        await GatewayTests.Success(response);
+        var sent = AssertContents(host);
+        Assert.Equal(["Native/ID", "other-id"], sent["ids"]!.AsArray().Select(id => (string?)id));
+        Assert.False(sent.ContainsKey("urls"));
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"urls":["https://article.example/page",123]}""")]
+    [InlineData("""{"url":"ftp://article.example/page"}""")]
+    [InlineData("""{"url":"https://user:pass@article.example/page"}""")]
+    [InlineData("""{"ids":"native-id"}""")]
+    [InlineData("""{"ids":[]}""")]
+    [InlineData("""{"ids":["native-id"," "]}""")]
+    [InlineData("""{"ids":["native-id"],"IDS":[42]}""")]
+    public async Task Exa_contents_rejects_invalid_targets_before_contacting_upstream(string options)
+    {
+        await using var host = await Start(_ => throw new InvalidOperationException("Invalid targets must not reach Exa."));
+        var body = GatewayTests.Request(Responses, "exa/contents", false);
+        SetOptions(body, Responses, "exa", options);
+        using var response = await host.PostAsync(Responses, body.ToJsonString(), Exa);
+        Assert.Equal((HttpStatusCode)422, response.StatusCode);
+        Assert.Empty(host.Requests);
+    }
+
+    [Fact]
+    public async Task Exa_contents_rejects_an_invalid_file_url_even_with_valid_ids()
+    {
+        await using var host = await Start(_ => throw new InvalidOperationException("Invalid targets must not reach Exa."));
+        using var response = await host.PostAsync(Responses, """
+            {"model":"exa/contents","exa":{"ids":["native-id"]},
+             "input":[{"role":"user","content":[{"type":"input_file","file_url":"https://user:pass@article.example/page"}]}]}
+            """, Exa);
+        Assert.Equal((HttpStatusCode)422, response.StatusCode);
+        Assert.Empty(host.Requests);
+    }
+
+    private static JsonObject AssertContents(FixtureHost host)
+    {
+        var sent = Assert.Single(host.Requests);
+        AssertExa(sent, "POST", "/contents");
+        Assert.Equal("application/json", sent.Headers["Accept"]);
+        Assert.StartsWith("application/json", sent.ContentType);
+        var body = Assert.IsType<JsonObject>(sent.Body);
+        Assert.False(body.ContainsKey("stream"));
+        Assert.False(body.ContainsKey("query"));
+        Assert.False(body.ContainsKey("model"));
+        return body;
     }
 
     [Fact]

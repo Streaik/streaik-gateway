@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Streaik.Providers.Dowse;
 using Streaik.Providers.ClicheFactory;
+using Streaik.Providers.Exa;
 using Streaik.Providers.Twigg;
 using Streaik.Providers.WebCrawlerAPI;
 using Streaik.Providers.WebsearchAPI;
@@ -79,6 +80,8 @@ internal static partial class VercelAdapter
         // CAMBAI translates the last user turn rather than sending conversation history to the translation API.
         var translation = call.ProviderId == "cambai";
         var vlmAgent = call.ProviderId == Streaik.Providers.VLMRun.VLMRunProvider.Id && Streaik.Providers.VLMRun.VLMRunProvider.IsAgent(call.NativeModel);
+        var webTask = ProtocolAdapters.IsWebTaskProvider(call.ProviderId)
+            || call.ProviderId == ExaProvider.Id && ExaProvider.IsContentsModel(call.NativeModel);
         var messages = translation || call.ProviderId == JigsawStackProvider.Id
             ? request.Messages.Where(message => message.Role == Role.user).TakeLast(1) : request.Messages;
         if (vlmAgent)
@@ -236,7 +239,7 @@ internal static partial class VercelAdapter
                             // Artifacts reopened as model inputs are not new container uploads.
                             (nativeAttachments ??= new(ReferenceEqualityComparer.Instance)).Add(attachment);
                         }
-                        else if (ProtocolAdapters.IsWebTaskProvider(call.ProviderId) && ChatAttachments.IsLink(file.Url))
+                        else if (webTask && ChatAttachments.IsLink(file.Url))
                             attachment = new InputFilePart { FileUrl = file.Url, Filename = file.Filename };
                         else if (call.ProviderId == SciSpaceProvider.Id && (ChatAttachments.IsLink(file.Url) || ChatAttachments.InlineData(file.Url, file.MediaType) is not null))
                             attachment = ChatAttachments.IsLink(file.Url) ? new InputFilePart { FileUrl = file.Url, Filename = file.Filename }
@@ -411,7 +414,7 @@ internal static partial class VercelAdapter
               or Streaik.Providers.EasyAgent.EasyAgentProvider.Id or VibeKitProvider.Id
              && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = parameters };
-        else if ((vlmAgent || call.ProviderId == Streaik.Providers.Valyu.ValyuProvider.Id || ProtocolAdapters.IsWebTaskProvider(call.ProviderId))
+        else if ((vlmAgent || call.ProviderId == Streaik.Providers.Valyu.ValyuProvider.Id || webTask)
             && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var scopedNative) == true)
             upstream.AdditionalProperties = new() { [call.ProviderId] = scopedNative };
         else if (nativeOptions)
