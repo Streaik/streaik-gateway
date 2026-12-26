@@ -24,6 +24,9 @@ public static partial class StreaikGateway
         var route = call.Get<IChatAudioRoutingProvider>();
         var speech = call.CatalogModelType == "speech" || route?.IsSpeechModel(call.NativeModel) == true;
         var transcription = call.CatalogModelType == "transcription" || route?.IsTranscriptionModel(call.NativeModel) == true || GoogleTranscription(call);
+        if (!transcription && route is ZetaProvider zeta && request.Messages.LastOrDefault(x => x.Role == "user")?.Content.Parts
+            ?.OfType<ChatMessageInputAudioPart>().Any() == true)
+            transcription = await zeta.IsDiscoveredTranscriptionAsync(call.NativeModel, call.Ct);
         if (!speech && !transcription) return false;
         // MiMo's native speech turns put the script in the final assistant message.
         if (speech && call.ProviderId == XiaomiMIMOProvider.Id && request.Messages.LastOrDefault()?.Role == "assistant") return false;
@@ -182,6 +185,10 @@ public static partial class StreaikGateway
             || lyria || call.ProviderId == "google" && GoogleModelIds.IsSpeech(call.NativeModel) && googleOptions is { } google
                 && GoogleGeminiProvider.HasSingleChatFormat(google, "audio");
         var transcription = call.CatalogModelType == "transcription" || route?.IsTranscriptionModel(call.NativeModel) == true || GoogleTranscription(call);
+        if (!transcription && route is ZetaProvider zeta
+            && request.Messages.LastOrDefault(message => message.Role == Role.user)?.Parts.OfType<FileUIPart>()
+                .Any(file => file.Url?.StartsWith("data:audio/", StringComparison.OrdinalIgnoreCase) == true) == true)
+            transcription = await zeta.IsDiscoveredTranscriptionAsync(call.NativeModel, call.Ct);
         if (!transcription && call.ProviderId == InfercomProvider.Id && call.Get<IModelListingProvider>() is { } infercom
             && request.Messages.LastOrDefault(message => message.Role == Role.user)?.Parts.OfType<FileUIPart>()
                 .Any(file => file.Url?.StartsWith("data:audio/", StringComparison.OrdinalIgnoreCase) == true) == true)
@@ -283,7 +290,7 @@ public static partial class StreaikGateway
             await Task.CompletedTask;
             const string id = "transcript";
             yield return new StartStepUIPart();
-            if (HttpFileTranscriptionProvider(call) || route is CompatibleInferenceProvider or IRawAudioTranscriptionProvider or AddisAIProvider || call.ProviderId is SonexLabsRegistration.Id or PawaAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id
+            if (HttpFileTranscriptionProvider(call) || route is CompatibleInferenceProvider or IRawAudioTranscriptionProvider or AddisAIProvider or ZetaProvider || call.ProviderId is SonexLabsRegistration.Id or PawaAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id
                 or Streaik.Providers.Requesty.RequestyProvider.Id or FastRouterProvider.Id)
             {
                 foreach (var part in MediaResult("transcribe_audio", "Transcribe audio", new { model = call.NativeModel },
@@ -504,6 +511,7 @@ public static partial class StreaikGateway
             ObserveProviderSpeech(call, metadata);
         }
         else if (SynchronousSpeechMeter(call)) ObserveSynchronousSpeech(call, metadata, buffer.Length);
+        else if (call.ProviderId == LynxTtsProvider.Id) call.ObserveUsage(LynxTtsProvider.UsageForTelemetry(metadata));
         return (Convert.ToBase64String(buffer.GetBuffer(), 0, (int)buffer.Length), mediaType, metadata);
     }
 }

@@ -543,6 +543,12 @@ internal static class ChatCompletionsBridge
             metadata = metadata is null ? new() : new(metadata);
             foreach (var property in supplied.EnumerateObject()) metadata.TryAdd(property.Name, property.Value);
         }
+        if (provider == ZetaProvider.Id && GatewayPricing.ChatMetadata(raw) is { } zetaMetadata)
+        {
+            metadata = metadata is null ? new() : new(metadata);
+            foreach (var (name, value) in zetaMetadata) metadata.TryAdd(name, value);
+            raw.Remove("metadata");
+        }
         if (raw.Remove("metadata", out var upstream) && provider is "auriko" or "beastlabai")
         {
             if (upstream.ValueKind != JsonValueKind.Object) raw["metadata"] = upstream;

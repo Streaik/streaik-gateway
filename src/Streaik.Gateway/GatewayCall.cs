@@ -490,7 +490,8 @@ internal sealed class GatewayCall
             result.MetadataExtensions = GatewayPricing.Attach(result.MetadataExtensions, cost);
         result.Model = ResponseModel(result.Model);
         await Context.Response.WriteAsJsonAsync(result, Ct);
-        ObserveUsage(result.Usage, GatewayPricing.Cost(result.MetadataExtensions) ?? cost);
+        if (ProviderId == ZetaProvider.Id) ObserveUsage(ZetaProvider.UsageForTelemetry(result.Usage, result.MetadataExtensions));
+        else ObserveUsage(result.Usage, GatewayPricing.Cost(result.MetadataExtensions) ?? cost);
     }
 
     public async Task WriteAsync(ResponseResult result, GatewayContainerArtifacts.Turn? artifacts = null)
@@ -508,7 +509,7 @@ internal sealed class GatewayCall
         }
         result.Model = ResponseModel(result.Model);
         await Context.Response.WriteAsJsonAsync(result, ResponseJson.Default, Ct);
-        ObserveUsage(EndpointResponseUsage(result), GatewayPricing.Cost(result) ?? cost, ResponseJson.Default);
+        ObserveResponseUsage(result, GatewayPricing.Cost(result) ?? cost);
     }
 
     public async Task WriteAsync(MessagesResponse result)
@@ -517,7 +518,8 @@ internal sealed class GatewayCall
         result.Metadata = GatewayPricing.Attach(result.Metadata, cost);
         result.Model = ResponseModel(result.Model);
         await Context.Response.WriteAsJsonAsync(result, MessagesJson.Default, Ct);
-        ObserveUsage(result.Usage, GatewayPricing.Cost(result.Metadata) ?? cost, MessagesJson.Default);
+        if (ProviderId == ZetaProvider.Id) ObserveUsage(ZetaProvider.UsageForTelemetry(result.Usage, result.Metadata));
+        else ObserveUsage(result.Usage, GatewayPricing.Cost(result.Metadata) ?? cost, MessagesJson.Default);
     }
 
     public async Task WriteChatStreamAsync(IAsyncEnumerable<ChatCompletionUpdate> source, bool? includeUsage = null)
@@ -567,7 +569,8 @@ internal sealed class GatewayCall
             if (part.Usage is { } usage && (ProviderId != "auriko" || !GatewayPricing.IsAurikoRoutingSummary(part, authoritativeUsage)))
             {
                 authoritativeUsage = usage;
-                ObserveUsage(usage, includeUsage.HasValue ? reportedCost : cost);
+                if (ProviderId == ZetaProvider.Id) ObserveUsage(ZetaProvider.UsageForTelemetry(usage, GatewayPricing.ChatMetadata(part.AdditionalProperties)));
+                else ObserveUsage(usage, includeUsage.HasValue ? reportedCost : cost);
             }
         }
         if ((includeUsage.HasValue || ProviderId is "evalmatch" or Streaik.Providers.Tako.TakoProvider.Id)
@@ -650,7 +653,7 @@ internal sealed class GatewayCall
             performance.Observe(part, response);
             await WriteResponseEventAsync(outbound);
             if (response is not null && part is ResponseCompleted or ResponseIncompleteEvent or ResponseFailed)
-                ObserveUsage(EndpointResponseUsage(response), GatewayPricing.Cost(response) ?? GatewayPricing.Reported(ProviderId, response.Usage), ResponseJson.Default);
+                ObserveResponseUsage(response, GatewayPricing.Cost(response) ?? GatewayPricing.Reported(ProviderId, response.Usage));
             if (part is ResponseFailed) return;
         }
     }
@@ -682,6 +685,14 @@ internal sealed class GatewayCall
 
     private Task WriteResponseEventAsync(ResponseStreamPart part) =>
         WriteFrameAsync(Context.Response, JsonSerializer.Serialize(part, ResponseJson.Default), part.Type, Ct);
+
+    private void ObserveResponseUsage(ResponseResult response, GatewayPrice? cost)
+    {
+        var usage = EndpointResponseUsage(response);
+        if (ProviderId == ZetaProvider.Id)
+            ObserveUsage(ZetaProvider.UsageForTelemetry(usage, response.Metadata?.GetValueOrDefault(ZetaProvider.Id) is JsonElement zeta ? zeta : default));
+        else ObserveUsage(usage, cost, ResponseJson.Default);
+    }
 
     private static ResponseUsage? EndpointResponseUsage(ResponseResult response) => response.Usage switch
     {
@@ -738,7 +749,10 @@ internal sealed class GatewayCall
             }
             await WriteFrameAsync(Context.Response, JsonSerializer.Serialize(part, MessagesJson.Default), part.Type, Ct);
             if (part.Type == "message_stop")
-                ObserveUsage(usage, GatewayPricing.Cost(part.Metadata) ?? reportedCost, MessagesJson.Default);
+            {
+                if (ProviderId == ZetaProvider.Id) ObserveUsage(ZetaProvider.UsageForTelemetry(usage, part.Metadata));
+                else ObserveUsage(usage, GatewayPricing.Cost(part.Metadata) ?? reportedCost, MessagesJson.Default);
+            }
         }
     }
 
@@ -775,7 +789,10 @@ internal sealed class GatewayCall
             var outbound = performance.Observe(part);
             await WriteFrameAsync(Context.Response, JsonSerializer.Serialize(outbound, JsonSerializerOptions.Web), null, Ct);
             if (outbound is FinishUIPart { MessageMetadata: { } metadata })
-                ObserveUsage(metadata.Usage, GatewayPricing.Cost(metadata.ProviderMetadata));
+            {
+                if (ProviderId == ZetaProvider.Id) ObserveUsage(ZetaProvider.UsageForTelemetry(metadata.Usage, metadata.ProviderMetadata));
+                else ObserveUsage(metadata.Usage, GatewayPricing.Cost(metadata.ProviderMetadata));
+            }
         }
         var source = await prepare(Write);
         if (_mcpContext is { } blocks)

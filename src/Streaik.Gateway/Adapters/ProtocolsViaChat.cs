@@ -23,10 +23,10 @@ internal static partial class ProtocolAdapters
     private static bool PreservesChatImageInput(IChatCompletionsProvider provider)
         => provider is HetznerProvider or LucidQueryProvider or MonicaProvider or Streaik.Providers.Ditfa.DitfaProvider
             or Streaik.Providers.Requesty.RequestyProvider or Streaik.Providers.VLMRun.VLMRunProvider or SUFYProvider
-            or ModalProvider or ModelsLabProvider or VeniceProvider or NodionProvider or OccludraProvider or Streaik.Providers.Veralens.VeralensProvider;
+            or ModalProvider or ModelsLabProvider or VeniceProvider or NodionProvider or OccludraProvider or ZetaProvider or Streaik.Providers.Veralens.VeralensProvider;
 
     private static bool TranslatesChatResponseFormat(IChatCompletionsProvider provider)
-        => provider is NodionProvider or OccludraProvider or OCRSkillProvider or Streaik.Providers.Veralens.VeralensProvider;
+        => provider is NodionProvider or OccludraProvider or OCRSkillProvider or ZetaProvider or Streaik.Providers.Veralens.VeralensProvider;
 
     public static async Task MessagesViaChatAsync(GatewayCall call, MessagesRequest request, IChatCompletionsProvider provider)
     {
@@ -63,7 +63,10 @@ internal static partial class ProtocolAdapters
         if (format is not null) native.ResponseFormat = format;
         native.AdditionalProperties = options;
         if (request.Stream == true)
+        {
+            if (provider is ZetaProvider) native.StreamOptions = new() { IncludeUsage = true };
             await call.WriteMessagesStreamAsync(ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), metadataProvider is not null, metadataProvider));
+        }
         else await call.WriteAsync(ChatCompletionsBridge.Result(await provider.CompleteChatAsync(native, call.Headers, call.Ct), metadataProvider));
     }
 
@@ -102,10 +105,13 @@ internal static partial class ProtocolAdapters
         native.AdditionalProperties = options;
         var audioFormat = call.OpenAIAudioChat ? OpenAIAudioBridge.ApplyOutputOptions(native, audioOptions) : null;
         if (request.Stream == true)
+        {
+            if (provider is ZetaProvider) native.StreamOptions = new() { IncludeUsage = true };
             await call.WriteResponsesStreamAsync(ResponseUpdates(ChatCompletionsBridge.Updates(provider is LingvanexProvider translator
                 ? translator.StreamTranslationAsync(native, call.Headers, batch: true, call.Ct) : provider.StreamChatAsync(native, call.Headers, call.Ct),
                 metadataProvider is not null, metadataProvider, googleInteractions: googleInteractions, openAIAudioFormat: audioFormat), metadataProvider,
                 nativeMcp: call.OpenAIAudioChat || metadataProvider is InterfazeProvider.Id or Streaik.Providers.VLMRun.VLMRunProvider.Id));
+        }
         else
         {
             var completion = provider is LingvanexProvider translator ? await translator.TranslateAsync(native, call.Headers, batch: true, call.Ct)

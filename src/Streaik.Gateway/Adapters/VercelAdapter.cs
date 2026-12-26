@@ -54,7 +54,7 @@ internal static partial class VercelAdapter
                 && !await haimaker.UsesResponsesForChatAsync(call.NativeModel, call.Ct)
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
-        var preserveNativeChatMetadata = call.ProviderId is CheaperInferenceProvider.Id or UltraSafeProvider.Id or XALENProvider.Id or WAIProvider.Id
+        var preserveNativeChatMetadata = call.ProviderId is ZetaProvider.Id or CheaperInferenceProvider.Id or UltraSafeProvider.Id or XALENProvider.Id or WAIProvider.Id
             or Streaik.Providers.Nodion.NodionProvider.Id or Streaik.Providers.Occludra.OccludraProvider.Id
             or Streaik.Providers.Poolside.PoolsideProvider.Id or Streaik.Providers.RelaxAI.RelaxAIProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id
             or PoeProvider.Id or OpenCodeZenProvider.Id or VercelGatewayProvider.Id or TheRouterAIProvider.Id or VeniceProvider.Id
@@ -210,7 +210,7 @@ internal static partial class VercelAdapter
                         preserveDocuments: ChatAttachments.PreserveDocuments(call), openAIAudio: call.OpenAIAudioChat,
                         thauraMedia: provider is Streaik.Providers.Thaura.ThauraProvider);
                     if (request.Reasoning is { } effort) native.ReasoningEffort = new(effort);
-                    if (call.ProviderId is VoraComputeProvider.Id or CheaperInferenceProvider.Id) native.StreamOptions = new() { IncludeUsage = true };
+                    if (call.ProviderId is ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id) native.StreamOptions = new() { IncludeUsage = true };
                     if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web, hostedChat: true);
                     if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
                     var audioFormat = call.OpenAIAudioChat ? OpenAIAudioBridge.OutputFormat(native) : null;
@@ -389,7 +389,7 @@ internal static partial class VercelAdapter
                  thauraMedia: chat is Streaik.Providers.Thaura.ThauraProvider,
                  preserveTextParts: chat is Streaik.Providers.LectoAI.LectoAIProvider or PaxaLabsProvider or Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
-            if (call.ProviderId is VoraComputeProvider.Id or CheaperInferenceProvider.Id) native.StreamOptions = new() { IncludeUsage = true };
+            if (call.ProviderId is ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id) native.StreamOptions = new() { IncludeUsage = true };
             if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);
             if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
             var audioFormat = call.OpenAIAudioChat ? OpenAIAudioBridge.OutputFormat(native) : null;

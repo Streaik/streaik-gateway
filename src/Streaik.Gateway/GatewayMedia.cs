@@ -548,6 +548,8 @@ public static partial class StreaikGateway
             call.ObserveUsage(MediaHttp.Property(MediaHttp.Property(body, "meta"), "billed_units"), GatewayPricing.Cost(result.ProviderMetadata));
         else if (call.ProviderId == InferenceAPIsProvider.Id && result.Response.Body is JsonElement native)
             call.ObserveUsage(MediaHttp.Property(native, "usage"), GatewayPricing.Cost(result.ProviderMetadata));
+        else if (call.ProviderId == ZetaProvider.Id)
+            call.ObserveUsage(new { input_documents = request.Documents.Values.GetArrayLength() });
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
     }
 

@@ -415,7 +415,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddReByteModels().AddLangbasePipe().AddRewindAI()
     .AddUltraSafe().AddXALEN().AddWAI()
     .AddZeabur().AddZenMux().AddZenlayer()
-    .AddTheRouterAI().AddVenice().AddVultr().AddLyravox().AddInferenceAPIs()
+    .AddTheRouterAI().AddVenice().AddVultr().AddLyravox().AddInferenceAPIs().AddZeta().AddLynxTts()
     .AddAgDev().AddBlockRun()
     .AddHorayAI().AddMatterAI().AddOctagon()
     .AddAuriko().AddBeastLabAI().AddEdenAI()
