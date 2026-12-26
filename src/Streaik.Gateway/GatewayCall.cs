@@ -77,6 +77,12 @@ internal sealed class GatewayCall
         if (ProviderId == BlackForestLabsProvider.Id && NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Video, StringComparison.OrdinalIgnoreCase))
             throw new ContractException("Use the video endpoint for FLUX 3.1 Video.", 422);
         if (CatalogModelType is not null) return;
+        if (Get<IModelListingProvider>() is InferwayProvider inferway)
+        {
+            CatalogModelType = await inferway.ResolveModelTypeAsync(NativeModel, Ct);
+            if (CatalogModelType == "decision") throw new ContractException("Use the Decisions endpoint for this Inferway model.", 422);
+            return;
+        }
         if (Get<IModelListingProvider>() is InferenceAPIsProvider inferenceApis)
         {
             CatalogModelType = await inferenceApis.ResolveMediaTypeAsync(NativeModel, Ct);
@@ -339,7 +345,7 @@ internal sealed class GatewayCall
     internal bool OpenAIAudioChat => ProviderId == OpenAIProvider.Id && OpenAIProvider.IsAudioChatModel(NativeModel);
 
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
-    public bool PreferChatBridge => OpenAIAudioChat || ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id or OpenAdapterProvider.Id
+    public bool PreferChatBridge => OpenAIAudioChat || ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id or OpenAdapterProvider.Id or InferwayProvider.Id
         or Streaik.Providers.KissAPI.KissAPIProvider.Id
         or Streaik.Providers.Thaura.ThauraProvider.Id
         or Streaik.Providers.Melious.MeliousProvider.Id

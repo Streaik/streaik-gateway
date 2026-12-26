@@ -246,6 +246,7 @@ public static partial class StreaikGateway
             StorkAIProvider => StorkAIProvider.PollSeconds(call.NativeModel),
             FlexAIProvider => FlexAIProvider.VideoPollSeconds,
             FastInfraProvider => FastInfraProvider.PollSeconds(call.NativeModel),
+            InferwayProvider => (int)InferwayProvider.VideoPollInterval.TotalSeconds,
             _ => 2
         });
         if (provider is ZebracatProvider && ZebracatProvider.VideoWaitsForUser(started.ProviderMetadata))
@@ -264,7 +265,12 @@ public static partial class StreaikGateway
                 status.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, status.ProviderMetadata);
             yield return status;
             if (VideoTurnFinished(provider, status)) yield break;
-            var delay = provider is ZebracatProvider ? ZebracatProvider.VideoPollDelay(status.ProviderMetadata) : null;
+            var delay = provider switch
+            {
+                InferwayProvider => InferwayProvider.VideoPollDelay(status),
+                ZebracatProvider => ZebracatProvider.VideoPollDelay(status.ProviderMetadata),
+                _ => null
+            };
             await Task.Delay(delay ?? interval, timeout.Token);
         }
     }
