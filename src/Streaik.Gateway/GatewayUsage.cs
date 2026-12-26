@@ -57,9 +57,16 @@ internal static class GatewayUsage
         var json = usage is null ? default : UsagePayload.Serialize(usage, options ?? JsonSerializerOptions.Web);
         if (!UsagePayload.HasMeasurements(json))
         {
+            // A chat finish can carry cost but no tokens for inline video. Keep the provider's measured media usage.
+            if (call.ProviderId == PerplexityProvider.Id && call.Context.Features.Get<Capture>() is { } recorded
+                && recorded.Provider == call.ProviderId && recorded.Model == call.NativeModel && UsagePayload.HasMeasurements(recorded.Usage))
+            {
+                recorded.Cost ??= cost?.Amount;
+                return;
+            }
             // These adapters report settled charges even when the provider supplies no token counters.
             if (cost is null || call.ProviderId is not ("evalmatch" or "decisionapi"
-                or Streaik.Providers.DecisionsAPI.DecisionsApiProvider.Id or Streaik.Providers.Tako.TakoProvider.Id)) return;
+                or Streaik.Providers.DecisionsAPI.DecisionsApiProvider.Id or Streaik.Providers.Tako.TakoProvider.Id or PerplexityProvider.Id)) return;
             json = JsonSerializer.SerializeToElement(new { });
         }
         if (GetCapture(call, recorder) is not { } capture) return;

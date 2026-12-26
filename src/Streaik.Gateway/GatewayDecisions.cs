@@ -40,6 +40,13 @@ public static partial class StreaikGateway
         if (call.ProviderId == CheaperInferenceProvider.Id)
             cost = CheaperInferenceProvider.BilledCost(result.AdditionalProperties) is { } billed ? new(billed)
                 : await GatewayPricing.CheaperInputEstimateAsync(call, result.Model, "decision", result.Usage?.InputTokens);
+        if (call.ProviderId == PerplexityProvider.Id && result.AdditionalProperties is { } perplexity
+            && perplexity.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } nativeMetadata)
+        {
+            var raw = MediaHttp.Property(nativeMetadata, PerplexityProvider.Id);
+            if (PerplexityProvider.DecisionCost(result.Model, raw) is { } amount) cost = new(amount);
+            perplexity["providerMetadata"] = JsonSerializer.SerializeToElement(GatewayPricing.Attach(nativeMetadata.Deserialize<Dictionary<string, JsonElement>>(), cost));
+        }
         GatewayPricing.RemoveNativeCost(result.AdditionalProperties);
         if (call.ProviderId is DecisionNodeProvider.Id or DecisionAPIProvider.Id or DecisionsApiProvider.Id && result.AdditionalProperties is { } extras
             && extras.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } decisionMetadata)

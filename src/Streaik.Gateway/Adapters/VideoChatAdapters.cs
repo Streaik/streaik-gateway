@@ -24,7 +24,15 @@ public static partial class StreaikGateway
         => (Streaik.Catalog.ProviderCatalog.ReadModels(provider)?.Deserialize<Streaik.OpenAI.Models.ModelResponse>(Web)?.Data ?? [])
             .Where(model => model.Type == "video").Select(model => model.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    private static IVideoProvider? VideoRoute(GatewayCall call)
+    private sealed record VideoBackend(IVideoProvider? Async, PerplexityProvider? Inline = null);
+    private sealed record VideoTurn(string Id, VideoOperationStartResult? Started, IAsyncEnumerable<VideoOperationStatusResult> Statuses);
+
+    private static VideoBackend? VideoRoute(GatewayCall call)
+        => call.ProviderId == PerplexityProvider.Id && !PerplexityProvider.IsAgent(call.NativeModel) && PerplexityProvider.VideoModel(call.NativeModel)
+            && call.Get<IModelListingProvider>() is PerplexityProvider perplexity ? new(null, perplexity)
+            : AsyncVideoRoute(call) is { } provider ? new(provider) : null;
+
+    private static IVideoProvider? AsyncVideoRoute(GatewayCall call)
         => (call.ProviderId, call.NativeModel) is (StorkAIProvider.Id, StorkAIProvider.SingingVideo)
             ? throw new ContractException("Use the dedicated video endpoint for StorkAI Singing Video.", 422)
             : call.CatalogModelType == "video" || call.ProviderId is "astria" or Streaik.Providers.SandAI.SandAIProvider.Id
@@ -54,13 +62,13 @@ public static partial class StreaikGateway
             || call.ProviderId == ZaiProvider.Id && ZaiProvider.IsVideoModel(call.NativeModel)
             ? call.Get<IVideoProvider>() : null;
 
-    private static IVideoProvider? GoogleVideoChatRoute(GatewayCall call, ChatRequest request)
+    private static VideoBackend? GoogleVideoChatRoute(GatewayCall call, ChatRequest request)
         // Keep mixed formats on the conversational bridge; the dedicated route is video-only.
         => call.ProviderId == "google" && GoogleModelIds.IsOmni(call.NativeModel) && request.Tools?.Any() != true
             && request.ProviderMetadata?.GetValueOrDefault("google") is { } options && GoogleGeminiProvider.HasSingleChatFormat(options, "video")
-            ? call.Get<IVideoProvider>() : null;
+            && call.Get<IVideoProvider>() is { } provider ? new(provider) : null;
 
-    private static Task VideoViaVercelAsync(GatewayCall call, ChatRequest request, IVideoProvider provider)
+    private static Task VideoViaVercelAsync(GatewayCall call, ChatRequest request, VideoBackend provider)
     {
         if (request.Tools?.Any() == true || request.ResponseFormat is not null)
             throw new ContractException("Video turns do not support tools or structured output.", 422);
@@ -76,18 +84,16 @@ public static partial class StreaikGateway
         async IAsyncEnumerable<UIMessagePart> Parts()
         {
             var id = $"call_{Guid.NewGuid():N}";
-            var references = new GatewayReferences(call, "video");
-            var started = await provider.StartVideoAsync(video, call.Headers, call.Ct);
-            ObserveVideoStart(call, started);
-            var operation = ProtectVideo(call, references, started.Operation);
+            var (operation, started, statuses) = await StartVideoTurnAsync(call, video, provider);
             yield return new StartStepUIPart();
             yield return new ToolCallPart { ToolCallId = id, ToolName = VideoTool, Input = VideoToolInput(call, video),
-                ProviderExecuted = true, Title = "Generate video", ToolMetadata = started.ProviderMetadata };
-            yield return new ToolOutputAvailablePart { ToolCallId = id, ProviderExecuted = true, Preliminary = true,
-                Output = VideoToolResult("submitted", operation, warnings: started.Warnings), ToolMetadata = started.ProviderMetadata };
-            await foreach (var status in PollVideoAsync(call, provider, started, call.Ct))
+                ProviderExecuted = true, Title = "Generate video", ToolMetadata = started?.ProviderMetadata };
+            if (started is not null)
+                yield return new ToolOutputAvailablePart { ToolCallId = id, ProviderExecuted = true, Preliminary = true,
+                    Output = VideoToolResult("submitted", operation, warnings: started.Warnings), ToolMetadata = started.ProviderMetadata };
+            await foreach (var status in statuses)
             {
-                var final = VideoTurnFinished(provider, status);
+                var final = VideoTurnFinished(provider.Async, status);
                 if (status is VideoOperationErrorResult error)
                     yield return new ToolOutputErrorPart { ToolCallId = id, ProviderExecuted = true, ErrorText = error.Error, ToolMetadata = status.ProviderMetadata };
                 else yield return new ToolOutputAvailablePart { ToolCallId = id, ProviderExecuted = true,
@@ -99,9 +105,11 @@ public static partial class StreaikGateway
         }
     }
 
-    private static Task VideoViaChatAsync(GatewayCall call, ChatCompletionOptions request, IVideoProvider provider)
+    private static Task VideoViaChatAsync(GatewayCall call, ChatCompletionOptions request, VideoBackend provider)
     {
-        if (request.Stream != true) throw new ContractException("Video Chat Completions require streaming. Alternatively, use the video endpoint.", 422);
+        if (request.Stream != true) throw new ContractException(provider.Inline is not null
+            ? "This video model requires streaming Chat Completions."
+            : "Video Chat Completions require streaming. Alternatively, use the video endpoint.", 422);
         if (request.Tools?.Any() == true || request.Functions?.Any() == true || request.ResponseFormat is not null || request.NumberOfChoices is > 1)
             throw new ContractException("Video turns do not support tools, structured output, or multiple choices.", 422);
         var content = (request.Messages.LastOrDefault(message => message.Role == "user") ?? throw UnsupportedVideoPart()).Content;
@@ -118,16 +126,14 @@ public static partial class StreaikGateway
             var id = $"chatcmpl_{Guid.NewGuid():N}";
             var tool = $"call_{Guid.NewGuid():N}";
             var created = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var references = new GatewayReferences(call, "video");
-            var started = await provider.StartVideoAsync(video, call.Headers, call.Ct);
-            ObserveVideoStart(call, started);
-            var operation = ProtectVideo(call, references, started.Operation);
-            yield return Chunk(new() { Name = VideoTool, Arguments = JsonSerializer.Serialize(VideoToolInput(call, video), Web) }, started.ProviderMetadata);
-            yield return Chunk(Output(VideoToolResult("submitted", operation, warnings: started.Warnings), true), started.ProviderMetadata);
-            await foreach (var status in PollVideoAsync(call, provider, started, call.Ct))
+            var (operation, started, statuses) = await StartVideoTurnAsync(call, video, provider);
+            yield return Chunk(new() { Name = VideoTool, Arguments = JsonSerializer.Serialize(VideoToolInput(call, video), Web) }, started?.ProviderMetadata);
+            if (started is not null)
+                yield return Chunk(Output(VideoToolResult("submitted", operation, warnings: started.Warnings), true), started.ProviderMetadata);
+            await foreach (var status in statuses)
             {
                 var failed = status is VideoOperationErrorResult;
-                var final = VideoTurnFinished(provider, status);
+                var final = VideoTurnFinished(provider.Async, status);
                 yield return Chunk(Output(VideoToolResult(status.Status, operation, status), !final), status.ProviderMetadata);
                 if (final) yield return Chunk(null, status.ProviderMetadata, failed ? "error" : "tool_calls");
             }
@@ -142,9 +148,11 @@ public static partial class StreaikGateway
         }
     }
 
-    private static Task VideoViaResponsesAsync(GatewayCall call, ResponseRequest request, IVideoProvider provider)
+    private static Task VideoViaResponsesAsync(GatewayCall call, ResponseRequest request, VideoBackend provider)
     {
-        if (request.Stream != true) throw new ContractException("Video Responses require streaming. Alternatively, use the video endpoint.", 422);
+        if (request.Stream != true) throw new ContractException(provider.Inline is not null
+            ? "This video model requires streaming Responses."
+            : "Video Responses require streaming. Alternatively, use the video endpoint.", 422);
         if (request.Tools?.Count > 0 || request.Reasoning is not null || request.Text is not null)
             throw new ContractException("Video turns do not support tools, reasoning, or structured output.", 422);
         var content = request.Input?.Items?.OfType<ResponseInputMessage>().LastOrDefault(message => message.Role == ResponseRole.User)?.Content;
@@ -166,21 +174,18 @@ public static partial class StreaikGateway
             var tool = $"call_{Guid.NewGuid():N}";
             var created = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var sequence = 0;
-            var references = new GatewayReferences(call, "video");
-            var started = await provider.StartVideoAsync(video, call.Headers, call.Ct);
-            ObserveVideoStart(call, started);
-            var operation = ProtectVideo(call, references, started.Operation);
+            var (operation, started, statuses) = await StartVideoTurnAsync(call, video, provider);
             var toolCall = new ResponseOutputItem<ResponseCustomToolCallItem>(new() { Id = itemId, CallId = tool, Name = VideoTool,
                 Input = JsonSerializer.Serialize(VideoToolInput(call, video), Web), AdditionalProperties = new() { ["provider_executed"] = JsonSerializer.SerializeToElement(true) } });
             // Bytez returns its native inference envelope at start; completion only downloads the asset.
-            var startMetadata = call.ProviderId == "bytez" ? started.ProviderMetadata?.ToDictionary(pair => pair.Key, pair => (object?)pair.Value) : null;
+            var startMetadata = call.ProviderId == "bytez" ? started?.ProviderMetadata?.ToDictionary(pair => pair.Key, pair => (object?)pair.Value) : null;
             yield return new ResponseCreated { SequenceNumber = sequence++, Response = new() { Id = id, CreatedAt = created,
                 Status = "in_progress", Output = [], Metadata = startMetadata } };
             yield return new ResponseOutputItemAdded { SequenceNumber = sequence++, OutputIndex = 0, Item = StreamItem(toolCall) };
             yield return new ResponseOutputItemDone { SequenceNumber = sequence++, OutputIndex = 0, Item = StreamItem(toolCall) };
-            await foreach (var status in PollVideoAsync(call, provider, started, call.Ct))
+            await foreach (var status in statuses)
             {
-                if (!VideoTurnFinished(provider, status)) continue;
+                if (!VideoTurnFinished(provider.Async, status)) continue;
                 var failed = status is VideoOperationErrorResult;
                 var output = new ResponseOutputCustomToolCallResult { Id = outputId, CallId = tool, Status = failed ? "incomplete" : "completed",
                     Output = JsonSerializer.Serialize(VideoToolResult(status.Status, operation, status), Web) };
@@ -202,7 +207,7 @@ public static partial class StreaikGateway
         var prompt = string.Join('\n', input.Select(item => item.Text).Prepend(text).Where(value => !string.IsNullOrWhiteSpace(value)));
         if (call.ProviderId is not ("aderra" or "json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id)) Need(prompt, "prompt");
         // Native chat protocols can carry the same provider-scoped options inside an extension field.
-        if (call.ProviderId is "aderra" or "qiniu" or "spacexsi" or "together" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id or FastInfraProvider.Id && options?.GetValueOrDefault("providerOptions") is { ValueKind: JsonValueKind.Object } envelope
+        if (call.ProviderId is "aderra" or "qiniu" or "spacexsi" or "together" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id or FastInfraProvider.Id or PerplexityProvider.Id && options?.GetValueOrDefault("providerOptions") is { ValueKind: JsonValueKind.Object } envelope
             && envelope.TryGetProperty(call.ProviderId, out var scoped))
             options = new(options) { [call.ProviderId] = scoped };
         var files = input.Select(item => item.File).OfType<VideoFile>().ToArray();
@@ -275,7 +280,31 @@ public static partial class StreaikGateway
         }
     }
 
-    private static bool VideoTurnFinished(IVideoProvider provider, VideoOperationStatusResult status)
+    private static async Task<VideoTurn> StartVideoTurnAsync(GatewayCall call, VideoRequest video, VideoBackend backend)
+    {
+        if (backend.Inline is { } perplexity)
+        {
+            var (id, result) = await perplexity.GenerateVideoAsync(video, call.Headers, call.Ct);
+            var usage = MediaHttp.Property(result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) ?? default, "usage");
+            var cost = GatewayPricing.Reported(call.ProviderId, usage);
+            result.ProviderMetadata = GatewayPricing.Attach(result.ProviderMetadata, cost);
+            call.ObserveUsage(usage, cost);
+            return new(id, null, Complete(result));
+        }
+        var provider = backend.Async!;
+        var references = new GatewayReferences(call, "video");
+        var started = await provider.StartVideoAsync(video, call.Headers, call.Ct);
+        ObserveVideoStart(call, started);
+        return new(ProtectVideo(call, references, started.Operation), started, PollVideoAsync(call, provider, started, call.Ct));
+
+        static async IAsyncEnumerable<VideoOperationStatusResult> Complete(VideoOperationCompletedResult result)
+        {
+            await Task.CompletedTask;
+            yield return result;
+        }
+    }
+
+    private static bool VideoTurnFinished(IVideoProvider? provider, VideoOperationStatusResult status)
         => status is not VideoOperationPendingResult || provider is ZebracatProvider && ZebracatProvider.VideoWaitsForUser(status.ProviderMetadata);
 
     private static string ProtectVideo(GatewayCall call, GatewayReferences references, string operation)

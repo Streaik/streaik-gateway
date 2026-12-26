@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Streaik.Providers;
 using Streaik.Providers.DecisionsAPI;
 using Streaik.Providers.Tako;
 using Streaik.Telemetry;
@@ -384,6 +385,38 @@ public sealed class UsageTelemetryTests
             await GatewayTests.Success(poll);
         }
         Assert.Single(writer.Rows);
+    }
+
+    [Fact]
+    public async Task PerplexityChatVideoRecordsExactlyOneChargeWithoutTokenUsage()
+    {
+        var writer = new TestWriter();
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            Assert.Equal("/orchestrator/v1/videos/generations", request.Path);
+            return FixtureHost.Json("""{"id":"vidgen-1","object":"video.generation","data":[{"b64_json":"AQID","media_type":"video/mp4"}]}""");
+        }, services =>
+        {
+            services.AddPerplexity();
+            services.AddSingleton<IUsageWriter>(writer);
+            services.AddSingleton<IUsageUserIdResolver, EntraUsageUserIdResolver>();
+            services.AddSingleton<UsageRecorder>();
+        }, additionalHttpClients: ["perplexity"], configureApp: app => app.Use((context, next) =>
+        {
+            context.User = new(new ClaimsIdentity([new("tid", Tenant), new("oid", ObjectId)], "test"));
+            return next(context);
+        }));
+        using var response = await host.PostAsync("/api/chat", """
+            {"model":"perplexity/orchestrator/bytedance/seedance-2-5","messages":[{"id":"1","role":"user","parts":[{"type":"text","text":"A paper boat"}]}]}
+            """, ("x-perplexity-key", "fixture"));
+        Assert.Contains("AQID", await GatewayTests.Success(response));
+        var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(.9248m, row.Cost);
+        Assert.Equal(1, row.Usage.GetProperty("generated_videos").GetInt32());
+        Assert.Null(row.InputTokens);
+        Assert.Null(row.OutputTokens);
+        Assert.Single(writer.Rows);
+        Assert.Single(host.Requests);
     }
 
     [Fact]

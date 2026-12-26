@@ -165,11 +165,16 @@ public static partial class StreaikGateway
         var request = await ReadAsync<ResponseRequest>(context, ResponseJson.Default, Protocol.Responses);
         var call = new GatewayCall(context, request.Model);
         if (await ManagedAgentSteering.TryCancelSessionRunAsync(call, request.AdditionalProperties)) return;
-        if (request.PreviousResponseId is not null || request.Conversation is not null || request.Store == true || request.Background == true
+        // Raw Perplexity response IDs are account-scoped upstream. Do not expose that state through a host-shared key.
+        var perplexityContinuation = call.ProviderId == PerplexityProvider.Id && PerplexityProvider.IsAgent(call.NativeModel)
+            && context.RequestServices.GetService<IProviderCredentials>() is IHeaderProviderCredentials;
+        if (request.PreviousResponseId is not null && !perplexityContinuation || request.Conversation is not null || request.Store == true || request.Background == true
             || request.Input?.Items?.Any(item => item is ResponseItemReference) == true)
             throw new ContractException("Streaik Responses require inline history and do not support stored or background responses.");
         if (GatewayHostedTools.ExtractSelection(request) is { } selection)
         {
+            if (request.PreviousResponseId is not null)
+                throw new ContractException("A continued response cannot select a different model.", 422);
             HostedMcpForms.RejectReselection(context);
             call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
         }
@@ -311,7 +316,9 @@ public static partial class StreaikGateway
         }
         if (ChatAttachments.IsMunitoOcr(call)) { await ProtocolAdapters.MessagesViaChatAsync(call, request, call.Require<IChatCompletionsProvider>()); return; }
         if (await ImageRouteAsync(call) is { } image) { await ImageAdapters.MessagesAsync(call, request, image); return; }
-        if (VideoRoute(call) is not null) throw new ContractException("Use the video endpoint for video generation with Messages.", 422);
+        if (VideoRoute(call) is { } video) throw new ContractException(video.Inline is not null
+            ? "Use streaming Chat Completions, Responses, or SDK chat for this video model."
+            : "Use the video endpoint for video generation with Messages.", 422);
         if (call.Get<IMessagesProvider>() is not { } native || IsAppNZAgent(call))
         {
             if (!call.PreferChatBridge && call.ProviderId != PixserpProvider.Id && call.Get<IResponsesProvider>() is { } responses

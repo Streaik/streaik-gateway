@@ -41,7 +41,7 @@ internal static partial class GatewayPricing
         return (data[qualified] as JsonObject)?["pricing"] as JsonObject;
     }
 
-    public static async ValueTask<GatewayPrice?> EstimateAsync(GatewayCall call, string? upstreamModel, object? usage)
+    public static async ValueTask<GatewayPrice?> EstimateAsync(GatewayCall call, string? upstreamModel, object? usage, string? serviceTier = null)
     {
         if (Reported(call.ProviderId, usage) is { } reported) return reported;
         if (usage is JsonElement { ValueKind: JsonValueKind.Object } wire)
@@ -78,6 +78,16 @@ internal static partial class GatewayPricing
             : (upstreamModel is null ? null : TurnRates(upstreamModel)) ?? TurnRates(call.NativeModel);
         if (rates is null && call.Get<IModelListingProvider>() is InferenceAPIsProvider inferenceApis)
             rates = await inferenceApis.RatesAsync(call.NativeModel, call.Ct);
+        if (call.Get<IModelListingProvider>() is PerplexityProvider perplexity)
+        {
+            using var lookup = CancellationTokenSource.CreateLinkedTokenSource(call.Ct);
+            lookup.CancelAfter(TimeSpan.FromSeconds(3));
+            try { rates = await perplexity.RatesAsync(call.NativeModel, upstreamModel, lookup.Token); }
+            catch (OperationCanceledException) when (!call.Ct.IsCancellationRequested) { rates = null; }
+            if (rates is not null && upstreamModel is ("openai/gpt-6.3-astra" or "openai/gpt-6.2-astra") && input > 272_000)
+                rates = new ModelPricing { Input = 16m / 1_000_000m, Output = 60m / 1_000_000m,
+                    InputCacheRead = .8m / 1_000_000m, InputCacheWrite = 20m / 1_000_000m };
+        }
         if (rates is null && call.ProviderId is ("arceeai" or "aionlabs" or "hyperbolic" or "eurouter" or LLM4AgentsProvider.Id or CheaperInferenceProvider.Id) && call.Get<IModelListingProvider>() is { } listing)
         {
             // These providers publish rates via model discovery rather than the static catalog.
@@ -101,8 +111,9 @@ internal static partial class GatewayPricing
             rates ??= fallback;
         }
         if (rates is null || (read > 0 && rates.InputCacheRead is null) || (write > 0 && rates.InputCacheWrite is null)) return ToolCostOnly();
-        return new GatewayPrice(toolCost + uncached * rates.Input + output * rates.Output
-            + read * (rates.InputCacheRead ?? 0) + write * (rates.InputCacheWrite ?? 0));
+        var multiplier = call.ProviderId == PerplexityProvider.Id ? serviceTier switch { "fast" or "priority" => 2m, "flex" => .5m, _ => 1m } : 1m;
+        return new GatewayPrice(toolCost + multiplier * (uncached * rates.Input + output * rates.Output
+            + read * (rates.InputCacheRead ?? 0) + write * (rates.InputCacheWrite ?? 0)));
 
         GatewayPrice? ToolCostOnly() => toolCost > 0 ? new GatewayPrice(toolCost) : null;
 
@@ -126,20 +137,25 @@ internal static partial class GatewayPricing
             "cortecs" => UsageAmount("cost") / 1_000_000m,
             "openrouter" or "carouter" or "eurouter" or VeralensProvider.Id or AudomeProvider.Id or InferenceAPIsProvider.Id => UsageAmount("cost"),
             "deepinfra" => UsageAmount("estimated_cost"),
+            PerplexityProvider.Id => PerplexityCost(UsageField("cost")),
             Streaik.Providers.Tako.TakoProvider.Id => UsageAmount("total_cost_usd"),
             _ => null
         };
         return amount is { } value ? new GatewayPrice(value) : null;
 
-        decimal? UsageAmount(string field) => usage switch
+        decimal? UsageAmount(string field) => Amount(UsageField(field));
+        JsonElement UsageField(string field) => usage switch
         {
-            ChatCompletionUsage chat => Amount(chat.AdditionalProperties?.GetValueOrDefault(field) ?? default),
-            ResponseUsage response => Amount(response.AdditionalProperties?.GetValueOrDefault(field) ?? default),
-            MessagesUsage message => Amount(message.AdditionalProperties?.GetValueOrDefault(field) ?? default),
-            JsonElement { ValueKind: JsonValueKind.Object } element when element.TryGetProperty(field, out var cost) => Amount(cost),
-            _ => null
+            ChatCompletionUsage chat => chat.AdditionalProperties?.GetValueOrDefault(field) ?? default,
+            ResponseUsage response => response.AdditionalProperties?.GetValueOrDefault(field) ?? default,
+            MessagesUsage message => message.AdditionalProperties?.GetValueOrDefault(field) ?? default,
+            JsonElement element => Property(element, field),
+            _ => default
         };
     }
+
+    private static decimal? PerplexityCost(JsonElement cost) => Property(cost, "currency") is { ValueKind: JsonValueKind.String } currency
+        && currency.GetString() == "USD" ? Amount(Property(cost, "total_cost")) : null;
 
     internal static bool IsAurikoRoutingSummary(ChatCompletionUpdate part, ChatCompletionUsage? previous)
         => part.Usage is { } usage && part.Choices?.Any() != true && AurikoCost(previous) is not null && AurikoCost(usage) is null;

@@ -70,6 +70,7 @@ internal static partial class GatewayPricing
         {
             DecisionNodeProvider.Id or DecisionAPIProvider.Id or DecisionsApiProvider.Id => ReportedDecisionCost(call.ProviderId, native),
             "openrouter" => Reported(call.ProviderId, Property(native, "usage")),
+            PerplexityProvider.Id when PerplexityProvider.DecisionCost(nativeModel ?? call.NativeModel, native) is { } amount => new(amount),
             "google" or "openai" => NativeDecisionCost(call, nativeModel, result.Usage?.InputTokens),
             _ => null
         };
@@ -101,6 +102,7 @@ internal static partial class GatewayPricing
     public static GatewayPrice? NativeDecisionCost(GatewayCall call, string? nativeModel, int? inputTokens)
     {
         var model = string.IsNullOrEmpty(nativeModel) ? call.NativeModel : nativeModel;
+        if (call.ProviderId == PerplexityProvider.Id) return Scale(inputTokens, PerplexityProvider.DecisionRate(model));
         if (call.ProviderId == "google")
         {
             if (model.StartsWith("google/", StringComparison.Ordinal)) model = model[7..];
@@ -132,12 +134,31 @@ internal static partial class GatewayPricing
         {
             CheaperInferenceProvider.Id => CheaperCost(Native(ImageAdapters.ProviderMetadata(result, call.ProviderId), call.ProviderId)),
             "openrouter" or AudomeProvider.Id => Reported(call.ProviderId, ImageProviderUsage.Get(result)),
+            PerplexityProvider.Id => PerplexityImage(call.NativeModel, result),
             LLM4AgentsProvider.Id => Amount(Property(ImageProviderUsage.Get(result), "cost")) is { } cost ? new(cost) : null,
             "lumenfall" => LumenfallImageCost(result.AdditionalProperties?.GetValueOrDefault("providerMetadata") ?? default),
             // Do not report a rendering-only cost when an SVG authoring call was also billed.
             "openai" when result.SvgUsage is null && result.OutputFormat != "svg" => OpenAiImage(call.NativeModel, result.Usage, hasImageInput),
             _ => null
         };
+
+    private static GatewayPrice? PerplexityImage(string model, OpenAIImagesResponse result)
+    {
+        var native = Native(ImageAdapters.ProviderMetadata(result, PerplexityProvider.Id), PerplexityProvider.Id);
+        var rawUsage = Property(native, "usage");
+        if (Reported(PerplexityProvider.Id, rawUsage) is { } reported) return reported;
+        if (model.EndsWith("/seedream-5", StringComparison.Ordinal)) return new(.09m * (result.Data?.Count ?? 0));
+        if (result.Usage is not { InputTokens: >= 0 and var input, OutputTokens: >= 0 and var output } usage) return null;
+        var cached = Amount(Property(Property(rawUsage, "input_tokens_details"), "cached_tokens")) ?? 0;
+        if (cached < 0 || cached > input) return null;
+        if (model.Contains("openai/gpt-image-", StringComparison.Ordinal))
+            return new(((input - cached) * 5m + cached * 1.25m + output * 30m) / 1_000_000m);
+        if (model.Contains("google/nano-banana-", StringComparison.Ordinal)
+            && Amount(Property(Property(rawUsage, "output_tokens_details"), "reasoning_tokens")) is { } reasoning && reasoning <= output)
+            return new(((input - cached) * 1.5m + cached * .15m + (output - reasoning) * 30m + reasoning * 7.5m) / 1_000_000m);
+        // Nano Banana can report only a combined total. Its output and reasoning rates differ.
+        return null;
+    }
 
     public static GatewayPrice? ImageEventCost(GatewayCall call, JsonElement usage, bool hasImageInput, JsonElement evt)
     {
@@ -271,6 +292,7 @@ internal static partial class GatewayPricing
     public static async ValueTask<GatewayPrice?> EmbeddingCostAsync(GatewayCall call, OpenAIEmbeddingResponse result, JsonElement body = default,
         IReadOnlyDictionary<string, string?>? headers = null)
     {
+        if (call.ProviderId == PerplexityProvider.Id) return Reported(call.ProviderId, Property(body, "usage"));
         if (call.Get<IModelListingProvider>() is InferenceAPIsProvider inferenceApis)
         {
             var cost = InferenceAPIsProvider.Cost(body, headers)

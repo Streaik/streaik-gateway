@@ -398,7 +398,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddOpenCodeGo().AddStepFun().AddHeyGen()
     .AddTextSynth().AddYouCom().AddYutori().AddHyperresearch().AddSproutsData().AddFlyMyAI().AddPyAI()
     .AddThaura().AddValyu().AddVLMRun()
-    .AddDowse().AddExa().AddFikra().AddKeyplex().AddTwigg().AddClicheFactory()
+    .AddDowse().AddExa().AddPerplexity().AddFikra().AddKeyplex().AddTwigg().AddClicheFactory()
     .AddUncensoredChat().AddWebCrawlerAPI().AddWebsearchAPI()
     .AddMaritacaAI().AddGnani().AddGMICloud()
     .AddVikasit().AddPuter().AddPiAPI()

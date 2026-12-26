@@ -386,10 +386,13 @@ internal sealed class GatewayCall
         || ProviderId == MusherProvider.Id && !musherMessagesOnly
         || ProviderId == PlungeAIProvider.Id && !PlungeAIProvider.IsAgent(NativeModel);
     public bool PreferResponsesForTranslatedChat => ProviderId is "bananapeel" or LumecoderProvider.Id or HatzAIProvider.Id
+        || ProviderId == PerplexityProvider.Id && PerplexityProvider.ResponsesOnly(NativeModel)
         || ProviderId == AudomeProvider.Id && NativeModel == AudomeProvider.Agent
         || ProviderId == PlungeAIProvider.Id && PlungeAIProvider.IsAgent(NativeModel);
     public T? Get<T>() where T : class
     {
+        if (ProviderId == PerplexityProvider.Id && PerplexityProvider.ResponsesOnly(NativeModel)
+            && (typeof(T) == typeof(IChatCompletionsProvider) || typeof(T) == typeof(IMessagesProvider))) return null;
         if (ProviderId == Streaik.Providers.VidmanAI.VidmanAIProvider.Id)
         {
             var agent = Streaik.Providers.VidmanAI.VidmanAIProvider.IsAgent(NativeModel);
@@ -472,14 +475,16 @@ internal sealed class GatewayCall
     }
 
     internal string ResponseModel(string? upstreamModel)
-        => ProviderId == StellarBaseProvider.Id && StellarBaseProvider.IsPolicy(NativeModel) && !string.IsNullOrWhiteSpace(upstreamModel)
+        => ProviderId == PerplexityProvider.Id && !PerplexityProvider.IsOperation(NativeModel) && upstreamModel?.Contains('/') == true
+            ? $"{ProviderId}/{(PerplexityProvider.IsAgent(NativeModel) ? PerplexityProvider.Agent : PerplexityProvider.Orchestrator)}{upstreamModel}"
+            : ProviderId == StellarBaseProvider.Id && StellarBaseProvider.IsPolicy(NativeModel) && !string.IsNullOrWhiteSpace(upstreamModel)
             ? upstreamModel.StartsWith(ProviderId + "/", StringComparison.Ordinal) ? upstreamModel : $"{ProviderId}/{upstreamModel}"
             : Model;
 
     public async Task WriteAsync(ChatCompletion result)
     {
         var cost = ProviderId == "evalmatch" ? GatewayPricing.EvalMatchCost(result.AdditionalProperties)
-            : GatewayPricing.Cost(result.MetadataExtensions) ?? await GatewayPricing.EstimateAsync(this, result.Model, result.Usage);
+            : GatewayPricing.Cost(result.MetadataExtensions) ?? await GatewayPricing.EstimateAsync(this, result.Model, result.Usage, result.ServiceTier);
         if (result.Metadata?.ContainsKey("gateway") != true)
             result.MetadataExtensions = GatewayPricing.Attach(result.MetadataExtensions, cost);
         result.Model = ResponseModel(result.Model);
@@ -490,7 +495,7 @@ internal sealed class GatewayCall
     public async Task WriteAsync(ResponseResult result, GatewayContainerArtifacts.Turn? artifacts = null)
     {
         SanitizeResponseError(result);
-        var cost = GatewayPricing.Cost(result) ?? await GatewayPricing.EstimateAsync(this, result.Model, result.Usage);
+        var cost = GatewayPricing.Cost(result) ?? await GatewayPricing.EstimateAsync(this, result.Model, result.Usage, result.ServiceTier);
         GatewayPricing.Attach(result, cost);
         GatewayContainerArtifacts.AddResponseReferences(this, result);
         if (VideoUploads.Length > 0) result.Output = [.. result.Output, .. VideoUploads.Select(receipt => receipt.ToResponse())];
@@ -519,7 +524,7 @@ internal sealed class GatewayCall
         BeginStream();
         await WriteMcpContextAsync();
         var performance = Measure();
-        string? upstreamModel = null;
+        string? upstreamModel = null, upstreamTier = null;
         ChatCompletionUsage? authoritativeUsage = null;
         GatewayPrice? reportedCost = null;
         await foreach (var part in source.WithCancellation(Ct))
@@ -543,10 +548,11 @@ internal sealed class GatewayCall
                 throw new UpstreamStreamException(ProviderErrorText.Message(error));
             }
             upstreamModel = part.Model ?? upstreamModel;
+            upstreamTier = part.ServiceTier ?? upstreamTier;
             if (part.Usage is not null && cost is null && ProviderId != "evalmatch")
             {
                 part.AdditionalProperties = GatewayPricing.AttachChat(part.AdditionalProperties,
-                    await GatewayPricing.EstimateAsync(this, upstreamModel, part.Usage));
+                    await GatewayPricing.EstimateAsync(this, upstreamModel, part.Usage, upstreamTier));
                 cost = GatewayPricing.Cost(GatewayPricing.ChatMetadata(part.AdditionalProperties));
             }
             reportedCost = cost ?? reportedCost;
@@ -601,7 +607,7 @@ internal sealed class GatewayCall
                 if (part is ResponseCompleted or ResponseIncompleteEvent)
                 {
                     if (GatewayPricing.Cost(response) is null)
-                        GatewayPricing.Attach(response, await GatewayPricing.EstimateAsync(this, response.Model, response.Usage));
+                        GatewayPricing.Attach(response, await GatewayPricing.EstimateAsync(this, response.Model, response.Usage, response.ServiceTier));
                     GatewayContainerArtifacts.AddResponseReferences(this, response);
                     if (artifacts is not null)
                     {

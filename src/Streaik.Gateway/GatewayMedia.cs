@@ -189,7 +189,7 @@ public static partial class StreaikGateway
             GatewayPricing.RemoveNativeCost(result.AdditionalProperties);
             await call.Context.Response.WriteAsJsonAsync(result, Web, call.Ct);
             call.ObserveUsage(result.Usage ?? (object?)result.SvgUsage ?? (call.ProviderId == CheaperInferenceProvider.Id
-                ? new { generated_images = result.Data?.Count } : null), GatewayPricing.ImageCost(call, result, edit));
+                || call.ProviderId == PerplexityProvider.Id ? new { generated_images = result.Data?.Count } : null), GatewayPricing.ImageCost(call, result, edit));
             return;
         }
         if (result.Data is not [{ B64Json: { Length: > 0 } image }])
@@ -204,7 +204,7 @@ public static partial class StreaikGateway
         completed.Background = result.Background;
         StartMediaStream(call);
         await GatewayCall.WriteFrameAsync(call.Context.Response, JsonSerializer.Serialize(completed, completed.GetType(), Web), completed.Type, call.Ct);
-        call.ObserveUsage(result.Usage, GatewayPricing.ImageCost(call, result, edit));
+        call.ObserveUsage(result.Usage ?? (object?)(call.ProviderId == PerplexityProvider.Id ? new { generated_images = result.Data?.Count } : null), GatewayPricing.ImageCost(call, result, edit));
     }
 
     private static async Task VercelImagesAsync(HttpContext context)
@@ -409,6 +409,8 @@ public static partial class StreaikGateway
     {
         var request = await ReadAsync<VideoRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
+        if (call.ProviderId == PerplexityProvider.Id)
+            throw new ContractException("Perplexity video is available through streaming chat, not asynchronous video jobs.", 422);
         // Some workflows do not need a prompt, e.g. JSON2Video scenes/templates and LTX video editing.
         if (call.ProviderId is not ("aderra" or "atlascloud" or "bria" or "decart" or "inferel" or "json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id) && (call.ProviderId != "blackforestlabs"
             || call.NativeModel.ToLowerInvariant() is not ("flux-3-video-draft-enhance" or "flux-tools/video-upscale-v1")))
@@ -478,13 +480,13 @@ public static partial class StreaikGateway
             ForwardMediaHeaders(context, headers.Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value!));
         }
         else if (provider is IEmbeddingMetadataProvider raw && provider is LibertAIProvider or OpenAdapterProvider or CheaperInferenceProvider
-            or AudomeProvider or InferenceAPIsProvider or Streaik.Providers.VidmanAI.VidmanAIProvider)
+            or AudomeProvider or InferenceAPIsProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider)
         {
             var (embedding, body, headers) = await raw.EmbedWithMetadataAsync(request, call.Headers, call.Ct);
             var wire = MediaHttp.ToObject(body);
             wire["model"] = call.Model;
             await context.Response.WriteAsJsonAsync(wire, Web, call.Ct);
-            call.ObserveUsage(provider is InferenceAPIsProvider or Streaik.Providers.VidmanAI.VidmanAIProvider ? MediaHttp.Property(body, "usage") : embedding.Usage,
+            call.ObserveUsage(provider is InferenceAPIsProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider ? MediaHttp.Property(body, "usage") : embedding.Usage,
                 await GatewayPricing.EmbeddingCostAsync(call, embedding, body, headers));
             return;
         }
@@ -512,6 +514,8 @@ public static partial class StreaikGateway
         {
             var (embedding, body, headers) = await provider.EmbedWithMetadataAsync(native, call.Headers, call.Ct);
             result = embedding;
+            if (provider is PerplexityProvider && MediaHttp.Array(MediaHttp.Property(body, "data")).Any(item => MediaHttp.Property(item, "data").ValueKind == JsonValueKind.Array))
+                throw new ContractException("Grouped Perplexity embeddings require the native embeddings endpoint.", 422);
             upstreamHeaders = headers;
             metadata = new() { Body = body,
                 Headers = (provider is InferenceAPIsProvider ? InferenceAPIsProvider.PublicHeaders(headers) : headers)
