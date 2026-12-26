@@ -80,6 +80,61 @@ public sealed class UsageTelemetryTests
     }
 
     [Theory]
+    [InlineData("/v1/chat/completions", false)]
+    [InlineData("/v1/chat/completions", true)]
+    [InlineData("/api/chat", true)]
+    public async Task Faur_records_cached_usage_and_estimated_cost_once(string route, bool stream)
+    {
+        const string model = "deepseek/deepseek-v4-flash-0731";
+        const string usage = """{"prompt_tokens":8,"completion_tokens":3,"total_tokens":11,"prompt_tokens_details":{"cached_tokens":2}}""";
+        var writer = new TestWriter();
+        await using var host = await FixtureHost.StartAsync(request => request.Stream ? FixtureHost.Sse($$"""
+            {"id":"cc_cost","object":"chat.completion.chunk","created":1,"model":"{{model}}","choices":[{"index":0,"delta":{"content":"hello"},"finish_reason":"stop"}]}
+            """, $$"""
+            {"id":"cc_cost","object":"chat.completion.chunk","created":1,"model":"{{model}}","choices":[],"usage":{{usage}} }
+            """, "[DONE]") : FixtureHost.Json($$"""
+            {"id":"cc_cost","object":"chat.completion","created":1,"model":"{{model}}","choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{{usage}} }
+            """), services =>
+        {
+            services.AddFaurInfer();
+            services.AddSingleton<IUsageWriter>(writer);
+            services.AddSingleton<IUsageUserIdResolver, EntraUsageUserIdResolver>();
+            services.AddSingleton<UsageRecorder>();
+        }, configureApp: app => app.Use((context, next) =>
+        {
+            context.User = new(new ClaimsIdentity([new("tid", Tenant), new("oid", ObjectId)], "test"));
+            return next(context);
+        }), additionalHttpClients: ["faurinfer"]);
+
+        var request = GatewayTests.Request(route, $"faurinfer/{model}", stream);
+        var sdk = route == "/api/chat";
+        if (sdk) request["providerMetadata"] = JsonNode.Parse("""{"faurinfer":{"native_extra":42}}""");
+        else if (stream) request["stream_options"] = new JsonObject { ["include_usage"] = true };
+        using var response = await host.PostAsync(route, request.ToJsonString(), ("X-FaurInfer-Key", "fixture"));
+        var body = await GatewayTests.Success(response);
+        var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(route, row.Endpoint);
+        Assert.Equal("faurinfer", row.Provider);
+        Assert.Equal(model, row.Model);
+        Assert.Equal(8L, row.InputTokens);
+        Assert.Equal(3L, row.OutputTokens);
+        if (!sdk) Assert.Equal(2, row.Usage.GetProperty("prompt_tokens_details").GetProperty("cached_tokens").GetInt32());
+        Assert.Equal(0.00000168m, row.Cost);
+        Assert.Single(writer.Rows);
+
+        var upstream = Assert.Single(host.Requests);
+        Assert.Equal("/v1/chat/completions", upstream.Path);
+        if (stream) Assert.True((bool?)upstream.Body?["stream_options"]?["include_usage"]);
+        if (sdk)
+        {
+            Assert.Equal(42, (int?)upstream.Body?["native_extra"]);
+            var metadata = ReadLastFrame(body).GetProperty("messageMetadata").GetProperty("providerMetadata");
+            Assert.Equal(row.Cost, metadata.GetProperty("gateway").GetProperty("cost").GetDecimal());
+            Assert.Equal(2, metadata.GetProperty("faurinfer").GetProperty("usage").GetProperty("prompt_tokens_details").GetProperty("cached_tokens").GetInt32());
+        }
+    }
+
+    [Theory]
     [InlineData("/api/decisions", "decisionsapi")]
     [InlineData("/v1/decisions", "decisionsapi")]
     [InlineData("/v1/responses", "tako")]
