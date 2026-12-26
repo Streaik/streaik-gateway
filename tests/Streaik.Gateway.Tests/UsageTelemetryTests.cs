@@ -21,6 +21,65 @@ public sealed class UsageTelemetryTests
     private static readonly (string, string) GoogleKey = ("X-Google-Key", "fixture");
 
     [Theory]
+    [InlineData("indierouter", "/v1/chat/completions", false)]
+    [InlineData("indierouter", "/v1/chat/completions", true)]
+    [InlineData("indierouter", "/v1/messages", false)]
+    [InlineData("indierouter", "/v1/messages", true)]
+    [InlineData("indierouter", "/v1/responses", false)]
+    [InlineData("indierouter", "/v1/responses", true)]
+    [InlineData("indierouter", "/api/chat", true)]
+    [InlineData("keiinference", "/v1/chat/completions", false)]
+    [InlineData("keiinference", "/v1/chat/completions", true)]
+    [InlineData("keiinference", "/api/chat", true)]
+    public async Task IndieRouter_estimates_cached_input_and_Kei_keeps_cost_unset(string provider, string route, bool stream)
+    {
+        const string chatUsage = """{"prompt_tokens":8,"completion_tokens":3,"total_tokens":11,"prompt_tokens_details":{"cached_tokens":2},"cost":7}""";
+        const string responseUsage = """{"input_tokens":8,"output_tokens":3,"total_tokens":11,"input_tokens_details":{"cached_tokens":2}}""";
+        const string responseResult = $$"""{"id":"resp_cost","object":"response","created_at":1,"model":"upstream-revision","status":"completed","output":[],"usage":{{responseUsage}} }""";
+        var indie = provider == "indierouter";
+        var writer = new TestWriter();
+        await using var host = await FixtureHost.StartAsync(r => r.Path switch
+        {
+            "/v1/chat/completions" when r.Stream => FixtureHost.Sse("""
+                {"id":"cc_cost","object":"chat.completion.chunk","created":1,"model":"upstream-revision","choices":[{"index":0,"delta":{"content":"hello"},"finish_reason":"stop"}]}
+                """, $$"""{"id":"cc_cost","object":"chat.completion.chunk","created":1,"model":"upstream-revision","choices":[],"usage":{{chatUsage}} }""", "[DONE]"),
+            "/v1/chat/completions" => FixtureHost.Json($$"""
+                {"id":"cc_cost","object":"chat.completion","created":1,"model":"upstream-revision","choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{{chatUsage}} }
+                """),
+            "/v1/responses" when r.Stream => FixtureHost.Sse($$"""{"type":"response.completed","sequence_number":1,"response":{{responseResult}} }"""),
+            "/v1/responses" => FixtureHost.Json(responseResult),
+            _ => FixtureHost.Reply(r)
+        }, services =>
+        {
+            services.AddIndieRouter().AddKeiInference();
+            services.AddSingleton<IUsageWriter>(writer);
+            services.AddSingleton<IUsageUserIdResolver, EntraUsageUserIdResolver>();
+            services.AddSingleton<UsageRecorder>();
+        }, configureApp: app => app.Use((context, next) =>
+        {
+            context.User = new(new ClaimsIdentity([new("tid", Tenant), new("oid", ObjectId)], "test"));
+            return next(context);
+        }), additionalHttpClients: ["indierouter", "keiinference"]);
+        var model = indie ? "deepseek-v4.1-flash" : "key-entitled-combo";
+        using var response = await host.PostAsync(route, GatewayTests.Request(route, $"{provider}/{model}", stream).ToJsonString(),
+            ($"X-{provider}-Key", "telemetry-fixture"));
+        var body = await GatewayTests.Success(response);
+        var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(route, row.Endpoint);
+        Assert.Equal(provider, row.Provider);
+        Assert.Equal(8L, row.InputTokens);
+        Assert.Equal(3L, row.OutputTokens);
+        Assert.Equal(indie ? 0.0000021724m : (decimal?)null, row.Cost);
+        if (route == "/api/chat")
+        {
+            var metadata = ReadLastFrame(body).GetProperty("messageMetadata").GetProperty("providerMetadata");
+            if (indie) Assert.Equal(row.Cost, metadata.GetProperty("gateway").GetProperty("cost").GetDecimal());
+            else Assert.False(metadata.TryGetProperty("gateway", out var gateway) && gateway.TryGetProperty("cost", out _));
+        }
+        Assert.Single(writer.Rows);
+    }
+
+    [Theory]
     [InlineData("/api/decisions", "decisionsapi")]
     [InlineData("/v1/decisions", "decisionsapi")]
     [InlineData("/v1/responses", "tako")]
