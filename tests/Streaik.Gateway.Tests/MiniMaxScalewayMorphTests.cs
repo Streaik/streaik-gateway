@@ -87,7 +87,7 @@ public sealed class MiniMaxScalewayMorphTests
             return request.Host switch
             {
                 "api.minimax.io" when request.Headers["Authorization"] == "Bearer minimax-fixture" =>
-                    FixtureHost.Json("""{"data":[{"id":"MiniMax-M2.5"},{"id":"speech-2.8-hd"}]}"""),
+                    FixtureHost.Json("""{"data":[{"id":"MiniMax-M4","created":1795848530},{"id":"DeepSeek-Flash"},{"id":"MiniMax-M2.5"},{"id":"MiniMax-M3"},{"id":"speech-2.8-hd"},{"id":"image-01"}]}"""),
                 "api.scaleway.ai" when request.Headers["Authorization"] == "Bearer scaleway-fixture" =>
                     FixtureHost.Json("""{"data":[{"id":"whisper-large-v3"},{"id":"qwen3-embedding-8b"},{"id":"qwen3-reranker"}]}"""),
                 "api.morphllm.com" when request.Headers["Authorization"] == "Bearer morph-fixture" =>
@@ -101,9 +101,14 @@ public sealed class MiniMaxScalewayMorphTests
         using var response = await host.GetAsync("/v1/models", MiniMaxKey, ScalewayKey, MorphKey);
         var models = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray();
         Assert.Equal("speech", Type("minimax/speech-2.8-hd"));
-        Assert.Equal("image", Type("minimax/image-01"));
+        Assert.Equal("image", Type("minimax/MiniMax-H3-Image"));
+        Assert.Equal("image", Type("minimax/MiniMax-H3-Image-Highspeed"));
         Assert.Equal("video", Type("minimax/MiniMax-H3"));
-        Assert.Equal("language", Type("minimax/MiniMax-M2.5"));
+        Assert.Equal("video", Type("minimax/MiniMax-H3-Max-Turbo"));
+        Assert.Equal("transcription", Type("minimax/asr-1.0"));
+        Assert.Equal("language", Type("minimax/MiniMax-M4"));
+        Assert.Equal("language", Type("minimax/DeepSeek-Flash"));
+        Assert.DoesNotContain(models, row => (string?)row?["id"] is "minimax/MiniMax-M2.5" or "minimax/MiniMax-M3" or "minimax/image-01" or "minimax/speech-2.6-hd");
         Assert.Equal("transcription", Type("scaleway/whisper-large-v3"));
         Assert.Equal("embedding", Type("scaleway/qwen3-embedding-8b"));
         Assert.Equal("reranking", Type("scaleway/qwen3-reranker"));
@@ -127,7 +132,7 @@ public sealed class MiniMaxScalewayMorphTests
             Assert.Equal(("api.minimax.io", upstreamPath), (request.Host, request.Path));
             Assert.Equal("Bearer minimax-fixture", request.Headers["Authorization"]);
             if (route == "/v1/messages") Assert.Equal("2023-06-01", request.Headers["anthropic-version"]);
-            Assert.Equal("MiniMax-M2.5", (string?)request.Body!["model"]);
+            Assert.Equal("MiniMax-M4", (string?)request.Body!["model"]);
             Assert.Equal(9, (int?)request.Body["native_option"]!["nested"]![0]);
             Assert.False(request.Body.AsObject().ContainsKey("minimax"));
             Assert.Equal(stream, request.Stream);
@@ -135,7 +140,7 @@ public sealed class MiniMaxScalewayMorphTests
         });
         var payload = new JsonObject
         {
-            ["model"] = "minimax/MiniMax-M2.5", ["stream"] = stream,
+            ["model"] = "minimax/MiniMax-M4", ["stream"] = stream,
             [inputField] = inputField == "input" ? JsonValue.Create("hi") : JsonNode.Parse("""[{"role":"user","content":"hi"}]"""),
             ["minimax"] = JsonNode.Parse("""{"model":"wrong","authorization":"wrong","native_option":{"nested":[9]}}""")
         };
@@ -242,25 +247,37 @@ public sealed class MiniMaxScalewayMorphTests
     }
 
     [Fact]
-    public async Task MiniMax_image_edit_maps_subject_reference_and_keeps_completion_metadata()
+    public async Task MiniMax_image_edit_streams_multiple_results_and_keeps_completion_metadata()
     {
         await using var host = await Start(request =>
         {
-            Assert.Equal(("api.minimax.io", "/v1/image_generation"), (request.Host, request.Path));
-            Assert.Equal("character", (string?)request.Body!["subject_reference"]![0]!["type"]);
-            Assert.Equal("data:image/png;base64,AQID", (string?)request.Body["subject_reference"]![0]!["image_file"]);
-            Assert.Equal("16:9", (string?)request.Body["aspect_ratio"]);
-            Assert.True((bool?)request.Body["prompt_optimizer"]);
-            return FixtureHost.Json("""{"id":"image-job","data":{"image_base64":["AQID"]},"metadata":{"checks":["passed"]},"base_resp":{"status_code":0}}""");
+            if (request.Host == "assets.minimax.example")
+            {
+                Assert.False(request.Headers.ContainsKey("Authorization"));
+                return new(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("image/png") } } };
+            }
+            Assert.Equal(("api.minimax.io", "/v1/images/edits"), (request.Host, request.Path));
+            Assert.Equal("data:image/png;base64,AQID", (string?)request.Body!["images"]![0]!["image_url"]);
+            Assert.Equal("mm_file://second", (string?)request.Body["images"]![1]!["image_url"]);
+            Assert.Equal("1600x900", (string?)request.Body["size"]);
+            Assert.True((bool?)request.Body["stream"]);
+            Assert.Equal(77, (int?)request.Body["output_compression"]);
+            return FixtureHost.Sse("""{"type":"image_edit.partial_failed","image_index":1,"message":"one rejected"}""",
+                """{"type":"image_edit.partial_succeeded","image_index":0,"url":"https://assets.minimax.example/out.png?sig=private","size":"1600x900","output_format":"png"}""",
+                """{"type":"image_edit.completed","request_id":"image-job","usage":{"generated_images":1}}""");
         });
         using var response = await host.PostAsync("/v1/images/edits", """
-            {"model":"minimax/image-01","prompt":"edit","size":"1600x900","stream":true,"images":[{"image_url":"data:image/png;base64,AQID"}],
-            "providerOptions":{"minimax":{"prompt_optimizer":true}}}
+            {"model":"minimax/MiniMax-H3-Image","prompt":"edit","size":"1600x900","n":2,"stream":true,
+            "images":[{"image_url":"data:image/png;base64,AQID"},{"image_url":"mm_file://second"}],
+            "providerOptions":{"minimax":{"output_compression":77}}}
             """, MiniMaxKey);
         var result = await GatewayTests.Success(response);
         Assert.Contains("image_edit.completed", result);
         Assert.Contains("AQID", result);
-        Assert.Contains("passed", result);
+        Assert.Contains("image_edit.partial_image", result);
+        Assert.Contains("one rejected", result);
+        Assert.Contains("image-job", result);
+        Assert.DoesNotContain("sig=private", result);
     }
 
     [Theory]
@@ -301,11 +318,15 @@ public sealed class MiniMaxScalewayMorphTests
     }
 
     [Theory]
-    [InlineData("MiniMax-Hailuo-2.3", "/v1/video_generation", "/v1/query/video_generation?task_id=job")]
-    [InlineData("MiniMax-H3", "/v2/video_generation", "/v2/query/video_generation/job")]
-    public async Task MiniMax_video_starts_polls_and_downloads_without_leaking_credentials(string model, string submitPath, string pollPath)
+    [InlineData("MiniMax-H3", "480P", true, "0.19")]
+    [InlineData("MiniMax-H3-Highspeed", "768P", false, "0.30")]
+    [InlineData("MiniMax-H3-Lite", "480P", false, "0.125")]
+    [InlineData("MiniMax-H3-Max", "1080P", false, "0.80")]
+    [InlineData("MiniMax-H3-Max-Turbo", "768P", true, "0.20")]
+    [InlineData("MiniMax-H3-MG", "2K", false, "0.50")]
+    [InlineData("MiniMax-H3-NC", "480P", false, "0.110")]
+    public async Task MiniMax_video_starts_polls_and_downloads_without_leaking_credentials(string model, string resolution, bool flat, string price)
     {
-        var h3 = model == "MiniMax-H3";
         var polls = 0;
         await using var host = await Start(request =>
         {
@@ -316,30 +337,25 @@ public sealed class MiniMaxScalewayMorphTests
             }
             Assert.Equal("api.minimax.io", request.Host);
             Assert.Equal("Bearer minimax-fixture", request.Headers["Authorization"]);
-            if (request.Path == submitPath)
+            if (request.Path == "/v2/video_generation")
             {
                 Assert.Equal(model, (string?)request.Body!["model"]);
                 Assert.Equal("keep", (string?)request.Body["options"]!["value"]);
-                if (h3)
-                {
-                    Assert.Equal("adaptive", (string?)request.Body["ratio"]);
-                    Assert.Equal("first_frame", (string?)request.Body["content"]![1]!["role"]);
-                }
-                else Assert.Equal("data:image/png;base64,AQID", (string?)request.Body["first_frame_image"]);
+                Assert.Equal("adaptive", (string?)request.Body["ratio"]);
+                Assert.Equal("last_frame", (string?)request.Body["content"]![1]!["role"]);
+                Assert.Equal(resolution, (string?)request.Body["resolution"]);
+                Assert.False((bool?)request.Body["generate_audio"]);
                 return FixtureHost.Json("""{"task_id":"job","trace":{"id":42}}""");
             }
-            if (request.Path == pollPath)
-            {
-                var pending = Interlocked.Increment(ref polls) == 1;
-                if (h3) return FixtureHost.Json(pending ? """{"task":{"status":"running","trace":{"stage":1}}}"""
-                    : """{"task":{"status":"succeeded","content":{"url":"https://assets.minimax.example/video.mp4?sig=private"}}}""");
-                return FixtureHost.Json(pending ? """{"status":"Processing","trace":{"stage":1}}""" : """{"status":"Success","file_id":"file123"}""");
-            }
-            Assert.Equal("/v1/files/retrieve?file_id=file123", request.Path);
-            return FixtureHost.Json("""{"file":{"download_url":"https://assets.minimax.example/video.mp4?sig=private"},"extra":{"fileTrace":true}}""");
+            Assert.Equal("/v2/query/video_generation/job", request.Path);
+            var pending = Interlocked.Increment(ref polls) == 1;
+            var task = pending ? """{"status":"running","trace":{"stage":1}}"""
+                : $$$"""{"status":"succeeded","resolution":"{{{resolution}}}","content":{"url":"https://assets.minimax.example/video.mp4?sig=private"},"usage":{"input_seconds":0,"output_seconds":5,"input_image_count":1}}""";
+            return FixtureHost.Json(flat ? task : "{\"task\":" + task + "}");
         });
         using var started = await host.PostAsync("/api/videos", $$$$$"""
-            {"model":"minimax/{{{{{model}}}}}","prompt":"animate","image":{"data":"AQID","mediaType":"image/png"},
+            {"model":"minimax/{{{{{model}}}}}","prompt":"animate","resolution":"{{{{{resolution}}}}}","generateAudio":false,
+            "frameImages":[{"frameType":"last","image":{"data":"AQID","mediaType":"image/png"}}],
             "providerOptions":{"minimax":{"model":"wrong","options":{"value":"keep"}}}}
             """, MiniMaxKey);
         var operation = (string?)JsonNode.Parse(await GatewayTests.Success(started))!["operation"];
@@ -352,6 +368,6 @@ public sealed class MiniMaxScalewayMorphTests
         var body = await GatewayTests.Success(completed);
         Assert.Equal("AQID", (string?)JsonNode.Parse(body)!["videos"]![0]!["data"]);
         Assert.DoesNotContain("sig=private", body);
-        if (!h3) Assert.Contains("fileTrace", body);
+        Assert.Equal(decimal.Parse(price, System.Globalization.CultureInfo.InvariantCulture), (decimal?)JsonNode.Parse(body)!["providerMetadata"]!["gateway"]!["cost"]);
     }
 }

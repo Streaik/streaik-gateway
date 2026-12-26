@@ -36,6 +36,7 @@ public static partial class StreaikGateway
         }
 
         var result = await provider.DecideAsync(request, call.Headers, call.Ct);
+        object? usage = result.Usage;
         var cost = GatewayPricing.NativeDecisionCost(call, result.Model, result.Usage?.InputTokens);
         if (call.ProviderId == CheaperInferenceProvider.Id)
             cost = CheaperInferenceProvider.BilledCost(result.AdditionalProperties) is { } billed ? new(billed)
@@ -48,6 +49,15 @@ public static partial class StreaikGateway
             perplexity["providerMetadata"] = JsonSerializer.SerializeToElement(GatewayPricing.Attach(nativeMetadata.Deserialize<Dictionary<string, JsonElement>>(), cost));
         }
         GatewayPricing.RemoveNativeCost(result.AdditionalProperties);
+        if (call.ProviderId == FastRouterProvider.Id && result.AdditionalProperties is { } fastRouterExtras
+            && fastRouterExtras.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } fastRouterMetadata)
+        {
+            var fields = fastRouterMetadata.Deserialize<Dictionary<string, JsonElement>>()!;
+            var native = fields.GetValueOrDefault(call.ProviderId);
+            cost = await GatewayPricing.FastRouterDecisionCostAsync(call, native, FastRouterProvider.DecisionInputTokens(native));
+            usage = FastRouterProvider.DecisionTelemetry(native);
+            fastRouterExtras["providerMetadata"] = JsonSerializer.SerializeToElement(GatewayPricing.Attach(fields, cost));
+        }
         if (call.ProviderId is DecisionNodeProvider.Id or DecisionAPIProvider.Id or DecisionsApiProvider.Id && result.AdditionalProperties is { } extras
             && extras.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } decisionMetadata)
         {
@@ -57,7 +67,7 @@ public static partial class StreaikGateway
         }
         if (call.ProviderId == "google" && GatewayPricing.CostMetadata(cost) is { } metadata)
             (result.AdditionalProperties ??= new())["providerMetadata"] = JsonSerializer.SerializeToElement(metadata);
-        call.ObserveUsage(result.Usage, cost);
+        call.ObserveUsage(usage, cost);
         await context.Response.WriteAsJsonAsync(result, JsonSerializerOptions.Web, call.Ct);
     }
 
@@ -80,6 +90,9 @@ public static partial class StreaikGateway
 
         var result = await call.Require<IDecisionsProvider>().DecideAsync(request, headers, call.Ct);
         result.ProviderMetadata = GatewayPricing.Decision(call, result);
+        if (call.ProviderId == FastRouterProvider.Id && GatewayPricing.Cost(result.ProviderMetadata) is null)
+            result.ProviderMetadata = GatewayPricing.Attach(result.ProviderMetadata, await GatewayPricing.FastRouterDecisionCostAsync(call,
+                result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) ?? default, result.Usage?.InputTokens));
         if (call.ProviderId == CheaperInferenceProvider.Id && GatewayPricing.Cost(result.ProviderMetadata) is null)
             result.ProviderMetadata = GatewayPricing.Attach(result.ProviderMetadata,
                 await GatewayPricing.CheaperInputEstimateAsync(call, null, "decision", result.Usage?.InputTokens));

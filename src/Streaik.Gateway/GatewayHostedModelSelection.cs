@@ -91,7 +91,13 @@ internal static class GatewayHostedModelSelection
                 Choices = choices
             }]
         }, selector.Headers, decision.Token);
-        selector.ObserveUsage(result.Usage, GatewayPricing.NativeDecisionCost(selector, result.Model, result.Usage?.InputTokens));
+        if (selector.ProviderId == FastRouterProvider.Id)
+        {
+            var native = MediaHttp.Property(result.AdditionalProperties?.GetValueOrDefault("providerMetadata") ?? default, selector.ProviderId);
+            selector.ObserveUsage(FastRouterProvider.DecisionTelemetry(native),
+                await GatewayPricing.FastRouterDecisionCostAsync(selector, native, FastRouterProvider.DecisionInputTokens(native)));
+        }
+        else selector.ObserveUsage(result.Usage, GatewayPricing.NativeDecisionCost(selector, result.Model, result.Usage?.InputTokens));
 
         if (result.Answers is [OpenAIDecisionRefusalAnswer])
             throw new ContractException("The decision model declined to select an inference model.", 422);

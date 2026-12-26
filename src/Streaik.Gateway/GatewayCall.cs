@@ -80,6 +80,7 @@ internal sealed class GatewayCall
         if (Get<IModelListingProvider>() is FastRouterProvider fastRouter)
         {
             CatalogModelType = await fastRouter.ResolveMediaTypeAsync(NativeModel, Ct);
+            if (CatalogModelType == "decision") throw new ContractException("Use the Decisions endpoint for this FastRouter model.", 422);
             return;
         }
         if (Get<IModelListingProvider>() is InferwayProvider inferway)

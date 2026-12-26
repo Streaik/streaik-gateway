@@ -69,6 +69,7 @@ internal static partial class GatewayPricing
         var cost = call.ProviderId switch
         {
             DecisionNodeProvider.Id or DecisionAPIProvider.Id or DecisionsApiProvider.Id => ReportedDecisionCost(call.ProviderId, native),
+            FastRouterProvider.Id => ReportedDecisionCost(call.ProviderId, native),
             "openrouter" => Reported(call.ProviderId, Property(native, "usage")),
             PerplexityProvider.Id when PerplexityProvider.DecisionCost(nativeModel ?? call.NativeModel, native) is { } amount => new(amount),
             "google" or "openai" => NativeDecisionCost(call, nativeModel, result.Usage?.InputTokens),
@@ -79,12 +80,33 @@ internal static partial class GatewayPricing
 
     public static GatewayPrice? ReportedDecisionCost(string provider, JsonElement native) => provider switch
     {
+        FastRouterProvider.Id when FastRouterProvider.ReportedCost(native) is { } cost => new(cost),
         DecisionNodeProvider.Id when Amount(Property(Property(Property(native, "usage"), "cost"), "usd")) is { } usd => new(usd),
         DecisionAPIProvider.Id when Amount(Property(Property(native, "data"), "creditsUsed")) is { } credits => new(credits / 10_000m),
         DecisionsApiProvider.Id when Property(Property(native, "data"), "creditsUsed") is { ValueKind: JsonValueKind.Number } used
             && used.TryGetInt64(out var credits) && credits >= 1 => new(credits / 10_000m),
         _ => null
     };
+
+    internal static async Task<GatewayPrice?> FastRouterDecisionCostAsync(GatewayCall call, JsonElement native, int? inputTokens)
+    {
+        if (ReportedDecisionCost(FastRouterProvider.Id, native) is { } reported) return reported;
+        var served = Property(native, "model") is { ValueKind: JsonValueKind.String } name ? name.GetString() : null;
+        var prefix = call.NativeModel.Split('/', 2);
+        if (inputTokens is not >= 0 || served is not { Length: > 0 } || prefix.Length != 2 || call.Get<IModelListingProvider>() is not FastRouterProvider provider)
+            return null;
+        var model = served.Contains('/') ? served : prefix[0] + "/" + served;
+        if (!model.StartsWith(prefix[0] + "/", StringComparison.Ordinal)) return null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(call.Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(2));
+        try
+        {
+            await foreach (var item in provider.ListModelsAsync(timeout.Token))
+                if (item.Id == model && item.Type == "decision" && item.Pricing is { } rates) return Scale(inputTokens, rates.Input);
+        }
+        catch (Exception ex) when (!call.Ct.IsCancellationRequested && ex is HttpRequestException or JsonException or IOException or OperationCanceledException) { }
+        return null;
+    }
 
     public static GatewayPrice? EvalMatchCost(Dictionary<string, JsonElement>? extras)
     {
@@ -137,6 +159,7 @@ internal static partial class GatewayPricing
             PerplexityProvider.Id => PerplexityImage(call.NativeModel, result),
             LLM4AgentsProvider.Id => Amount(Property(ImageProviderUsage.Get(result), "cost")) is { } cost ? new(cost) : null,
             "lumenfall" => LumenfallImageCost(result.AdditionalProperties?.GetValueOrDefault("providerMetadata") ?? default),
+            MiniMaxProvider.Id => MiniMaxImageCost(call.NativeModel, Native(ImageAdapters.ProviderMetadata(result, call.ProviderId), call.ProviderId), false),
             // Do not report a rendering-only cost when an SVG authoring call was also billed.
             "openai" when result.SvgUsage is null && result.OutputFormat != "svg" => OpenAiImage(call.NativeModel, result.Usage, hasImageInput),
             _ => null
@@ -164,6 +187,7 @@ internal static partial class GatewayPricing
     {
         if (call.ProviderId == "lumenfall") return LumenfallImageCost(Property(evt, "providerMetadata"));
         if (call.ProviderId == CheaperInferenceProvider.Id) return CheaperCost(Property(Property(evt, "providerMetadata"), call.ProviderId));
+        if (call.ProviderId == MiniMaxProvider.Id) return MiniMaxImageCost(call.NativeModel, Property(Property(evt, "providerMetadata"), call.ProviderId), true);
         if (usage.ValueKind != JsonValueKind.Object) return null;
         if (call.ProviderId != "openai") return Reported(call.ProviderId, usage);
         try { return OpenAiImage(call.NativeModel, usage.Deserialize<OpenAIImageUsage>(Json), hasImageInput); }
@@ -172,6 +196,32 @@ internal static partial class GatewayPricing
 
     private static GatewayPrice? LumenfallImageCost(JsonElement metadata)
         => Amount(Property(Property(Property(metadata, "lumenfall"), "metadata"), "cost")) is >= 0 and var cost ? new(cost) : null;
+
+    private static GatewayPrice? MiniMaxImageCost(string model, JsonElement native, bool stream)
+    {
+        if (model is not ("MiniMax-H3-Image" or "MiniMax-H3-Image-Highspeed")) return null;
+        var usage = Property(stream ? Property(native, "completion") : native, "usage");
+        var input = Property(usage, "input_tokens_details");
+        var output = Property(usage, "output_tokens_details");
+        if (Amount(Property(input, "text_tokens")) is not { } text || Amount(Property(input, "image_tokens")) is not { } images
+            || Amount(Property(output, "image_tokens")) is not { } generated || Amount(Property(usage, "generated_images")) is not > 0)
+            return null;
+        if (Amount(Property(usage, "input_tokens")) != text + images || Amount(Property(usage, "output_tokens")) != generated) return null;
+        var data = Property(native, stream ? "sizes" : "data");
+        if (data.ValueKind != JsonValueKind.Array) return null;
+        var areas = data.EnumerateArray().Where(item => stream || Property(item, "error").ValueKind != JsonValueKind.Object)
+            .Select(item => Area(stream ? item : Property(item, "size"))).ToArray();
+        if (areas.Any(area => area is null) || areas.Length != Amount(Property(usage, "generated_images"))) return null;
+        // The API aggregates input and output tokens. A mixed discounted batch cannot be split reliably.
+        var discounted = areas.Count(area => area >= 16_600_000);
+        if (discounted != 0 && discounted != areas.Length) return null;
+        var highspeed = model == "MiniMax-H3-Image-Highspeed";
+        return new((text * 2.30m + images * (highspeed ? 3m : 1.50m) + generated * (highspeed ? 7.60m : 3.80m))
+            / 1_000_000m * (discounted > 0 ? .5m : 1m));
+
+        static long? Area(JsonElement size) => size.ValueKind == JsonValueKind.String && size.GetString()!.Split('x', 'X') is [var w, var h]
+            && int.TryParse(w, out var width) && int.TryParse(h, out var height) && width > 0 && height > 0 ? (long)width * height : null;
+    }
 
     private static GatewayPrice? OpenAiImage(string model, OpenAIImageUsage? usage, bool hasImageInput)
     {
@@ -235,6 +285,9 @@ internal static partial class GatewayPricing
             "google" => GoogleSpeechCost(call, native),
             FastInfraProvider.Id => Scale(characters, CatalogInput(call.ProviderId, FastInfraProvider.SpeechModel(call.NativeModel))),
             "mistral" => MistralSpeechCost(call.NativeModel, native),
+            FastRouterProvider.Id when FastRouterProvider.ReportedCost(native) is { } reported => new(reported),
+            MiniMaxProvider.Id when Amount(Property(Property(native, "extra_info"), "usage_voice_count")) is null or 0
+                => Scale(Amount(Property(Property(native, "extra_info"), "usage_characters")), CatalogInput(call.ProviderId, call.NativeModel)),
             _ => null
         };
         return Attach(metadata, cost);

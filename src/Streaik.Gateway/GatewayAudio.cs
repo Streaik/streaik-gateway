@@ -109,6 +109,8 @@ public static partial class StreaikGateway
                     await GatewayCall.WriteFrameAsync(context.Response, SerializeSpeechEvent(new AudioSpeechStreamDelta { Audio = audio.Audio }, audio.ProviderMetadata), null, call.Ct);
                 else if (part is SpeechFinishPart finish)
                 {
+                    if (call.ProviderId == MiniMaxProvider.Id)
+                        finish.ProviderMetadata = GatewayPricing.Speech(call, finish.ProviderMetadata, null);
                     var done = new AudioSpeechStreamDone();
                     if (call.ProviderId == XiaomiMIMOProvider.Id) done.Usage = XiaomiMIMOProvider.OpenAISpeechUsage(finish.Usage);
                     else if (call.ProviderId is "edgespeak" or "aihubmix" or "hostyourai" or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id
@@ -116,7 +118,8 @@ public static partial class StreaikGateway
                         && native.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                         done.Usage = usage.Deserialize<AudioSpeechUsage>(Web);
                     await GatewayCall.WriteFrameAsync(context.Response, SerializeSpeechEvent(done, finish.ProviderMetadata), null, call.Ct);
-                    call.ObserveUsage(done.Usage, GatewayPricing.Cost(finish.ProviderMetadata));
+                    if (call.ProviderId == MiniMaxProvider.Id) ObserveProviderSpeech(call, finish.ProviderMetadata);
+                    else call.ObserveUsage(done.Usage, GatewayPricing.Cost(finish.ProviderMetadata));
                 }
             }
             return;
@@ -157,15 +160,17 @@ public static partial class StreaikGateway
             while (await source.ReadAsync(chunk, call.Ct) is > 0 and var length)
                 await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(new AudioSpeechStreamDelta
                     { Audio = Convert.ToBase64String(chunk, 0, length) }, Web), null, call.Ct);
-            var terminal = (HttpSpeechProvider(call) || call.ProviderId == LLM4AgentsProvider.Id)
+            var terminal = (HttpSpeechProvider(call) || call.ProviderId is LLM4AgentsProvider.Id or FastRouterProvider.Id)
                 && binary is SpeechProviderResponse { ProviderMetadata: { } metadata }
-                ? JsonSerializer.Serialize(new { type = "speech.audio.done", providerMetadata = metadata }, Web)
+                ? JsonSerializer.Serialize(new { type = "speech.audio.done", providerMetadata = call.ProviderId == FastRouterProvider.Id
+                    ? GatewayPricing.Speech(call, metadata, null) : metadata }, Web)
                 : JsonSerializer.Serialize(new AudioSpeechStreamDone(), Web);
             await GatewayCall.WriteFrameAsync(context.Response, terminal, null, call.Ct);
             if (call.ProviderId == LLM4AgentsProvider.Id && GatewayPricing.Cost((binary as SpeechProviderResponse)?.ProviderMetadata) is { } cost)
                 call.ObserveUsage(null, cost);
             if (call.ProviderId == SperoProvider.Id) ObserveSperoSpeech(call, binary);
             if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, binary);
+            if (call.ProviderId == FastRouterProvider.Id) ObserveProviderSpeech(call, (binary as SpeechProviderResponse)?.ProviderMetadata);
             return;
         }
         if (request.StreamFormat == "sse" && call.ProviderId == MurmelProvider.Id)
@@ -215,6 +220,8 @@ public static partial class StreaikGateway
         if (call.ProviderId == LLM4AgentsProvider.Id && GatewayPricing.Cost((upstream as SpeechProviderResponse)?.ProviderMetadata) is { } speechCost)
             call.ObserveUsage(null, speechCost);
         if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, upstream);
+        if (call.ProviderId is FastRouterProvider.Id or MiniMaxProvider.Id)
+            ObserveProviderSpeech(call, (upstream as SpeechProviderResponse)?.ProviderMetadata);
         if (SynchronousSpeechMeter(call)) ObserveSynchronousSpeech(call, (upstream as SpeechProviderResponse)?.ProviderMetadata, upstream.Content.Headers.ContentLength);
     }
 
@@ -398,6 +405,7 @@ public static partial class StreaikGateway
         if (call.ProviderId == SperoProvider.Id) ObserveSperoSpeech(call, upstream);
         else if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, upstream);
         else if (SynchronousSpeechMeter(call)) ObserveSynchronousSpeech(call, metadata, buffer.Length);
+        else if (call.ProviderId is FastRouterProvider.Id or MiniMaxProvider.Id) ObserveProviderSpeech(call, metadata);
         else if (GatewayPricing.Cost(metadata) is { } cost)
             call.ObserveUsage(call.ProviderId == CheaperInferenceProvider.Id ? new { input_characters = request.Text?.Length } : null, cost);
     }
@@ -416,11 +424,14 @@ public static partial class StreaikGateway
             {
                 if (part is SpeechStreamStartPart) StartMediaStream(call);
                 if (part is SpeechResponseMetadataPart responseMetadata) responseMetadata.ModelId = call.Model;
-                if (call.ProviderId == "mistral" && part is SpeechFinishPart completed)
+                if (call.ProviderId is "mistral" or MiniMaxProvider.Id && part is SpeechFinishPart completed)
                     completed.ProviderMetadata = GatewayPricing.Speech(call, completed.ProviderMetadata, null);
                 await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(part, Web), null, call.Ct);
                 if (part is SpeechFinishPart finish)
-                    call.ObserveUsage(finish.Usage, GatewayPricing.Cost(finish.ProviderMetadata));
+                {
+                    if (call.ProviderId == MiniMaxProvider.Id) ObserveProviderSpeech(call, finish.ProviderMetadata);
+                    else call.ObserveUsage(finish.Usage, GatewayPricing.Cost(finish.ProviderMetadata));
+                }
             }
             return;
         }
@@ -495,6 +506,7 @@ public static partial class StreaikGateway
         await Part(new SpeechFinishPart { ProviderMetadata = metadata });
         if (call.ProviderId == SperoProvider.Id) ObserveSperoSpeech(call, upstream);
         else if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, upstream);
+        else if (call.ProviderId == FastRouterProvider.Id) ObserveProviderSpeech(call, metadata);
         else if (GatewayPricing.Cost(metadata) is { } cost)
             call.ObserveUsage(call.ProviderId == CheaperInferenceProvider.Id ? new { input_characters = text.Length } : null, cost);
 
@@ -534,6 +546,20 @@ public static partial class StreaikGateway
         or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or ModulateProvider.Id or InferenceAPIsProvider.Id;
 
     private static bool SynchronousSpeechMeter(GatewayCall call) => call.ProviderId is LyravoxProvider.Id or InferenceAPIsProvider.Id;
+
+    private static void ObserveProviderSpeech(GatewayCall call, Dictionary<string, JsonElement>? metadata)
+    {
+        var native = metadata?.GetValueOrDefault(call.ProviderId) ?? default;
+        var cost = GatewayPricing.Cost(GatewayPricing.Speech(call, metadata, null));
+        if (call.ProviderId == FastRouterProvider.Id)
+        {
+            var usage = MediaHttp.Property(native, "usage");
+            if (usage.ValueKind == JsonValueKind.Object || cost is not null)
+                call.ObserveUsage(usage.ValueKind == JsonValueKind.Object ? usage : null, cost);
+        }
+        else if (MediaHttp.Property(MediaHttp.Property(native, "extra_info"), "usage_characters") is { ValueKind: JsonValueKind.Number } characters)
+            call.ObserveUsage(new { input_characters = characters }, cost);
+    }
 
     private static void ObserveSynchronousSpeech(GatewayCall call, Dictionary<string, JsonElement>? metadata, long? bytes)
     {
@@ -723,6 +749,22 @@ public static partial class StreaikGateway
         var file = form.Files.GetFile("file") ?? (call.ProviderId == ModulateProvider.Id ? form.Files.GetFile("upload_file") : null)
             ?? throw new ContractException("'file' is required.");
         if (file.Length == 0 || form.Files.Count != 1) throw new ContractException("Expected one nonempty audio file.");
+        if (call.Get<INativeAudioTranscriptionProvider>() is MiniMaxProvider miniMax && string.Equals(form["stream"], "true", StringComparison.OrdinalIgnoreCase))
+        {
+            await foreach (var part in miniMax.StreamAsrFormAsync(call.NativeModel, form, call.Headers, call.Ct))
+            {
+                if (part is TranscriptionStreamStartPart) StartMediaStream(call);
+                else if (part is TranscriptionDeltaPart chunk) await GatewayCall.WriteFrameAsync(context.Response,
+                    JsonSerializer.Serialize(new OpenAITranscriptionTextDelta { Delta = chunk.Delta }, Web), null, call.Ct);
+                else if (part is TranscriptionFinishPart final)
+                {
+                    await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(new
+                    { type = "transcript.text.done", text = final.Text, duration = final.DurationInSeconds, providerMetadata = final.ProviderMetadata }, Web), null, call.Ct);
+                    call.ObserveUsage(final.Usage, GatewayPricing.Cost(final.ProviderMetadata));
+                }
+            }
+            return;
+        }
         if (call.Get<INativeAudioTranscriptionProvider>() is { } native)
         {
             using var upstream = await (native switch
@@ -755,6 +797,8 @@ public static partial class StreaikGateway
                     SperoProvider.Cost(upstream) is { } cost ? new(cost) : null);
             if (native is InferenceAPIsProvider)
                 call.ObserveUsage(new { input_audio_bytes = file.Length }, InferenceAPIsProvider.HeaderCost(upstream) is { } billed ? new(billed) : null);
+            if (upstream is MiniMaxProvider.AsrResponse { Duration: { } duration })
+                call.ObserveUsage(new { audio_seconds = duration }, MiniMaxProvider.AsrCost(duration) is { } cost ? new(cost) : null);
             return;
         }
         var format = form["response_format"].ToString();

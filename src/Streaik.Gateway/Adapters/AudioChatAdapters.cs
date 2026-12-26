@@ -498,6 +498,11 @@ public static partial class StreaikGateway
         if (call.ProviderId == CheaperInferenceProvider.Id)
             call.ObserveUsage(new { input_characters = request.Input.Length, output_audio_bytes = buffer.Length }, GatewayPricing.Cost(metadata));
         else if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, upstream);
+        else if (call.ProviderId is FastRouterProvider.Id or MiniMaxProvider.Id)
+        {
+            metadata = GatewayPricing.Speech(call, metadata, null);
+            ObserveProviderSpeech(call, metadata);
+        }
         else if (SynchronousSpeechMeter(call)) ObserveSynchronousSpeech(call, metadata, buffer.Length);
         return (Convert.ToBase64String(buffer.GetBuffer(), 0, (int)buffer.Length), mediaType, metadata);
     }
