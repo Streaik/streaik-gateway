@@ -13,7 +13,7 @@ public sealed class GoogleInteractionsTests
         {"total_input_tokens":100,"total_cached_tokens":20,"total_output_tokens":30,"total_thought_tokens":10,"total_tokens":140}
         """;
     // 80 regular input, 20 cached input, 40 output (including thoughts), at the catalog's per-token rates.
-    private const decimal Cost = 0.0002115m;
+    private const decimal Cost = 0.000423m;
     private const string Answer = """
         {"id":"private-google-run","status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"From Gemini"}]}],"usage":{"total_input_tokens":7,"total_output_tokens":3,"total_tokens":10}}
         """;

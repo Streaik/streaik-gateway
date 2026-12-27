@@ -332,6 +332,146 @@ public sealed class UsageTelemetryTests
         Assert.Single(writer.Rows);
     }
 
+    private const string GoogleAudioUsage = """
+        {"total_input_tokens":100,"total_output_tokens":10,"total_thought_tokens":5,"total_tokens":115,"total_cached_tokens":25,
+        "input_tokens_by_modality":[{"modality":"audio","tokens":80},{"modality":"text","tokens":20}],
+        "cached_tokens_by_modality":[{"modality":"audio","tokens":20},{"modality":"text","tokens":5}],
+        "output_tokens_by_modality":[{"modality":"text","tokens":10}],"future":{"native":true}}
+        """;
+
+    [Theory]
+    [InlineData("gemini-3.8-flash", "standard", "priority", "0.00022875")]
+    [InlineData("gemini-3.8-flash", "flex", null, "0.000114375")]
+    [InlineData("gemini-3.6-flash", "priority", "flex", "0.00041175")]
+    [InlineData("gemini-3.6-flash", "flex", null, "0.000114375")]
+    [InlineData("gemini-3.5-flash-lite", "flex", null, "0.0000305")]
+    [InlineData("gemini-3.5-flash-lite", "priority", null, "0.00010925")]
+    [InlineData("gemini-3.1-flash-lite", "standard", null, "0.000057375")]
+    [InlineData("gemini-3.1-flash-lite", "priority", null, "0.000103275")]
+    [InlineData("gemini-3-flash-preview", "flex", null, "0.0000585")]
+    [InlineData("gemini-2.5-flash-lite", "flex", null, "0.0000134")]
+    [InlineData("gemini-4-carbon", "contributor", null, "0.0003025")]
+    [InlineData("gemini-3.8-flash", "batch", null, null)]
+    [InlineData("gemini-3.8-flash", "future-tier", "standard", null)]
+    [InlineData("gemini-3.8-flash", null, "flex", "0.000114375")]
+    [InlineData("gemini-3.8-flash", null, null, "0.00022875")]
+    public async Task Google_transcription_records_native_usage_and_prices_the_effective_tier(string model, string? tier, string? requested, string? cost)
+    {
+        var stats = await GoogleTranscript(model, GoogleAudioUsage, tier, requested);
+        Assert.Equal(cost is null ? null : decimal.Parse(cost, System.Globalization.CultureInfo.InvariantCulture), stats.Cost);
+        Assert.Equal(100L, stats.InputTokens);
+        Assert.Equal(15L, stats.OutputTokens);
+    }
+
+    [Theory]
+    [InlineData("gemini-3.1-pro-preview", "standard", 200_000, "0.400135")]
+    [InlineData("gemini-3.1-pro-preview", "standard", 200_001, "0.800184")]
+    [InlineData("gemini-3.1-pro-preview-customtools", "flex", 200_001, "0.400097")]
+    [InlineData("gemini-3.1-pro-preview-customtools", "priority", 200_001, "1.4403312")]
+    public async Task Google_transcription_uses_full_prompt_including_cache_for_context_boundary(string model, string tier, int prompt, string cost)
+    {
+        var usage = $$"""{"total_input_tokens":{{prompt}},"total_cached_tokens":25,"total_output_tokens":10,"total_thought_tokens":5}""";
+        var stats = await GoogleTranscript(model, usage, tier);
+        Assert.Equal(decimal.Parse(cost, System.Globalization.CultureInfo.InvariantCulture), stats.Cost);
+    }
+
+    [Theory]
+    [InlineData("gemini-3.1-flash-lite", "standard", "{\"total_input_tokens\":100,\"total_output_tokens\":10}", null)]
+    [InlineData("gemini-3.1-flash-lite", "standard", "{\"total_input_tokens\":100,\"total_output_tokens\":10,\"total_cached_tokens\":25,\"input_tokens_by_modality\":[{\"modality\":\"AUDIO\",\"tokens\":80},{\"modality\":\"TEXT\",\"tokens\":20}]}", null)]
+    [InlineData("gemini-3.8-flash", "standard", "{\"total_input_tokens\":100,\"total_output_tokens\":10,\"total_thought_tokens\":5,\"total_tokens\":110}", null)]
+    [InlineData("gemini-3.8-flash", "standard", "{\"total_input_tokens\":100,\"total_output_tokens\":10,\"total_tool_use_tokens\":2}", null)]
+    [InlineData("gemini-3.8-flash", "standard", "{\"total_input_tokens\":100,\"total_output_tokens\":10,\"total_cache_write_tokens\":2}", null)]
+    [InlineData("gemini-3.8-flash", "standard", "{\"total_input_tokens\":100,\"total_output_tokens\":10,\"grounding_tool_count\":[{\"type\":\"google_search\",\"count\":1}]}", null)]
+    [InlineData("gemini-3.8-flash", "standard", "{\"total_input_tokens\":100,\"total_output_tokens\":10,\"output_tokens_by_modality\":[{\"modality\":\"audio\",\"tokens\":10}]}", null)]
+    [InlineData("gemini-transcribe-1", "standard", "{\"total_input_tokens\":100}", null)]
+    [InlineData("gemini-transcribe-1", "flex", "{\"total_input_tokens\":100,\"total_output_tokens\":10}", null)]
+    [InlineData("gemini-transcribe-1", "standard", "{\"total_input_tokens\":100,\"total_output_tokens\":10}", "0.0002")]
+    [InlineData("gemini-3.5-transcribe", "standard", "{\"total_input_tokens\":100,\"total_output_tokens\":10,\"total_thought_tokens\":5}", "0.00038")]
+    public async Task Google_transcription_does_not_invent_rates_or_counters(string model, string tier, string usage, string? cost)
+    {
+        var stats = await GoogleTranscript(model, usage, tier);
+        Assert.Equal(cost is null ? null : decimal.Parse(cost, System.Globalization.CultureInfo.InvariantCulture), stats.Cost);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Google_audio_chat_prices_terminal_native_usage_without_falling_back_to_text_rates(bool complete, bool terminalUsage)
+    {
+        var usage = complete ? GoogleAudioUsage : """{"total_input_tokens":100,"total_output_tokens":10,"total_tokens":110}""";
+        // SSE fixture payloads are one data line per event.
+        var wireUsage = JsonSerializer.Serialize(JsonSerializer.Deserialize<JsonElement>(usage));
+        var writer = new TestWriter();
+        await using var host = await Start(writer, () => terminalUsage ? FixtureHost.Sse(
+                """{"event_type":"step.delta","index":0,"delta":{"type":"text","text":"Hello"}}""",
+                $$$"""{"event_type":"interaction.completed","interaction":{"status":"completed","service_tier":"standard","usage":{}},"metadata":{"total_usage":{{{wireUsage}}}}}""")
+            : FixtureHost.Sse(
+                $$$"""{"event_type":"step.delta","index":0,"delta":{"type":"text","text":"Hello"},"metadata":{"total_usage":{{{wireUsage}}}}}""",
+                """{"event_type":"interaction.completed","interaction":{"status":"completed","service_tier":"standard","usage":{}}}"""),
+            liveProviders: true);
+        using var response = await host.PostAsync("/api/chat", """
+            {"model":"google/gemini-3.1-flash-lite","messages":[{"id":"u","role":"user","parts":[
+            {"type":"text","text":"Transcribe this clip"},{"type":"file","mediaType":"audio/wav","url":"data:audio/wav;base64,AQID"}]}]}
+            """, GoogleKey);
+        var body = await GatewayTests.Success(response);
+        var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var expected = complete && terminalUsage ? 0.000057375m : (decimal?)null;
+        Assert.Equal(expected, row.Cost);
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(usage), row.Usage));
+        var finish = ReadLastFrame(body).GetProperty("messageMetadata");
+        var clientCost = finish.TryGetProperty("providerMetadata", out var metadata) && metadata.TryGetProperty("gateway", out var gateway)
+            && gateway.TryGetProperty("cost", out var amount) ? amount.GetDecimal() : (decimal?)null;
+        Assert.Equal(expected, clientCost);
+        Assert.Single(writer.Rows);
+    }
+
+    [Fact]
+    public async Task Google_multipart_transcription_keeps_its_response_shape_and_still_records_cost()
+    {
+        var writer = new TestWriter();
+        await using var host = await Start(writer, () => FixtureHost.Json($$$"""
+            {"status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"Hello"}]}],"usage":{{{GoogleAudioUsage}}}}
+            """), liveProviders: true);
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent("google/gemini-3.8-flash"), "model");
+        form.Add(new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("audio/wav") } }, "file", "clip.wav");
+        using var response = await host.PostFormAsync("/v1/audio/transcriptions", form, GoogleKey);
+        var body = JsonSerializer.Deserialize<JsonElement>(await GatewayTests.Success(response));
+        var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("Hello", Assert.Single(body.EnumerateObject()).Value.GetString());
+        Assert.Equal("/v1/audio/transcriptions", row.Endpoint);
+        Assert.Equal(0.00022875m, row.Cost);
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(GoogleAudioUsage), row.Usage));
+        Assert.Single(writer.Rows);
+    }
+
+    private static async Task<UsageRecord> GoogleTranscript(string model, string usage, string? tier, string? requested = null)
+    {
+        var writer = new TestWriter();
+        var tierField = tier is null ? "" : $", \"service_tier\":\"{tier}\"";
+        await using var host = await Start(writer, () => FixtureHost.Json($$$"""
+            {"status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"Hello"}]}],"usage":{{{usage}}}{{{tierField}}}}
+            """), liveProviders: true);
+        var request = new { model = "google/" + model, audio = "AQID", mediaType = "audio/wav",
+            providerOptions = new { google = requested is null ? new Dictionary<string, string>() : new() { ["service_tier"] = requested } } };
+        using var response = await host.PostAsync("/api/transcriptions", JsonSerializer.Serialize(request), GoogleKey);
+        var body = JsonSerializer.Deserialize<JsonElement>(await GatewayTests.Success(response));
+        var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("/api/transcriptions", row.Endpoint);
+        Assert.Equal(model, row.Model);
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(usage), row.Usage));
+        Assert.True(JsonElement.DeepEquals(row.Usage, body.GetProperty("usage")));
+        var clientCost = body.GetProperty("providerMetadata").TryGetProperty("gateway", out var gateway)
+            ? gateway.GetProperty("cost").GetDecimal() : (decimal?)null;
+        Assert.Equal(row.Cost, clientCost);
+        Assert.Single(writer.Rows);
+        var upstream = Assert.Single(host.Requests);
+        Assert.Equal("/v1beta/interactions", upstream.Path);
+        Assert.Equal(requested, (string?)upstream.Body?["service_tier"]);
+        return row;
+    }
+
     [Theory]
     [InlineData("/api/speech", "lyria-4", 10, true)]
     [InlineData("/api/speech/stream", "lyria-3.5", 8, true)]

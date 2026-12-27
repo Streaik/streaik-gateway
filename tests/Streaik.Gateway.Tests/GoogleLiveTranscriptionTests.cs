@@ -1,10 +1,42 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Streaik.Catalog;
 
 namespace Streaik.Gateway.Tests;
 
 public sealed class GoogleLiveTranscriptionTests
 {
+    private static readonly string[] Retired = ["gemini-2.5-computer-use-preview-10-2025", "gemini-2.5-flash", "gemini-2.5-pro",
+        "gemini-3.1-flash-lite-preview", "gemini-3.5-flash", "gemini-3.7-flash", "gemini-4-argon", "antigravity-preview-05-2026"];
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Discovery_omits_retired_models_and_agent_on_all_sources(bool fallback)
+    {
+        var ids = Retired.Append("gemini-3.8-flash").Append("gemini-2.5-flash-lite").ToArray();
+        await using var host = await FixtureHost.StartAsync(request => request.Path switch
+        {
+            "/v1beta/models?pageSize=1000" => fallback ? FixtureHost.Json("{}") : FixtureHost.Json(
+                System.Text.Json.JsonSerializer.Serialize(new { models = ids.Select(id => new { name = $"models/{id}", supportedGenerationMethods = new[] { "generateContent" } }) })),
+            "/v1beta/openai/models" when fallback => FixtureHost.Json(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                data = ids.SelectMany(id => new[] { "language", "transcription" }.Select(type => new { id = $"models/{id}", type }))
+            })),
+            "/v1beta/agents?page_size=1000" => FixtureHost.Json("""{"agents":[{"id":"antigravity-preview-05-2026"},{"id":"antigravity-preview-09-2026"}]}"""),
+            _ => throw new InvalidOperationException(request.Path)
+        }, liveProviders: true);
+        using var response = await host.GetAsync("/v1/models", ("x-google-key", "google-fixture-key"));
+        var data = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray();
+        var discovered = data.Select(row => (string?)row?["id"]).ToArray();
+        Assert.All(Retired, id => Assert.DoesNotContain(discovered, model => model == $"google/{id}" || model == $"google/agents/{id}"));
+        Assert.Equal(2, discovered.Count(model => model == "google/gemini-3.8-flash"));
+        Assert.Contains("google/gemini-2.5-flash-lite", discovered);
+        Assert.Contains("google/agents/antigravity-preview-09-2026", discovered);
+        foreach (var card in new[] { "google", "google/batch", "google/flex", "google/priority", "google/contributor" })
+            Assert.All(Retired, id => Assert.False(ProviderCatalog.ReadPricing(card)!.ContainsKey($"google/{id}")));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -26,6 +58,8 @@ public sealed class GoogleLiveTranscriptionTests
         var live = Assert.Single(data, row => (string?)row?["id"] == "google/gemini-3.5-transcribe-live")!;
         Assert.Equal("transcription", (string?)live["type"]);
         Assert.Equal("realtime", (string?)Assert.Single(live["tags"]!.AsArray()));
+        Assert.Equal("0.0000035", live["pricing"]!["input"]!.ToString());
+        Assert.Equal("0.000021", live["pricing"]!["output"]!.ToString());
         var current = Assert.Single(data, row => (string?)row?["id"] == "google/gemini-transcribe-live-1")!;
         Assert.Equal("transcription", (string?)current["type"]);
         Assert.Equal("realtime", (string?)Assert.Single(current["tags"]!.AsArray()));

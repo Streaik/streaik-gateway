@@ -61,6 +61,8 @@ internal sealed class GatewayCall
     public string NativeModel { get; }
     public IReadOnlyDictionary<string, string> Headers { get; }
     public CancellationToken Ct { get; }
+    internal bool UsesProviderAudioPricing => ProviderId == "google"
+        && Get<IChatBridgeProvider>() is GoogleGeminiProvider { UsesNativeAudioPricing: true };
     internal string? CatalogModelType { get; private set; }
     private bool musherMessagesOnly;
 
