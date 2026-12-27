@@ -415,7 +415,7 @@ public sealed class MistralTests
         foreach (var (slug, label) in new[] { ("alice", "Alice Natural"), ("voice_3141", "Voice 3141") })
         {
             var variant = Assert.Single(catalog, x => (string?)x?["id"] == $"mistral/voxtral-mini-tts-3-0/{slug}")!;
-            Assert.Equal($"Voxtral Mini TTS 3.0 — {label}", (string?)variant["name"]);
+            Assert.Equal($"Voxtral Mini TTS 3.0 {label}", (string?)variant["name"]);
             Assert.Equal("speech", (string?)variant["type"]);
             Assert.Equal("voice", (string?)Assert.Single(variant["tags"]!.AsArray()));
         }
