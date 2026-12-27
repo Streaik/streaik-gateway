@@ -222,8 +222,9 @@ internal static class ImageAdapters
                     return Shape(selected);
         return new JsonObject();
 
-        JsonObject Shape(JsonElement options) => call.ProviderId == GlioProvider.Id
-            ? new() { [GlioProvider.Id] = JsonObject.Create(options) } : JsonObject.Create(options)!;
+        // Lara's native image model is a rendering mode, independent of the routed target language.
+        JsonObject Shape(JsonElement options) => call.ProviderId is GlioProvider.Id or Streaik.Providers.Lara.LaraProvider.Id
+            ? new() { [call.ProviderId] = JsonObject.Create(options) } : JsonObject.Create(options)!;
     }
 
     private static OpenAIImageData[] Images(OpenAIImagesResponse result) => result.Data is { Count: > 0 } data && data.All(x => !string.IsNullOrWhiteSpace(x.B64Json))

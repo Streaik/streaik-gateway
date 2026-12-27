@@ -220,7 +220,7 @@ internal static class ChatCompletionsBridge
         if (message.Content is { Length: > 0 } text)
         {
             if (tasks is null) blocks.Add(new() { Type = "text", Text = text,
-                Citations = metadataProvider is Streaik.Providers.ParallelAI.ParallelProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id or Streaik.Providers.VeniceProvider.Id
+                Citations = metadataProvider is Streaik.Providers.ParallelAI.ParallelProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id or Streaik.Providers.VeniceProvider.Id or Streaik.Providers.Linkup.LinkupProvider.Id
                     ? message.Annotations?.OfType<ChatCompletionAnnotation>().Select(annotation => new MessageCitation
                     {
                         Type = "web_search_result_location", Url = annotation.UrlCitation.Url, Title = annotation.UrlCitation.Title,
@@ -310,6 +310,12 @@ internal static class ChatCompletionsBridge
                 && part.AdditionalProperties?.GetValueOrDefault(Streaik.Providers.ParallelAI.ParallelProvider.ProgressKey) is { ValueKind: JsonValueKind.Object } progress)
                 yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new()
                     { [Streaik.Providers.ParallelAI.ParallelProvider.ProgressKey] = progress } };
+            if (metadataProvider == Streaik.Providers.Linkup.LinkupProvider.Id
+                && part.AdditionalProperties?.GetValueOrDefault(Streaik.Providers.Linkup.LinkupProvider.ProgressKey) is { ValueKind: JsonValueKind.Object } research)
+            {
+                yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new() { [Streaik.Providers.Linkup.LinkupProvider.ProgressKey] = research } };
+                continue;
+            }
             if (nativeFields is not null && part.AdditionalProperties is { } extra)
                 foreach (var (name, value) in extra)
                 {
@@ -419,7 +425,7 @@ internal static class ChatCompletionsBridge
             // Only the Vercel adapter consumes this in-process frame. Native chat keeps the same data in extension fields.
             if (includeBraveActivity && delta.AdditionalProperties?.GetValueOrDefault(BraveProvider.EventsKey) is { ValueKind: JsonValueKind.Array } brave)
                 yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new() { [BraveProvider.EventsKey] = brave } };
-            if ((translatePresentation || metadataProvider is Streaik.Providers.ParallelAI.ParallelProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id or Streaik.Providers.VeniceProvider.Id)
+            if ((translatePresentation || metadataProvider is Streaik.Providers.ParallelAI.ParallelProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id or Streaik.Providers.VeniceProvider.Id or Streaik.Providers.Linkup.LinkupProvider.Id)
                 && delta.AdditionalProperties?.GetValueOrDefault("annotations") is { ValueKind: JsonValueKind.Array } annotations)
             {
                 foreach (var annotation in annotations.EnumerateArray())
@@ -600,7 +606,7 @@ internal static class ChatCompletionsBridge
     }
 
     private static bool PreservesRouterMetadata(string provider)
-        => provider is Streaik.Providers.GateRouter.GateRouterProvider.Id or Streaik.Providers.IonRouter.IonRouterProvider.Id;
+        => provider is Streaik.Providers.GateRouter.GateRouterProvider.Id or Streaik.Providers.IonRouter.IonRouterProvider.Id or Streaik.Providers.LuminoAI.LuminoAIProvider.Id;
 
     private static MessageStreamPart Start(int index, MessageContentBlock block)
         => new() { Type = "content_block_start", Index = index, ContentBlock = block };

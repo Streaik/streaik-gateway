@@ -3,8 +3,11 @@ using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Providers.Interfaze;
+using Streaik.Providers.Lara;
 using Streaik.Providers.LectoAI;
 using Streaik.Providers.Lingvanex;
+using Streaik.Providers.Linkup;
+using Streaik.Providers.LuminoAI;
 using Streaik.Providers.Munito;
 using Streaik.Providers.Nodion;
 using Streaik.Providers.Occludra;
@@ -24,11 +27,12 @@ internal static partial class ProtocolAdapters
         => provider is IonosProvider or HetznerProvider or LucidQueryProvider or MonicaProvider or Streaik.Providers.Ditfa.DitfaProvider
             or Streaik.Providers.Requesty.RequestyProvider or Streaik.Providers.VLMRun.VLMRunProvider or SUFYProvider
             or ModalProvider or ModelsLabProvider or VeniceProvider or NodionProvider or OccludraProvider or ZetaProvider or Streaik.Providers.Veralens.VeralensProvider
-            or Streaik.Providers.GateRouter.GateRouterProvider or Streaik.Providers.IonRouter.IonRouterProvider or AltareProvider or PyroisProvider;
+            or Streaik.Providers.GateRouter.GateRouterProvider or Streaik.Providers.IonRouter.IonRouterProvider or AltareProvider or PyroisProvider or LuminoAIProvider;
 
     private static bool TranslatesChatResponseFormat(IChatCompletionsProvider provider)
         => provider is NodionProvider or OccludraProvider or OCRSkillProvider or ZetaProvider or Streaik.Providers.Veralens.VeralensProvider
-            or Streaik.Providers.GateRouter.GateRouterProvider or Streaik.Providers.IonRouter.IonRouterProvider or AltareProvider or PyroisProvider;
+            or Streaik.Providers.GateRouter.GateRouterProvider or Streaik.Providers.IonRouter.IonRouterProvider or AltareProvider or PyroisProvider
+            or LinkupProvider or LuminoAIProvider;
 
     public static async Task MessagesViaChatAsync(GatewayCall call, MessagesRequest request, IChatCompletionsProvider provider)
     {
@@ -61,7 +65,7 @@ internal static partial class ProtocolAdapters
         // Messages has a mandatory max_tokens field; Zoom's native summarizer has no token limit option.
         var native = ChatCompletionsBridge.Request(request, provider is Streaik.Providers.Zoom.ZoomProvider ? null : request.MaxTokens,
             preserveDocuments: ChatAttachments.PreserveDocuments(call), thauraMedia: thauraMedia,
-            preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
+            preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider or LaraProvider or LinkupProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
         if (format is not null) native.ResponseFormat = format;
         native.AdditionalProperties = options;
         if (request.Stream == true)
@@ -100,7 +104,7 @@ internal static partial class ProtocolAdapters
                     or Streaik.Providers.TencentHunyuan.TencentHunyuanProvider, openAIAudio: call.OpenAIAudioChat, translatedTextFormat: translateTextFormat,
                 thauraMedia: thauraMedia), request.MaxOutputTokens,
             preserveDocuments: preserveDocuments, googleInteractions: googleInteractions, openAIAudio: call.OpenAIAudioChat, thauraMedia: thauraMedia,
-            preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
+            preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider or LaraProvider or LinkupProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
         if (call.ProviderId == "google" && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
             native.ToolChoice = "none";
         if (nativeFormat is not null) native.ResponseFormat = nativeFormat;
@@ -239,7 +243,7 @@ internal static partial class ProtocolAdapters
     private static ResponseResult MessageAsResponse(GatewayCall call, MessagesResponse message, long created, string? metadataProvider)
     {
         var mcp = call.OpenAIAudioChat || metadataProvider == InterfazeProvider.Id ? McpItems(message.Content).ToDictionary(item => item.Id!) : null;
-        var parallel = metadataProvider is Streaik.Providers.ParallelAI.ParallelProvider.Id or VeniceProvider.Id;
+        var parallel = metadataProvider is Streaik.Providers.ParallelAI.ParallelProvider.Id or VeniceProvider.Id or LinkupProvider.Id;
         var items = message.Content.Select((block, index) => mcp is null ? OutputItem(message.Id!, index, block, parallel: parallel) : block.Type switch
         {
             "mcp_tool_use" => mcp.GetValueOrDefault(block.Id!),

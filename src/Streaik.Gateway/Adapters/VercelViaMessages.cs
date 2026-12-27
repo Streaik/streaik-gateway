@@ -350,7 +350,8 @@ internal static partial class VercelAdapter
         var metadata = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         listings ??= [];
         var parallel = call.ProviderId == Streaik.Providers.ParallelAI.ParallelProvider.Id;
-        HashSet<string>? sourceUrls = parallel || call.ProviderId is "cohere" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id
+        var linkup = call.ProviderId == Streaik.Providers.Linkup.LinkupProvider.Id;
+        HashSet<string>? sourceUrls = parallel || linkup || call.ProviderId is "cohere" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id
             or Streaik.Providers.GreenPT.GreenPTProvider.Id or Streaik.Providers.VeniceProvider.Id ? new(StringComparer.Ordinal) : null;
         var braveActivity = call.ProviderId == "brave" ? new BraveActivity(call) : null;
         var googleActivity = call.ProviderId == "google" ? new GoogleHostedActivity() : null;
@@ -415,6 +416,12 @@ internal static partial class VercelAdapter
                 && part.AdditionalProperties?.GetValueOrDefault(Streaik.Providers.ParallelAI.ParallelProvider.ProgressKey) is { ValueKind: JsonValueKind.Object } progress)
             {
                 yield return new DataUIPart { Type = "data-parallel-task-progress", Data = progress, Transient = true };
+                continue;
+            }
+            if (linkup && part.Type == "ping"
+                && part.AdditionalProperties?.GetValueOrDefault(Streaik.Providers.Linkup.LinkupProvider.ProgressKey) is { ValueKind: JsonValueKind.Object } job)
+            {
+                yield return new DataUIPart { Type = "data-linkup-research-task", Data = job, Transient = true };
                 continue;
             }
             if (observeArtifacts) artifacts?.Observe(part);
@@ -603,6 +610,9 @@ internal static partial class VercelAdapter
                             }
                         }
                         metadata["providerMetadata"] = JsonSerializer.SerializeToElement(new Dictionary<string, JsonElement> { [call.ProviderId] = scoped }, Web);
+                        if (linkup && scoped.TryGetProperty("output", out var researchOutput)
+                            && !(researchOutput.ValueKind == JsonValueKind.Object && researchOutput.TryGetProperty("answer", out _) && researchOutput.TryGetProperty("sources", out _)))
+                            yield return new DataUIPart { Type = "data-linkup.structured-output", Data = researchOutput };
                         if (ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsDocumentOnlyOcr(call))
                             foreach (var card in OcrCards(call, scoped)) yield return card;
                     }

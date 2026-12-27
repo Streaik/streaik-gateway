@@ -74,7 +74,8 @@ internal static partial class VercelAdapter
              or Streaik.Providers.HCompany.HCompanyProvider.Id or Streaik.Providers.ShuttleAI.ShuttleAIProvider.Id
              or FredProvider.Id or GPTProtoProvider.Id or FastRouterProvider.Id or "keiinference"
              or Streaik.Providers.GateRouter.GateRouterProvider.Id or Streaik.Providers.IonRouter.IonRouterProvider.Id;
-        var preservePortMetadata = call.ProviderId is Streaik.Providers.GeneralCompute.GeneralComputeProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id
+        var preservePortMetadata = call.ProviderId is Streaik.Providers.Lara.LaraProvider.Id or Streaik.Providers.Linkup.LinkupProvider.Id or Streaik.Providers.LuminoAI.LuminoAIProvider.Id
+            or Streaik.Providers.GeneralCompute.GeneralComputeProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id
             or Streaik.Providers.MemoryRouter.MemoryRouterProvider.Id or Streaik.Providers.RaxAI.RaxAIProvider.Id or Streaik.Providers.ModelMax.ModelMaxProvider.Id
             or Streaik.Providers.Inferel.InferelProvider.Id or Streaik.Providers.TokenFlux.TokenFluxProvider.Id or Streaik.Providers.VIABLELab.VIABLELabProvider.Id
             or Streaik.Providers.MonsterGaming.MonsterGamingProvider.Id or Streaik.Providers.Lyceum.LyceumProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id
@@ -387,6 +388,7 @@ internal static partial class VercelAdapter
             var googleInteractions = call.ProviderId == "google" || openCodeApi == "generate-content";
             // These native text tasks use only the last user turn; the Messages adapter can coalesce consecutive turns.
             if ((chat is Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider
+                    or Streaik.Providers.Lara.LaraProvider
                     || ChatAttachments.IsDocumentOnlyOcr(call))
                 && request.Messages.LastOrDefault(message => message.Role == Role.user) is { } lastUser)
                 request.Messages.RemoveAll(message => message.Role == Role.user && !ReferenceEquals(message, lastUser));
@@ -395,7 +397,8 @@ internal static partial class VercelAdapter
                  preserveDocuments: ChatAttachments.PreserveDocuments(call),
                  openAIAudio: call.OpenAIAudioChat,
                  thauraMedia: chat is Streaik.Providers.Thaura.ThauraProvider,
-                 preserveTextParts: chat is Streaik.Providers.LectoAI.LectoAIProvider or PaxaLabsProvider or Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
+                 preserveTextParts: chat is Streaik.Providers.LectoAI.LectoAIProvider or PaxaLabsProvider or Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider
+                     or Streaik.Providers.KhayaAI.KhayaAIProvider or Streaik.Providers.Lara.LaraProvider or Streaik.Providers.Linkup.LinkupProvider);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
             if (call.ProviderId is ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id)
                 native.StreamOptions = new() { IncludeUsage = true };

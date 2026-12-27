@@ -189,6 +189,9 @@ using Streaik.Providers.Inferel;
 using Streaik.Providers.GateRouter;
 using Streaik.Providers.IonRouter;
 using Streaik.Providers.MachineFi;
+using Streaik.Providers.Lara;
+using Streaik.Providers.Linkup;
+using Streaik.Providers.LuminoAI;
 using Streaik.Providers.JuiceFactory;
 using Streaik.Providers.PaperInstruments;
 using Streaik.Providers.Upivia;
@@ -467,6 +470,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddFred().AddGPTProto().AddFastRouter()
     .AddIndieRouter().AddKeiInference()
     .AddGateRouter().AddIonRouter().AddMachineFi()
+    .AddLara().AddLinkup().AddLuminoAI()
     .AddHeabsy().AddPicklyone().AddMireye()
     .AddMangoBoost().AddTokenSpend().AddHush()
     .AddFlatseek().AddKalpaLabs().AddLevantoLabs()

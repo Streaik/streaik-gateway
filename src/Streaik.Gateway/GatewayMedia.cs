@@ -93,7 +93,8 @@ public static partial class StreaikGateway
             var monica = form["model"].ToString().StartsWith(MonicaProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var router = form["model"].ToString().Split('/', 2)[0].ToLowerInvariant();
             var scopedEdit = router is Streaik.Providers.Routeway.RoutewayProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id or TokenLabProvider.Id
-                or Streaik.Providers.InferenceClub.InferenceClubProvider.Id or Streaik.Providers.Radient.RadientProvider.Id or LogfareProvider.Id or FastRouterProvider.Id;
+                or Streaik.Providers.InferenceClub.InferenceClubProvider.Id or Streaik.Providers.Radient.RadientProvider.Id or LogfareProvider.Id or FastRouterProvider.Id
+                or Streaik.Providers.Lara.LaraProvider.Id;
             var wai = form["model"].ToString().StartsWith(WAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var flux31 = form["model"].ToString().Trim().Equals($"{BlackForestLabsProvider.Id}/{BlackForestLabsProvider.Flux31Image}", StringComparison.OrdinalIgnoreCase);
             try
@@ -271,7 +272,9 @@ public static partial class StreaikGateway
         // Bind the same typed fields as the native endpoints, while preserving provider extensions.
         // Gateway-owned routing, input and transport fields cannot be supplied through provider options.
         string[] reserved = ["model", "prompt", "n", "size", "stream", "partial_images", "files", "images", "mask"];
-        var options = SelectedOptions(call, request.ProviderOptions, alphaNeural || lumenfall || call.ProviderId == "apiairforce" ? reserved : [.. reserved, "response_format"]);
+        var lara = call.ProviderId == Streaik.Providers.Lara.LaraProvider.Id;
+        var options = SelectedOptions(call, request.ProviderOptions, lara ? []
+            : alphaNeural || lumenfall || call.ProviderId == "apiairforce" ? reserved : [.. reserved, "response_format"]);
         var quiverOperation = quiver ? QuiverAIProvider.SplitModel(call.NativeModel).Operation : null;
         var quiverEdit = quiver && (QuiverAIProvider.IsEditOperation(call.NativeModel) || quiverOperation is null
             && QuiverAIProvider.UseVectorization(options, files is { Length: > 0 }, request.Prompt));
@@ -279,7 +282,7 @@ public static partial class StreaikGateway
         if (quiverOperation == "icon_generate" && files is { Length: > 0 })
             throw new ContractException("Use icon subjects or style references for QuiverAI icon generation.");
         // Native options can share a name with a standard field but have a different shape.
-        var body = options is null ? new JsonObject() : call.ProviderId is "yollomi" or "edenai" or GlioProvider.Id
+        var body = options is null ? new JsonObject() : lara || call.ProviderId is "yollomi" or "edenai" or GlioProvider.Id
             ? new JsonObject { [call.ProviderId] = JsonSerializer.SerializeToNode(options, Web) }
             : JsonSerializer.SerializeToNode(options, Web)!.AsObject();
         body["model"] = call.NativeModel;
