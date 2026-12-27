@@ -154,7 +154,7 @@ public class CencoriDecartElevenLabsTests
     [Theory]
     [InlineData("eleven_v3", "/v1/text-to-speech/voice-1?output_format=mp3_44100_128", "text", "hello")]
     [InlineData("eleven_v3/text-to-dialogue", "/v1/text-to-dialogue?output_format=mp3_44100_128", "inputs", null)]
-    [InlineData("eleven_text_to_sound_v2", "/v1/sound-generation?output_format=mp3_44100_128", "text", "hello")]
+    [InlineData("eleven_text_to_sound_v3", "/v1/sound-generation?output_format=mp3_44100_128", "text", "hello")]
     [InlineData("music_v2", "/v1/music?output_format=auto", "prompt", "hello")]
     public async Task ElevenLabs_speech_routes_preserve_native_options(string model, string path, string field, string? text)
     {
@@ -189,7 +189,7 @@ public class CencoriDecartElevenLabsTests
         Assert.DoesNotContain("audio_base64", body);
         Assert.Equal(1.2, (double?)host.Requests.Single().Body!["voice_settings"]!["speed"]);
 
-        using var standard = await host.PostAsync("/v1/audio/speech", """{"model":"elevenlabs/music_v1","input":"song","stream_format":"sse"}""", ElevenLabs);
+        using var standard = await host.PostAsync("/v1/audio/speech", """{"model":"elevenlabs/music_v2","input":"song","stream_format":"sse"}""", ElevenLabs);
         var events = await GatewayTests.Success(standard);
         Assert.Contains("speech.audio.delta", events);
         Assert.Contains("speech.audio.done", events);
@@ -249,12 +249,13 @@ public class CencoriDecartElevenLabsTests
         Assert.DoesNotContain("override", request.RawBody);
         Assert.Contains("{\"list\":[2]}", request.RawBody);
 
-        using var form = new MultipartFormDataContent { { new StringContent("elevenlabs/scribe_v1"), "model" }, { new StringContent("true"), "stream" } };
+        using var form = new MultipartFormDataContent { { new StringContent("elevenlabs/scribe_v3"), "model" }, { new StringContent("true"), "stream" } };
         var audio = new ByteArrayContent([1, 2, 3]);
         audio.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
         form.Add(audio, "file", "clip.wav");
         using var native = await host.PostFormAsync("/v1/audio/transcriptions", form, ElevenLabs);
         Assert.Contains("transcript.text.done", await GatewayTests.Success(native));
+        Assert.Contains("scribe_v3", host.Requests.Last().RawBody);
 
         using var token = await host.PostAsync("/api/realtime/token/elevenlabs/scribe_v2_realtime", "{}", ElevenLabs);
         Assert.Contains("no-store", token.Headers.CacheControl!.ToString());

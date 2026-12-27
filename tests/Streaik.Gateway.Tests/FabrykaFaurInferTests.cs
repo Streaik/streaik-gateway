@@ -21,7 +21,7 @@ public sealed class FabrykaFaurInferTests
                 """),
             { Host: "inference.compute66.com", Path: "/v1/models" } => Json("""
                 {"data":[{"id":"deepseek/deepseek-v4-flash-0731","context_window":1048576,"max_tokens":102400},
-                         {"id":"deepseek/deepseek-v4.1-flash-1017"},{"id":"google/gemma-4-31b-it"},
+                         {"id":"deepseek/deepseek-v4.1-flash-1017"},{"id":"openai/gpt-oss-120b"},
                          {"id":"qwen/qwen3.8-27b"},{"id":"vendor/future-model"}]}
                 """),
             _ => throw new InvalidOperationException($"Unexpected upstream call: {request.Host}{request.Path}")
@@ -38,7 +38,7 @@ public sealed class FabrykaFaurInferTests
         Assert.Equal("decision", (string?)models["fabryka/basal-omni-1.0-ultra"]?["type"]);
         CheckRates("deepseek/deepseek-v4-flash-0731", .12m, .03m, .30m);
         CheckRates("deepseek/deepseek-v4.1-flash-1017", .15m, .01m, .60m);
-        CheckRates("google/gemma-4-31b-it", .13m, .04m, .35m);
+        CheckRates("openai/gpt-oss-120b", .10m, null, .50m);
         CheckRates("qwen/qwen3.8-27b", .15m, .04m, 2.00m);
         Assert.Equal(1048576, (int?)models["faurinfer/deepseek/deepseek-v4-flash-0731"]?["context_window"]);
         Assert.Null(models["faurinfer/vendor/future-model"]?["pricing"]);
@@ -46,13 +46,16 @@ public sealed class FabrykaFaurInferTests
         foreach (var request in host.Requests)
             Assert.Equal($"Bearer {(request.Host == "fabryka.ai" ? FabrykaKey.Item2 : FaurKey.Item2)}", request.Headers["Authorization"]);
 
-        void CheckRates(string id, decimal input, decimal cacheRead, decimal output)
+        void CheckRates(string id, decimal input, decimal? cacheRead, decimal output)
         {
             var model = models[$"faurinfer/{id}"]!;
             Assert.Equal("language", (string?)model["type"]);
-            var pricing = model["pricing"]!;
+            var pricing = Assert.IsType<JsonObject>(model["pricing"]);
             Assert.Equal(input, RatePerMillion(pricing["input"]!));
-            Assert.Equal(cacheRead, RatePerMillion(pricing["input_cache_read"]!));
+            if (cacheRead is { } rate)
+                Assert.Equal(rate, RatePerMillion(pricing["input_cache_read"]!));
+            else
+                Assert.Null(pricing["input_cache_read"]);
             Assert.Equal(output, RatePerMillion(pricing["output"]!));
         }
     }
