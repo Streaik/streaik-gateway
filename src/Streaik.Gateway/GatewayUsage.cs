@@ -65,7 +65,7 @@ internal static class GatewayUsage
                 return;
             }
             // These adapters report settled charges even when the provider supplies no token counters.
-            if (cost is null || call.ProviderId is not ("evalmatch" or "decisionapi"
+            if (cost is null || call.ProviderId is not ("evalmatch"
                 or Streaik.Providers.DecisionsAPI.DecisionsApiProvider.Id or Streaik.Providers.Tako.TakoProvider.Id or PerplexityProvider.Id)) return;
             json = JsonSerializer.SerializeToElement(new { });
         }

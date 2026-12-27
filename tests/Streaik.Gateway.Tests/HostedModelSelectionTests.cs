@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Streaik.Providers.DecisionsAPI;
 
 namespace Streaik.Gateway.Tests;
 
@@ -148,6 +149,38 @@ public sealed class HostedModelSelectionTests
         Assert.Contains(missingCandidate ? "candidate is not available" : "available as a Decisions model", await response.Content.ReadAsStringAsync());
         Assert.All(host.Requests, request => Assert.Equal("GET", request.Method));
         Assert.DoesNotContain(host.Requests, request => request.Host == "api.anthropic.com");
+    }
+
+    [Theory]
+    [InlineData("span-01", false)]
+    [InlineData("span-01-lite", false)]
+    [InlineData("span-01-lite:free", false)]
+    [InlineData("span-02", true)]
+    public async Task Only_Choice_capable_DecisionsApi_Span_models_can_select_a_model(string model, bool supportsChoice)
+    {
+        await using var host = await FixtureHost.StartAsync(request => request.Path switch
+        {
+            "/v1/systemone" => FixtureHost.Json("""
+                {"code":0,"data":{"result":{"model":"respan/span-02","answers":{"select_model":{
+                "type":"choice","choice":"option-1","probabilities":{"option-0":0,"option-1":1},"confidence":1}}}}}
+                """),
+            "/v1/messages" => FixtureHost.Reply(request),
+            _ => Catalog(request)
+        }, services => services.AddStreaikHostedTools().AddDecisionsApi(), additionalHttpClients: ["decisionsapi"]);
+        using var response = await host.PostAsync(Responses, Turn(Responses, model: $"decisionsapi/respan/{model}"),
+            [.. Headers, ("X-OpenAI-Key", "selector-key")]);
+        if (!supportsChoice)
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            Assert.Empty(host.Requests);
+            return;
+        }
+
+        Assert.Equal(Claude, (string?)JsonNode.Parse(await GatewayTests.Success(response))!["model"]);
+        var decision = Assert.Single(host.Requests, request => request.Path == "/v1/systemone");
+        Assert.Equal("decisions-api.dev", decision.Host);
+        Assert.Equal("respan/span-02", (string?)decision.Body!["model"]);
+        Assert.Equal("choice", (string?)decision.Body["questions"]!["select_model"]!["type"]);
     }
 
     [Theory]

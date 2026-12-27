@@ -3,16 +3,16 @@ using System.Security.Claims;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
-using Streaik.Providers.DecisionAPI;
+using Streaik.Providers.DecisionsAPI;
 using Streaik.Providers.EvalMatch;
 using Streaik.Telemetry;
 
 namespace Streaik.Gateway.Tests;
 
-public sealed class EvalMatchDecisionAPITests
+public sealed class EvalMatchDecisionsApiTests
 {
     private static readonly (string, string) EvalKey = ("X-Evalmatch-Key", "eval-fixture-key");
-    private static readonly (string, string) DecisionKey = ("X-Decisionapi-Key", "decision-fixture-key");
+    private static readonly (string, string) DecisionKey = ("X-DecisionsApi-Key", "decisions-fixture-key");
     private const string Leaderboard = """
         {"leaderboard":[{"id":"local/cpu","mode":"local","byok_required":false},
         {"id":"hosted/vision","name":"Vision (Unverified)","mode":"hosted","byok_required":false,"cases_run":0},
@@ -43,10 +43,10 @@ public sealed class EvalMatchDecisionAPITests
         var models = await Models(both);
         Assert.DoesNotContain("evalmatch/hosted/vision", models.Keys);
         Assert.Equal("Vision (Unverified)", (string?)models["evalmatch/hosted/next"]!["name"]);
-        Assert.Equal(new[] { "jaredpalmer/kev-4b", "laya-auto", "laya-english", "laya-multilingual", "liquid/d1", "respan/span-01", "respan/span-01-lite",
-            "togethercomputer/tev1-4b-experimental", "typesafe/jev-1.13", "upstage/solar-decide" },
-            models.Where(item => item.Key.StartsWith("decisionapi/") && (string?)item.Value!["type"] == "decision").Select(item => item.Key[12..]).Order(StringComparer.Ordinal));
-        Assert.Equal(8192, (int?)models["decisionapi/jaredpalmer/kev-4b"]!["context_window"]);
+        foreach (var model in new[] { "jaredpalmer/kev-4b", "liquid/d1", "respan/span-01", "respan/span-01-lite",
+            "togethercomputer/tev1-4b-experimental", "typesafe/jev-1.13", "upstage/solar-decide" })
+            Assert.Equal("decision", (string?)models[$"decisionsapi/{model}"]!["type"]);
+        Assert.Equal(8192, (int?)models["decisionsapi/jaredpalmer/kev-4b"]!["context_window"]);
     }
 
     [Theory]
@@ -142,33 +142,33 @@ public sealed class EvalMatchDecisionAPITests
     {
         await using var host = await Start(call =>
         {
-            Assert.Equal(("POST", "decisionapi.org", "/v1/systemone"), (call.Method, call.Host, call.Path));
+            Assert.Equal(("POST", "decisions-api.dev", "/v1/systemone"), (call.Method, call.Host, call.Path));
             Assert.Equal("Bearer " + DecisionKey.Item2, call.Headers["Authorization"]);
             Assert.Equal("logical-123", call.Headers["Idempotency-Key"]);
-            Assert.Equal("laya-auto", (string?)call.Body!["model"]);
+            Assert.Equal("convaiinnovations/laya", (string?)call.Body!["model"]);
             Assert.Equal("Evidence", (string?)call.Body["state"]);
             Assert.Equal("noul", (string?)call.Body["questions"]!["flag"]!["type"]);
             var choices = call.Body["questions"]!["route"]!["criteria"]!.AsObject().Select(pair => pair.Key).ToArray();
             return FixtureHost.Json($$$$$"""
-                {"code":0,"message":"ok","data":{"requestId":"req_native","historySaved":true,"creditsUsed":7,"result":{
-                "model":"laya-auto","routing":{"model":"laya-english"},"answers":{
+                {"code":0,"message":"ok","data":{"requestId":"req_native","historySaved":true,"creditsUsed":1,"result":{
+                "model":"convaiinnovations/laya","routing":{"model":"convaiinnovations/laya"},"answers":{
                 "flag":{"type":"noul","noul":0.18},"route":{"type":"choice","choice":"{{{{{choices[0]}}}}}","probabilities":{"{{{{{choices[0]}}}}}":0.8,"{{{{{choices[1]}}}}}":0.2}},
                 "score":{"type":"score","score":1.8,"probabilities":{"0":0.02,"1":0.16,"2":0.82}}},"usage":{"input_tokens":11,"output_tokens":2,"future":9}}}}
                 """);
         });
         var payload = route == Api ? """
-            {"model":"decisionapi/laya-auto","state":[{"type":"text","text":"Evidence"}],"questions":{
+            {"model":"decisionsapi/convaiinnovations/laya","state":[{"type":"text","text":"Evidence"}],"questions":{
             "flag":{"type":"boolean","instructions":"Flag?"},"route":{"type":"choice","instructions":"Route?","criteria":{"yes":"yes","no":"no"}},
             "score":{"type":"score","instructions":"Score?","criteria":["Low","Medium","High"]}}}
             """ : """
-            {"model":"decisionapi/laya-auto","input":"Evidence","questions":[{"type":"predicate","name":"flag","instructions":"Flag?"},
+            {"model":"decisionsapi/convaiinnovations/laya","input":"Evidence","questions":[{"type":"predicate","name":"flag","instructions":"Flag?"},
             {"type":"choice","name":"route","instructions":"Route?","choices":[{"value":true,"description":"Yes"},{"value":"true","description":"Other"}]},
             {"type":"score","name":"score","instructions":"Score?","levels":[{"label":"Low"},{"label":"Medium"},{"label":"High"}]}]}
             """;
         using var response = await host.PostAsync(route, payload, DecisionKey, EvalKey, ("Idempotency-Key", "logical-123"));
         var result = JsonNode.Parse(await GatewayTests.Success(response))!;
-        Assert.Equal(0.0007m, (decimal?)result["providerMetadata"]!["gateway"]!["cost"]);
-        Assert.Equal("laya-english", (string?)result["providerMetadata"]!["decisionapi"]!["data"]!["result"]!["routing"]!["model"]);
+        Assert.Equal(0.0001m, (decimal?)result["providerMetadata"]!["gateway"]!["cost"]);
+        Assert.Equal("convaiinnovations/laya", (string?)result["providerMetadata"]!["decisionsapi"]!["data"]!["result"]!["routing"]!["model"]);
         Assert.Equal(11, (int?)result["usage"]![route == Api ? "inputTokens" : "input_tokens"]);
         if (route == V1) Assert.True((bool?)result["answers"]![1]!["choice"]);
         else Assert.Equal("req_native", (string?)result["response"]!["id"]);
@@ -188,7 +188,7 @@ public sealed class EvalMatchDecisionAPITests
             return response;
         });
         using var error = await host.PostAsync(Api, """
-            {"model":"decisionapi/jev-latest","state":[{"type":"text","text":"Evidence"}],"questions":{"flag":{"type":"boolean","instructions":"Flag?"}}}
+            {"model":"decisionsapi/~typesafe/jev-latest","state":[{"type":"text","text":"Evidence"}],"questions":{"flag":{"type":"boolean","instructions":"Flag?"}}}
             """, DecisionKey);
         Assert.Equal(expected, error.StatusCode);
         Assert.Equal(TimeSpan.FromSeconds(7), error.Headers.RetryAfter?.Delta);
@@ -208,7 +208,7 @@ public sealed class EvalMatchDecisionAPITests
             return FixtureHost.Json("""{"code":0,"data":{"creditsUsed":1,"result":{"model":"respan/span-01-lite","answers":{"pass":{"type":"noul","noul":0.95}}}}}""");
         });
         var span = JsonNode.Parse("""
-            {"model":"decisionapi/respan/span-01-lite","state":[{"type":"json","value":{"input":[{"role":"tool","content":"Tool output"}],"output":{"role":"assistant","content":"Response"}}}],
+            {"model":"decisionsapi/respan/span-01-lite","state":[{"type":"json","value":{"input":[{"role":"tool","content":"Tool output"}],"output":{"role":"assistant","content":"Response"}}}],
              "questions":{"pass":{"type":"boolean","instructions":"Good?"}}}
             """)!;
         using var success = await host.PostAsync(Api, span.ToJsonString(), DecisionKey);
@@ -217,7 +217,7 @@ public sealed class EvalMatchDecisionAPITests
         using var invalidSpan = await host.PostAsync(Api, span.ToJsonString(), DecisionKey);
         Assert.Equal(HttpStatusCode.BadRequest, invalidSpan.StatusCode);
         var tev = JsonNode.Parse("""
-            {"model":"decisionapi/togethercomputer/tev1-4b-experimental","state":[{"type":"text","text":"Evidence"}],"questions":{"route":{"type":"choice","instructions":"Route?","criteria":{}}}}
+            {"model":"decisionsapi/togethercomputer/tev1-4b-experimental","state":[{"type":"text","text":"Evidence"}],"questions":{"route":{"type":"choice","instructions":"Route?","criteria":{}}}}
             """)!;
         var criteria = tev["questions"]!["route"]!["criteria"]!.AsObject();
         for (var i = 0; i < 21; i++) criteria[$"option-{i}"] = "Option";
@@ -234,8 +234,8 @@ public sealed class EvalMatchDecisionAPITests
         JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray().ToDictionary(row => (string)row!["id"]!);
 
     private static Task<FixtureHost> Start(Func<FixtureHost.UpstreamRequest, HttpResponseMessage> respond) => FixtureHost.StartAsync(respond,
-        services => services.AddEvalMatch().AddDecisionAPI(), configureHost: host => host.Configuration["Providers:evalmatch:AllowKeylessModelListing"] = "true",
-        additionalHttpClients: ["evalmatch", "decisionapi"]);
+        services => services.AddEvalMatch().AddDecisionsApi(), configureHost: host => host.Configuration["Providers:evalmatch:AllowKeylessModelListing"] = "true",
+        additionalHttpClients: ["evalmatch", "decisionsapi"]);
 
     private sealed class ReceiptUser : IUsageUserIdResolver
     {

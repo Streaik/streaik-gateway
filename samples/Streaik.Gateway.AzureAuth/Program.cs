@@ -60,7 +60,6 @@ using Streaik.Providers.TokenFlux;
 using Streaik.Providers.VIABLELab;
 using Streaik.Providers.Keln;
 using Streaik.Providers.DecisionNode;
-using Streaik.Providers.DecisionAPI;
 using Streaik.Providers.DecisionsAPI;
 using Streaik.Providers.EvalMatch;
 using Streaik.Providers.Veralens;
@@ -406,7 +405,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddUncensoredChat().AddWebCrawlerAPI().AddWebsearchAPI()
     .AddMaritacaAI().AddGnani().AddGMICloud()
     .AddVikasit().AddPuter().AddPiAPI()
-    .AddKeln().AddNolgia().AddSurplusIntelligence().AddDecisionNode().AddDecisionAPI().AddDecisionsApi()
+    .AddKeln().AddNolgia().AddSurplusIntelligence().AddDecisionNode().AddDecisionsApi()
     .AddFiveDock().AddGlio().AddLiteRouter()
     .AddHicap().AddMixlayer().AddVogent()
     .AddAllternit().AddAmnt().AddApertis()

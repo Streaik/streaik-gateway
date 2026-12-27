@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Routing;
 using Streaik.OpenAI.Models.Decisions;
 using Streaik.Providers;
 using Streaik.Providers.DecisionNode;
-using Streaik.Providers.DecisionAPI;
 using Streaik.Providers.DecisionsAPI;
 using Streaik.Providers.SovereignEG;
 using Streaik.Vercel.Models;
@@ -58,7 +57,7 @@ public static partial class StreaikGateway
             usage = FastRouterProvider.DecisionTelemetry(native);
             fastRouterExtras["providerMetadata"] = JsonSerializer.SerializeToElement(GatewayPricing.Attach(fields, cost));
         }
-        if (call.ProviderId is DecisionNodeProvider.Id or DecisionAPIProvider.Id or DecisionsApiProvider.Id && result.AdditionalProperties is { } extras
+        if (call.ProviderId is DecisionNodeProvider.Id or DecisionsApiProvider.Id && result.AdditionalProperties is { } extras
             && extras.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } decisionMetadata)
         {
             var decisionFields = decisionMetadata.Deserialize<Dictionary<string, JsonElement>>()!;

@@ -60,7 +60,6 @@ using Streaik.Providers.TokenFlux;
 using Streaik.Providers.VIABLELab;
 using Streaik.Providers.Keln;
 using Streaik.Providers.DecisionNode;
-using Streaik.Providers.DecisionAPI;
 using Streaik.Providers.DecisionsAPI;
 using Streaik.Providers.EvalMatch;
 using Streaik.Providers.Veralens;
@@ -420,7 +419,7 @@ internal static class HeaderAuthProviders
             .AddSimplismart().AddSitura().AddSovereignEG()
             .AddWiseRouter().AddXpersona().AddXiaomiMIMO()
             .AddVikasit().AddPuter().AddPiAPI()
-            .AddKeln().AddNolgia().AddSurplusIntelligence().AddDecisionNode().AddDecisionAPI().AddDecisionsApi()
+            .AddKeln().AddNolgia().AddSurplusIntelligence().AddDecisionNode().AddDecisionsApi()
             .AddFiveDock().AddGlio().AddLiteRouter()
             .AddHicap().AddMixlayer().AddVogent()
             .AddLightcone().AddSenseNova().AddSecrypt()

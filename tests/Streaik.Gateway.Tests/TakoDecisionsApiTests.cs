@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json.Nodes;
-using Streaik.Providers.DecisionAPI;
 using Streaik.Providers.DecisionsAPI;
 using Streaik.Providers.Tako;
 
@@ -35,14 +34,22 @@ public sealed class TakoDecisionsApiTests
         Assert.Contains("decisionsapi/baseten/joey-1", ids);
         Assert.Contains("decisionsapi/morph/reflex", ids);
         Assert.Contains("decisionsapi/scaledown/classify-1", ids);
+        Assert.Contains("decisionsapi/convaiinnovations/laya", ids);
+        Assert.Contains("decisionsapi/convaiinnovations/laya-free", ids);
         Assert.DoesNotContain("decisionsapi/meta/muse-wonder", ids);
         Assert.DoesNotContain("decisionsapi/cloudflare/clairic", ids);
         Assert.DoesNotContain("decisionsapi/perplexity/pplx-decider-v1-27b", ids);
         Assert.DoesNotContain(ids, id => id.StartsWith("decisionapi/", StringComparison.Ordinal));
-        using var wrong = await host.PostAsync(SdkDecision, """
+        using var legacyModels = await host.GetAsync("/v1/models", LegacyKey);
+        Assert.Empty(JsonNode.Parse(await GatewayTests.Success(legacyModels))!["data"]!.AsArray());
+
+        const string body = """
             {"model":"decisionsapi/typesafe/jev-1.13","state":[{"type":"text","text":"Evidence"}],"questions":{"flag":{"type":"boolean","instructions":"Flag?"}}}
-            """, LegacyKey);
+            """;
+        using var wrong = await host.PostAsync(SdkDecision, body, LegacyKey);
         Assert.False(wrong.IsSuccessStatusCode);
+        using var removed = await host.PostAsync(SdkDecision, body.Replace("decisionsapi/", "decisionapi/", StringComparison.Ordinal), DecisionKey, LegacyKey);
+        Assert.Equal(HttpStatusCode.NotFound, removed.StatusCode);
         Assert.Empty(host.Requests);
     }
 
@@ -216,6 +223,6 @@ public sealed class TakoDecisionsApiTests
     }
 
     private static Task<FixtureHost> Start(Func<FixtureHost.UpstreamRequest, HttpResponseMessage> respond)
-        => FixtureHost.StartAsync(respond, services => services.AddTako().AddDecisionsApi().AddDecisionAPI(),
-            additionalHttpClients: ["tako", "decisionsapi", "decisionapi"]);
+        => FixtureHost.StartAsync(respond, services => services.AddTako().AddDecisionsApi(),
+            additionalHttpClients: ["tako", "decisionsapi"]);
 }

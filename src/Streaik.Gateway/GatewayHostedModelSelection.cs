@@ -5,6 +5,7 @@ using Streaik.Messages;
 using Streaik.OpenAI.Models;
 using Streaik.OpenAI.Models.Decisions;
 using Streaik.Providers;
+using Streaik.Providers.DecisionsAPI;
 using Streaik.Responses;
 using Streaik.Tools;
 using Streaik.Vercel.Models;
@@ -49,7 +50,7 @@ internal static class GatewayHostedModelSelection
         if (context.RequestServices.GetService<HostedToolsEnabled>() is null)
             throw new ContractException("Streaik hosted tools are not enabled on this gateway.", 422);
         if (selector.Get<IDecisionsProvider>() is not { } provider || IsManagedAgent(selector)
-            || provider is Streaik.Providers.DecisionAPI.DecisionAPIProvider && Streaik.Providers.DecisionAPI.DecisionAPIProvider.IsSpan(selector.NativeModel))
+            || provider is DecisionsApiProvider && !DecisionsApiProvider.SupportsChoice(selector.NativeModel))
             throw UnavailableSelector();
 
         var candidates = selection.Models.Select(model => new GatewayCall(context, model, activateProvider: false)).ToArray();
