@@ -102,6 +102,7 @@ public sealed class PrimitivePricingTests
         using var batch = await host.PostAsync("/api/speech", """{"model":"openai/tts-1","text":"hello","voice":"alloy"}""", OpenAiKey);
         var result = await Read(batch);
         Assert.Null(Cost(result));
+        Assert.False(result.AsObject().ContainsKey("usage"));
         Assert.Equal("AQID", (string?)result["audio"]!["base64"]);
         Assert.Equal("hello", (string?)result["request"]!["body"]!["input"]);
         Assert.Equal("tts-1", (string?)result["request"]!["body"]!["model"]);
@@ -128,7 +129,7 @@ public sealed class PrimitivePricingTests
     {
         await using var host = await FixtureHost.StartAsync(_ => WithHeaders(FixtureHost.Json($$$"""
             {"id":"interaction-1","model":"{{{model}}}","outputs":[{"type":"audio","mime_type":"audio/wav","data":"AQID"}],
-             "usage":{"total_input_tokens":10{{{(complete ? ",\"total_output_tokens\":25" : "")}}} } }
+             "usage":{"total_input_tokens":10{{{(complete ? ",\"total_output_tokens\":25" : "")}}},"future_breakdown":{"items":[0,null,"3",false]} } }
             """)), liveProviders: true);
         using var batch = await host.PostAsync("/api/speech", $$$"""
             {"model":"google/{{{model}}}","text":"hello","providerOptions":{"google":{"service_tier":"{{{tier}}}"}} }
@@ -142,7 +143,23 @@ public sealed class PrimitivePricingTests
         var body = result["response"]!["body"]!;
         Assert.Equal("interaction-1", (string?)body["id"]);
         Assert.Equal(10, (int?)body["usage"]!["total_input_tokens"]);
+        Assert.True(JsonNode.DeepEquals(body["usage"], result["usage"]));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"items":[0,null,"3",false]}"""), result["usage"]!["future_breakdown"]));
         Assert.Null(body["outputs"]![0]!["data"]);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(",\"usage\":null")]
+    public async Task Google_speech_omits_unavailable_usage(string usageMember)
+    {
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json($$$"""
+            {"outputs":[{"type":"audio","mime_type":"audio/wav","data":"AQID"}]{{{usageMember}}}}
+            """), liveProviders: true);
+        using var batch = await host.PostAsync("/api/speech", """{"model":"google/gemini-3.8-flash-tts","text":"hello"}""", GoogleKey);
+        var result = await Read(batch);
+        Assert.False(result.AsObject().ContainsKey("usage"));
+        Assert.Equal("AQID", (string?)result["audio"]!["base64"]);
     }
 
     [Theory]
@@ -207,7 +224,12 @@ public sealed class PrimitivePricingTests
         Assert.Equal(0.00009945m, Cost(speechResult));
         Assert.Null(speechResult["providerMetadata"]!["mistral"]!["audio_data"]);
         AssertHeaders(stream ? GatewayTests.Part(speechWire, "response-metadata") : speechResult["response"]!);
-        if (!stream) Assert.Equal("hello", (string?)speechResult["request"]!["body"]!["input"]);
+        if (!stream)
+        {
+            Assert.Equal("hello", (string?)speechResult["request"]!["body"]!["input"]);
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"input_characters":9,"prompt_tokens":4}"""), speechResult["usage"]));
+            Assert.Null(speechResult["response"]!["body"]!["audio_data"]);
+        }
 
         using var transcript = await host.PostAsync(stream ? "/api/transcriptions/stream" : "/api/transcriptions",
             stream ? """{"model":"mistral/voxtral-mini-transcribe-3-0","audio":"AQID","inputAudioFormat":{"type":"audio/wav"}}"""

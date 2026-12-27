@@ -93,7 +93,11 @@ public sealed class AntimatterMurfAIPicsartTests
         Assert.Equal("audio/wav", (string?)body["audio"]!["mediaType"]);
         Assert.Equal("Hello", (string?)body["providerMetadata"]!["murfai"]!["wordDurations"]![0]!["word"]);
         Assert.Null(body["providerMetadata"]!["murfai"]!["encodedAudio"]);
+        Assert.Equal(135, (int?)body["response"]!["body"]!["consumedCharacterCount"]);
+        Assert.Null(body["response"]!["body"]!["audioFile"]);
+        Assert.False(body.AsObject().ContainsKey("usage"));
         var upstream = Assert.Single(host.Requests);
+        Assert.True(JsonNode.DeepEquals(upstream.Body, body["request"]!["body"]));
         Assert.Equal("/v1/speech/generate", upstream.Path);
         Assert.Equal("Hello", (string?)upstream.Body!["text"]);
         Assert.Equal("en-US-natalie", (string?)upstream.Body["voiceId"]);
@@ -198,7 +202,7 @@ public sealed class AntimatterMurfAIPicsartTests
         ("useantimatter.com", "/v1/chat/completions") => Json("""{"id":"chat-1","object":"chat.completion","model":"lab/model","created":123,"choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3},"future_response":{"nested":true}}"""),
         ("api.murf.ai", "/v1/speech/voices?model=gen2" or "/v1/speech/voices?model=falcon-2.1") => Json("""[{"voiceId":"en-US-natalie","displayName":"Natalie","locale":"en-US","supportedLocales":{"es-ES":{}}}]"""),
         ("api.murf.ai", "/v1/text/translate") => Json("""{"translations":[{"source_text":"Hello","translated_text":"Hola"}],"translation_metrics":{"characters":5}}"""),
-        ("api.murf.ai", "/v1/speech/generate") => Json("""{"encodedAudio":"AQID","wordDurations":[{"word":"Hello","startMs":10}]}"""),
+        ("api.murf.ai", "/v1/speech/generate") => Json("""{"encodedAudio":"AQID","audioFile":"https://audio.example/result.wav?sig=private","consumedCharacterCount":135,"wordDurations":[{"word":"Hello","startMs":10}]}"""),
         ("global.api.murf.ai", "/v1/speech/stream") => Bytes("application/octet-stream"),
         ("genai-api.picsart.io", "/v1/text2image" or "/v1/text2sticker" or "/v1/logo") => Json("""{"inference_id":"job-1"}"""),
         ("genai-api.picsart.io", "/v1/text2image/inferences/job-1" or "/v1/text2sticker/inferences/job-1" or "/v1/logo/inferences/job-1")

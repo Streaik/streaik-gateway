@@ -152,14 +152,19 @@ public sealed class AlibabaDevicAICursorTests
     {
         await using var host = await Start(request => request.Path switch
         {
-            Multimodal => Auth(request, Dash, """{"output":{"audio":{"data":"AQID"}},"native":{"n":1}}"""),
+            Multimodal => Auth(request, Dash, """{"output":{"audio":{"data":"AQID"}},"usage":{"characters":8},"native":{"n":1}}"""),
             Compatible + "chat/completions" => Auth(request, Dash, """{"choices":[{"message":{"content":"it worked","annotations":[{"language":"nl"}]}}],"usage":{"seconds":1.5},"diagnostic":[null,false]}"""),
             "/v1/whisper" => Auth(request, Devic, """{"text":"transcribed","language":"es","transcriptId":"tr_42","future":[null,4],"authorization":"devicai-test-secret"}"""),
             _ => Unexpected(request)
         });
         using var speech = await host.PostAsync("/api/speech", """{"model":"alibaba/qwen3-tts-flash","text":"say this","voice":"Cherry","providerOptions":{"alibaba":{"language_type":"English","optimize_instructions":true,"parameters":{"future":2}}}}""", Dash);
-        Assert.Equal(1, (int?)(await Body(speech))["providerMetadata"]!["alibaba"]!["native"]!["n"]);
+        var speechBody = await Body(speech);
+        Assert.Equal(1, (int?)speechBody["providerMetadata"]!["alibaba"]!["native"]!["n"]);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"characters":8}"""), speechBody["usage"]));
+        Assert.Equal("AQID", (string?)speechBody["audio"]!["base64"]);
+        Assert.Equal("[inline media]", (string?)speechBody["response"]!["body"]!["output"]!["audio"]!["data"]);
         var speak = host.Requests.First().Body!;
+        Assert.True(JsonNode.DeepEquals(speak, speechBody["request"]!["body"]));
         Assert.Equal("Cherry", (string?)speak["input"]!["voice"]);
         Assert.True((bool?)speak["input"]!["optimize_instructions"]);
         Assert.Equal(2, (int?)speak["parameters"]!["future"]);

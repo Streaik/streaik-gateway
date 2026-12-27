@@ -260,7 +260,7 @@ public sealed class NscaleDigitalOceanSpeechifyTests
             Assert.Equal("en-US", (string?)request.Body["language"]);
             Assert.True((bool?)request.Body["options"]!["native"]!["flag"]);
             return WithHeaders(FixtureHost.Json("""
-                {"audio_data":"AQID","audio_format":"wav","speech_marks":{"word":["Hello"]},"future":{"samples":3}}
+                {"audio_data":"AQID","audio_format":"wav","billable_characters_count":0,"speech_marks":{"word":["Hello"]},"future":{"samples":3}}
                 """));
         });
         using var response = await host.PostAsync("/api/speech", """
@@ -269,6 +269,10 @@ public sealed class NscaleDigitalOceanSpeechifyTests
             """, Speechify);
         var result = await Json(response);
         Assert.Equal("AQID", (string?)result["audio"]!["base64"]);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"billable_characters_count":0}"""), result["usage"]));
+        Assert.True(JsonNode.DeepEquals(Assert.Single(host.Requests).Body, result["request"]!["body"]));
+        Assert.Null(result["response"]!["body"]!["audio_data"]);
+        Assert.Equal(0, (int?)result["response"]!["body"]!["billable_characters_count"]);
         var metadata = result["providerMetadata"]!["speechify"]!;
         Assert.Equal("Hello", (string?)metadata["speech_marks"]!["word"]![0]);
         Assert.Equal(3, (int?)metadata["future"]!["samples"]);

@@ -293,7 +293,7 @@ public sealed class MiniMaxScalewayMorphTests
             Assert.Equal("speaker", (string?)request.Body["voice_setting"]!["voice_id"]);
             Assert.Equal("custom", (string?)request.Body["voice_setting"]!["future"]!["value"]);
             return streaming ? FixtureHost.Sse("""{"data":{"audio":"0102","status":1}}""", """{"data":{"audio":"03","status":2},"extra_info":{"usage_characters":2}}""")
-                : FixtureHost.Json("""{"data":{"audio":"010203"},"extra_info":{"usage_characters":2,"trace":{"id":"native-speech"}}}""");
+                : FixtureHost.Json("""{"data":{"audio":"010203"},"extra_info":{"usage_characters":2,"usage_voice_count":1,"trace":{"id":"native-speech"}}}""");
         });
         if (streaming)
         {
@@ -314,6 +314,9 @@ public sealed class MiniMaxScalewayMorphTests
             var body = JsonNode.Parse(await GatewayTests.Success(batch))!;
             Assert.Equal("AQID", (string?)body["audio"]!["base64"]);
             Assert.Equal("native-speech", (string?)body["providerMetadata"]!["minimax"]!["extra_info"]!["trace"]!["id"]);
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"usage_characters":2,"usage_voice_count":1}"""), body["usage"]));
+            Assert.True(JsonNode.DeepEquals(Assert.Single(host.Requests).Body, body["request"]!["body"]));
+            Assert.Null(body["response"]!["body"]!["data"]!["audio"]);
         }
     }
 

@@ -404,7 +404,7 @@ public static partial class StreaikGateway
         var requestBody = captured?.RequestBody ?? (call.ProviderId == "openai" ? JsonSerializer.SerializeToElement(nativeRequest, MediaHttp.Json) : null);
         await context.Response.WriteAsJsonAsync(new SpeechResponse { Audio = new() {
             Base64 = Convert.ToBase64String(buffer.GetBuffer(), 0, (int)buffer.Length), MimeType = type, Format = format },
-            Warnings = warnings,
+            Warnings = warnings, Usage = captured?.Usage,
             ProviderMetadata = metadata, Request = requestBody is null ? null : new() { Body = requestBody },
             Response = SpeechDetails(call, upstream) }, Web, call.Ct);
         if (call.ProviderId == SperoProvider.Id) ObserveSperoSpeech(call, upstream);

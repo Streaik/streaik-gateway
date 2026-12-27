@@ -291,13 +291,24 @@ public sealed class MediaTests
     {
         await using var host = await FixtureHost.StartAsync(request => (request.Method, request.Path.Split('?', 2)[0]) switch
         {
-            ("POST", "/v1/speak") => new(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("audio/mpeg") } } },
+            ("POST", "/v1/speak") => new(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("audio/mpeg") } },
+                Headers = { { "dg-char-count", "5" }, { "Set-Cookie", "session=private" } }
+            },
             ("POST", "/v1/listen") => FixtureHost.Json("""{"metadata":{"duration":1},"results":{"channels":[{"alternatives":[{"transcript":"hello","words":[{"word":"hello","start":0,"end":1}]}]}]}}"""),
             ("POST", "/v1/auth/grant") => FixtureHost.Json("""{"access_token":"temporary","expires_in":30}"""),
             _ => throw new InvalidOperationException($"Unexpected Deepgram request: {request.Method} {request.Path}")
         }, media: true);
         using var speech = await host.PostAsync("/api/speech", """{"model":"deepgram/aura-2-asteria-en","text":"hello"}""", DeepgramKey);
-        Assert.Equal("AQID", (string?)JsonNode.Parse(await GatewayTests.Success(speech))!["audio"]!["base64"]);
+        var speechWire = await GatewayTests.Success(speech);
+        var speechBody = JsonNode.Parse(speechWire)!;
+        Assert.Equal("AQID", (string?)speechBody["audio"]!["base64"]);
+        Assert.Equal("hello", (string?)speechBody["request"]!["body"]!["text"]);
+        Assert.Equal("5", (string?)speechBody["response"]!["headers"]!["dg-char-count"]);
+        Assert.False(speechBody.AsObject().ContainsKey("usage"));
+        Assert.Null(speechBody["response"]!["body"]);
+        Assert.DoesNotContain("session=private", speechWire);
         using var form = new MultipartFormDataContent();
         form.Add(new StringContent("deepgram/nova-3"), "model");
         form.Add(new ByteArrayContent([4, 5]) { Headers = { ContentType = new MediaTypeHeaderValue("audio/wav") } }, "file", "sample.wav");

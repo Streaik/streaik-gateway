@@ -253,7 +253,11 @@ public sealed class AzureGatewayTests
         using var vercelSpeech = await host.PostAsync("/api/speech", """
             {"model":"azure/text-to-speech","text":"bonjour","language":"fr-FR"}
             """, Alice);
-        Assert.Equal("audio/wav", (string?)(await Read(vercelSpeech))["audio"]!["mediaType"]);
+        var speechResult = await Read(vercelSpeech);
+        Assert.Equal("audio/wav", (string?)speechResult["audio"]!["mediaType"]);
+        Assert.Equal(host.Requests.Last().RawBody, (string?)speechResult["request"]!["body"]);
+        Assert.False(speechResult.AsObject().ContainsKey("usage"));
+        Assert.Null(speechResult["response"]!["body"]);
         Assert.Contains("xml:lang=\"fr-FR\"", host.Requests.Last().RawBody);
 
         using var transcriptionForm = new MultipartFormDataContent();
