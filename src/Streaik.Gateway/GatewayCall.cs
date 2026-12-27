@@ -97,6 +97,11 @@ internal sealed class GatewayCall
             return;
         }
         if (CatalogModelType is not null) return;
+        if (Get<IModelListingProvider>() is SandBaseProvider sandbase)
+        {
+            CatalogModelType = await sandbase.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (Get<IModelListingProvider>() is Streaik.Providers.IonRouter.IonRouterProvider ionRouter)
         {
             CatalogModelType = await ionRouter.ResolveModelTypeAsync(NativeModel, Ct);
@@ -418,13 +423,17 @@ internal sealed class GatewayCall
              or "heabsy" or "picklyone" or "miromind" or "impossibl" or Streaik.Providers.ModelMax.ModelMaxProvider.Id
             or Streaik.Providers.ILMU.ILMUProvider.Id or LongCatProvider.Id or EvoLinkAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id
         || ProviderId == MusherProvider.Id && !musherMessagesOnly
-        || ProviderId == PlungeAIProvider.Id && !PlungeAIProvider.IsAgent(NativeModel);
+        || ProviderId == PlungeAIProvider.Id && !PlungeAIProvider.IsAgent(NativeModel)
+        || ProviderId == SandBaseProvider.Id && !SandBaseProvider.IsAgent(NativeModel);
     public bool PreferResponsesForTranslatedChat => ProviderId is "bananapeel" or LumecoderProvider.Id or HatzAIProvider.Id
         || ProviderId == PerplexityProvider.Id && PerplexityProvider.ResponsesOnly(NativeModel)
         || ProviderId == AudomeProvider.Id && NativeModel == AudomeProvider.Agent
-        || ProviderId == PlungeAIProvider.Id && PlungeAIProvider.IsAgent(NativeModel);
+        || ProviderId == PlungeAIProvider.Id && PlungeAIProvider.IsAgent(NativeModel)
+        || ProviderId == SandBaseProvider.Id && SandBaseProvider.IsAgent(NativeModel);
     public T? Get<T>() where T : class
     {
+        if (ProviderId == SandBaseProvider.Id && SandBaseProvider.IsAgent(NativeModel)
+            && (typeof(T) == typeof(IChatCompletionsProvider) || typeof(T) == typeof(IMessagesProvider))) return null;
         if (ProviderId == PerplexityProvider.Id && PerplexityProvider.ResponsesOnly(NativeModel)
             && (typeof(T) == typeof(IChatCompletionsProvider) || typeof(T) == typeof(IMessagesProvider))) return null;
         if (ProviderId == Streaik.Providers.VidmanAI.VidmanAIProvider.Id)

@@ -24,11 +24,11 @@ internal static partial class ProtocolAdapters
         => provider is IonosProvider or HetznerProvider or LucidQueryProvider or MonicaProvider or Streaik.Providers.Ditfa.DitfaProvider
             or Streaik.Providers.Requesty.RequestyProvider or Streaik.Providers.VLMRun.VLMRunProvider or SUFYProvider
             or ModalProvider or ModelsLabProvider or VeniceProvider or NodionProvider or OccludraProvider or ZetaProvider or Streaik.Providers.Veralens.VeralensProvider
-            or Streaik.Providers.GateRouter.GateRouterProvider or Streaik.Providers.IonRouter.IonRouterProvider or AltareProvider;
+            or Streaik.Providers.GateRouter.GateRouterProvider or Streaik.Providers.IonRouter.IonRouterProvider or AltareProvider or PyroisProvider;
 
     private static bool TranslatesChatResponseFormat(IChatCompletionsProvider provider)
         => provider is NodionProvider or OccludraProvider or OCRSkillProvider or ZetaProvider or Streaik.Providers.Veralens.VeralensProvider
-            or Streaik.Providers.GateRouter.GateRouterProvider or Streaik.Providers.IonRouter.IonRouterProvider or AltareProvider;
+            or Streaik.Providers.GateRouter.GateRouterProvider or Streaik.Providers.IonRouter.IonRouterProvider or AltareProvider or PyroisProvider;
 
     public static async Task MessagesViaChatAsync(GatewayCall call, MessagesRequest request, IChatCompletionsProvider provider)
     {

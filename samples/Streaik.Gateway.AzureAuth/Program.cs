@@ -493,6 +493,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddKissAPI().AddOfoxAI().AddTavily().AddTako()
     .AddGeneralCompute().AddGreenPT().AddInferel()
     .AddHCompany().AddScrapeLLM().AddShuttleAI()
+    .AddPyrois().AddSpawnlabs().AddSandBase()
     .AddStreaikReferences().AddStreaikPublicHostedTools();
 if (builder.Configuration.GetValue<bool>("Providers:edgespeak:Enabled")) builder.Services.AddEdgeSpeak();
 // CondenseChat receives the selected upstream provider credential as well as its own.

@@ -409,7 +409,7 @@ internal static partial class VercelAdapter
             or Streaik.Providers.WrenAI.WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id
             or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or JigsawStackProvider.Id or "agentcontainer" or "ellipsis" or Streaik.Providers.Nolgia.NolgiaProvider.Id
             or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
-             or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Mireye.MireyeProvider.Id
+             or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Mireye.MireyeProvider.Id or SpawnlabsProvider.Id or SandBaseProvider.Id
              or Streaik.Providers.TigerCity.TigerCityProvider.Id
               or Streaik.Providers.EasyAgent.EasyAgentProvider.Id or VibeKitProvider.Id
              && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var parameters) == true)
@@ -861,7 +861,8 @@ internal static partial class VercelAdapter
                     : call.ProviderId is "carouter" or "edenai" or BazaarLinkProvider.Id or ClankieProvider.Id or TrustedRouterProvider.Id
                      or Streaik.Providers.Haimaker.HaimakerProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.SailResearch.SailResearchProvider.Id
                       or Streaik.Providers.ParallelAI.ParallelProvider.Id or HatzAIProvider.Id or VultrProvider.Id or ViktorProvider.Id or AltareProvider.Id
-                    && result.Metadata?.Count > 0 ? result.Metadata : null,
+                       or SpawnlabsProvider.Id or SandBaseProvider.Id
+                     && result.Metadata?.Count > 0 ? result.Metadata : null,
                 total: usage?.TotalTokens, upstreamModel: result.Model);
             yield break;
         }
@@ -874,7 +875,8 @@ internal static partial class VercelAdapter
     private static bool StreamsProviderProgress(string provider) => provider is
         AgDevProvider.Id or AgentSkyProvider.Id or AmpersandProvider.Id or Connect0Provider.Id or EphoProvider.Id or UpiviaProvider.Id or WriterProvider.Id or Streaik.Providers.HCompany.HCompanyProvider.Id
         or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id
-        or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
+         or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
+         or SpawnlabsProvider.Id or SandBaseProvider.Id
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Softref.SoftrefProvider.Id or Streaik.Providers.WrenAI.WrenAIProvider.Id
         or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or Streaik.Providers.Exa.ExaProvider.Id
          or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NaiveProvider.Id or MobilerunProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id

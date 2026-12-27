@@ -459,6 +459,7 @@ internal static class HeaderAuthProviders
             .AddKissAPI().AddOfoxAI().AddTavily().AddTako()
             .AddGeneralCompute().AddGreenPT().AddInferel()
             .AddHCompany().AddScrapeLLM().AddShuttleAI()
+            .AddPyrois().AddSpawnlabs().AddSandBase()
             .AddMemoryRouter().AddRaxAI().AddModelMax()
             .AddFred().AddGPTProto().AddFastRouter()
             .AddIndieRouter().AddKeiInference()

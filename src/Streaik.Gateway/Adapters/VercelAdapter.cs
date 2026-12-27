@@ -57,7 +57,7 @@ internal static partial class VercelAdapter
                 && !await haimaker.UsesResponsesForChatAsync(call.NativeModel, call.Ct)
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
-        var preserveNativeChatMetadata = call.ProviderId is FabrykaProvider.Id or FaurInferProvider.Id
+        var preserveNativeChatMetadata = call.ProviderId is FabrykaProvider.Id or FaurInferProvider.Id or PyroisProvider.Id or SandBaseProvider.Id
             or Streaik.Providers.Anymize.AnymizeProvider.Id or Streaik.Providers.Kataleptic.KatalepticProvider.Id or Streaik.Providers.Aditya.AdityaProvider.Id
             or ZetaProvider.Id or CheaperInferenceProvider.Id or UltraSafeProvider.Id or XALENProvider.Id or WAIProvider.Id
             or Streaik.Providers.Nodion.NodionProvider.Id or Streaik.Providers.Occludra.OccludraProvider.Id

@@ -97,6 +97,7 @@ internal static partial class ProtocolAdapters
         if (metadataProvider == Streaik.Providers.Buildprint.BuildprintProvider.Id && request.Tools?.Any() == true)
             throw new ContractException("Buildprint does not accept client tools.", 422);
         var nativeOptions = metadataProvider == BrowserUseProvider.Id ? TakeBrowserUseOptions(request.AdditionalProperties)
+            : metadataProvider is SpawnlabsProvider.Id or SandBaseProvider.Id ? TakeChatOptions(call, metadataProvider, request.AdditionalProperties)
             : PortedAgent(metadataProvider) || metadataProvider is JigsawStackProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id
                 or Streaik.Providers.TigerCity.TigerCityProvider.Id
                 ? TakeAgentOptions(request.AdditionalProperties, metadataProvider!)
@@ -114,6 +115,7 @@ internal static partial class ProtocolAdapters
         var upivia = metadataProvider == UpiviaProvider.Id;
         var sessionProvider = hostedSession || hcompany || metadataProvider is FoundenProvider.Id or UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
             or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
+            or SpawnlabsProvider.Id or SandBaseProvider.Id
             or Streaik.Providers.Runtype.RuntypeProvider.Id or PloriProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id or EverrunsProvider.Id or T0Provider.Id
             ? metadataProvider : null;
         int? receiptBoundary = null;
@@ -169,12 +171,13 @@ internal static partial class ProtocolAdapters
             native.Text = new { format = request.ResponseFormat };
         if (request.Stream == true)
             await call.WriteChatStreamAsync(ChatUpdates(call, MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), metadataProvider,
-                    showAgentTools: hcompany || metadataProvider is PloriProvider.Id or FoundenProvider.Id, includeDownloads: vlmFiles || valyu || rush || metadataProvider == SciSpaceProvider.Id),
+                    showAgentTools: hcompany || metadataProvider is PloriProvider.Id or FoundenProvider.Id or SandBaseProvider.Id or SpawnlabsProvider.Id,
+                    includeDownloads: vlmFiles || valyu || rush || metadataProvider == SciSpaceProvider.Id),
                 request.StreamOptions?.IncludeUsage == true, metadataProvider));
         else
         {
             var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
-            var result = ChatResult(ToMessages(response, agent: HostedAgentResponse(metadataProvider), approvalNotice: SessionApprovalNotice(metadataProvider),
+            var result = ChatResult(ToMessages(response, agent: HostedAgentResponse(metadataProvider), showAgentTools: metadataProvider == SandBaseProvider.Id, approvalNotice: SessionApprovalNotice(metadataProvider),
                 scispace: metadataProvider == SciSpaceProvider.Id), scispace: metadataProvider == SciSpaceProvider.Id);
             if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider, includeDownloads: vlmFiles || valyu || rush || metadataProvider == SciSpaceProvider.Id);
             if ((mireye || valyu || parallel) && result.Choices?.FirstOrDefault()?.Message is { } answer)
@@ -409,7 +412,8 @@ internal static partial class ProtocolAdapters
                 case { Type: "content_block_start", ContentBlock: { Type: "mcp_tool_use", ServerName: PloriProvider.Id, Name: PloriProvider.SessionTool } }
                     when metadataProvider == PloriProvider.Id: break;
                 case { Type: "content_block_start", ContentBlock: { Type: "mcp_tool_use", ServerName: var server } }
-                    when server == metadataProvider && (ProtectedAgentSession(AgentReceiptPrefix(metadataProvider)) is not null || metadataProvider == FoundenProvider.Id): break;
+                    when server == metadataProvider && (ProtectedAgentSession(AgentReceiptPrefix(metadataProvider)) is not null
+                        || metadataProvider is FoundenProvider.Id or SpawnlabsProvider.Id or SandBaseProvider.Id): break;
                 case { Type: "content_block_start", ContentBlock: { Type: "mcp_tool_result", ToolUseId: { } receiptId, Content.Text: { } receiptBody, IsError: not true } }
                     when metadataProvider == PloriProvider.Id && receiptId.StartsWith(PloriProvider.ReceiptPrefix, StringComparison.Ordinal):
                     var receipt = new ResponseMcpCallItem { Id = receiptId, ServerLabel = PloriProvider.Id, Name = PloriProvider.SessionTool,
@@ -417,12 +421,20 @@ internal static partial class ProtocolAdapters
                     yield return Chunk(new() { AdditionalProperties = new() { [PloriProvider.Id] = JsonSerializer.SerializeToElement<ResponseInputItem>(receipt, ResponseJson.Default) } });
                     break;
                 case { Type: "content_block_start", ContentBlock: { Type: "mcp_tool_result", ToolUseId: { } sessionId, Content.Text: { } sessionBody, IsError: not true } }
-                    when (ProtectedAgentSession(AgentReceiptPrefix(metadataProvider)) is not null || metadataProvider == FoundenProvider.Id)
+                    when (ProtectedAgentSession(AgentReceiptPrefix(metadataProvider)) is not null
+                        || metadataProvider is FoundenProvider.Id or SpawnlabsProvider.Id or SandBaseProvider.Id)
                         && sessionId.StartsWith(AgentReceiptPrefix(metadataProvider)!, StringComparison.Ordinal):
-                    var session = new ResponseMcpCallItem { Id = sessionId, ServerLabel = metadataProvider,
-                        Name = ProtectedAgentSession(AgentReceiptPrefix(metadataProvider))?.Tool ?? FoundenProvider.ReceiptTool,
-                        Status = "completed", Arguments = "{}", Output = JsonSerializer.Deserialize<JsonElement>(sessionBody) };
-                    yield return Chunk(new() { AdditionalProperties = new() { [metadataProvider!] = JsonSerializer.SerializeToElement<ResponseInputItem>(session, ResponseJson.Default) } });
+                     var session = new ResponseMcpCallItem { Id = sessionId, ServerLabel = metadataProvider,
+                        Name = metadataProvider switch
+                        {
+                            SpawnlabsProvider.Id => SpawnlabsProvider.SessionTool, SandBaseProvider.Id => SandBaseProvider.SessionTool,
+                            _ => ProtectedAgentSession(AgentReceiptPrefix(metadataProvider))?.Tool ?? FoundenProvider.ReceiptTool
+                        },
+                         Status = "completed", Arguments = "{}", Output = JsonSerializer.Deserialize<JsonElement>(sessionBody) };
+                     yield return Chunk(new() { AdditionalProperties = new() { [metadataProvider!] = JsonSerializer.SerializeToElement<ResponseInputItem>(session, ResponseJson.Default) } });
+                     break;
+                case { Type: "content_block_start", ContentBlock.Type: "mcp_tool_result" } when metadataProvider == SandBaseProvider.Id:
+                    // Chat Completions has no provider-executed tool result. The terminal metadata carries the original event.
                     break;
                 case { Type: "content_block_start", ContentBlock: { Type: "tool_use" } block }:
                     var input = block.Input?.GetRawText() ?? "{}";

@@ -37,6 +37,7 @@ internal static partial class ProtocolAdapters
              or Streaik.Providers.TigerCity.TigerCityProvider.Id or TrustedRouterProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id or ClicheFactoryProvider.Id
             || PortedAgent(call.ProviderId) || IsWebTaskProvider(call.ProviderId) ? call.ProviderId : null;
         var nativeOptions = providerId == BrowserUseProvider.Id ? TakeBrowserUseOptions(request.AdditionalProperties)
+            : providerId is SpawnlabsProvider.Id or SandBaseProvider.Id ? TakeChatOptions(call, providerId, request.AdditionalProperties)
             : PortedAgent(providerId) || providerId is Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id
                 or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or PawaAIProvider.Id
                 or Streaik.Providers.TigerCity.TigerCityProvider.Id
@@ -96,7 +97,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
         or Streaik.Providers.Softref.SoftrefProvider.Id or UpiviaProvider.Id or TeamDayProvider.Id or WAYSCloudProvider.Id
         or Streaik.Providers.Octen.OctenProvider.Id or HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
-        or Streaik.Providers.Valyu.ValyuProvider.Id or Streaik.Providers.VLMRun.VLMRunProvider.Id
+        or Streaik.Providers.Valyu.ValyuProvider.Id or Streaik.Providers.VLMRun.VLMRunProvider.Id or SpawnlabsProvider.Id or SandBaseProvider.Id
         or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id or VibeKitProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
@@ -126,6 +127,8 @@ internal static partial class ProtocolAdapters
         TeamDayProvider.Id => TeamDayProvider.ReceiptPrefix,
         WAYSCloudProvider.Id => WAYSCloudProvider.ReceiptPrefix,
         HyperresearchProvider.Id => HyperresearchProvider.ReceiptPrefix,
+        SpawnlabsProvider.Id => SpawnlabsProvider.ReceiptPrefix,
+        SandBaseProvider.Id => SandBaseProvider.ReceiptPrefix,
         SproutsDataProvider.Id => SproutsDataProvider.ReceiptPrefix,
         HeyGenProvider.Id => HeyGenProvider.ReceiptPrefix,
         BrowserUseProvider.Id => BrowserUseProvider.ReceiptPrefix,
@@ -185,6 +188,8 @@ internal static partial class ProtocolAdapters
                 && id.StartsWith(Streaik.Providers.Runtype.RuntypeProvider.ReceiptPrefix, StringComparison.Ordinal),
             WAYSCloudProvider.Id => name == WAYSCloudProvider.SessionTool && id.StartsWith(WAYSCloudProvider.ReceiptPrefix, StringComparison.Ordinal),
             HyperresearchProvider.Id => name == HyperresearchProvider.RunTool && id.StartsWith(HyperresearchProvider.ReceiptPrefix, StringComparison.Ordinal),
+            SpawnlabsProvider.Id => name == SpawnlabsProvider.SessionTool && id.StartsWith(SpawnlabsProvider.ReceiptPrefix, StringComparison.Ordinal),
+            SandBaseProvider.Id => name == SandBaseProvider.SessionTool && id.StartsWith(SandBaseProvider.ReceiptPrefix, StringComparison.Ordinal),
             SproutsDataProvider.Id => name == SproutsDataProvider.RunTool && id.StartsWith(SproutsDataProvider.ReceiptPrefix, StringComparison.Ordinal),
             SundayPyjamasProvider.Id => name == SundayPyjamasProvider.SessionTool && id.StartsWith(SundayPyjamasProvider.ReceiptPrefix, StringComparison.Ordinal),
             Streaik.Providers.NaceAI.NaceAIProvider.Id => name == Streaik.Providers.NaceAI.NaceAIProvider.BrowserTool
@@ -322,6 +327,7 @@ internal static partial class ProtocolAdapters
                 }
                 if ((groupUserText || receiptPrefix is (AgencyOSXProvider.ReceiptPrefix or FoundenProvider.ReceiptPrefix or EphoProvider.ReceiptPrefix or AgenProvider.ReceiptPrefix or ParelProvider.ReceiptPrefix
                     or Streaik.Providers.Softref.SoftrefProvider.ReceiptPrefix or UpiviaProvider.ReceiptPrefix or HyperresearchProvider.ReceiptPrefix
+                    or SpawnlabsProvider.ReceiptPrefix or SandBaseProvider.ReceiptPrefix
                     or SproutsDataProvider.ReceiptPrefix or PloriProvider.ReceiptPrefix or Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix or AmpProvider.ReceiptPrefix or EverrunsProvider.ReceiptPrefix or T0Provider.ReceiptPrefix
                     or AuthoricProvider.ReceiptPrefix or LatentStackProvider.ReceiptPrefix or CloudeCodesProvider.ReceiptPrefix or NimblesiteProvider.ReceiptPrefix)) && role == ResponseRole.User
                     && blocks.Count > 0 && blocks.All(b => b is { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } }))
