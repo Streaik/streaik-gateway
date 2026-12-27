@@ -64,6 +64,7 @@ internal sealed class GatewayCall
     internal bool UsesProviderAudioPricing => ProviderId == "google"
         && Get<IChatBridgeProvider>() is GoogleGeminiProvider { UsesNativeAudioPricing: true };
     internal string? CatalogModelType { get; private set; }
+    internal bool NodionOcr { get; private set; }
     private bool musherMessagesOnly;
 
     // These providers publish model modalities; their slugs are not a routing convention.
@@ -88,6 +89,13 @@ internal sealed class GatewayCall
             throw new ContractException("Use the video endpoint for PrunaAI video models.", 422);
         if (ProviderId == BlackForestLabsProvider.Id && NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Video, StringComparison.OrdinalIgnoreCase))
             throw new ContractException("Use the video endpoint for FLUX 3.1 Video.", 422);
+        if (Get<IModelListingProvider>() is Streaik.Providers.Nodion.NodionProvider nodion)
+        {
+            var kind = await nodion.ResolveKindAsync(NativeModel, Ct);
+            NodionOcr = kind == "ocr";
+            CatalogModelType ??= kind switch { "chat" or "ocr" => "language", "stt" => "transcription", "tts" => "speech", "image" => "image", _ => null };
+            return;
+        }
         if (CatalogModelType is not null) return;
         if (Get<IModelListingProvider>() is Streaik.Providers.IonRouter.IonRouterProvider ionRouter)
         {
@@ -379,6 +387,7 @@ internal sealed class GatewayCall
 
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
     public bool PreferChatBridge => OpenAIAudioChat || ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id or OpenAdapterProvider.Id or InferwayProvider.Id
+        or Streaik.Providers.Nodion.NodionProvider.Id
         or Streaik.Providers.Anymize.AnymizeProvider.Id or Streaik.Providers.Kataleptic.KatalepticProvider.Id
         or Streaik.Providers.KissAPI.KissAPIProvider.Id
         or Streaik.Providers.Thaura.ThauraProvider.Id

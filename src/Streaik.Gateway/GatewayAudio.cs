@@ -546,13 +546,14 @@ public static partial class StreaikGateway
         return warnings.ToArray();
     }
 
-    private static bool FileOnlySpeech(GatewayCall call) => call.ProviderId is EverlitProvider.Id or TabblyProvider.Id or OpenSpeechProvider.Id or AltareProvider.Id;
+    private static bool FileOnlySpeech(GatewayCall call) => call.ProviderId is EverlitProvider.Id or TabblyProvider.Id or OpenSpeechProvider.Id or AltareProvider.Id or Streaik.Providers.Nodion.NodionProvider.Id;
     private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is CastReaderProvider.Id or KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id or VoicelyProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id
         or Streaik.Providers.PyAI.PyAIProvider.Id or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or LyravoxProvider.Id or InferenceAPIsProvider.Id or LynxTtsProvider.Id
         or Streaik.Providers.IonRouter.IonRouterProvider.Id;
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
         or Streaik.Providers.Thaura.ThauraProvider.Id or BotnoiProvider.Id or SperoProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id or AirCapsAIProvider.Id
-        or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or ModulateProvider.Id or InferenceAPIsProvider.Id or SpeechallProvider.Id or AltareProvider.Id;
+        or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or ModulateProvider.Id or InferenceAPIsProvider.Id or SpeechallProvider.Id or AltareProvider.Id
+        or Streaik.Providers.Nodion.NodionProvider.Id;
 
     private static bool SynchronousSpeechMeter(GatewayCall call) => call.ProviderId is LyravoxProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id;
 
@@ -600,13 +601,14 @@ public static partial class StreaikGateway
         }
     }
 
-    private static bool UsesBatchAudioMeter(GatewayCall call) => call.ProviderId is GiggyProvider.Id or ModulateProvider.Id or InferenceAPIsProvider.Id or ZetaProvider.Id or AltareProvider.Id;
+    private static bool UsesBatchAudioMeter(GatewayCall call) => call.ProviderId is GiggyProvider.Id or ModulateProvider.Id or InferenceAPIsProvider.Id or ZetaProvider.Id
+        or AltareProvider.Id or Streaik.Providers.Nodion.NodionProvider.Id;
 
     private static void ObserveBatchAudio(GatewayCall call, TranscriptionResponse result)
     {
-        if (call.ProviderId == AltareProvider.Id)
+        if (call.ProviderId is AltareProvider.Id or Streaik.Providers.Nodion.NodionProvider.Id)
         {
-            var raw = result.ProviderMetadata?.GetValueOrDefault(AltareProvider.Id) ?? default;
+            var raw = result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) ?? default;
             var nativeUsage = MediaHttp.Property(raw, "usage");
             call.ObserveUsage(nativeUsage.ValueKind == JsonValueKind.Object ? nativeUsage : result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
             return;
@@ -816,10 +818,12 @@ public static partial class StreaikGateway
             if (native is SperoProvider spero) ForwardMediaHeaders(context, spero.Headers(upstream), includeDisposition: false);
             if (native is ReadAloudAIProvider && upstream.Headers.TryGetValues("x-compat-ignored", out var ignored))
                 context.Response.Headers["x-compat-ignored"] = string.Join(", ", ignored);
-            if (native is AltareProvider)
+            if (native is AltareProvider or Streaik.Providers.Nodion.NodionProvider)
             {
-                var headerCost = AltareProvider.HeaderCost(upstream);
+                var headerCost = native is AltareProvider ? AltareProvider.HeaderCost(upstream) : null;
                 if (headerCost is { } amount) context.Response.Headers[AltareProvider.CostHeader] = amount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (native is Streaik.Providers.Nodion.NodionProvider)
+                    ForwardMediaHeaders(context, NativeHttp.SafeResponseMetadataHeaders(upstream), includeDisposition: false);
                 var raw = default(JsonElement);
                 if (type == "application/json")
                 {
@@ -827,7 +831,7 @@ public static partial class StreaikGateway
                     try { raw = await upstream.Content.ReadFromJsonAsync<JsonElement>(Web, call.Ct); }
                     catch (JsonException) { }
                 }
-                var cost = AltareProvider.UsageCost(raw) ?? headerCost;
+                var cost = native is AltareProvider ? AltareProvider.UsageCost(raw) ?? headerCost : null;
                 var usage = MediaHttp.Property(raw, "usage");
                 call.ObserveUsage(usage.ValueKind == JsonValueKind.Object ? usage : null, cost is { } billed ? new(billed) : null);
             }

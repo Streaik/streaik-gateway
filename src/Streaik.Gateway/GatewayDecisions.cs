@@ -6,6 +6,7 @@ using Streaik.Providers;
 using Streaik.Providers.Decisions;
 using Streaik.Providers.DecisionNode;
 using Streaik.Providers.DecisionsAPI;
+using Streaik.Providers.Nodion;
 using Streaik.Providers.SovereignEG;
 using Streaik.Vercel.Models;
 
@@ -35,13 +36,14 @@ public static partial class StreaikGateway
             return;
         }
 
-        if (provider is HostedSystemOneProvider hosted)
+        if ((provider as HostedSystemOneProvider ?? (provider as NodionProvider)?.DecisionAdapter) is { } hosted)
         {
             var decision = await hosted.DecideWithMetadataAsync(request, call.Headers, call.Ct);
             foreach (var (name, value) in decision.Headers)
                 if (hosted.IsTrackingHeader(name) && value is not null) context.Response.Headers[name] = value;
             var hostedMetadata = decision.Response.AdditionalProperties!["providerMetadata"].Deserialize<Dictionary<string, JsonElement>>();
-            call.ObserveUsage(decision.Usage, GatewayPricing.Cost(hostedMetadata));
+            call.ObserveUsage(provider is NodionProvider ? MediaHttp.Property(hostedMetadata?.GetValueOrDefault(NodionProvider.Id) ?? default, "usage")
+                : (object?)decision.Usage, GatewayPricing.Cost(hostedMetadata));
             await context.Response.WriteAsJsonAsync(decision.Response, JsonSerializerOptions.Web, call.Ct);
             return;
         }
@@ -107,7 +109,9 @@ public static partial class StreaikGateway
         if (call.ProviderId == CheaperInferenceProvider.Id && GatewayPricing.Cost(result.ProviderMetadata) is null)
             result.ProviderMetadata = GatewayPricing.Attach(result.ProviderMetadata,
                 await GatewayPricing.CheaperInputEstimateAsync(call, null, "decision", result.Usage?.InputTokens));
-        call.ObserveUsage(result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
+        call.ObserveUsage(call.ProviderId == NodionProvider.Id
+            ? MediaHttp.Property(result.ProviderMetadata?.GetValueOrDefault(NodionProvider.Id) ?? default, "usage")
+            : (object?)result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
         await context.Response.WriteAsJsonAsync(result, JsonSerializerOptions.Web, call.Ct);
     }
 }

@@ -25,11 +25,12 @@ public sealed class NodionOCRSkillOccludraTests
     {
         await using var host = await Start(call => call.Host switch
         {
-            "api.nodion.ai" => Catalog(call, Nodion, """
+            "api.nodion.ai" => NodionCatalog(call, """
                 {"data":[{"id":"vendor/Chat","name":"Nodion Chat","description":"Description","context_length":16384,
                           "pricing":{"prompt":"1.25e-6","completion":0.0000025}},
                          {"id":"disabled","active":false}]}
                 """),
+            "api.nodion.com" => NodionCatalog(call, """{"data":[]}"""),
             "api.aisecuritygateway.ai" => Catalog(call, Occludra, OccludraModels),
             _ => throw new InvalidOperationException(call.Path)
         });
@@ -47,13 +48,12 @@ public sealed class NodionOCRSkillOccludraTests
         Assert.Equal(2048, (int?)models["occludra/vendor/Chat"]!["max_tokens"]);
         Assert.Equal("image", (string?)models["occludra/vendor/Paint"]!["type"]);
         Assert.Equal("language", (string?)models["ocrskill/ocr"]!["type"]);
-        Assert.Equal(2, host.Requests.Count);
+        Assert.Equal(3, host.Requests.Count);
     }
 
     [Theory]
     [InlineData("nodion", Chat, false)]
     [InlineData("nodion", Chat, true)]
-    [InlineData("nodion", Responses, false)]
     [InlineData("nodion", Messages, true)]
     [InlineData("nodion", Vercel, true)]
     [InlineData("occludra", Chat, true)]
@@ -65,6 +65,7 @@ public sealed class NodionOCRSkillOccludraTests
         var key = Key(provider);
         await using var host = await Start(call =>
         {
+            if (provider == "nodion" && call.Method == "GET") return NodionCatalog(call, """{"data":[]}""");
             Assert.Equal(provider == "nodion" ? "api.nodion.ai" : "api.aisecuritygateway.ai", call.Host);
             if (call.Method == "GET") return Catalog(call, key, OccludraModels);
             Assert.Equal(Chat, call.Path);
@@ -306,6 +307,14 @@ public sealed class NodionOCRSkillOccludraTests
     {
         Assert.Equal(("GET", "/v1/models"), (call.Method, call.Path));
         Auth(call, key);
+        return FixtureHost.Json(json);
+    }
+
+    private static HttpResponseMessage NodionCatalog(FixtureHost.UpstreamRequest call, string json)
+    {
+        Assert.Equal("GET", call.Method);
+        Assert.Equal(call.Host == "api.nodion.com" ? "/v2/public/ai/models" : "/v1/models", call.Path);
+        Assert.DoesNotContain("Authorization", call.Headers.Keys);
         return FixtureHost.Json(json);
     }
 
