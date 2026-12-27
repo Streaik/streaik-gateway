@@ -394,6 +394,7 @@ internal sealed class GatewayCall
         || ProviderId == Streaik.Providers.Lightcone.LightconeProvider.Id
         || ProviderId == OVHcloudProvider.Id
         || ProviderId == CloudflareProvider.Id
+        || ProviderId == IonosProvider.Id
         || ProviderId == CommandCodeProvider.Id
         || ProviderId == RampRouterProvider.Id
         || ProviderId == ParasailProvider.Id
@@ -467,6 +468,8 @@ internal sealed class GatewayCall
     public IChatCompletionsProvider? GetChatBridge() => Get<IChatBridgeProvider>()?.ChatBridge ?? Get<IChatCompletionsProvider>();
     public IResponsesProvider? GetNativeResponses(bool stream)
         => OpenAIAudioChat || ProviderId == CloudflareProvider.Id && (stream || !CloudflareProvider.SupportsResponses(NativeModel))
+            || ProviderId == IonosProvider.Id && (stream || !IonosProvider.SupportsNativeResponses(NativeModel)
+                || CatalogModelType is not (null or "model" or "language"))
             ? null : Get<IResponsesProvider>();
     public T Require<T>() where T : class => Get<T>() ?? throw new ContractException("Provider does not support this protocol.");
     private GatewayPerformance Measure() => new(Context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System);

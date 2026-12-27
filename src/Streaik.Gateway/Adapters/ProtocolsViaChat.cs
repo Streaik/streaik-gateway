@@ -21,7 +21,7 @@ internal static partial class ProtocolAdapters
 {
     // Let the upstream model decide whether it accepts image inputs.
     private static bool PreservesChatImageInput(IChatCompletionsProvider provider)
-        => provider is HetznerProvider or LucidQueryProvider or MonicaProvider or Streaik.Providers.Ditfa.DitfaProvider
+        => provider is IonosProvider or HetznerProvider or LucidQueryProvider or MonicaProvider or Streaik.Providers.Ditfa.DitfaProvider
             or Streaik.Providers.Requesty.RequestyProvider or Streaik.Providers.VLMRun.VLMRunProvider or SUFYProvider
             or ModalProvider or ModelsLabProvider or VeniceProvider or NodionProvider or OccludraProvider or ZetaProvider or Streaik.Providers.Veralens.VeralensProvider
             or Streaik.Providers.GateRouter.GateRouterProvider or Streaik.Providers.IonRouter.IonRouterProvider or AltareProvider;

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json.Nodes;
+using SkiaSharp;
 
 namespace Streaik.Gateway.Tests;
 
@@ -13,6 +14,7 @@ public sealed class BrainiallIonosNarakeetTests
     private const string IonosHost = "openai.inference.de-txl.ionos.com";
     private const string NarakeetHost = "api.narakeet.com";
     private const string ImageModel = "black-forest-labs/FLUX.1-schnell";
+    private const string OcrModel = "lightonai/LightOnOCR-2-1B";
     private const string Raw = """{"nested":[null,{"number":3}],"flag":false}""";
 
     [Theory]
@@ -20,7 +22,7 @@ public sealed class BrainiallIonosNarakeetTests
     [InlineData(false)]
     public async Task DiscoveryUsesProviderCredentialsAndPreservesNestedIds(bool bareArray)
     {
-        const string ionosModels = """[{"id":"vendor/chat"},{"id":"black-forest-labs/FLUX.1-schnell"},{"id":"BAAI/bge-m3"},{"id":"BAAI/bge-reranker-v2-m3"}]""";
+        const string ionosModels = """[{"id":"vendor/chat"},{"id":"black-forest-labs/FLUX.1-schnell"},{"id":"BAAI/bge-m3"},{"id":"BAAI/bge-reranker-v2-m3"},{"id":"lightonai/LightOnOCR-2-1B","type":"ocr"}]""";
         await using var host = await Start(request => (request.Host, request.Path) switch
         {
             ("api.brainiall.com", "/v1/models") => FixtureHost.Json("""{"data":[{"id":"vendor/Model","owned_by":"org"}]}"""),
@@ -39,6 +41,13 @@ public sealed class BrainiallIonosNarakeetTests
         Assert.Equal("image", (string?)models[$"ionos/{ImageModel}"]!["type"]);
         Assert.Equal("embedding", (string?)models["ionos/BAAI/bge-m3"]!["type"]);
         Assert.Equal("reranking", (string?)models["ionos/BAAI/bge-reranker-v2-m3"]!["type"]);
+        var ocr = models[$"ionos/{OcrModel}"]!;
+        Assert.Equal("language", (string?)ocr["type"]);
+        Assert.Equal("LightOnOCR-2-1B", (string?)ocr["name"]);
+        Assert.Contains("Markdown", (string?)ocr["description"]);
+        Assert.Equal(16_384, (int?)ocr["context_window"]);
+        Assert.Equal(0.00000017m, (decimal?)ocr["pricing"]!["input"]);
+        Assert.Equal(0.00000033m, (decimal?)ocr["pricing"]!["output"]);
         Assert.Equal("speech", (string?)models["narakeet/amy"]!["type"]);
         Assert.Equal("speech", (string?)models["narakeet/joe"]!["type"]);
         Assert.Equal(3, host.Requests.Count);
@@ -57,7 +66,6 @@ public sealed class BrainiallIonosNarakeetTests
     [InlineData("brainiall", Vercel, true)]
     [InlineData("ionos", Chat, false)]
     [InlineData("ionos", Chat, true)]
-    [InlineData("ionos", Responses, false)]
     [InlineData("ionos", Responses, true)]
     [InlineData("ionos", Messages, false)]
     [InlineData("ionos", Messages, true)]
@@ -86,6 +94,234 @@ public sealed class BrainiallIonosNarakeetTests
         Assert.Equal("vendor/Model", (string?)sent.Body["model"]);
         Assert.Null(sent.Body["authorization"]);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Raw), sent.Body["native"]));
+    }
+
+    [Fact]
+    public async Task IonosNativeResponsesOmitTransportFieldsAndReplayFunctionItems()
+    {
+        const string call = """{"type":"function_call","call_id":"call_abc123","name":"weather","arguments":"{\"city\":\"Berlin\"}","trace":{"keep":[1,null]}}""";
+        await using var host = await Start(request => request.Body!["input"] is JsonArray ? FixtureHost.Json("""
+            {"id":"resp_2","object":"response","created_at":2,"model":"vendor/Model","status":"incomplete",
+             "incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","id":"msg_1","role":"assistant",
+             "content":[{"type":"output_text","text":"Berlin is"}]}],"usage":{"input_tokens":8,"output_tokens":2,"total_tokens":10}}
+            """) : FixtureHost.Json($$"""
+            {"id":"resp_1","object":"response","created_at":1,"model":"vendor/Model","status":"completed","output":[
+              {"type":"reasoning","id":"rs_1","content":[{"type":"reasoning_text","text":"Check the weather."}]},{{call}}],"trace":{{Raw}}}
+            """));
+        var input = JsonNode.Parse("""
+            {"model":"ionos/vendor/Model","input":"Weather in Berlin?","instructions":"Be concise.","stream":false,"store":false,"background":false,
+             "tools":[{"type":"function","name":"weather","parameters":{"type":"object"}}],"tool_choice":"auto","ionos":{"native":{"enable":true}}}
+            """)!.AsObject();
+        using var first = await host.PostAsync(Responses, input.ToJsonString(), Key("ionos"));
+        var firstBody = await Body(first);
+        Assert.Equal("Check the weather.", (string?)firstBody["output"]![0]!["content"]![0]!["text"]);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Raw), firstBody["trace"]));
+        var returnedCall = firstBody["output"]![1]!;
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(call), returnedCall));
+        var initial = Assert.Single(host.Requests);
+        Assert.Equal(Responses, initial.Path);
+        Assert.Equal("Weather in Berlin?", (string?)initial.Body!["input"]);
+        Assert.Equal("Be concise.", (string?)initial.Body["instructions"]);
+        Assert.Equal("weather", (string?)initial.Body["tools"]![0]!["name"]);
+        Assert.True((bool?)initial.Body["native"]!["enable"]);
+
+        input["input"] = new JsonArray(JsonNode.Parse("""{"role":"user","content":"Weather in Berlin?"}"""), returnedCall.DeepClone(),
+            JsonNode.Parse("""{"type":"function_call_output","call_id":"call_abc123","output":"{\"temperature_c\":18}"}"""));
+        input["tool_choice"] = "none";
+        input["max_output_tokens"] = 2;
+        using var second = await host.PostAsync(Responses, input.ToJsonString(), Key("ionos"));
+        var secondBody = await Body(second);
+        Assert.Equal("incomplete", (string?)secondBody["status"]);
+        Assert.Equal("max_output_tokens", (string?)secondBody["incomplete_details"]!["reason"]);
+        Assert.Equal("Berlin is", (string?)secondBody["output"]![0]!["content"]![0]!["text"]);
+        Assert.Equal(10, (int?)secondBody["usage"]!["total_tokens"]);
+        Assert.Equal(2, host.Requests.Count);
+        foreach (var sent in host.Requests)
+        {
+            Assert.Equal(Responses, sent.Path);
+            Assert.Equal(IonosHost, sent.Host);
+            Assert.Equal("Bearer fixture-ionos", sent.Headers["Authorization"]);
+            Assert.Equal("vendor/Model", (string?)sent.Body!["model"]);
+            foreach (var name in new[] { "stream", "store", "background", "previous_response_id", "conversation", "messages" })
+                Assert.False(sent.Body!.AsObject().ContainsKey(name));
+        }
+        var replay = host.Requests.Last().Body!;
+        Assert.Equal("none", (string?)replay["tool_choice"]);
+        Assert.True(JsonNode.DeepEquals(returnedCall, replay["input"]![1]));
+        Assert.Equal("call_abc123", (string?)replay["input"]![2]!["call_id"]);
+        Assert.Equal("{\"temperature_c\":18}", (string?)replay["input"]![2]!["output"]);
+    }
+
+    [Theory]
+    [InlineData("\"store\":true", "inline history")]
+    [InlineData("\"background\":true", "inline history")]
+    [InlineData("\"previous_response_id\":\"resp_1\"", "inline history")]
+    [InlineData("\"conversation\":\"conv_1\"", "inline history")]
+    [InlineData("\"tools\":[{\"type\":\"web_search\"}]", "function tools")]
+    [InlineData("\"tool_choice\":\"required\"", "tool_choice")]
+    [InlineData("\"tool_choice\":{\"type\":\"function\",\"name\":\"weather\"}", "tool_choice")]
+    public async Task IonosNativeResponsesRejectUnsupportedControls(string option, string error)
+    {
+        await using var host = await Start(_ => throw new InvalidOperationException("Unexpected request."));
+        using var response = await host.PostAsync(Responses, $$"""{"model":"ionos/vendor/Model","input":"hello",{{option}} }""", Key("ionos"));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(error, await response.Content.ReadAsStringAsync());
+        Assert.Empty(host.Requests);
+    }
+
+    [Fact]
+    public async Task IonosNativeResponsesPassImagePartsAndFailedStatusThrough()
+    {
+        await using var host = await Start(_ => FixtureHost.Json("""
+            {"id":"resp_failed","model":"Qwen/Qwen3.5-9B","status":"failed","output":[],
+             "error":{"code":"server_error","message":"Could not process the image."}}
+            """));
+        using var response = await host.PostAsync(Responses, """
+            {"model":"ionos/Qwen/Qwen3.5-9B","input":[{"role":"user","content":[
+               {"type":"input_text","text":"Explain the diagram."},{"type":"input_image","image_url":"data:image/webp;base64,AQID"}]}]}
+            """, Key("ionos"));
+        var result = await Body(response);
+        Assert.Equal("failed", (string?)result["status"]);
+        Assert.Equal("server_error", (string?)result["error"]!["code"]);
+        var sent = Assert.Single(host.Requests);
+        Assert.Equal(Responses, sent.Path);
+        Assert.Equal("data:image/webp;base64,AQID", (string?)sent.Body!["input"]![0]!["content"]![1]!["image_url"]);
+    }
+
+    [Theory]
+    [InlineData(Chat, "https://files.example.test/scan.png")]
+    [InlineData(Responses, "data:image/png;base64,AQID")]
+    public async Task IonosOcrSendsImagesThroughChatCompletions(string route, string image)
+    {
+        await using var host = await Start(_ => OcrPage("# Scanned text"));
+        var input = route == Chat ? $$$"""
+            {"model":"ionos/{{{OcrModel}}}","max_tokens":42,"messages":[{"role":"user","content":[
+             {"type":"text","text":"Summarize instead"},{"type":"image_url","image_url":{"url":"{{{image}}}"}}]}]}
+            """ : $$"""
+            {"model":"ionos/{{OcrModel}}","max_output_tokens":42,"input":[{"role":"user","content":[{"type":"input_image","image_url":"{{image}}"}]}]}
+            """;
+        using var response = await host.PostAsync(route, input, Key("ionos"));
+        Assert.Contains("# Scanned text", await GatewayTests.Success(response));
+        var sent = Assert.Single(host.Requests);
+        Assert.Equal(Chat, sent.Path);
+        Assert.False(sent.Stream);
+        Assert.Equal(OcrModel, (string?)sent.Body!["model"]);
+        Assert.Equal(42, (int?)sent.Body["max_tokens"]);
+        Assert.Equal(image, OcrImage(sent));
+    }
+
+    [Theory]
+    [InlineData(Chat)]
+    [InlineData(Responses)]
+    [InlineData(Vercel)]
+    public async Task IonosOcrRendersPdfPagesInOrderAndCombinesMarkdown(string route)
+    {
+        var twoPages = Pdf(2);
+        await using var host = await Start(request =>
+        {
+            Assert.Equal(Chat, request.Path);
+            Assert.False(request.Stream);
+            var url = OcrImage(request);
+            const string prefix = "data:image/jpeg;base64,";
+            Assert.StartsWith(prefix, url);
+            using var raster = SKBitmap.Decode(Convert.FromBase64String(url[prefix.Length..]));
+            Assert.Equal(400, raster.Width);
+            Assert.Equal(200, raster.Height);
+            var pixel = raster.GetPixel(10, 10);
+            return pixel.Red > pixel.Blue ? OcrPage("# First page", 10, 3) : OcrPage("| Second page |", 20, 4);
+        });
+        using var response = await host.PostAsync(route, OcrPdfInput(route, twoPages), Key("ionos"));
+        var wire = await GatewayTests.Success(response);
+        Assert.Equal(2, host.Requests.Count);
+        Assert.Contains("# First page\\n\\n| Second page |", wire);
+        if (route == Chat)
+        {
+            var json = JsonNode.Parse(wire)!;
+            Assert.Equal(30, (int?)json["usage"]!["prompt_tokens"]);
+            Assert.Equal(7, (int?)json["usage"]!["completion_tokens"]);
+            Assert.Equal(37, (int?)json["usage"]!["total_tokens"]);
+        }
+    }
+
+    [Fact]
+    public async Task IonosOcrRejectsInvalidAndOversizedPdfsBeforeCallingProvider()
+    {
+        await using var host = await Start(_ => throw new InvalidOperationException("Unexpected request."));
+        using var invalid = await host.PostAsync(Chat, OcrPdfInput(Chat, "JVBERg=="), Key("ionos"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
+        using var oversized = await host.PostAsync(Chat, OcrPdfInput(Chat, Pdf(101)), Key("ionos"));
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
+        using var remote = await host.PostAsync(Chat, """
+            {"model":"ionos/lightonai/LightOnOCR-2-1B","messages":[{"role":"user","content":[
+               {"type":"file","file":{"filename":"scan.pdf","file_data":"https://files.example.test/scan.pdf"}}]}]}
+            """, Key("ionos"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, remote.StatusCode);
+        Assert.Empty(host.Requests);
+    }
+
+    [Fact]
+    public async Task IonosOcrRejectsAnEncodedImageThatExceedsTheWireBodyLimit()
+    {
+        await using var host = await Start(_ => throw new InvalidOperationException("Unexpected request."));
+        var b64 = new string('A', 16 * 1024 * 1024); // 12 MiB decoded, plus JSON overhead on the wire.
+        using var response = await host.PostAsync(Chat, $$$"""
+            {"model":"ionos/{{{OcrModel}}}","messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,{{{b64}}}"}}]}]}
+            """, Key("ionos"));
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        Assert.Empty(host.Requests);
+    }
+
+    [Fact]
+    public async Task IonosOcrPreservesUpstreamErrors()
+    {
+        await using var host = await Start(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+        {
+            Content = new StringContent("""{"error":{"message":"OCR temporarily unavailable","code":"RESOURCE_LIMIT_ERROR"}}""", System.Text.Encoding.UTF8, "application/json")
+        });
+        using var response = await host.PostAsync(Chat, OcrPdfInput(Chat, Pdf(1)), Key("ionos"));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Contains("OCR temporarily unavailable", await response.Content.ReadAsStringAsync());
+        Assert.Single(host.Requests);
+    }
+
+    private static string OcrPdfInput(string route, string pdf) => route switch
+    {
+        Chat => $$$"""
+            {"model":"ionos/{{{OcrModel}}}","messages":[{"role":"user","content":[{"type":"file","file":{"filename":"scan.pdf","file_data":"data:application/pdf;base64,{{{pdf}}}"}}]}]}
+            """,
+        Responses => $$"""
+            {"model":"ionos/{{OcrModel}}","input":[{"role":"user","content":[{"type":"input_file","filename":"scan.pdf","file_data":"data:application/pdf;base64,{{pdf}}"}]}]}
+            """,
+        _ => $$"""
+            {"model":"ionos/{{OcrModel}}","messages":[{"id":"u1","role":"user","parts":[{"type":"file","filename":"scan.pdf","mediaType":"application/pdf","url":"data:application/pdf;base64,{{pdf}}"}]}]}
+            """
+    };
+
+    private static string OcrImage(FixtureHost.UpstreamRequest sent)
+    {
+        var message = Assert.Single(sent.Body!["messages"]!.AsArray())!;
+        Assert.Equal("user", (string?)message["role"]);
+        var part = Assert.Single(message["content"]!.AsArray())!;
+        Assert.Equal("image_url", (string?)part["type"]);
+        return (string)part["image_url"]!["url"]!;
+    }
+
+    private static HttpResponseMessage OcrPage(string markdown, int input = 10, int output = 3) => FixtureHost.Json($$"""
+        {"id":"chat_page","created":1,"model":"{{OcrModel}}","choices":[{"index":0,"message":{"role":"assistant","content":"{{markdown}}"},"finish_reason":"stop"}],
+         "usage":{"prompt_tokens":{{input}},"completion_tokens":{{output}},"total_tokens":{{input + output}} } }
+        """);
+
+    private static string Pdf(int pages)
+    {
+        using var stream = new MemoryStream();
+        using var document = SKDocument.CreatePdf(stream);
+        for (var index = 0; index < pages; index++)
+        {
+            document.BeginPage(144, 72).Clear(index % 2 == 0 ? SKColors.Red : SKColors.Blue);
+            document.EndPage();
+        }
+        document.Close();
+        return Convert.ToBase64String(stream.ToArray());
     }
 
     [Theory]
