@@ -6,14 +6,14 @@ using Streaik.Providers;
 
 namespace Streaik.Gateway.Tests;
 
-public sealed class PoeOpenCodeZenVercelTests
+public sealed class PoeOpenCodeConsoleVercelTests
 {
     private const string Native = "[null,false,{\"counter\":9007199254740993}]";
     private const string Chat = "/v1/chat/completions";
     private const string Responses = "/v1/responses";
     private const string Messages = "/v1/messages";
     private const string WebChat = "/api/chat";
-    private static readonly (string, string) Poe = Key("poe"), Zen = Key("opencodezen"), Vercel = Key("vercel");
+    private static readonly (string, string) Poe = Key("poe"), Console = Key("opencodeconsole"), Vercel = Key("vercel");
 
     [Fact]
     public async Task Discovery_keeps_native_ids_and_distinguishes_supported_modalities()
@@ -24,15 +24,13 @@ public sealed class PoeOpenCodeZenVercelTests
                 {"data":[{"id":"Bot/Chat","owned_by":"vendor","context_window":{"context_length":8192},
                 "pricing":{"prompt":"0","completion":"0.000002"}},{"id":"VendorMovie","type":"video"}]}
                 """),
-            "opencode.ai" when request.Path == "/zen/v1/models" => FixtureHost.Json("""
-                {"data":[{"id":"gpt-fixture","owned_by":"vendor"},{"id":"jev-1.13"}]}
-                """),
+            "opencode.ai" when request.Path == "/inference/v1/models" => OpenCodeFixture.TextModels(false),
             "ai-gateway.vercel.sh" when request.Path == "/v1/models" && request.Headers["Authorization"] == "Bearer vercel-fixture" => FixtureHost.Json("""
                 {"data":[{"id":"vendor/Text","type":"text-generation","name":"Text label"},
                 {"id":"vendor/embed","type":"embedding"},{"id":"vendor/imagen-4"}]}
                 """),
             _ => throw new InvalidOperationException(request.Path)
-        }, builder => builder.Configuration["Providers:opencodezen:AllowKeylessModelListing"] = "true");
+        }, builder => builder.Configuration["Providers:opencodeconsole:AllowKeylessModelListing"] = "true");
         using var unconfigured = await host.GetAsync("/v1/models");
         Assert.DoesNotContain("ai-gateway.vercel.sh", host.Requests.Select(request => request.Host));
         using var response = await host.GetAsync("/v1/models", Poe, Vercel);
@@ -40,9 +38,10 @@ public sealed class PoeOpenCodeZenVercelTests
         Assert.Equal(8192, (int?)models["poe/Bot/Chat"]!["context_window"]);
         Assert.Equal(0.000002m, (decimal?)models["poe/Bot/Chat"]!["pricing"]!["output"]);
         Assert.Equal("video", (string?)models["poe/VendorMovie"]!["type"]);
-        Assert.Equal("language", (string?)models["opencodezen/gpt-fixture"]!["type"]);
-        Assert.Equal("decision", (string?)models["opencodezen/jev-1.13"]!["type"]);
-        Assert.Equal("decision", (string?)models["opencodezen/jev-1.13-free"]!["type"]);
+        Assert.Equal("language", (string?)models["opencodeconsole/gpt-fixture"]!["type"]);
+        Assert.Equal("decision", (string?)models["opencodeconsole/decision-fixture"]!["type"]);
+        Assert.Equal(0.000002m, (decimal?)models["opencodeconsole/gpt-fixture"]!["pricing"]!["input"]);
+        Assert.DoesNotContain("opencodeconsole/jev-1.13-free", models.Keys);
         Assert.Equal("Text label", (string?)models["vercel/vendor/Text"]!["name"]);
         Assert.DoesNotContain("vercel/vendor/embed", models.Keys);
         Assert.DoesNotContain("vercel/vendor/imagen-4", models.Keys);
@@ -54,13 +53,13 @@ public sealed class PoeOpenCodeZenVercelTests
     [InlineData("poe", "Bot/Chat", Responses, Responses, true)]
     [InlineData("poe", "Bot/Chat", Messages, Messages, false)]
     [InlineData("poe", "Bot/Chat", WebChat, Chat, true)]
-    [InlineData("opencodezen", "gpt-fixture", Chat, Chat, false)]
-    [InlineData("opencodezen", "claude-fixture", Responses, Responses, false)]
-    [InlineData("opencodezen", "qwen-fixture", Messages, Messages, true)]
-    [InlineData("opencodezen", "gpt-fixture", WebChat, Responses, true)]
-    [InlineData("opencodezen", "claude-fixture", WebChat, Messages, true)]
-    [InlineData("opencodezen", "qwen-fixture", WebChat, Messages, true)]
-    [InlineData("opencodezen", "deepseek-fixture", WebChat, Chat, true)]
+    [InlineData("opencodeconsole", "gpt-fixture", Chat, Chat, false)]
+    [InlineData("opencodeconsole", "claude-fixture", Responses, Responses, false)]
+    [InlineData("opencodeconsole", "qwen-fixture", Messages, Messages, true)]
+    [InlineData("opencodeconsole", "gpt-fixture", WebChat, Responses, true)]
+    [InlineData("opencodeconsole", "claude-fixture", WebChat, Messages, true)]
+    [InlineData("opencodeconsole", "qwen-fixture", WebChat, Messages, true)]
+    [InlineData("opencodeconsole", "deepseek-fixture", WebChat, Chat, true)]
     [InlineData("vercel", "vendor/Text", Chat, Chat, true)]
     [InlineData("vercel", "vendor/Text", Responses, Chat, false)]
     [InlineData("vercel", "vendor/Text", Responses, Chat, true)]
@@ -68,9 +67,8 @@ public sealed class PoeOpenCodeZenVercelTests
     [InlineData("vercel", "vendor/Text", WebChat, Chat, true)]
     public async Task Text_routes_keep_native_options_and_response_metadata(string provider, string model, string route, string upstream, bool stream)
     {
-        var prefix = provider == "opencodezen" ? "/zen" : "";
         await using var host = await Start(request => request.Method == "GET"
-            ? FixtureHost.Json("""{"data":[{"id":"Bot/Chat","type":"language"}]}""")
+            ? request.Host == "opencode.ai" ? OpenCodeFixture.TextModels(false) : FixtureHost.Json("""{"data":[{"id":"Bot/Chat","type":"language"}]}""")
             : TextReply(request with { Path = upstream }));
         var options = JsonNode.Parse($$"""{"native_option":{{Native}},"model":"spoof","stream":false,"authorization":"spoof"}""")!;
         var payload = JsonNode.Parse(route switch
@@ -91,7 +89,7 @@ public sealed class PoeOpenCodeZenVercelTests
         Assert.Contains("hello", wire);
         Assert.Contains("future_response", wire);
         var sent = Assert.Single(host.Requests, request => request.Method == "POST");
-        Assert.Equal(prefix + upstream, sent.Path);
+        Assert.Equal(provider == "opencodeconsole" ? OpenCodeFixture.Path(upstream) : upstream, sent.Path);
         Assert.Equal(stream, sent.Stream);
         Assert.Equal(model, (string?)sent.Body!["model"]);
         Assert.Equal(Native, sent.Body["native_option"]!.ToJsonString());
@@ -101,50 +99,51 @@ public sealed class PoeOpenCodeZenVercelTests
         {
             Assert.Equal("2023-06-01", sent.Headers["anthropic-version"]);
             Assert.Equal("fixture-beta", sent.Headers["anthropic-beta"]);
-            if (provider == "opencodezen") Assert.Equal("opencodezen-fixture", sent.Headers["x-api-key"]);
+            if (provider == "opencodeconsole") Assert.False(sent.Headers.ContainsKey("x-api-key"));
         }
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Zen_uses_System_One_and_preserves_choice_score_and_native_metadata(bool sdk)
+    public async Task Console_uses_native_decision_dialects_and_preserves_usage_and_metadata(bool sdk)
     {
         await using var host = await Start(request =>
         {
             Assert.Equal("opencode.ai", request.Host);
-            Assert.Equal("/inference/systemone/v1/systemone", request.Path);
-            Assert.Equal("Bearer opencodezen-fixture", request.Headers["Authorization"]);
-            Assert.Equal("jev-1.13", (string?)request.Body!["model"]);
-            Assert.Equal("evidence", sdk ? (string?)request.Body["state"]![0]!["content"]![0]!["text"] : (string?)request.Body["state"]);
+            Assert.Equal("Bearer opencodeconsole-fixture", request.Headers["Authorization"]);
+            if (request.Path == "/inference/v1/models") return OpenCodeFixture.TextModels(false);
+            Assert.Equal(sdk ? "/inference/systemone/v1/systemone" : "/inference/openai/v1/decisions", request.Path);
+            Assert.Equal("decision-fixture", (string?)request.Body!["model"]);
+            Assert.Equal("evidence", (string?)request.Body[sdk ? "state" : "input"]);
             var questions = request.Body["questions"]!;
-            Assert.Equal("noul", (string?)questions[sdk ? "flag" : "question-0"]!["type"]);
-            if (!sdk) Assert.Equal("true: yes", (string?)questions["question-1"]!["criteria"]!["option-0"]);
+            if (sdk) Assert.Equal("noul", (string?)questions["flag"]!["type"]);
+            else Assert.Equal("predicate", (string?)questions[0]!["type"]);
             var answers = sdk ? """{"flag":{"noul":0.8}}""" : """
-                {"question-0":{"noul":0.8},
-                 "question-1":{"type":"choice","choice":"option-0","confidence":0.95,"probabilities":{"option-0":0.9,"option-1":0.1}},
-                 "question-2":{"type":"score","score":0.5,"confidence":0.6,"legend":{"0":"low","1":"medium","2":"high"},"probabilities":{"0":0.5,"1":0.5,"2":0}}}
+                [{"name":"p","type":"predicate","probability":0.8},
+                 {"name":"c","type":"choice","choice":true,"confidence":0.95},
+                 {"name":"s","type":"score","score":0.25,"confidence":0.6}]
                 """;
             var result = FixtureHost.Json($$"""
-                {"model":"jev-1.13","answers":{{answers}},"usage":{"input_tokens":7,"output_tokens":3},"trace":{"values":{{Native}} } }
+                {"model":"decision-fixture","answers":{{answers}},"usage":{"input_tokens":7,"output_tokens":3,"total_tokens":10,"cost":0.001},"trace":{"values":{{Native}} } }
                 """);
-            result.Headers.Add("x-request-id", "zen-fixture-decision");
+            result.Headers.Add("x-request-id", "console-fixture-decision");
             return result;
         });
         using var response = await host.PostAsync(sdk ? "/api/decisions" : "/v1/decisions", sdk ? """
-            {"model":"opencodezen/jev-1.13","state":[{"type":"text","text":"evidence"}],
+            {"model":"opencodeconsole/decision-fixture","state":[{"type":"text","text":"evidence"}],
              "questions":{"flag":{"type":"boolean","instructions":"Check"}}}
             """ : """
-            {"model":"opencodezen/jev-1.13","input":"evidence","questions":[{"name":"p","type":"predicate","instructions":"Check"},
+            {"model":"opencodeconsole/decision-fixture","input":"evidence","questions":[{"name":"p","type":"predicate","instructions":"Check"},
              {"name":"c","type":"choice","instructions":"Choose","choices":[{"value":true,"description":"yes"},{"value":"no"}]},
              {"name":"s","type":"score","instructions":"Score","levels":[{"label":"low"},{"label":"medium"},{"label":"high"}]}]}
-            """, Zen);
+            """, Console);
         var body = await Body(response);
-        Assert.Equal(Native, body["providerMetadata"]!["opencodezen"]!["trace"]!["values"]!.ToJsonString());
+        Assert.Equal(Native, body["providerMetadata"]!["opencodeconsole"]!["trace"]!["values"]!.ToJsonString());
         if (sdk)
         {
             Assert.Equal(0.8, (double?)body["answers"]!["flag"]!["probability"]);
-            Assert.Equal("zen-fixture-decision", (string?)body["response"]!["id"]);
+            Assert.Equal("console-fixture-decision", (string?)body["response"]!["id"]);
         }
         else
         {
@@ -241,6 +240,6 @@ public sealed class PoeOpenCodeZenVercelTests
     private static (string, string) Key(string provider) => ($"X-{provider}-Key", $"{provider}-fixture");
     private static async Task<JsonNode> Body(HttpResponseMessage response) => JsonNode.Parse(await GatewayTests.Success(response))!;
     private static Task<FixtureHost> Start(Func<FixtureHost.UpstreamRequest, HttpResponseMessage> upstream, Action<WebApplicationBuilder>? configure = null)
-        => FixtureHost.StartAsync(upstream, configure: services => services.AddPoe().AddOpenCodeZen().AddVercel(),
-            configureHost: configure, additionalHttpClients: ["poe", "opencodezen", "vercel"]);
+        => FixtureHost.StartAsync(upstream, configure: services => services.AddPoe().AddOpenCodeConsole().AddVercel(),
+            configureHost: configure, additionalHttpClients: ["poe", "opencodeconsole", "vercel"]);
 }

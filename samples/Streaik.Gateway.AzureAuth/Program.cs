@@ -484,7 +484,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddTokenHub().AddUniAPI().AddToken360()
     .AddFounden().AddJouleCloud().AddGrooveDev()
     .AddLovelyRouter().AddLightOn().AddInferenceClub()
-    .AddPoe().AddOpenCodeZen().AddVercel()
+    .AddPoe().AddOpenCodeConsole().AddVercel()
     .AddLexiCo().AddMia21().AddLibertAI()
     .AddPoolside().AddRelaxAI().AddParallel()
     .AddSUMMA().AddHatzAI().AddNexosAI()

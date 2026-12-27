@@ -45,7 +45,7 @@ internal static partial class VercelAdapter
             && marker.ProviderMetadata?.GetValueOrDefault(AnthropicProvider.Id) is JsonElement { ValueKind: JsonValueKind.Object } providerMetadata
             && providerMetadata.TryGetProperty(ResumptionContent, out var content) && content.ValueKind == JsonValueKind.Array
             ? (Message: tail, Content: content) : default;
-        var googleInteractions = viaChat && call.ProviderId == "google";
+        var googleInteractions = viaChat && (call.ProviderId == "google" || call.OpenCodeModel?.ChatApi == "generate-content");
         var deferred = !viaChat && call.ProviderId == "anthropic" && request.Tools?.Any(tool => tool.Name == ClientToolSearch) == true
             ? request.Tools.Where(tool => tool.DeferLoading == true && tool.Name != ClientToolSearch).Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal)
             : [];
@@ -71,7 +71,7 @@ internal static partial class VercelAdapter
                 if (step.Any(part => part is TextUIPart or ToolInvocationPart { ProviderExecuted: not true })) lastAnthropicStep = null;
             }
             var snapshots = googleInteractions && message.Role == Role.assistant
-                ? step.OfType<ReasoningUIPart>().Select(GoogleSnapshot).Where(snapshot => StringField(snapshot, "model") == call.NativeModel).ToArray()
+                ? step.OfType<ReasoningUIPart>().Select(part => GoogleSnapshot(part, call.ProviderId)).Where(snapshot => StringField(snapshot, "model") == call.NativeModel).ToArray()
                 : [];
             var googleMedia = snapshots.Any(GoogleGeminiProvider.HasReplayMedia);
             if (googleMedia && snapshots.Length != 1) throw new ContractException("Invalid Google media replay round.", 422);
@@ -570,18 +570,21 @@ internal static partial class VercelAdapter
                     if (artifacts is not null)
                         await foreach (var artifact in artifacts.DownloadAsync())
                             foreach (var downloadPart in artifact.ToVercel()) yield return downloadPart;
-                    if (call.ProviderId == "google"
-                        && part.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionReplayKey) is { ValueKind: JsonValueKind.Object } snapshot)
+                    var googleReplay = part.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionReplayKey)
+                        ?? MediaHttp.Property(MediaHttp.Property(part.Metadata?.GetValueOrDefault(call.ProviderId) ?? default, "raw"), GoogleGeminiProvider.InteractionReplayKey);
+                    if ((call.ProviderId == "google" || call.OpenCodeModel?.ChatApi == "generate-content")
+                        && googleReplay is { ValueKind: JsonValueKind.Object } snapshot)
                     {
                         // A metadata-only reasoning part survives browser round-trips without displaying the signature.
                         var replayId = $"{id}/google-interactions-replay";
                         yield return new ReasoningStartUIPart { Id = replayId };
                         yield return new ReasoningEndUIPart { Id = replayId, ProviderMetadata = new()
-                            { ["google"] = new() { [GoogleGeminiProvider.InteractionReplayKey] = snapshot } } };
+                            { [call.ProviderId] = new() { [GoogleGeminiProvider.InteractionReplayKey] = snapshot } } };
                     }
                     if (listings.Count != 0) yield return new MessageMetadataUIPart { MessageMetadata = new() { [McpListingsMetadata] = listings } };
                     if ((call.ProviderId is FabrykaProvider.Id or FaurInferProvider.Id
                         or ZetaProvider.Id or "paxalabs" or "perceptron" or "plamo" or NeuralwattProvider.Id or Streaik.Providers.Interfaze.InterfazeProvider.Id
+                        or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id
                         or Streaik.Providers.Loynd.LoyndProvider.Id or Streaik.Providers.OpusCode.OpusCodeProvider.Id
                         || ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsDocumentOnlyOcr(call))
                         && part.Metadata?.ContainsKey(call.ProviderId) == true)
@@ -604,6 +607,7 @@ internal static partial class VercelAdapter
                             foreach (var card in OcrCards(call, scoped)) yield return card;
                     }
                     var reportedCost = call.ProviderId is NeuralwattProvider.Id or CheaperInferenceProvider.Id or Streaik.Providers.Veralens.VeralensProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id
+                        or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id
                         || ChatAttachments.IsCohereParse(call) || call.ProviderId == "evalmatch" || call.UsesProviderAudioPricing
                         ? GatewayPricing.Cost(part.Metadata) : null;
                     if (reportedCost is not null) metadata.Remove("gateway");
@@ -620,10 +624,11 @@ internal static partial class VercelAdapter
 
     private static bool IsTool(string type) => type is "tool_use" or "server_tool_use" or "mcp_tool_use";
 
-    private static JsonElement GoogleSnapshot(ReasoningUIPart part)
+    private static JsonElement GoogleSnapshot(ReasoningUIPart part, string providerId)
     {
-        if (part.ProviderMetadata?.GetValueOrDefault("google") is JsonElement { ValueKind: JsonValueKind.Object } provider
+        if (part.ProviderMetadata?.GetValueOrDefault(providerId) is JsonElement { ValueKind: JsonValueKind.Object } provider
             && provider.TryGetProperty(GoogleGeminiProvider.InteractionReplayKey, out var snapshot)) return snapshot;
+        if (providerId != "google") return default;
         // The Responses SDK stores opaque reasoning in its own metadata namespace.
         return part.ProviderMetadata?.GetValueOrDefault("openai") is JsonElement { ValueKind: JsonValueKind.Object } responses
             && responses.TryGetProperty("reasoningEncryptedContent", out var encrypted) && encrypted.ValueKind == JsonValueKind.String

@@ -151,8 +151,16 @@ public static partial class StreaikGateway
     {
         StartMediaStream(call);
         var completed = false;
+        var openCode = call.ProviderId == OpenCodeConsoleProvider.Id;
+        var openCodeUsage = default(JsonElement);
         await foreach (var evt in source.WithCancellation(call.Ct))
         {
+            if (openCode && !evt.TryGetProperty("type", out _) && (evt.TryGetProperty("candidates", out _) || evt.TryGetProperty("usageMetadata", out _)))
+            {
+                await GatewayCall.WriteFrameAsync(call.Context.Response, JsonSerializer.Serialize(evt, Web), null, call.Ct);
+                if (evt.TryGetProperty("usageMetadata", out var metered)) { openCodeUsage = metered; completed = true; }
+                continue;
+            }
             if (!evt.TryGetProperty("type", out var discriminator) || discriminator.ValueKind != JsonValueKind.String)
                 throw new JsonException("Missing image event type.");
             var type = discriminator.GetString();
@@ -162,6 +170,12 @@ public static partial class StreaikGateway
             await GatewayCall.WriteFrameAsync(call.Context.Response, JsonSerializer.Serialize(outbound, Web), type, call.Ct);
             if (type is "image_generation.completed" or "image_edit.completed")
             {
+                if (openCode)
+                {
+                    if (evt.TryGetProperty("usage", out var metered)) openCodeUsage = metered;
+                    completed = true;
+                    continue;
+                }
                 if (!completed)
                 {
                     var usage = outbound.TryGetProperty("usage", out var value) && value.ValueKind == JsonValueKind.Object ? value : default;
@@ -181,18 +195,28 @@ public static partial class StreaikGateway
             }
         }
         if (!completed) throw new IOException("The upstream image stream ended without completion.");
+        if (openCode && openCodeUsage.ValueKind == JsonValueKind.Object)
+            call.ObserveUsage(openCodeUsage, GatewayPricing.Reported(call.ProviderId, openCodeUsage));
     }
 
     private static async Task WriteImagesAsync(GatewayCall call, OpenAIImagesResponse result, bool stream, bool edit)
     {
         var cost = GatewayPricing.ImageCost(call, result, edit);
-        var nativeUsage = call.ProviderId is AltareProvider.Id or NodionProvider.Id ? ImageProviderUsage.Get(result) : default;
+        var nativeUsage = call.ProviderId is AltareProvider.Id or NodionProvider.Id or OpenCodeConsoleProvider.Id ? ImageProviderUsage.Get(result) : default;
         if (call.ProviderId is AltareProvider.Id or NodionProvider.Id && ImageProviderUsage.Details(result).Headers is { } headers)
             ForwardMediaHeaders(call.Context, headers, includeDisposition: false);
         if (!stream)
         {
             GatewayPricing.RemoveNativeCost(result.AdditionalProperties);
-            await call.Context.Response.WriteAsJsonAsync(result, Web, call.Ct);
+            if (call.ProviderId == OpenCodeConsoleProvider.Id && nativeUsage.ValueKind == JsonValueKind.Object)
+            {
+                var wire = MediaHttp.ToObject(JsonSerializer.SerializeToElement(result, Web));
+                var raw = ImageProviderUsage.Details(result).Body;
+                var usageField = MediaHttp.Property(raw, "usageMetadata").ValueKind == JsonValueKind.Object ? "usageMetadata" : "usage";
+                wire[usageField] = System.Text.Json.Nodes.JsonNode.Parse(nativeUsage.GetRawText());
+                await call.Context.Response.WriteAsJsonAsync(wire, Web, call.Ct);
+            }
+            else await call.Context.Response.WriteAsJsonAsync(result, Web, call.Ct);
             call.ObserveUsage(nativeUsage.ValueKind == JsonValueKind.Object ? nativeUsage : result.Usage ?? (object?)result.SvgUsage
                 ?? (call.ProviderId is CheaperInferenceProvider.Id or PerplexityProvider.Id or AltareProvider.Id or NodionProvider.Id ? new { generated_images = result.Data?.Count } : null), cost);
             return;
@@ -487,7 +511,7 @@ public static partial class StreaikGateway
             result = embedding;
             ForwardMediaHeaders(context, headers.Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value!));
         }
-        else if (provider is IEmbeddingMetadataProvider raw && provider is LibertAIProvider or OpenAdapterProvider or CheaperInferenceProvider or AltareProvider or NodionProvider
+        else if (provider is IEmbeddingMetadataProvider raw && provider is LibertAIProvider or OpenAdapterProvider or CheaperInferenceProvider or AltareProvider or NodionProvider or OpenCodeInferenceProvider
             or AudomeProvider or InferenceAPIsProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider)
         {
             var (embedding, body, headers) = await raw.EmbedWithMetadataAsync(request, call.Headers, call.Ct);
@@ -497,7 +521,7 @@ public static partial class StreaikGateway
                 context.Response.Headers[AltareProvider.CostHeader] = amount.ToString(System.Globalization.CultureInfo.InvariantCulture);
             if (provider is NodionProvider) ForwardMediaHeaders(context, NativeHttp.SafeResponseMetadataHeaderValues(headers));
             await context.Response.WriteAsJsonAsync(wire, Web, call.Ct);
-            call.ObserveUsage(provider is InferenceAPIsProvider or AltareProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider or NodionProvider ? MediaHttp.Property(body, "usage") : embedding.Usage,
+            call.ObserveUsage(provider is InferenceAPIsProvider or AltareProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider or NodionProvider or OpenCodeInferenceProvider ? MediaHttp.Property(body, "usage") : embedding.Usage,
                 await GatewayPricing.EmbeddingCostAsync(call, embedding, body, headers));
             return;
         }

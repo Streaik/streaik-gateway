@@ -49,6 +49,17 @@ public static partial class StreaikGateway
         }
 
         var result = await provider.DecideAsync(request, call.Headers, call.Ct);
+        if (provider is OpenCodeInferenceProvider && result.AdditionalProperties?.GetValueOrDefault("providerMetadata")
+            is { ValueKind: JsonValueKind.Object } openCodeMetadata
+            && MediaHttp.Property(openCodeMetadata, call.ProviderId) is { ValueKind: JsonValueKind.Object } openCodeRaw)
+        {
+            var nativeUsage = MediaHttp.Property(openCodeRaw, "usage");
+            var wire = MediaHttp.ToObject(openCodeRaw);
+            wire["providerMetadata"] = System.Text.Json.Nodes.JsonNode.Parse(openCodeMetadata.GetRawText());
+            call.ObserveUsage(nativeUsage, GatewayPricing.Reported(call.ProviderId, nativeUsage));
+            await context.Response.WriteAsJsonAsync(wire, JsonSerializerOptions.Web, call.Ct);
+            return;
+        }
         object? usage = result.Usage;
         var cost = GatewayPricing.NativeDecisionCost(call, result.Model, result.Usage?.InputTokens);
         if (call.ProviderId == CheaperInferenceProvider.Id)

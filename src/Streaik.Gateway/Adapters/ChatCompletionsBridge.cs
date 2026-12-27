@@ -594,7 +594,7 @@ internal static class ChatCompletionsBridge
         AddRaw(scoped, "usage", usage);
         var result = metadata is null ? new Dictionary<string, JsonElement>() : new(metadata);
         result[provider] = JsonSerializer.SerializeToElement(scoped, JsonSerializerOptions.Web);
-        if (provider == Streaik.Providers.Veralens.VeralensProvider.Id)
+        if (provider is Streaik.Providers.Veralens.VeralensProvider.Id or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id)
             return GatewayPricing.Attach(result, GatewayPricing.Reported(provider, usage));
         return result;
     }

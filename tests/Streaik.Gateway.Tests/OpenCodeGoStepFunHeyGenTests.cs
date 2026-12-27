@@ -30,12 +30,14 @@ public sealed class OpenCodeGoStepFunHeyGenTests
     [InlineData("stepfun", "step-3", Chat)]
     public async Task Vercel_chat_uses_the_model_family_protocol_and_forwards_scoped_options(string provider, string model, string route)
     {
-        var (key, prefix) = provider == "opencodego" ? (Go, "/zen/go") : (Step, "");
+        var isGo = provider == "opencodego";
+        var key = isGo ? Go : Step;
         await using var host = await Start(request =>
         {
-            Assert.Equal(prefix + route, request.Path);
+            if (isGo && request.Path == "/inference/go/v1/models") return OpenCodeFixture.TextModels(true);
+            Assert.Equal(isGo ? OpenCodeFixture.Path(route, true) : route, request.Path);
             Assert.Equal("Bearer " + key.Item2, request.Headers["Authorization"]);
-            if (route == Messages) Assert.Equal(key.Item2, request.Headers["x-api-key"]);
+            if (isGo) Assert.Equal("fixture-session", request.Headers["x-opencode-session"]);
             Assert.Equal(model, (string?)request.Body!["model"]);
             Assert.Equal(Raw, request.Body["future_option"]!.ToJsonString());
             Assert.False(request.Body.AsObject().ContainsKey("api_key"));
@@ -43,9 +45,10 @@ public sealed class OpenCodeGoStepFunHeyGenTests
         });
         var body = GatewayTests.Request(Web, provider + "/" + model, true);
         body["providerMetadata"] = new JsonObject { [provider] = JsonNode.Parse($$"""{"future_option":{{Raw}},"api_key":"wrong"}""") };
+        body["id"] = "fixture-session";
         using var response = await host.PostAsync(Web, body.ToJsonString(), key);
         Assert.Contains("hello", await GatewayTests.Success(response));
-        Assert.Single(host.Requests);
+        Assert.Single(host.Requests, request => request.Method == "POST");
     }
 
     [Theory]
@@ -57,10 +60,12 @@ public sealed class OpenCodeGoStepFunHeyGenTests
     [InlineData("stepfun", Messages, true)]
     public async Task Native_text_routes_preserve_upstream_extensions(string provider, string route, bool stream)
     {
-        var (key, prefix) = provider == "opencodego" ? (Go, "/zen/go") : (Step, "");
+        var isGo = provider == "opencodego";
+        var key = isGo ? Go : Step;
         await using var host = await Start(request =>
         {
-            Assert.Equal(prefix + route, request.Path);
+            if (isGo && request.Path == "/inference/go/v1/models") return OpenCodeFixture.TextModels(true);
+            Assert.Equal(isGo ? OpenCodeFixture.Path(route, true) : route, request.Path);
             Assert.Equal(stream, request.Stream);
             Assert.Equal(Raw, request.Body!["future_wire"]!.ToJsonString());
             return FixtureHost.Reply(request with { Path = route });
@@ -72,12 +77,33 @@ public sealed class OpenCodeGoStepFunHeyGenTests
         Assert.Contains(route == Messages && stream ? "future_content" : "future_response", text);
     }
 
+    [Theory]
+    [InlineData("x-claude-code-session-id", Messages)]
+    [InlineData("session-id", Responses)]
+    public async Task Native_coding_harness_session_headers_are_forwarded_unchanged(string header, string route)
+    {
+        await using var host = await Start(request =>
+        {
+            if (request.Path == "/inference/go/v1/models")
+            {
+                Assert.False(request.Headers.ContainsKey(header));
+                return OpenCodeFixture.TextModels(true);
+            }
+            Assert.Equal(OpenCodeFixture.Path(route, true), request.Path);
+            Assert.Equal("harness-session", request.Headers[header]);
+            Assert.False(request.Headers.ContainsKey("x-opencode-session"));
+            return FixtureHost.Reply(request with { Path = route });
+        });
+        using var response = await host.PostAsync(route, GatewayTests.Request(route, "opencodego/demo", false).ToJsonString(), Go, (header, "harness-session"));
+        Assert.Contains("hello", await GatewayTests.Success(response));
+    }
+
     [Fact]
     public async Task Catalog_lists_native_models_voice_variants_and_paginated_private_models()
     {
         await using var host = await Start(request => request.Path switch
         {
-            "/zen/go/v1/models" => FixtureHost.Json("""{"data":[{"id":"qwen-fixture","owned_by":"qwen"}]}"""),
+            "/inference/go/v1/models" => OpenCodeFixture.TextModels(true),
             "/v1/models" => FixtureHost.Json("""{"data":[{"id":"step-tts-2"},{"id":"step-asr-2"}]}"""),
             "/v3/voices?type=public&engine=starfish&limit=100" => FixtureHost.Json("""{"data":{"voices":[{"voice_id":"voice-a"}],"next_token":"a&b"}}"""),
             "/v3/voices?type=public&engine=starfish&limit=100&token=a%26b" => FixtureHost.Json("""{"data":[{"voice_id":"voice-b"}]}"""),

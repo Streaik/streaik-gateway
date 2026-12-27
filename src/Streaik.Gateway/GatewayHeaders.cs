@@ -116,6 +116,10 @@ internal static class GatewayHeaders
                 || name.EndsWith("-cookie", StringComparison.OrdinalIgnoreCase)) continue;
             var value = values.ToString();
             if (string.IsNullOrWhiteSpace(value)) continue;
+            if (registration.Id is OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id
+                && OpenCodeInferenceProvider.IsSessionHeader(name)
+                && (values.Count != 1 || !OpenCodeInferenceProvider.IsSessionId(value)))
+                throw new ContractException($"Provide a single valid {name} header.");
             if (Common.Contains(name) || registration.AdditionalHeaders.Contains(name, StringComparer.OrdinalIgnoreCase)
                 || (name.Length > prefix.Length && name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 || (name.Length > prefix.Length + 2 && name.StartsWith("x-" + prefix, StringComparison.OrdinalIgnoreCase)))

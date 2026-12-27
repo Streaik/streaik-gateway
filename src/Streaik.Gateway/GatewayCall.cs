@@ -59,17 +59,32 @@ internal sealed class GatewayCall
     public string Model { get; }
     public string ProviderId { get; }
     public string NativeModel { get; }
-    public IReadOnlyDictionary<string, string> Headers { get; }
+    public IReadOnlyDictionary<string, string> Headers { get; private set; }
+
+    internal void UseOpenCodeChatSession(string? id)
+    {
+        if (ProviderId is not (OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id)
+            || Headers.Keys.Any(OpenCodeInferenceProvider.IsSessionHeader) || !OpenCodeInferenceProvider.IsSessionId(id)) return;
+        Headers = new Dictionary<string, string>(Headers, StringComparer.OrdinalIgnoreCase) { [OpenCodeInferenceProvider.SessionHeader] = id! };
+    }
     public CancellationToken Ct { get; }
     internal bool UsesProviderAudioPricing => ProviderId == "google"
         && Get<IChatBridgeProvider>() is GoogleGeminiProvider { UsesNativeAudioPricing: true };
     internal string? CatalogModelType { get; private set; }
+    internal OpenCodeInferenceProvider.OpenCodeModel? OpenCodeModel { get; private set; }
     internal bool NodionOcr { get; private set; }
     private bool musherMessagesOnly;
 
     // These providers publish model modalities; their slugs are not a routing convention.
     internal async Task ResolveCatalogModelAsync(bool vercel = false, bool translatedResponses = false)
     {
+        if (Get<IModelListingProvider>() is OpenCodeInferenceProvider openCode)
+        {
+            OpenCodeModel = await openCode.FindModelAsync(NativeModel, Ct)
+                ?? throw new ContractException("The selected OpenCode model is not available in this catalog.", 422);
+            CatalogModelType = OpenCodeModel.Model.Type;
+            return;
+        }
         if (Get<IModelListingProvider>() is Streaik.Providers.Kataleptic.KatalepticProvider kataleptic)
         {
             CatalogModelType = await kataleptic.ResolveModelTypeAsync(NativeModel, Ct);
@@ -432,6 +447,11 @@ internal sealed class GatewayCall
         || ProviderId == SandBaseProvider.Id && SandBaseProvider.IsAgent(NativeModel);
     public T? Get<T>() where T : class
     {
+        if (OpenCodeModel is { Model.Type: "language" } openCode
+            && (typeof(T) == typeof(IResponsesProvider) && !openCode.Has("responses", "openai/v1")
+                || typeof(T) == typeof(IMessagesProvider) && !openCode.Has("messages", "anthropic/v1")
+                || typeof(T) == typeof(IChatCompletionsProvider) && !openCode.Has("chat-completions", "openai/v1")
+                    && !openCode.Has("generate-content", "google/v1beta"))) return null;
         if (ProviderId == SandBaseProvider.Id && SandBaseProvider.IsAgent(NativeModel)
             && (typeof(T) == typeof(IChatCompletionsProvider) || typeof(T) == typeof(IMessagesProvider))) return null;
         if (ProviderId == PerplexityProvider.Id && PerplexityProvider.ResponsesOnly(NativeModel)

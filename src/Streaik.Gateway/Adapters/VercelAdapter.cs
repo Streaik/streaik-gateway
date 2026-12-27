@@ -37,9 +37,10 @@ internal static partial class VercelAdapter
         var upstreamReviews = services.GetService<HostedToolsEnabled>() is not null;
         await using var hostedApproval = new HostedMcpChatApproval(call, request, hosted, providerMcp, Option(request, call.ProviderId, "tools"), signer, upstreamReviews);
         var mistralChat = call.ProviderId == "mistral";
-        var openCode = call.ProviderId is OpenCodeGoProvider.Id or OpenCodeZenProvider.Id;
-        var openCodeMessages = openCode && (call.NativeModel.StartsWith("claude", StringComparison.OrdinalIgnoreCase)
-            || call.NativeModel.StartsWith("qwen", StringComparison.OrdinalIgnoreCase));
+        var openCode = call.OpenCodeModel is not null;
+        var openCodeApi = call.OpenCodeModel?.ChatApi;
+        var openCodeMessages = openCodeApi == "messages";
+        if (openCode) call.UseOpenCodeChatSession(request.Id);
         // API Chat keeps the same inference dialect for ordinary and gateway-hosted turns,
         // independently of which protocols the provider exposes on native ingress routes.
         var cheaperEndpoint = call.Get<IModelListingProvider>() is CheaperInferenceProvider cheaperInference
@@ -51,7 +52,7 @@ internal static partial class VercelAdapter
             || ChatAttachments.IsMunitoOcr(call)
             || call.ProviderId is PoeProvider.Id or VercelGatewayProvider.Id or Streaik.Providers.Inferel.InferelProvider.Id or TheRouterAIProvider.Id
             || call.ProviderId is GPTProtoProvider.Id or FastRouterProvider.Id
-            || openCode && !openCodeMessages && !call.NativeModel.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase)
+            || openCodeApi is "chat-completions" or "generate-content"
             || call.ProviderId == InfercomProvider.Id && !InfercomProvider.UsesResponsesForChat(call.NativeModel)
             || call.ProviderId == HaimakerProvider.Id && call.Get<IResponsesProvider>() is HaimakerProvider haimaker
                 && !await haimaker.UsesResponsesForChatAsync(call.NativeModel, call.Ct)
@@ -62,7 +63,7 @@ internal static partial class VercelAdapter
             or ZetaProvider.Id or CheaperInferenceProvider.Id or UltraSafeProvider.Id or XALENProvider.Id or WAIProvider.Id
             or Streaik.Providers.Nodion.NodionProvider.Id or Streaik.Providers.Occludra.OccludraProvider.Id
             or Streaik.Providers.Poolside.PoolsideProvider.Id or Streaik.Providers.RelaxAI.RelaxAIProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id
-            or PoeProvider.Id or OpenCodeZenProvider.Id or VercelGatewayProvider.Id or TheRouterAIProvider.Id or VeniceProvider.Id
+            or PoeProvider.Id or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id or VercelGatewayProvider.Id or TheRouterAIProvider.Id or VeniceProvider.Id
             or TokenHubProvider.Id or UniAPIProvider.Id or Token360Provider.Id or SUMMAProvider.Id or NexosAIProvider.Id
             or FlexAIProvider.Id or GrundenProvider.Id or HelmcodeProvider.Id
             or Streaik.Providers.GeekAI.GeekAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id
@@ -383,7 +384,7 @@ internal static partial class VercelAdapter
                         && !IsOcrReceipt(call, tool)))
                 throw new ContractException("Provider-specific Vercel options require a native adapter.");
             var translatePresentation = call.ProviderId is "cohere" or "mistral" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id;
-            var googleInteractions = call.ProviderId == "google";
+            var googleInteractions = call.ProviderId == "google" || openCodeApi == "generate-content";
             // These native text tasks use only the last user turn; the Messages adapter can coalesce consecutive turns.
             if ((chat is Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider
                     || ChatAttachments.IsDocumentOnlyOcr(call))

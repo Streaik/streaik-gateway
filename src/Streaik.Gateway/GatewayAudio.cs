@@ -23,6 +23,26 @@ public static partial class StreaikGateway
     {
         using var document = await ReadAsync<JsonDocument>(context, Web);
         var body = document.RootElement;
+        if (MediaHttp.String(body, "model") is { } consoleModel && consoleModel.StartsWith(OpenCodeConsoleProvider.Id + "/", StringComparison.Ordinal))
+        {
+            var console = new GatewayCall(context, consoleModel);
+            using var speech = await console.Require<INativeAudioSpeechProvider>().SpeakNativeAsync(console.NativeModel, body, console.Headers, console.Ct);
+            if (speech.Content.Headers.ContentType?.MediaType == "text/event-stream")
+            {
+                StartMediaStream(console);
+                await foreach (var item in NativeHttp.ReadSseAsync<JsonElement>(speech, Web, _ => false, console.Ct))
+                {
+                    await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(item, Web), null, console.Ct);
+                    if (MediaHttp.String(item, "type") != "speech.audio.done") continue;
+                    var usage = MediaHttp.Property(item, "usage");
+                    console.ObserveUsage(usage, GatewayPricing.Reported(console.ProviderId, usage));
+                    return;
+                }
+                throw new IOException("OpenCode ended the speech stream before its final event.");
+            }
+            await WriteRawAudioResponseAsync(context, speech, console.Ct);
+            return;
+        }
         if (MediaHttp.String(body, "model") is { } model && model.StartsWith(BreadTTSProvider.Id + "/", StringComparison.Ordinal))
         {
             var native = new GatewayCall(context, model);
@@ -765,6 +785,27 @@ public static partial class StreaikGateway
         if (call.Get<IRawAudioTranscriptionProvider>() is { } rawTranscription)
         {
             using var response = await rawTranscription.TranscribeNativeAsync(call.NativeModel, form, call.Headers, call.Ct);
+            if (rawTranscription is OpenCodeConsoleProvider)
+            {
+                if (response.Content.Headers.ContentType?.MediaType == "text/event-stream")
+                {
+                    StartMediaStream(call);
+                    await foreach (var item in NativeHttp.ReadSseAsync<JsonElement>(response, Web, _ => false, call.Ct))
+                    {
+                        await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(item, Web), null, call.Ct);
+                        if (MediaHttp.String(item, "type") != "transcript.text.done") continue;
+                        var finalUsage = MediaHttp.Property(item, "usage");
+                        call.ObserveUsage(finalUsage, GatewayPricing.Reported(call.ProviderId, finalUsage));
+                        return;
+                    }
+                    throw new IOException("OpenCode ended the transcript stream before its final event.");
+                }
+                var transcript = await NativeHttp.ReadAsync<JsonElement>(response, Web, call.Ct);
+                var metered = MediaHttp.Property(transcript, "usage");
+                call.ObserveUsage(metered, GatewayPricing.Reported(call.ProviderId, metered));
+                await context.Response.WriteAsJsonAsync(transcript, Web, call.Ct);
+                return;
+            }
             await WriteRawAudioResponseAsync(context, response, call.Ct,
                 rawTranscription is Streaik.Providers.NeuronAI.NeuronAIProvider neuron ? neuron.NativeMediaHeaders(response)
                 : call.ProviderId == CheaperInferenceProvider.Id ? CheaperInferenceProvider.AudioHeaders(response) : null);
