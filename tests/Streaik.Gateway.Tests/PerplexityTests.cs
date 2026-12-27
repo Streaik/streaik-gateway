@@ -34,7 +34,11 @@ public sealed class PerplexityTests
         Assert.Equal("video", (string?)catalog["perplexity/orchestrator/bytedance/seedance-2-6"]!["type"]);
         Assert.Equal("image", (string?)catalog["perplexity/orchestrator/bytedance/seedream-5"]!["type"]);
         Assert.Equal(.000002m, (decimal?)catalog[Model]!["pricing"]!["input"]);
-        Assert.Equal(.000005m, (decimal?)catalog["perplexity/agent/openai/gpt-fixture"]!["pricing"]!["input"]);
+        var agent = catalog["perplexity/agent/openai/gpt-fixture"]!;
+        Assert.Equal(.000005m, (decimal?)agent["pricing"]!["input"]);
+        Assert.Equal("gpt-fixture", (string?)agent["name"]);
+        Assert.Equal((string?)catalog[Model]!["name"], (string?)agent["name"]);
+        Assert.Equal("agent", (string?)Assert.Single(agent["tags"]!.AsArray()));
         Assert.Contains("perplexity/context", catalog.Keys);
         Assert.Contains("perplexity/search", catalog.Keys);
         Assert.Contains("perplexity/orchestrator/perplexity/auto", catalog.Keys);

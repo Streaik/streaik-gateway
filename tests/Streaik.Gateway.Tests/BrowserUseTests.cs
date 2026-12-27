@@ -22,6 +22,21 @@ public sealed class BrowserUseTests
     private static readonly (string, string) Key = ("X-BrowserUse-Key", "bu_fixture_only");
 
     [Fact]
+    public async Task CatalogUsesShortNamesWithoutChangingAgentModelIds()
+    {
+        await using var host = await Start(request => throw new InvalidOperationException(request.Path));
+        using var response = await host.GetAsync("/v1/models", Key);
+        var catalog = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray();
+        foreach (var (id, name) in new[] { ("browseruse/agent", "Project default"), ("browseruse/bu-4.0", "bu-4.0") })
+        {
+            var row = Assert.Single(catalog, item => (string?)item?["id"] == id)!;
+            Assert.Equal(name, (string?)row["name"]);
+            Assert.Equal("language", (string?)row["type"]);
+            Assert.Equal("agent", (string?)Assert.Single(row["tags"]!.AsArray()));
+        }
+    }
+
+    [Fact]
     public async Task ResponsesPreservesNativeOptionsStructuredOutputAndCost()
     {
         await using var host = await Start(request => Reply(request, First));

@@ -395,21 +395,30 @@ public sealed class MistralTests
         {
             "/v1/models" => FixtureHost.Json("""
                 {"data":[{"id":"mistral-small-latest","max_context_length":128000},{"id":"mistral-ocr-latest"},
-                 {"id":"voxtral-mini-transcribe-realtime-3-0"},{"id":"voxtral-mini-tts-3-0"},{"id":"agent/old"}]}
+                 {"id":"voxtral-mini-transcribe-realtime-3-0"},{"id":"voxtral-mini-tts-3-0","name":"Voxtral Mini TTS 3.0"},{"id":"agent/old"}]}
                 """),
-            "/v1/audio/voices?limit=100&offset=0" => FixtureHost.Json("""{"items":[{"id":"voice-id","slug":"alice"}],"total":1}"""),
+            "/v1/audio/voices?limit=100&offset=0" => FixtureHost.Json("""
+                {"items":[{"id":"voice-id","slug":"alice","name":"Alice Natural"},{"id":"another-voice-id","slug":"voice_3141"}],"total":2}
+                """),
             "/v1/client/sessions" => FixtureHost.Json(JsonSerializer.Serialize(new { client_secret = new { value = token, expires_at = expires } })),
             _ => throw new InvalidOperationException(request.Path)
         }, mistral: true);
         using var models = await host.GetAsync("/v1/models", Key);
         var modelBody = await GatewayTests.Success(models);
         Assert.Contains("mistral/mistral-ocr-latest", modelBody);
-        Assert.Contains("mistral/voxtral-mini-tts-3-0/alice", modelBody);
         Assert.Contains("mistral/voxtral-mini-transcribe-realtime-3-0", modelBody);
         Assert.DoesNotContain("agent/old", modelBody);
-        var speech = Assert.Single(JsonNode.Parse(modelBody)!["data"]!.AsArray(), x => (string?)x?["id"] == "mistral/voxtral-mini-tts-3-0");
+        var catalog = JsonNode.Parse(modelBody)!["data"]!.AsArray();
+        var speech = Assert.Single(catalog, x => (string?)x?["id"] == "mistral/voxtral-mini-tts-3-0");
         Assert.Equal("speech", (string?)speech?["type"]);
         Assert.Contains(speech!["tags"]!.AsArray(), tag => (string?)tag == "realtime");
+        foreach (var (slug, label) in new[] { ("alice", "Alice Natural"), ("voice_3141", "Voice 3141") })
+        {
+            var variant = Assert.Single(catalog, x => (string?)x?["id"] == $"mistral/voxtral-mini-tts-3-0/{slug}")!;
+            Assert.Equal($"Voxtral Mini TTS 3.0 — {label}", (string?)variant["name"]);
+            Assert.Equal("speech", (string?)variant["type"]);
+            Assert.Equal("voice", (string?)Assert.Single(variant["tags"]!.AsArray()));
+        }
 
         const string endpoint = "/api/realtime/token/mistral/voxtral-mini-transcribe-realtime-3-0";
         using var tokenResponse = await host.PostAsync(endpoint, """{"sessionConfig":{"providerOptions":{"mistral":{"ttl_seconds":60}}}}""", Key);
