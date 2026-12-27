@@ -61,6 +61,8 @@ using Streaik.Providers.VIABLELab;
 using Streaik.Providers.Keln;
 using Streaik.Providers.DecisionNode;
 using Streaik.Providers.DecisionsAPI;
+using Streaik.Providers.SystemOne;
+using Streaik.Providers.SystemOneModels;
 using Streaik.Providers.EvalMatch;
 using Streaik.Providers.Veralens;
 using Streaik.Providers.Nolgia;
@@ -420,6 +422,7 @@ internal static class HeaderAuthProviders
             .AddWiseRouter().AddXpersona().AddXiaomiMIMO()
             .AddVikasit().AddPuter().AddPiAPI()
             .AddKeln().AddNolgia().AddSurplusIntelligence().AddDecisionNode().AddDecisionsApi()
+            .AddSystemOne().AddSystemOneModels()
             .AddFiveDock().AddGlio().AddLiteRouter()
             .AddHicap().AddMixlayer().AddVogent()
             .AddLightcone().AddSenseNova().AddSecrypt()

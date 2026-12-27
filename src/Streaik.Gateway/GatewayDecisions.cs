@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Streaik.OpenAI.Models.Decisions;
 using Streaik.Providers;
+using Streaik.Providers.Decisions;
 using Streaik.Providers.DecisionNode;
 using Streaik.Providers.DecisionsAPI;
 using Streaik.Providers.SovereignEG;
@@ -31,6 +32,17 @@ public static partial class StreaikGateway
             var native = await sovereign.DecideNativeAsync(request, call.Headers, call.Ct);
             call.ObserveUsage(native.GetProperty("usage").Deserialize<OpenAIDecisionUsage>(JsonSerializerOptions.Web));
             await context.Response.WriteAsJsonAsync(native, JsonSerializerOptions.Web, call.Ct);
+            return;
+        }
+
+        if (provider is HostedSystemOneProvider hosted)
+        {
+            var decision = await hosted.DecideWithMetadataAsync(request, call.Headers, call.Ct);
+            foreach (var (name, value) in decision.Headers)
+                if (hosted.IsTrackingHeader(name) && value is not null) context.Response.Headers[name] = value;
+            var hostedMetadata = decision.Response.AdditionalProperties!["providerMetadata"].Deserialize<Dictionary<string, JsonElement>>();
+            call.ObserveUsage(decision.Usage, GatewayPricing.Cost(hostedMetadata));
+            await context.Response.WriteAsJsonAsync(decision.Response, JsonSerializerOptions.Web, call.Ct);
             return;
         }
 
