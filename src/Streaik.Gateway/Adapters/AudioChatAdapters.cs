@@ -510,6 +510,7 @@ public static partial class StreaikGateway
             metadata = GatewayPricing.Speech(call, metadata, null);
             ObserveProviderSpeech(call, metadata);
         }
+        else if (call.ProviderId == CastReaderProvider.Id) ObserveCastReaderSpeech(call, metadata);
         else if (SynchronousSpeechMeter(call)) ObserveSynchronousSpeech(call, metadata, buffer.Length);
         else if (call.ProviderId == LynxTtsProvider.Id) call.ObserveUsage(LynxTtsProvider.UsageForTelemetry(metadata));
         return (Convert.ToBase64String(buffer.GetBuffer(), 0, (int)buffer.Length), mediaType, metadata);

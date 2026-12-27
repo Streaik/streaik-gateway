@@ -69,15 +69,16 @@ public static partial class StreaikGateway
         {
             if (request.StreamFormat != "sse")
             {
-                if (nativeSpeech is not Streaik.Providers.NeuronAI.NeuronAIProvider) Need(request.Input, "input");
+                if (nativeSpeech is not (Streaik.Providers.NeuronAI.NeuronAIProvider or CastReaderProvider)) Need(request.Input, "input");
                 using var response = await nativeSpeech.SpeakNativeAsync(call.NativeModel, body, call.Headers, call.Ct);
                 var captured = nativeSpeech is Streaik.Providers.Hoppou.HoppouProvider or Streaik.Providers.NeuronAI.NeuronAIProvider
-                    or Streaik.Providers.Aderra.AderraProvider or Streaik.Providers.Speko.SpekoProvider or CheaperInferenceProvider or SperoProvider or AudomeProvider
+                    or Streaik.Providers.Aderra.AderraProvider or Streaik.Providers.Speko.SpekoProvider or CheaperInferenceProvider or SperoProvider or AudomeProvider or CastReaderProvider
                     ? (response as SpeechProviderResponse)?.ResponseHeaders : null;
                 await WriteRawAudioResponseAsync(context, response, call.Ct, captured);
                 if (call.ProviderId is CheaperInferenceProvider.Id or AudomeProvider.Id)
                     call.ObserveUsage(new { input_characters = request.Input.Length }, GatewayPricing.Cost((response as SpeechProviderResponse)?.ProviderMetadata));
                 if (nativeSpeech is SperoProvider) ObserveSperoSpeech(call, response);
+                if (nativeSpeech is CastReaderProvider) ObserveCastReaderSpeech(call, (response as SpeechProviderResponse)?.ProviderMetadata);
                 return;
             }
             if (nativeSpeech is not IStreamingSpeechProvider)
@@ -281,6 +282,7 @@ public static partial class StreaikGateway
             if (request.OutputFormat is { Length: > 0 } requestedFormat && requestedFormat != format && requestedFormat != type)
                 warnings.Add(new { type = "ignored", feature = "outputFormat", message = "OpenSpeech returns the model's native audio format." });
         }
+        if (call.ProviderId == CastReaderProvider.Id) context.Response.Headers.CacheControl = "private, no-store";
         if (call.ProviderId == VoicelyProvider.Id)
             warnings.AddRange(VoicelySpeechWarnings(request.Instructions, request.Speed, captured));
         if (call.ProviderId is Streaik.Providers.Hoppou.HoppouProvider.Id or Streaik.Providers.NeuronAI.NeuronAIProvider.Id)
@@ -407,6 +409,7 @@ public static partial class StreaikGateway
             Response = SpeechDetails(call, upstream) }, Web, call.Ct);
         if (call.ProviderId == SperoProvider.Id) ObserveSperoSpeech(call, upstream);
         else if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, upstream);
+        else if (call.ProviderId == CastReaderProvider.Id) ObserveCastReaderSpeech(call, metadata);
         else if (SynchronousSpeechMeter(call)) ObserveSynchronousSpeech(call, metadata, buffer.Length);
         else if (call.ProviderId == LynxTtsProvider.Id) call.ObserveUsage(LynxTtsProvider.UsageForTelemetry(metadata));
         else if (call.ProviderId is FastRouterProvider.Id or MiniMaxProvider.Id) ObserveProviderSpeech(call, metadata);
@@ -418,7 +421,7 @@ public static partial class StreaikGateway
     {
         var request = await ReadAsync<StreamingSpeechRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
-        if (SynchronousSpeechMeter(call) || call.ProviderId == LynxTtsProvider.Id)
+        if (SynchronousSpeechMeter(call) || call.ProviderId is LynxTtsProvider.Id or CastReaderProvider.Id)
             throw new ContractException("This provider returns a complete audio file.", 422);
         if (call.ProviderId == WavenAIProvider.Id) throw new ContractException("WavenAI does not support HTTP speech SSE.", 422);
         if (call.ProviderId == Streaik.Providers.NeuronAI.NeuronAIProvider.Id) throw new ContractException("NeuronAI does not support HTTP speech streaming.", 422);
@@ -544,7 +547,7 @@ public static partial class StreaikGateway
     }
 
     private static bool FileOnlySpeech(GatewayCall call) => call.ProviderId is EverlitProvider.Id or TabblyProvider.Id or OpenSpeechProvider.Id or AltareProvider.Id;
-    private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id or VoicelyProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id
+    private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is CastReaderProvider.Id or KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id or VoicelyProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id
         or Streaik.Providers.PyAI.PyAIProvider.Id or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or LyravoxProvider.Id or InferenceAPIsProvider.Id or LynxTtsProvider.Id
         or Streaik.Providers.IonRouter.IonRouterProvider.Id;
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
@@ -552,6 +555,15 @@ public static partial class StreaikGateway
         or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or ModulateProvider.Id or InferenceAPIsProvider.Id or SpeechallProvider.Id or AltareProvider.Id;
 
     private static bool SynchronousSpeechMeter(GatewayCall call) => call.ProviderId is LyravoxProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id;
+
+    private static void ObserveCastReaderSpeech(GatewayCall call, Dictionary<string, JsonElement>? metadata)
+    {
+        var native = metadata?.GetValueOrDefault(CastReaderProvider.Id) ?? default;
+        var usage = MediaHttp.Property(native, "usage");
+        var replay = MediaHttp.String(MediaHttp.Property(native, "headers"), "X-Idempotency-Replayed");
+        call.ObserveUsage(usage.ValueKind == JsonValueKind.Object ? usage : null,
+            string.Equals(replay, "true", StringComparison.OrdinalIgnoreCase) ? new GatewayPrice(0) : GatewayPricing.Cost(GatewayPricing.Speech(call, metadata, null)));
+    }
 
     private static void ObserveProviderSpeech(GatewayCall call, Dictionary<string, JsonElement>? metadata)
     {

@@ -419,7 +419,7 @@ internal static class HeaderAuthProviders
             .AddMaritacaAI().AddGnani().AddGMICloud()
             .AddAlibaba().AddDevicAI().AddCursor()
             .AddPerceptron().AddPaxaLabs().AddMunito()
-            .AddNabrah().AddNataris().AddVoraCompute().AddVoiceMaker().AddEverlit().AddTabbly().AddOpenSpeech().AddVoicely()
+            .AddNabrah().AddNataris().AddVoraCompute().AddVoiceMaker().AddEverlit().AddTabbly().AddOpenSpeech().AddVoicely().AddCastReader()
             .AddGiggy().AddModulate()
             .AddSimplismart().AddSitura().AddSovereignEG()
             .AddWiseRouter().AddXpersona().AddXiaomiMIMO()

@@ -284,6 +284,7 @@ internal static partial class GatewayPricing
             "google" => GoogleSpeechCost(call, native),
             FastInfraProvider.Id => Scale(characters, CatalogInput(call.ProviderId, FastInfraProvider.SpeechModel(call.NativeModel))),
             "mistral" => MistralSpeechCost(call.NativeModel, native),
+            CastReaderProvider.Id when CastReaderProvider.ReportedCost(native) is { } reported => new(reported),
             FastRouterProvider.Id when FastRouterProvider.ReportedCost(native) is { } reported => new(reported),
             MiniMaxProvider.Id when Amount(Property(Property(native, "extra_info"), "usage_voice_count")) is null or 0
                 => Scale(Amount(Property(Property(native, "extra_info"), "usage_characters")), CatalogInput(call.ProviderId, call.NativeModel)),
