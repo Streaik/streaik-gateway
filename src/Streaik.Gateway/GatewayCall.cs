@@ -101,6 +101,11 @@ internal sealed class GatewayCall
             CatalogModelType = await inferenceApis.ResolveMediaTypeAsync(NativeModel, Ct);
             return;
         }
+        if (Get<IModelListingProvider>() is AltareProvider altare)
+        {
+            CatalogModelType = await altare.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (Get<IModelListingProvider>() is AudomeProvider audome)
         {
             CatalogModelType = await audome.ResolveModelTypeAsync(NativeModel, Ct);
@@ -485,7 +490,7 @@ internal sealed class GatewayCall
     internal string ResponseModel(string? upstreamModel)
         => ProviderId == PerplexityProvider.Id && !PerplexityProvider.IsOperation(NativeModel) && upstreamModel?.Contains('/') == true
             ? $"{ProviderId}/{(PerplexityProvider.IsAgent(NativeModel) ? PerplexityProvider.Agent : PerplexityProvider.Orchestrator)}{upstreamModel}"
-            : ProviderId == StellarBaseProvider.Id && StellarBaseProvider.IsPolicy(NativeModel) && !string.IsNullOrWhiteSpace(upstreamModel)
+            : (ProviderId == AltareProvider.Id || ProviderId == StellarBaseProvider.Id && StellarBaseProvider.IsPolicy(NativeModel)) && !string.IsNullOrWhiteSpace(upstreamModel)
             ? upstreamModel.StartsWith(ProviderId + "/", StringComparison.Ordinal) ? upstreamModel : $"{ProviderId}/{upstreamModel}"
             : Model;
 

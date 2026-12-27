@@ -44,6 +44,7 @@ internal static partial class GatewayPricing
     public static async ValueTask<GatewayPrice?> EstimateAsync(GatewayCall call, string? upstreamModel, object? usage, string? serviceTier = null)
     {
         if (Reported(call.ProviderId, usage) is { } reported) return reported;
+        if (call.ProviderId == AltareProvider.Id) return null;
         // Native audio accounting requires the upstream modality and tier, not a projected chat token total.
         if (call.UsesProviderAudioPricing) return null;
         if (usage is JsonElement { ValueKind: JsonValueKind.Object } wire)
@@ -137,7 +138,7 @@ internal static partial class GatewayPricing
             SpaceXSIProvider.Id => UsageAmount("cost_in_usd_ticks") / 10_000_000_000m
                 ?? UsageAmount("cost_in_nano_usd") / 1_000_000_000m,
             "cortecs" => UsageAmount("cost") / 1_000_000m,
-            "openrouter" or "carouter" or "eurouter" or VeralensProvider.Id or AudomeProvider.Id or InferenceAPIsProvider.Id => UsageAmount("cost"),
+            "openrouter" or "carouter" or "eurouter" or VeralensProvider.Id or AudomeProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id => UsageAmount("cost"),
             "deepinfra" => UsageAmount("estimated_cost"),
             PerplexityProvider.Id => PerplexityCost(UsageField("cost")),
             Streaik.Providers.Tako.TakoProvider.Id => UsageAmount("total_cost_usd"),

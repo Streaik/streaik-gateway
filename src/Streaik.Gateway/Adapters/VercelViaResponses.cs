@@ -860,9 +860,9 @@ internal static partial class VercelAdapter
                 nativeMetadata: deadlineExceeded ? new() { ["incomplete_details"] = result.IncompleteDetails!.Value }
                     : call.ProviderId is "carouter" or "edenai" or BazaarLinkProvider.Id or ClankieProvider.Id or TrustedRouterProvider.Id
                      or Streaik.Providers.Haimaker.HaimakerProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.SailResearch.SailResearchProvider.Id
-                      or Streaik.Providers.ParallelAI.ParallelProvider.Id or HatzAIProvider.Id or VultrProvider.Id or ViktorProvider.Id
+                      or Streaik.Providers.ParallelAI.ParallelProvider.Id or HatzAIProvider.Id or VultrProvider.Id or ViktorProvider.Id or AltareProvider.Id
                     && result.Metadata?.Count > 0 ? result.Metadata : null,
-                total: usage?.TotalTokens);
+                total: usage?.TotalTokens, upstreamModel: result.Model);
             yield break;
         }
         throw new IOException("Responses ended without a terminal event.");

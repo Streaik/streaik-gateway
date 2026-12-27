@@ -603,7 +603,7 @@ internal static partial class VercelAdapter
                         if (ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsDocumentOnlyOcr(call))
                             foreach (var card in OcrCards(call, scoped)) yield return card;
                     }
-                    var reportedCost = call.ProviderId is NeuralwattProvider.Id or CheaperInferenceProvider.Id or Streaik.Providers.Veralens.VeralensProvider.Id or InferenceAPIsProvider.Id
+                    var reportedCost = call.ProviderId is NeuralwattProvider.Id or CheaperInferenceProvider.Id or Streaik.Providers.Veralens.VeralensProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id
                         || ChatAttachments.IsCohereParse(call) || call.ProviderId == "evalmatch" || call.UsesProviderAudioPricing
                         ? GatewayPricing.Cost(part.Metadata) : null;
                     if (reportedCost is not null) metadata.Remove("gateway");

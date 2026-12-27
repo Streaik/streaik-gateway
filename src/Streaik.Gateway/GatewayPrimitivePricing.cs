@@ -153,6 +153,7 @@ internal static partial class GatewayPricing
         => call.ProviderId switch
         {
             CheaperInferenceProvider.Id => CheaperCost(Native(ImageAdapters.ProviderMetadata(result, call.ProviderId), call.ProviderId)),
+            AltareProvider.Id => Cost(ImageAdapters.ProviderMetadata(result, call.ProviderId)),
             "openrouter" or AudomeProvider.Id => Reported(call.ProviderId, ImageProviderUsage.Get(result)),
             PerplexityProvider.Id => PerplexityImage(call.NativeModel, result),
             LLM4AgentsProvider.Id => Amount(Property(ImageProviderUsage.Get(result), "cost")) is { } cost ? new(cost) : null,
@@ -343,6 +344,7 @@ internal static partial class GatewayPricing
     public static async ValueTask<GatewayPrice?> EmbeddingCostAsync(GatewayCall call, OpenAIEmbeddingResponse result, JsonElement body = default,
         IReadOnlyDictionary<string, string?>? headers = null)
     {
+        if (call.ProviderId == AltareProvider.Id) return AltareProvider.Cost(body, headers) is { } amount ? new(amount) : null;
         if (call.ProviderId == PerplexityProvider.Id) return Reported(call.ProviderId, Property(body, "usage"));
         if (call.Get<IModelListingProvider>() is InferenceAPIsProvider inferenceApis)
         {

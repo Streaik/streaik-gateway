@@ -363,7 +363,7 @@ internal static class HeaderAuthProviders
             .AddReByteModels().AddLangbasePipe().AddRewindAI()
             .AddUltraSafe().AddXALEN().AddWAI()
             .AddZeabur().AddZenMux().AddZenlayer()
-            .AddTheRouterAI().AddVenice().AddVultr().AddLyravox().AddInferenceAPIs().AddZeta().AddLynxTts()
+            .AddTheRouterAI().AddVenice().AddVultr().AddLyravox().AddInferenceAPIs().AddZeta().AddLynxTts().AddSpeechall().AddAltare()
             .AddAgDev().AddBlockRun()
             .AddHorayAI().AddMatterAI().AddOctagon()
             .AddAuriko().AddBeastLabAI().AddEdenAI()
