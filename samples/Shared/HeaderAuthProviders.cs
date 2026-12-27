@@ -256,6 +256,9 @@ using Streaik.Providers.Tako;
 using Streaik.Providers.GeneralCompute;
 using Streaik.Providers.GreenPT;
 using Streaik.Providers.Inferel;
+using Streaik.Providers.GateRouter;
+using Streaik.Providers.IonRouter;
+using Streaik.Providers.MachineFi;
 
 namespace Streaik.Gateway.Sample;
 
@@ -454,6 +457,7 @@ internal static class HeaderAuthProviders
             .AddMemoryRouter().AddRaxAI().AddModelMax()
             .AddFred().AddGPTProto().AddFastRouter()
             .AddIndieRouter().AddKeiInference()
+            .AddGateRouter().AddIonRouter().AddMachineFi()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (configuration.GetValue<bool>("Providers:edgespeak:Enabled")) services.AddEdgeSpeak();
         // CondenseChat receives the selected upstream provider credential as well as its own.

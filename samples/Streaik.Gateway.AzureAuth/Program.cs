@@ -182,6 +182,9 @@ using Streaik.Providers.Tako;
 using Streaik.Providers.GeneralCompute;
 using Streaik.Providers.GreenPT;
 using Streaik.Providers.Inferel;
+using Streaik.Providers.GateRouter;
+using Streaik.Providers.IonRouter;
+using Streaik.Providers.MachineFi;
 using Streaik.Providers.JuiceFactory;
 using Streaik.Providers.PaperInstruments;
 using Streaik.Providers.Upivia;
@@ -458,6 +461,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddMemoryRouter().AddRaxAI().AddModelMax()
     .AddFred().AddGPTProto().AddFastRouter()
     .AddIndieRouter().AddKeiInference()
+    .AddGateRouter().AddIonRouter().AddMachineFi()
     .AddHeabsy().AddPicklyone().AddMireye()
     .AddMangoBoost().AddTokenSpend().AddHush()
     .AddFlatseek().AddKalpaLabs().AddLevantoLabs()

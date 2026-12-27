@@ -257,7 +257,7 @@ internal static class ChatCompletionsBridge
         if (metadataProvider is not null)
         {
             var raw = result.AdditionalProperties is { } fields ? new Dictionary<string, JsonElement>(fields) : new();
-            if (metadataProvider is "auriko" or "beastlabai")
+            if (metadataProvider is "auriko" or "beastlabai" || PreservesRouterMetadata(metadataProvider))
             {
                 var upstream = metadata is null ? new Dictionary<string, JsonElement>() : new(metadata);
                 if (result.Metadata is { } strings)
@@ -558,12 +558,13 @@ internal static class ChatCompletionsBridge
                 if (native.Count > 0) AddRaw(raw, "metadata", native);
             }
         }
-        else if (upstream.ValueKind != JsonValueKind.Undefined && provider is Streaik.Providers.Fal.FalProvider.Id or Streaik.Providers.Runware.RunwareProvider.Id)
+        else if (upstream.ValueKind != JsonValueKind.Undefined && (provider is Streaik.Providers.Fal.FalProvider.Id or Streaik.Providers.Runware.RunwareProvider.Id
+            || PreservesRouterMetadata(provider)))
             raw["metadata"] = upstream;
         if (raw.Count == 0 && usage is null) return metadata;
         if (metadata?.GetValueOrDefault(provider) is { ValueKind: JsonValueKind.Object } existing)
             foreach (var property in existing.EnumerateObject()) scoped[property.Name] = property.Value;
-        if (raw.Count != 0) AddRaw(scoped, (provider is ZaiProvider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id)
+        if (raw.Count != 0) AddRaw(scoped, (provider is ZaiProvider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id || PreservesRouterMetadata(provider))
             && scoped.ContainsKey("raw") ? "extensions" : "raw", raw);
         AddRaw(scoped, "usage", usage);
         var result = metadata is null ? new Dictionary<string, JsonElement>() : new(metadata);
@@ -572,6 +573,9 @@ internal static class ChatCompletionsBridge
             return GatewayPricing.Attach(result, GatewayPricing.Reported(provider, usage));
         return result;
     }
+
+    private static bool PreservesRouterMetadata(string provider)
+        => provider is Streaik.Providers.GateRouter.GateRouterProvider.Id or Streaik.Providers.IonRouter.IonRouterProvider.Id;
 
     private static MessageStreamPart Start(int index, MessageContentBlock block)
         => new() { Type = "content_block_start", Index = index, ContentBlock = block };
