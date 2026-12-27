@@ -40,7 +40,7 @@ public sealed class TakoDecisionsApiTests
         Assert.DoesNotContain("decisionsapi/perplexity/pplx-decider-v1-27b", ids);
         Assert.DoesNotContain(ids, id => id.StartsWith("decisionapi/", StringComparison.Ordinal));
         using var wrong = await host.PostAsync(SdkDecision, """
-            {"model":"decisionsapi/typesafe/jev-1.13","state":"Evidence","questions":{"flag":{"type":"boolean","instructions":"Flag?"}}}
+            {"model":"decisionsapi/typesafe/jev-1.13","state":[{"type":"text","text":"Evidence"}],"questions":{"flag":{"type":"boolean","instructions":"Flag?"}}}
             """, LegacyKey);
         Assert.False(wrong.IsSuccessStatusCode);
         Assert.Empty(host.Requests);
@@ -66,7 +66,7 @@ public sealed class TakoDecisionsApiTests
             return FixtureHost.Json(DecisionResult);
         });
         var body = route == SdkDecision ? """
-            {"model":"decisionsapi/baseten/joey-1","stateFormat":"sdk","state":[{"type":"text","text":"Evidence"},
+            {"model":"decisionsapi/baseten/joey-1","state":[{"type":"text","text":"Evidence"},
             {"type":"file","mediaType":"image/png","data":{"type":"data","data":"AQID"}}],"questions":{
             "flag":{"type":"boolean","instructions":"Flag?"},"route":{"type":"choice","instructions":"Route?","criteria":{"option-0":"Billing","option-1":"Other"}},
             "priority":{"type":"score","instructions":"Priority?","criteria":["Low","Medium","High"]}}}
@@ -107,7 +107,7 @@ public sealed class TakoDecisionsApiTests
             return response;
         });
         var payload = JsonNode.Parse("""
-            {"model":"decisionsapi/scaledown/classify-1","state":{"case":"test"},"questions":{"flag":{"type":"boolean","instructions":"Flag?"}},
+            {"model":"decisionsapi/scaledown/classify-1","state":[{"type":"json","value":{"case":"test"}}],"questions":{"flag":{"type":"boolean","instructions":"Flag?"}},
             "providerOptions":{"decisionsapi":{"images":[{"url":"https://example.com/image.png"}]}}}
             """)!;
         using var unsupported = await host.PostAsync(SdkDecision, payload.ToJsonString(), DecisionKey);

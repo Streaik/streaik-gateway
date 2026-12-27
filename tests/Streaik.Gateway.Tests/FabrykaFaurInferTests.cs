@@ -107,7 +107,7 @@ public sealed class FabrykaFaurInferTests
             """));
         var sdk = route == "/api/decisions";
         using var response = await host.PostAsync(route, sdk ? $$"""
-            {"model":"fabryka/{{model}}","state":{"text":"Needs review"},"questions":{"route":{"type":"boolean","instructions":"Route for review?"} } }
+            {"model":"fabryka/{{model}}","state":[{"type":"json","value":{"text":"Needs review"} }],"questions":{"route":{"type":"boolean","instructions":"Route for review?"} } }
             """ : $$"""
             {"model":"fabryka/{{model}}","input":"Needs review","questions":[{"name":"route","type":"predicate","instructions":"Route for review?"}]}
             """, FabrykaKey);

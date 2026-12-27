@@ -256,7 +256,7 @@ public sealed class PerplexityTests
                 """);
         });
         using var response = await host.PostAsync("/api/decisions", """
-            {"model":"perplexity/pplx-decider-latest","state":"Sample state","questions":{"relevant":{"type":"boolean","instructions":"Is it relevant?"}},
+            {"model":"perplexity/pplx-decider-latest","state":[{"type":"text","text":"Sample state"}],"questions":{"relevant":{"type":"boolean","instructions":"Is it relevant?"}},
              "providerOptions":{"perplexity":{"mode":"web_grounding","questions":{"spot":{"type":"locate","instructions":"Find Sample"}}}}}
             """, Key);
         var body = await Body(response);

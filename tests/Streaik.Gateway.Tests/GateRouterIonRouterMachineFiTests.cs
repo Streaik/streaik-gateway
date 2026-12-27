@@ -17,7 +17,7 @@ public sealed class GateRouterIonRouterMachineFiTests
         {"id":"vendor/Voice","type":"text-to-speech"},{"id":"nari/dia-1.6b"},{"id":"vendor/Old","active":false}]}
         """;
     private const string SdkDecision = """
-        {"model":"machinefi/trio-spark-v1.3","state":{"pixels":[null,0],"visible":false},
+        {"model":"machinefi/trio-spark-v1.3","state":[{"type":"json","value":{"pixels":[null,0],"visible":false}}],
          "questions":{"next":{"type":"choice","instructions":"Pick a direction","criteria":{"left":{"hint":1},"right":"East"}}}}
         """;
     private static readonly (string, string) Gate = ("X-GateRouter-Key", "gate-fixture"),
@@ -202,7 +202,7 @@ public sealed class GateRouterIonRouterMachineFiTests
         Assert.Equal("decision-trace", (string?)sdkResult["response"]!["id"]);
         var sdkCall = Assert.Single(host.Requests);
         Assert.Equal("stable-client-key", sdkCall.Headers["Idempotency-Key"]);
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(SdkDecision)!["state"], sdkCall.Body!["state"]));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(SdkDecision)!["state"]![0]!["value"], sdkCall.Body!["state"]));
         Assert.Equal("{\"hint\":1}", (string?)sdkCall.Body["choices"]![0]!["description"]);
 
         using var native = await host.PostAsync("/v1/decisions", """

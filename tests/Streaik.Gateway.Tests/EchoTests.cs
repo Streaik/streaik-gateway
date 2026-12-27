@@ -107,7 +107,7 @@ public sealed class EchoTests
     [InlineData("/api/embeddings", """{"model":"echo/echo-embedding","values":["a","b"]}""", "embeddings")]
     [InlineData("/api/rerank", """{"model":"echo/echo-rerank","documents":{"type":"text","values":["x","sample"]},"query":"sample","topN":1}""", "relevanceScore")]
     [InlineData("/v1/decisions", """{"model":"echo/echo-decision","input":"x","questions":[{"type":"predicate","name":"fixture","predicate":"x"}]}""", "probability")]
-    [InlineData("/api/decisions", """{"model":"echo/echo-decision","input":["x"],"questions":{"fixture":{"type":"boolean"}}}""", "probability")]
+    [InlineData("/api/decisions", """{"model":"echo/echo-decision","state":[{"type":"text","text":"x"}],"questions":{"fixture":{"type":"boolean"}}}""", "probability")]
     [InlineData("/api/realtime/token/echo/echo-realtime", "{}", "echo_fixture_not_connectable")]
     [InlineData("/api/realtime/session/echo/echo-realtime", """{"sdp":"fixture-offer"}""", "Echo fixture (not connectable)")]
     [InlineData("/v1/realtime/client_secrets", """{"session":{"type":"realtime","model":"echo/echo-realtime"}}""", "echo_fixture_not_connectable")]

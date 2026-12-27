@@ -120,7 +120,7 @@ public sealed class BasetenCohereBriaTests
         Assert.Equal(2, (int?)openAI["providerMetadata"]!["baseten"]!["future"]!["batch"]![1]);
 
         using var sdk = await host.PostAsync("/api/decisions", $$$$$"""
-            {"model":"baseten/{{{{{SystemOneModel}}}}}","stateFormat":"sdk","state":[{"type":"text","text":"Input"}],
+            {"model":"baseten/{{{{{SystemOneModel}}}}}","state":[{"type":"text","text":"Input"}],
             "questions":{"flag":{"type":"boolean","instructions":"Flag?"}},"providerOptions":{"baseten":{"service_tier":"priority","future":{"bits":[7]}}}}
             """, Baseten);
         var result = await Body(sdk);

@@ -279,7 +279,7 @@ public sealed class PerceptronPaxaLabsMunitoTests
             return FixtureHost.Json("""{"model":"blockbrain/cygnet","answers":[{"type":"predicate","probability":0.72}],"usage":{"input_tokens":3,"output_tokens":0,"total_tokens":3},"future":{"arity":[null,2]}}""");
         });
         using var vercel = await host.PostAsync("/api/decisions", """
-            {"model":"munito/blockbrain/cygnet","state":"evidence","questions":{"check":{"type":"boolean","instructions":"check"}},"providerOptions":{"munito":{"region":"eu"}}}
+            {"model":"munito/blockbrain/cygnet","state":[{"type":"text","text":"evidence"}],"questions":{"check":{"type":"boolean","instructions":"check"}},"providerOptions":{"munito":{"region":"eu"}}}
             """, Munito);
         Assert.Contains("future", await GatewayTests.Success(vercel));
         using var openai = await host.PostAsync("/v1/decisions", """

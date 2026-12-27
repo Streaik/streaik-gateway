@@ -101,7 +101,7 @@ public sealed class BoundlessEUrouterEmpirioTests
         Assert.Equal(1, (int?)raw["trace"]!["opaque"]![0]);
         Assert.DoesNotContain(Boundless.Item2, nativeResult.ToJsonString());
         using var sdk = await host.PostAsync("/api/decisions", """
-            {"model":"boundless/convaiinnovations/laya","state":"Review this","questions":{"flag":{"type":"boolean","instructions":"Question"}},
+            {"model":"boundless/convaiinnovations/laya","state":[{"type":"text","text":"Review this"}],"questions":{"flag":{"type":"boolean","instructions":"Question"}},
              "providerOptions":{"boundless":{"model":"ignored","trace":{"mode":true}}}}
             """, Boundless);
         Assert.Equal(0.8, (double?)(await Json(sdk))["answers"]!["flag"]!["probability"]);

@@ -195,7 +195,7 @@ public sealed class TierUpToAPIsVolinkTests
     }
 
     [Theory]
-    [InlineData("/api/decisions", """{"model":"volink/systemone","state":{"case":1},"questions":{"check":{"type":"boolean","instructions":"Is it done?"}}}""", "check")]
+    [InlineData("/api/decisions", """{"model":"volink/systemone","state":[{"type":"json","value":{"case":1}}],"questions":{"check":{"type":"boolean","instructions":"Is it done?"}}}""", "check")]
     [InlineData("/v1/decisions", """{"model":"volink/systemone","input":"hello","questions":[{"type":"predicate","name":"check","instructions":"Is it done?"}]}""", "question-0")]
     public async Task Volink_SystemOne_maps_boolean_questions_and_preserves_metadata(string path, string request, string id)
     {
@@ -221,7 +221,7 @@ public sealed class TierUpToAPIsVolinkTests
             {"model":"systemone","answers":{"pick":{"type":"choice","choice":"b","confidence":0.2,"probabilities":{"a":0.8,"b":0.2}}},"usage":{"input_tokens":2,"output_tokens":1}}
             """));
         using var response = await host.PostAsync("/api/decisions", """
-            {"model":"volink/systemone","state":"hello","questions":{"pick":{"type":"choice","instructions":"Choose","criteria":{"a":"First","b":"Second"}}}}
+            {"model":"volink/systemone","state":[{"type":"text","text":"hello"}],"questions":{"pick":{"type":"choice","instructions":"Choose","criteria":{"a":"First","b":"Second"}}}}
             """, Key("volink"));
         Assert.False(response.IsSuccessStatusCode);
         Assert.Single(host.Requests);

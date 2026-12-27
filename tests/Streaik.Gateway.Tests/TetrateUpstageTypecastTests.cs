@@ -141,7 +141,7 @@ public sealed class TetrateUpstageTypecastTests
              {"type":"choice","name":"pick","instructions":"Pick","choices":[{"value":"low"},{"value":true}]},
              {"type":"score","name":"score","instructions":"Rate","levels":[{"label":"low"},{"label":"mid"},{"label":"high"}]}]}
             """ : """
-            {"model":"upstage/solar-decide","state":"Evidence","questions":{
+            {"model":"upstage/solar-decide","state":[{"type":"text","text":"Evidence"}],"questions":{
              "flag":{"type":"boolean","instructions":"Flag?"},
              "pick":{"type":"choice","instructions":"Pick","criteria":{"low":"Low","high":"High"}},
              "score":{"type":"score","instructions":"Rate","criteria":["low","mid","high"]}},
@@ -181,7 +181,7 @@ public sealed class TetrateUpstageTypecastTests
         await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""
             {"model":"solar-decide","answers":{"flag":{"type":"noul","noul":1.1}},"usage":{"input_tokens":2,"output_tokens":0}}
             """), tetrateUpstageTypecast: true);
-        const string body = """{"model":"upstage/solar-decide","state":"x","questions":{"flag":{"type":"boolean","instructions":"Check"}}}""";
+        const string body = """{"model":"upstage/solar-decide","state":[{"type":"text","text":"x"}],"questions":{"flag":{"type":"boolean","instructions":"Check"}}}""";
         using var noKey = await host.PostAsync("/api/decisions", body, Tetrate);
         Assert.Equal(HttpStatusCode.Unauthorized, noKey.StatusCode);
         var withOption = JsonNode.Parse(body)!.AsObject();

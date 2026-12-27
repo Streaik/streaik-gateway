@@ -147,7 +147,7 @@ public sealed class ArliAICartesiaCelerisTests
             """, Celeris);
         Assert.Equal("one", (string?)(await Json(native))["native_extra"]!["mode"]);
         using var sdk = await host.PostAsync("/api/decisions", """
-            {"model":"celeris/celeris-1.1-decision","state":{"data":[7]},"questions":{
+            {"model":"celeris/celeris-1.1-decision","state":[{"type":"json","value":{"data":[7]}}],"questions":{
              "flag":{"type":"boolean","instructions":"Flag?"},"band":{"type":"choice","instructions":"Choose","criteria":{"ok":"Good","bad":"Bad"}}}}
             """, Celeris);
         var result = await Json(sdk);

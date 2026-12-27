@@ -113,7 +113,7 @@ public sealed class MiniMaxFastRouterTests
         }, writer);
         var route = sdk ? "/api/decisions" : "/v1/decisions";
         using var response = await host.PostAsync(route, sdk
-            ? """{"model":"fastrouter/google/gemini-decision-2","state":"Evidence","questions":{"flag":{"type":"boolean","instructions":"Flag?"},"missing":{"type":"boolean","instructions":"Other?"}}}"""
+            ? """{"model":"fastrouter/google/gemini-decision-2","state":[{"type":"text","text":"Evidence"}],"questions":{"flag":{"type":"boolean","instructions":"Flag?"},"missing":{"type":"boolean","instructions":"Other?"}}}"""
             : """{"model":"fastrouter/typesafe/jev-latest","input":"Evidence","questions":[{"name":"flag","type":"predicate","instructions":"Flag?"},{"name":"missing","type":"predicate","instructions":"Other?"}],"providerOptions":{"fastrouter":{"response_format":"systemone","model":"wrong"}}}""", FastKey);
         var result = await Read(response);
         Assert.Equal(sdk ? "gemini-decision-2" : "jev-1.16.0", (string?)(sdk ? result["response"]?["modelId"] : result["model"]));

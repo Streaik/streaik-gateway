@@ -327,7 +327,7 @@ public sealed class PoolsideRelaxAIParallelTests
                 """);
         });
         using var response = await host.PostAsync("/api/decisions", """
-            {"model":"parallel/parallel","state":{"document":"evidence"},"questions":{"flag":{"type":"boolean","instructions":"Flag?"}},
+            {"model":"parallel/parallel","state":[{"type":"json","value":{"document":"evidence"}}],"questions":{"flag":{"type":"boolean","instructions":"Flag?"}},
              "providerOptions":{"parallel":{"advanced_settings":{"location":"NL","include_excerpts":true},"stream":true}}}
             """, Parallel);
         var wire = await GatewayTests.Success(response);

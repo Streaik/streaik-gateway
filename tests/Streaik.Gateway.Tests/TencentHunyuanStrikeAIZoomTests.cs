@@ -115,7 +115,7 @@ public sealed class TencentHunyuanStrikeAIZoomTests
                 ["authorization"] = Strike.Item2 }.ToJsonString());
         });
         using var sdk = await host.PostAsync("/api/decisions", """
-            {"model":"strikeai/strike-1","state":"Review","questions":{"is_valid":{"type":"boolean","instructions":"Decide"}},
+            {"model":"strikeai/strike-1","state":[{"type":"text","text":"Review"}],"questions":{"is_valid":{"type":"boolean","instructions":"Decide"}},
              "providerOptions":{"strikeai":{"model":"shadow","authorization":"shadow","return_raw_probabilities":false,"future":{"a":[null,3]}}}}
             """, Strike);
         var sdkBody = await Body(sdk);
@@ -270,7 +270,7 @@ public sealed class TencentHunyuanStrikeAIZoomTests
              "usage":{"unit_type":"tokens","input_units":10,"output_units":2}}
             """));
         using var response = await host.PostAsync("/api/decisions", """
-            {"model":"zoom/zoom-decisions-pro","state":[{"type":"text","text":"Classify this."}],"stateFormat":"sdk","questions":{
+            {"model":"zoom/zoom-decisions-pro","state":[{"type":"text","text":"Classify this."}],"questions":{
               "category":{"type":"choice","instructions":"Pick","criteria":{"a":"A","b":"B"}},
               "rating":{"type":"score","instructions":"Rate","criteria":["Low","Medium","High"]}},
               "providerOptions":{"zoom":{"reference_id":"sdk-ref","future":[null,4]}}}

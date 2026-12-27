@@ -136,10 +136,10 @@ public sealed class SovereignEGTests
         });
         var state = sdkState
             ? """
-              "stateFormat":"sdk","state":[{"type":"text","text":"Delivery photo"},{"type":"file","mediaType":"image/png","data":{"type":"data","data":"AQID"}}]
+              "state":[{"type":"text","text":"Delivery photo"},{"type":"file","mediaType":"image/png","data":{"type":"data","data":"AQID"}}]
               """
             : """
-              "state":{"incident":{"duplicate":true}}
+              "state":[{"type":"json","value":{"incident":{"duplicate":true}}}]
               """;
         using var response = await host.PostAsync("/api/decisions", $$$$"""
             {"model":"sovereigneg/jev-1.13",{{{{state}}}},"questions":{

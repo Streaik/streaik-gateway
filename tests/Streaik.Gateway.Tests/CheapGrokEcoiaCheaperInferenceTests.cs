@@ -413,7 +413,7 @@ public sealed class CheapGrokEcoiaCheaperInferenceTests
             """, key);
         Assert.Equal("0.000123", (string?)(await Read(nativeDecision))["billing"]!["billed_cost_usd"]);
         using var sdkDecision = await host.PostAsync("/api/decisions", """
-            {"model":"cheaperinference/decide","state":"test","questions":{"flag":{"type":"boolean","instructions":"Check"}}}
+            {"model":"cheaperinference/decide","state":[{"type":"text","text":"test"}],"questions":{"flag":{"type":"boolean","instructions":"Check"}}}
             """, key);
         Assert.Equal(0.000123m, (decimal?)(await Read(sdkDecision))["providerMetadata"]!["gateway"]!["cost"]);
     }

@@ -163,7 +163,7 @@ public sealed class UsageTelemetryTests
             return next(context);
         }), additionalHttpClients: ["tako", "decisionsapi"]);
         var request = route == "/api/decisions" ? """
-            {"model":"decisionsapi/parallel/decisions-fast","state":"Evidence","questions":{"pass":{"type":"boolean","instructions":"Does it pass?"}}}
+            {"model":"decisionsapi/parallel/decisions-fast","state":[{"type":"text","text":"Evidence"}],"questions":{"pass":{"type":"boolean","instructions":"Does it pass?"}}}
             """ : decisions ? """
             {"model":"decisionsapi/parallel/decisions-fast","input":"Evidence","questions":[{"name":"pass","type":"predicate","instructions":"Does it pass?"}]}
             """ : GatewayTests.Request(route, "tako/search", stream: route != "/v1/responses").ToJsonString();
@@ -410,7 +410,7 @@ public sealed class UsageTelemetryTests
              "answers":{"q0000":{"noul":0.8,"confidence":0.8} } }
             """), liveProviders: true);
         var request = route == "/api/decisions" ? $$"""
-            {"model":"google/{{model}}","state":"evidence","questions":{"flag":{"type":"boolean","instructions":"Check"} } }
+            {"model":"google/{{model}}","state":[{"type":"text","text":"evidence"}],"questions":{"flag":{"type":"boolean","instructions":"Check"} } }
             """ : $$"""
             {"model":"google/{{model}}","input":"evidence","questions":[{"type":"predicate","instructions":"Check"}]}
             """;

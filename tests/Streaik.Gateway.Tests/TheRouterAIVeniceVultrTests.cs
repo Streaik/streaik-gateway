@@ -231,7 +231,7 @@ public sealed class TheRouterAIVeniceVultrTests
             _ => throw new InvalidOperationException(request.Path)
         });
         using var venice = await host.PostAsync("/api/decisions", $$$"""
-            {"model":"venice/classifier","state":"ready","questions":{"item":{"type":"boolean","instructions":"Is it ready?"}},"providerOptions":{"venice":{"future":{{{Native}}} } } }
+            {"model":"venice/classifier","state":[{"type":"text","text":"ready"}],"questions":{"item":{"type":"boolean","instructions":"Is it ready?"}},"providerOptions":{"venice":{"future":{{{Native}}} } } }
             """, Key("venice"));
         var decision = await Body(venice);
         Assert.Equal(0.75d, (double?)decision["answers"]!["item"]!["probability"]);

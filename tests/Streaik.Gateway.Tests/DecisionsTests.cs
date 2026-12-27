@@ -57,7 +57,7 @@ public sealed class DecisionsTests
         else Assert.True(native["future_field"]!.GetValue<bool>());
 
         using var sdk = await host.PostAsync(Sdk, $$$"""
-            {"model":"{{{provider}}}/{{{model}}}","state":"legacy","questions":{"flag":{"type":"boolean","instructions":"Flag?"}},
+            {"model":"{{{provider}}}/{{{model}}}","state":[{"type":"text","text":"legacy"}],"questions":{"flag":{"type":"boolean","instructions":"Flag?"}},
              "headers":{"x-{{{provider}}}-trace":"trace","Authorization":"Bearer not-a-key"}}
             """, ($"X-{provider}-Key", "selected"));
         var result = JsonNode.Parse(await GatewayTests.Success(sdk))!;
@@ -206,7 +206,7 @@ public sealed class DecisionsTests
                 """);
         });
         using var response = await host.PostAsync(Sdk, """
-            {"model":"openai/m","stateFormat":"sdk","state":[{"type":"text","text":"text"},{"type":"json","value":{"x":1}},
+            {"model":"openai/m","state":[{"type":"text","text":"text"},{"type":"json","value":{"x":1}},
                 {"type":"file","mediaType":"image/png","data":{"type":"data","data":"AQID"}}],
              "questions":{"flag":{"type":"boolean","instructions":"Check","criteria":{"true":"yes","false":"no"}}}}
             """, ("X-OpenAI-Key", "fixture"));
@@ -223,7 +223,7 @@ public sealed class DecisionsTests
         using var noCapability = await host.PostAsync(Native, body.Replace("fireworks/", "anthropic/"), ("X-Anthropic-Key", "fixture"));
         Assert.Equal(HttpStatusCode.BadRequest, noCapability.StatusCode);
         using var badBody = await host.PostAsync(Sdk,
-            """{"model":"openrouter/vendor/model","state":"evidence","questions":{"flag":{"type":"box","instructions":"Find"}}}""", ("X-OpenRouter-Key", "fixture"));
+            """{"model":"openrouter/vendor/model","state":[{"type":"text","text":"evidence"}],"questions":{"flag":{"type":"box","instructions":"Find"}}}""", ("X-OpenRouter-Key", "fixture"));
         Assert.Equal(HttpStatusCode.BadRequest, badBody.StatusCode);
         Assert.Empty(host.Requests);
     }

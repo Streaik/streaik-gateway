@@ -223,7 +223,7 @@ public sealed class NscaleDigitalOceanSpeechifyTests
               {"type":"choice","name":"pick","instructions":"Pick","choices":[{"value":"a"},{"value":true}]},
               {"type":"score","name":"rating","instructions":"Rate","levels":[{"label":"low"},{"label":"mid"},{"label":"high"}]}]}
             """ : """
-            {"model":"digitalocean/systemone","stateFormat":"sdk","state":[{"type":"text","text":"Evidence"}],"questions":{
+            {"model":"digitalocean/systemone","state":[{"type":"text","text":"Evidence"}],"questions":{
               "flag":{"type":"boolean","instructions":"Flag?"},
               "pick":{"type":"choice","instructions":"Pick","criteria":{"a":"First","b":"Second"}},
               "rating":{"type":"score","instructions":"Rate","criteria":["low","mid","high"]}}}

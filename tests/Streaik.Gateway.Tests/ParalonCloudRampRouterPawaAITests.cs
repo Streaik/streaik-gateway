@@ -114,7 +114,7 @@ public sealed class ParalonCloudRampRouterPawaAITests
         Assert.Equal("[\"test\",null]", nativeBody["trace"]!["routes"]!.ToJsonString());
 
         using var sdk = await host.PostAsync("/api/decisions", """
-            {"model":"ramprouter/typesafe/jev-latest","state":"evidence","providerOptions":{"ramprouter":{"metadata":{"route":[1,null]}}},
+            {"model":"ramprouter/typesafe/jev-latest","state":[{"type":"text","text":"evidence"}],"providerOptions":{"ramprouter":{"metadata":{"route":[1,null]}}},
              "questions":{"tag":{"type":"choice","instructions":"Classify","criteria":{"yes":"matches","no":"other"}}}}
             """, Ramp);
         var sdkBody = await Body(sdk);

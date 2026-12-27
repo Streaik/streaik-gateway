@@ -162,7 +162,7 @@ public sealed class LongCatSubQTTSReaderTests
         AssertSafeRaw(openai);
 
         using var sdk = await host.PostAsync("/api/decisions", """
-            {"model":"subq/subq-snap-1.1","stateFormat":"sdk","state":[{"type":"text","text":"Review this"},
+            {"model":"subq/subq-snap-1.1","state":[{"type":"text","text":"Review this"},
              {"type":"file","mediaType":"image/png","data":{"type":"data","data":"AQID"}}],
              "questions":{"flag":{"type":"boolean","instructions":"Check"}}}
             """, SubQ);
@@ -189,11 +189,11 @@ public sealed class LongCatSubQTTSReaderTests
         using var chat = await host.PostAsync(Chat, Turn(Chat, Snap, false).ToJsonString(), SubQ);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, chat.StatusCode);
         using var wrong = await host.PostAsync("/api/decisions", """
-            {"model":"subq/subq-preview","state":"test","questions":{"q":{"type":"boolean","instructions":"Check"}}}
+            {"model":"subq/subq-preview","state":[{"type":"text","text":"test"}],"questions":{"q":{"type":"boolean","instructions":"Check"}}}
             """, SubQ);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.StatusCode);
         using var options = await host.PostAsync("/api/decisions", """
-            {"model":"subq/subq-snap-1.1","state":"test","questions":{"q":{"type":"boolean","instructions":"Check"}},
+            {"model":"subq/subq-snap-1.1","state":[{"type":"text","text":"test"}],"questions":{"q":{"type":"boolean","instructions":"Check"}},
              "providerOptions":{"subq":{"routing":"ignored"}}}
             """, SubQ);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, options.StatusCode);

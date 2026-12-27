@@ -58,7 +58,7 @@ public sealed class DecisionNodeVeralensTests
             return response;
         });
         var body = route == "/api/decisions" ? """
-            {"model":"decisionnode/decisionnode-flash","state":{"photo":"scan"},"questions":{"urgency":{"type":"score",
+            {"model":"decisionnode/decisionnode-flash","state":[{"type":"json","value":{"photo":"scan"}}],"questions":{"urgency":{"type":"score",
              "instructions":{"referTo":"scan"},"criteria":["routine","today","urgent","critical"]}},"providerOptions":{"decisionnode":{
              "assets":{"scan":{"type":"image","data_base64":"AQID"}},"images":["data:image/png;base64,BAUG"]}}}
             """ : """
@@ -243,7 +243,7 @@ public sealed class DecisionNodeVeralensTests
             return response;
         });
         using var result = decision ? await host.PostAsync("/api/decisions", $$"""
-            {"model":"{{DecisionModel}}","state":"test","questions":{"ready":{"type":"boolean","instructions":"Ready?"} } }
+            {"model":"{{DecisionModel}}","state":[{"type":"text","text":"test"}],"questions":{"ready":{"type":"boolean","instructions":"Ready?"} } }
             """, DecisionKey) : await host.PostAsync(Chat, """
             {"model":"veralens/vera-1.0-high","messages":[{"role":"user","content":"Invoice"}]}
             """, VeraKey);

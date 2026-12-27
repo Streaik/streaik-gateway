@@ -180,7 +180,7 @@ public sealed class AkumiClarifaiBespokeLabsTests
                   "usage":{"input_tokens":2,"output_tokens":4},"diagnostics":{"trace":["x"]}}
                 """)), akumiClarifaiBespokeLabs: true);
         using var response = await host.PostAsync("/api/decisions", """
-            {"model":"bespokelabs/nimble-v4-max","state":{"key":"value"},"questions":{
+            {"model":"bespokelabs/nimble-v4-max","state":[{"type":"json","value":{"key":"value"}}],"questions":{
                 "eligible":{"type":"boolean","criteria":{"true":"yes","false":"no"}},
                 "rating":{"type":"score","instructions":"evaluate","criteria":["low","high"]}}}
             """, BespokeLabs);

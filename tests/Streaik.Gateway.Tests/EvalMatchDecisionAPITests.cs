@@ -157,7 +157,7 @@ public sealed class EvalMatchDecisionAPITests
                 """);
         });
         var payload = route == Api ? """
-            {"model":"decisionapi/laya-auto","stateFormat":"sdk","state":[{"type":"text","text":"Evidence"}],"questions":{
+            {"model":"decisionapi/laya-auto","state":[{"type":"text","text":"Evidence"}],"questions":{
             "flag":{"type":"boolean","instructions":"Flag?"},"route":{"type":"choice","instructions":"Route?","criteria":{"yes":"yes","no":"no"}},
             "score":{"type":"score","instructions":"Score?","criteria":["Low","Medium","High"]}}}
             """ : """
@@ -188,7 +188,7 @@ public sealed class EvalMatchDecisionAPITests
             return response;
         });
         using var error = await host.PostAsync(Api, """
-            {"model":"decisionapi/jev-latest","state":"Evidence","questions":{"flag":{"type":"boolean","instructions":"Flag?"}}}
+            {"model":"decisionapi/jev-latest","state":[{"type":"text","text":"Evidence"}],"questions":{"flag":{"type":"boolean","instructions":"Flag?"}}}
             """, DecisionKey);
         Assert.Equal(expected, error.StatusCode);
         Assert.Equal(TimeSpan.FromSeconds(7), error.Headers.RetryAfter?.Delta);
@@ -208,23 +208,23 @@ public sealed class EvalMatchDecisionAPITests
             return FixtureHost.Json("""{"code":0,"data":{"creditsUsed":1,"result":{"model":"respan/span-01-lite","answers":{"pass":{"type":"noul","noul":0.95}}}}}""");
         });
         var span = JsonNode.Parse("""
-            {"model":"decisionapi/respan/span-01-lite","state":{"input":[{"role":"tool","content":"Tool output"}],"output":{"role":"assistant","content":"Response"}},
+            {"model":"decisionapi/respan/span-01-lite","state":[{"type":"json","value":{"input":[{"role":"tool","content":"Tool output"}],"output":{"role":"assistant","content":"Response"}}}],
              "questions":{"pass":{"type":"boolean","instructions":"Good?"}}}
             """)!;
         using var success = await host.PostAsync(Api, span.ToJsonString(), DecisionKey);
         Assert.Contains("0.0001", await GatewayTests.Success(success));
-        span["state"]!["output"]!["role"] = "user";
+        span["state"]![0]!["value"]!["output"]!["role"] = "user";
         using var invalidSpan = await host.PostAsync(Api, span.ToJsonString(), DecisionKey);
         Assert.Equal(HttpStatusCode.BadRequest, invalidSpan.StatusCode);
         var tev = JsonNode.Parse("""
-            {"model":"decisionapi/togethercomputer/tev1-4b-experimental","state":"Evidence","questions":{"route":{"type":"choice","instructions":"Route?","criteria":{}}}}
+            {"model":"decisionapi/togethercomputer/tev1-4b-experimental","state":[{"type":"text","text":"Evidence"}],"questions":{"route":{"type":"choice","instructions":"Route?","criteria":{}}}}
             """)!;
         var criteria = tev["questions"]!["route"]!["criteria"]!.AsObject();
         for (var i = 0; i < 21; i++) criteria[$"option-{i}"] = "Option";
         using var invalidTev = await host.PostAsync(Api, tev.ToJsonString(), DecisionKey);
         Assert.Equal(HttpStatusCode.BadRequest, invalidTev.StatusCode);
         criteria.Remove("option-20");
-        tev["state"] = new string('a', 32768);
+        tev["state"]![0]!["text"] = new string('a', 32768);
         using var tooLarge = await host.PostAsync(Api, tev.ToJsonString(), DecisionKey);
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, tooLarge.StatusCode);
         Assert.Single(host.Requests);

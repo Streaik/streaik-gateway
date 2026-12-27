@@ -163,7 +163,7 @@ public sealed class BroadRouterAudioPodAITests
 
     [Theory]
     [InlineData("/v1/decisions", """{"model":"broadrouter/broadnet/decider-latest","input":"Evidence","questions":[{"type":"predicate","name":"flag","instructions":"Flag?"}]}""")]
-    [InlineData("/api/decisions", """{"model":"broadrouter/broadnet/decider-latest","state":"Evidence","questions":{"flag":{"type":"boolean","instructions":"Flag?"}}}""")]
+    [InlineData("/api/decisions", """{"model":"broadrouter/broadnet/decider-latest","state":[{"type":"text","text":"Evidence"}],"questions":{"flag":{"type":"boolean","instructions":"Flag?"}}}""")]
     public async Task BroadNet_decider_routes_preserve_concrete_version_and_usage(string path, string body)
     {
         await using var host = await Start(request =>

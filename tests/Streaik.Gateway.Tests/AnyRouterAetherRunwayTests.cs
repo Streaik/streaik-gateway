@@ -99,7 +99,7 @@ public sealed class AnyRouterAetherRunwayTests
         Assert.Equal(1, (int)ranking["ranking"]![0]!["index"]!);
         Assert.Equal(1, (int)ranking["providerMetadata"]!["anyrouter"]!["native"]!["x"]!);
         using var decide = await host.PostAsync("/api/decisions", """
-            {"model":"anyrouter/typesafe/jev","state":{"stateful":[true,null]},"questions":{
+            {"model":"anyrouter/typesafe/jev","state":[{"type":"json","value":{"stateful":[true,null]}}],"questions":{
              "flag":{"type":"boolean","instructions":"Check"},"grade":{"type":"score","instructions":"Grade","criteria":["low","high"]}}}
             """, AnyRouter);
         var decision = await Body(decide);

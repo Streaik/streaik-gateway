@@ -132,7 +132,7 @@ public sealed class PoeOpenCodeZenVercelTests
             return result;
         });
         using var response = await host.PostAsync(sdk ? "/api/decisions" : "/v1/decisions", sdk ? """
-            {"model":"opencodezen/jev-1.13","stateFormat":"sdk","state":[{"type":"text","text":"evidence"}],
+            {"model":"opencodezen/jev-1.13","state":[{"type":"text","text":"evidence"}],
              "questions":{"flag":{"type":"boolean","instructions":"Check"}}}
             """ : """
             {"model":"opencodezen/jev-1.13","input":"evidence","questions":[{"name":"p","type":"predicate","instructions":"Check"},

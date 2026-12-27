@@ -136,7 +136,7 @@ public sealed class CommandCodeCortexDecisionModelsTests
             return reply;
         });
         using var response = await host.PostAsync("/api/decisions", """
-            {"model":"decisionmodels/s1-vision","stateFormat":"sdk","state":[{"type":"text","text":"Evidence"},
+            {"model":"decisionmodels/s1-vision","state":[{"type":"text","text":"Evidence"},
               {"type":"file","mediaType":"image/png","data":{"type":"data","data":"aGVsbG8="}}],
               "questions":{"usable":{"type":"boolean","instructions":"Check","criteria":{"true":"Clear","false":"Unclear"}}},
               "providerOptions":{"decisionmodels":{"region":"global"}}}

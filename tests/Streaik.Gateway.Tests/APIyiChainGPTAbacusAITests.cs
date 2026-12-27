@@ -158,7 +158,7 @@ public sealed class APIyiChainGPTAbacusAITests
         Assert.Equal(4, (int?)result["usage"]!["total_tokens"]);
         Assert.Equal(2, (int?)result["diagnostics"]!["mode"]![0]);
         using var sdk = await host.PostAsync("/api/decisions", """
-            {"model":"abacusai/jev-latest","state":{"sample":[true,null]},"questions":{"flag":{"type":"boolean","instructions":"Flag?"}}}
+            {"model":"abacusai/jev-latest","state":[{"type":"json","value":{"sample":[true,null]}}],"questions":{"flag":{"type":"boolean","instructions":"Flag?"}}}
             """, Abacus);
         var verdict = await Body(sdk);
         Assert.Equal(0, (int?)verdict["usage"]!["outputTokens"]);

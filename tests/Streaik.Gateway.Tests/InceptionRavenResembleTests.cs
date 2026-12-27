@@ -97,7 +97,7 @@ public sealed class InceptionRavenResembleTests
                 """);
         }, inceptionRavenResemble: true);
         using var response = await host.PostAsync(sdk ? "/api/decisions" : "/v1/decisions", sdk ? """
-            {"model":"inceptionlabs/mercury-decide","stateFormat":"sdk","state":[{"type":"text","text":"Evidence"}],"questions":{"flag":{"type":"boolean","instructions":"Flag?"}}}
+            {"model":"inceptionlabs/mercury-decide","state":[{"type":"text","text":"Evidence"}],"questions":{"flag":{"type":"boolean","instructions":"Flag?"}}}
             """ : """
             {"model":"inceptionlabs/mercury-decide","input":"Evidence","questions":[{"type":"predicate","name":"flag","instructions":"Flag?"}]}
             """, Inception);

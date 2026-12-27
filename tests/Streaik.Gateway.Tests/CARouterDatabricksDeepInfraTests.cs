@@ -257,7 +257,7 @@ public sealed class CARouterDatabricksDeepInfraTests
     }
 
     [Theory]
-    [InlineData("/api/decisions", "flag", """{"model":"deepinfra/system-one","state":"evidence","questions":{"flag":{"type":"boolean","instructions":"Flag?"}}}""")]
+    [InlineData("/api/decisions", "flag", """{"model":"deepinfra/system-one","state":[{"type":"text","text":"evidence"}],"questions":{"flag":{"type":"boolean","instructions":"Flag?"}}}""")]
     [InlineData("/v1/decisions", "question-0", """{"model":"deepinfra/system-one","input":"evidence","questions":[{"type":"predicate","name":"flag","instructions":"Flag?"}]}""")]
     public async Task DeepInfra_decisions_map_boolean_answers_and_preserve_native_metadata(string route, string question, string payload)
     {

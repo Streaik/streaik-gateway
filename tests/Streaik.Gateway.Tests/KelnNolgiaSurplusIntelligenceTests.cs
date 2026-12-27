@@ -222,7 +222,7 @@ public sealed class KelnNolgiaSurplusIntelligenceTests
             """, SurplusKey);
         Assert.Equal(0, (int?)(await Body(v1))["trace"]![0]);
         using var sdk = await host.PostAsync("/api/decisions", """
-            {"model":"surplusintelligence/typesafe/jev","state":{"sample":[true,null]},"questions":{"flag":{"type":"boolean","instructions":"Flag?"}},
+            {"model":"surplusintelligence/typesafe/jev","state":[{"type":"json","value":{"sample":[true,null]}}],"questions":{"flag":{"type":"boolean","instructions":"Flag?"}},
              "providerOptions":{"surplusintelligence":{"provider_order":["native"]}}}
             """, SurplusKey);
         var result = await Body(sdk);

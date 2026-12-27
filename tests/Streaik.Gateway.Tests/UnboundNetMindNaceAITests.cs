@@ -228,7 +228,7 @@ public sealed class UnboundNetMindNaceAITests
     }
 
     [Theory]
-    [InlineData("/api/decisions", """{"model":"naceai/drex-max","state":"Review","questions":{"q":{"type":"boolean","instructions":"Check it"}},"providerOptions":{"naceai":{"trace":{"mode":false}}}}""", "q")]
+    [InlineData("/api/decisions", """{"model":"naceai/drex-max","state":[{"type":"text","text":"Review"}],"questions":{"q":{"type":"boolean","instructions":"Check it"}},"providerOptions":{"naceai":{"trace":{"mode":false}}}}""", "q")]
     [InlineData("/v1/decisions", """{"model":"naceai/drex-max","input":"Review","questions":[{"type":"predicate","instructions":"Check it"}],"naceai":{"trace":{"mode":false}}}""", "question-0")]
     public async Task Nace_decisions_preserve_native_request_and_response(string route, string payload, string key)
     {

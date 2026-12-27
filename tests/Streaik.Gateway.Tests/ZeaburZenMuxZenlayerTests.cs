@@ -132,7 +132,7 @@ public sealed class ZeaburZenMuxZenlayerTests
                 """);
         });
         using var sdk = await host.PostAsync("/api/decisions", $$$"""
-            {"model":"zenmux/systemone","state":"ready","questions":{"check":{"type":"boolean","instructions":"Is it ready?"}},"providerOptions":{"zenmux":{"native":{{{Native}}} }} }
+            {"model":"zenmux/systemone","state":[{"type":"text","text":"ready"}],"questions":{"check":{"type":"boolean","instructions":"Is it ready?"}},"providerOptions":{"zenmux":{"native":{{{Native}}} }} }
             """, Key("zenmux"));
         var sdkResult = await Json(sdk);
         Assert.Equal(0.75, (double?)sdkResult["answers"]!["check"]!["probability"]);

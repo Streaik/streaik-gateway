@@ -194,9 +194,11 @@ public sealed class FlatseekKalpaLabsLevantoLabsTests
             response.Headers.TryAddWithoutValidation("Set-Cookie", "credential=secret");
             return response;
         });
-        var body = JsonNode.Parse("""{"reasoning":"auto","questions":{"p":{"type":"boolean","instructions":"Is this valid?"}}}""")!.AsObject();
+        var body = JsonNode.Parse("""{"reasoning":"provider-default","questions":{"p":{"type":"boolean","instructions":"Is this valid?"}}}""")!.AsObject();
         body["model"] = Sage;
-        body["state"] = image ? JsonNode.Parse("""[{"role":"user","content":[{"type":"input_text","text":"context"},{"type":"input_image","image_url":"data:image/png;base64,AQID"}]}]""") : new JsonObject { ["evidence"] = "context" };
+        body["state"] = JsonNode.Parse(image
+            ? """[{"type":"text","text":"context"},{"type":"file","mediaType":"image/png","data":{"type":"data","data":"AQID"}}]"""
+            : """[{"type":"json","value":{"evidence":"context"}}]""");
         if (!image) body["providerOptions"] = JsonNode.Parse("""{"levantolabs":{"grounding":{"trigger":"always","future":true}}}""");
         using var response = await host.PostAsync("/api/decisions", body.ToJsonString(), SageKey);
         var wire = await GatewayTests.Success(response);

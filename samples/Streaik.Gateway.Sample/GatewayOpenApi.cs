@@ -111,6 +111,21 @@ internal static class GatewayOpenApi
             schema.AnyOf = [Text(), new OpenApiSchema { Type = JsonSchemaType.Boolean }];
             schema.Type = null;
         }
+        else if (type == typeof(DecisionRequest) && schema.Properties is { } decision)
+        {
+            var options = new OpenApiSchema { Type = JsonSchemaType.Object };
+            var fileData = new OpenApiSchema { OneOf = [
+                DecisionVariant("data", "data", new OpenApiSchema { Type = JsonSchemaType.String, Format = "byte" }),
+                DecisionVariant("url", "url", new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri" }, ("originalUrl", Text())),
+                DecisionVariant("reference", "reference", new OpenApiSchema { Type = JsonSchemaType.Object, AdditionalProperties = Text() }),
+                DecisionVariant("text", "text", Text())] };
+            var file = DecisionVariant("file", "data", fileData, ("mediaType", Text()), ("filename", Text()), ("providerOptions", options));
+            file.Required!.Add("mediaType");
+            decision["state"] = ArrayOf(new OpenApiSchema { OneOf = [
+                DecisionVariant("text", "text", Text(), ("providerOptions", options)),
+                file,
+                DecisionVariant("json", "value", new OpenApiSchema())] });
+        }
         else if (type == typeof(ChatRequest) && schema.Properties?.ContainsKey("reasoning") == true)
         {
             schema.Properties["reasoning"] = new OpenApiSchema
@@ -142,12 +157,24 @@ internal static class GatewayOpenApi
         return Task.CompletedTask;
     }
 
+    private static OpenApiSchema DecisionVariant(string type, string key, IOpenApiSchema value, params (string Key, IOpenApiSchema Value)[] optional)
+    {
+        var properties = new Dictionary<string, IOpenApiSchema>
+        {
+            ["type"] = new OpenApiSchema { Type = JsonSchemaType.String, Enum = [JsonValue.Create(type)] },
+            [key] = value
+        };
+        foreach (var (name, schema) in optional) properties.Add(name, schema);
+        return new OpenApiSchema { Type = JsonSchemaType.Object, Properties = properties,
+            Required = new HashSet<string> { "type", key }, AdditionalPropertiesAllowed = false };
+    }
+
     private static JsonNode? RequestExample(Type type)
     {
         string? json = type == typeof(ChatCompletionOptions) ? """{"model":"openai/gpt-4.1-mini","messages":[{"role":"user","content":"Hello"}]}"""
             : type == typeof(ResponseRequest) ? """{"model":"openai/gpt-4.1-mini","input":"Hello"}"""
             : type == typeof(OpenAIDecisionRequest) ? """{"model":"openai/gpt-6-luna","input":"The shipment arrived damaged.","questions":[{"type":"predicate","name":"damaged","instructions":"Was there damage?"}]}"""
-            : type == typeof(DecisionRequest) ? """{"model":"fireworks/accounts/fireworks/models/rune","state":"The shipment arrived damaged.","questions":{"damaged":{"type":"boolean","instructions":"Was there damage?"}}}"""
+            : type == typeof(DecisionRequest) ? """{"model":"fireworks/accounts/fireworks/models/rune","state":[{"type":"text","text":"The shipment arrived damaged."}],"questions":{"damaged":{"type":"boolean","instructions":"Was there damage?"}}}"""
             : type == typeof(MessagesRequest) ? """{"model":"anthropic/your-model","max_tokens":128,"messages":[{"role":"user","content":"Hello"}]}"""
             : type == typeof(JsonObject) ? """{"session":{"model":"openai/gpt-realtime"}}"""
             : null;
