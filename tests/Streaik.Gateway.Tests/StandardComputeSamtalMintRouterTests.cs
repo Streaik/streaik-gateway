@@ -35,8 +35,10 @@ public sealed class StandardComputeSamtalMintRouterTests
     [Theory]
     [InlineData(Standard, Responses, Responses, false)]
     [InlineData(Standard, Responses, Responses, true)]
-    [InlineData(Standard, Chat, Responses, false)]
-    [InlineData(Standard, Messages, Responses, true)]
+    [InlineData(Standard, Chat, Chat, false)]
+    [InlineData(Standard, Chat, Chat, true)]
+    [InlineData(Standard, Messages, Messages, false)]
+    [InlineData(Standard, Messages, Messages, true)]
     [InlineData(Standard, Vercel, Responses, true)]
     [InlineData(Samtal, Chat, Chat, false)]
     [InlineData(Samtal, Chat, Chat, true)]
@@ -59,6 +61,8 @@ public sealed class StandardComputeSamtalMintRouterTests
         var wire = await GatewayTests.Success(response);
         Assert.Contains("hello", wire);
         if (path == upstreamPath) Assert.Contains(path == Messages && stream ? "future_content" : "future_response", wire);
+        if (stream && path == Chat) Assert.EndsWith("data: [DONE]", wire.TrimEnd());
+        if (stream && path == Messages && upstreamPath == Messages) Assert.Contains("event: message_stop", wire);
         if (path == Vercel) Assert.Contains("text-delta", wire);
         var sent = Assert.Single(host.Requests, request => request.Method == "POST");
         Assert.Equal(upstreamPath, sent.Path);
@@ -71,7 +75,11 @@ public sealed class StandardComputeSamtalMintRouterTests
         Assert.Null(sent.Body["authorization"]);
         Assert.Null(sent.Body[provider]);
         Assert.Null(sent.Body["leak"]);
-        if (upstreamPath == Messages) Assert.Equal("2023-06-01", sent.Headers["anthropic-version"]);
+        if (upstreamPath == Messages)
+        {
+            Assert.Equal("2023-06-01", sent.Headers["anthropic-version"]);
+            Assert.False(sent.Headers.ContainsKey("x-api-key"));
+        }
     }
 
     [Theory]

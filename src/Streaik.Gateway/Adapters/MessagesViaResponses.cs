@@ -33,13 +33,13 @@ internal static partial class ProtocolAdapters
         var vlmFiles = call.ProviderId == Streaik.Providers.VLMRun.VLMRunProvider.Id;
         var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or SpaceXSIProvider.Id or EuGPTProvider.Id or SubQProvider.Id or ClankieProvider.Id
             or CondenseChatProvider.Id or AgDevProvider.Id or Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id
-            or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or PawaAIProvider.Id
+            or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or PawaAIProvider.Id
              or Streaik.Providers.TigerCity.TigerCityProvider.Id or TrustedRouterProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id or ClicheFactoryProvider.Id
             || PortedAgent(call.ProviderId) || IsWebTaskProvider(call.ProviderId) ? call.ProviderId : null;
         var nativeOptions = providerId == BrowserUseProvider.Id ? TakeBrowserUseOptions(request.AdditionalProperties)
             : providerId is SpawnlabsProvider.Id or SandBaseProvider.Id ? TakeChatOptions(call, providerId, request.AdditionalProperties)
             : PortedAgent(providerId) || providerId is Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id
-                or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or PawaAIProvider.Id
+                or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or PawaAIProvider.Id
                 or Streaik.Providers.TigerCity.TigerCityProvider.Id
                 ? TakeAgentOptions(request.AdditionalProperties, providerId!)
             : providerId is TrustedRouterProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id or ClicheFactoryProvider.Id || IsWebTaskProvider(providerId) ? TakeChatOptions(call, providerId, request.AdditionalProperties)
@@ -204,7 +204,7 @@ internal static partial class ProtocolAdapters
     private static Dictionary<string, JsonElement>? TakeAgentOptions(Dictionary<string, JsonElement>? properties, string provider)
     {
         var selected = TakeScopedOptions(properties, provider);
-        if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id or OctagonProvider.Id or StandardComputeProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id or FoundenProvider.Id or Streaik.Providers.HCompany.HCompanyProvider.Id
+        if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id or OctagonProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id or FoundenProvider.Id or Streaik.Providers.HCompany.HCompanyProvider.Id
             && properties?.Remove("providerMetadata", out var replay) == true)
         {
             if (replay.ValueKind != JsonValueKind.Object) throw new ContractException("providerMetadata must be an object.");

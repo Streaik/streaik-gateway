@@ -10,6 +10,7 @@ public sealed class AntbaseARKLabsApiAirforceTests
     private static readonly (string, string) Ark = ("X-ARKLabs-Key", "ark-fixture");
     private static readonly (string, string) Air = ("X-ApiAirforce-Key", "air-fixture");
     private const string Chat = "/v1/chat/completions", Messages = "/v1/messages", Responses = "/v1/responses", Vercel = "/api/chat";
+    private const string ArkMessages = "/api/anthropic/v1/messages";
 
     [Theory]
     [InlineData("antbase", Chat, Chat, false)]
@@ -17,7 +18,8 @@ public sealed class AntbaseARKLabsApiAirforceTests
     [InlineData("antbase", Responses, Chat, false)]
     [InlineData("antbase", Vercel, Chat, true)]
     [InlineData("arklabs", Chat, Chat, true)]
-    [InlineData("arklabs", Messages, Chat, false)]
+    [InlineData("arklabs", Messages, Messages, false)]
+    [InlineData("arklabs", Messages, Messages, true)]
     [InlineData("arklabs", Responses, Chat, true)]
     [InlineData("arklabs", Vercel, Chat, true)]
     [InlineData("apiairforce", Chat, Chat, false)]
@@ -30,7 +32,12 @@ public sealed class AntbaseARKLabsApiAirforceTests
         {
             "antbase" => ("antbase.ai", "", Ant), "arklabs" => ("api.ark-labs.cloud", "/api", Ark), _ => ("api.airforce", "", Air)
         };
-        await using var host = await Start(request => request.Path == "/v1/models" ? FixtureHost.Reply(request) : FixtureHost.Reply(request with { Path = upstream }));
+        var arkMessages = provider == "arklabs" && upstream == Messages;
+        await using var host = await Start(request => FixtureHost.Reply(request with
+        {
+            Path = request.Path == ArkMessages ? Messages : prefix.Length != 0 && request.Path.StartsWith(prefix, StringComparison.Ordinal)
+                ? request.Path[prefix.Length..] : request.Path
+        }));
         var turn = ingress switch
         {
             Responses => "\"input\":\"Hi\"",
@@ -40,22 +47,29 @@ public sealed class AntbaseARKLabsApiAirforceTests
         };
         const string native = """{"nested":{"values":[true,null,0]},"model":"other","stream":false,"authorization":"forged"}""";
         var options = ingress == Vercel ? "\"providerMetadata\":{\"" + provider + "\":" + native + "}" : "\"" + provider + "\":" + native;
+        (string, string)[] headers = arkMessages ? [credential] : [credential, ("anthropic-version", "2023-06-02"), ("anthropic-beta", "fixture-beta")];
         using var response = await host.PostAsync(ingress,
             "{\"model\":\"" + provider + "/vendor/Model\",\"stream\":" + (stream ? "true" : "false") + "," + turn + "," + options + "}",
-            credential, ("anthropic-version", "2023-06-02"), ("anthropic-beta", "fixture-beta"));
+            headers);
         var result = await GatewayTests.Success(response);
         Assert.Contains("hello", result);
         Assert.Contains(upstream == Messages ? "future_content" : "future_response", result);
-        var sent = Assert.Single(host.Requests, request => request.Path != "/v1/models");
+        if (stream && upstream == Messages) Assert.Contains("event: message_stop", result);
+        var sent = Assert.Single(host.Requests, request => request.Method == "POST");
         Assert.Equal(hostName, sent.Host);
-        Assert.Equal(prefix + upstream, sent.Path);
+        Assert.Equal(arkMessages ? ArkMessages : prefix + upstream, sent.Path);
         Assert.Equal("vendor/Model", (string?)sent.Body!["model"]);
         Assert.Equal(stream, sent.Stream);
         Assert.Equal("[true,null,0]", sent.Body["nested"]!["values"]!.ToJsonString());
         Assert.False(sent.Body.AsObject().ContainsKey("authorization"));
         Assert.Equal("Bearer " + credential.Item2, sent.Headers["Authorization"]);
         Assert.False(sent.Headers.ContainsKey(credential.Item1));
-        if (upstream == Messages)
+        if (arkMessages)
+        {
+            Assert.False(sent.Headers.ContainsKey("x-api-key"));
+            Assert.False(sent.Headers.ContainsKey("anthropic-version"));
+        }
+        else if (upstream == Messages)
         {
             Assert.Equal("2023-06-02", sent.Headers["anthropic-version"]);
             Assert.Equal("fixture-beta", sent.Headers["anthropic-beta"]);

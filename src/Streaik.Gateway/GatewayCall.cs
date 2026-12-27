@@ -434,7 +434,7 @@ internal sealed class GatewayCall
         || ProviderId == Streaik.Providers.SurplusIntelligence.SurplusIntelligenceProvider.Id
         || ProviderId == Streaik.Providers.TokenFlux.TokenFluxProvider.Id
         || ProviderId is "groq" or "nebius" or "mixedbread" or "tetrate" or "upstage" or "akashml" or "coralbricks" or "doubleword" or "clarifai" or "tensorblock" or "aichixia" or "edgespeak" or "cognitivessai" or "baseapi" or "agnesai" or "aether" or "anyrouter" or "ambient" or "mistral" or "wafer" or "darkbloom" or "aicredits" or "aionlabs" or "aibadgr" or "aisa" or "depaza" or "byteplus" or "apipass" or "edgee"
-            or "chainhub" or "aki" or "ai302" or "antbase" or "hostyourai" or "callmissed" or "lutheos" or "mangoboost" or "hush"
+            or "chainhub" or "aki" or "ai302" or "antbase" or ARKLabsProvider.Id or "hostyourai" or "callmissed" or "lutheos" or "mangoboost" or "hush"
              or "heabsy" or "picklyone" or "miromind" or "impossibl" or Streaik.Providers.ModelMax.ModelMaxProvider.Id
             or Streaik.Providers.ILMU.ILMUProvider.Id or LongCatProvider.Id or EvoLinkAIProvider.Id or Streaik.Providers.MumeAI.MumeAIProvider.Id
         || ProviderId == MusherProvider.Id && !musherMessagesOnly
