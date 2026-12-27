@@ -34,7 +34,7 @@ public sealed class FriendliFeatherlessGetimgTests
 
         using var response = await host.GetAsync("/v1/models", Friendli, Featherless, Getimg);
         var models = (await Json(response))["data"]!.AsArray().ToDictionary(model => (string)model!["id"]!);
-        Assert.Equal("transcription", (string?)models["friendli/openai/whisper-large-v3"]!["type"]);
+        Assert.Equal("language", (string?)models["friendli/zai-org/GLM-5.4"]!["type"]);
         Assert.Equal("language", (string?)models["friendli/google/gemma-4-31B-it"]!["type"]);
         Assert.Equal(65536, (int?)models["featherless/org/Model"]!["context_window"]);
         Assert.Equal(1024, (int?)models["featherless/org/Model"]!["max_tokens"]);

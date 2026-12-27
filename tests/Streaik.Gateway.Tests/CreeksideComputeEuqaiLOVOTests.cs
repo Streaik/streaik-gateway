@@ -18,7 +18,7 @@ public class CreeksideComputeEuqaiLOVOTests
     private static readonly (string, string) EuqaiKey = ("X-Euqai-Key", "fixture-euqai");
 
     [Fact]
-    public async Task Models_include_private_dynamic_discovery_and_the_legacy_static_catalog()
+    public async Task Models_include_private_dynamic_discovery_and_the_static_catalog()
     {
         await using var host = await Start(request => (request.Host, request.Path) switch
         {
@@ -36,8 +36,8 @@ public class CreeksideComputeEuqaiLOVOTests
         Assert.Equal("Vendor Model", (string?)models["creeksidecompute/vendor/Model"]!["name"]);
         Assert.Equal(128, (int?)models["creeksidecompute/vendor/Model"]!["max_tokens"]);
         Assert.Equal(1024, (int?)models["creeksidecompute/vendor/Model"]!["context_window"]);
-        Assert.Equal("image", (string?)models["euqai/flux-schnell"]!["type"]);
-        Assert.Equal("language", (string?)models["euqai/euqai-fusion-v1"]!["type"]);
+        Assert.Equal("image", (string?)models["euqai/flux2-klein"]!["type"]);
+        Assert.Equal("language", (string?)models["euqai/euqai-fusion-v2"]!["type"]);
         Assert.Equal("Bearer fixture-creekside", Assert.Single(host.Requests, request => request.Host == "api.creeksidecompute.ai").Headers["Authorization"]);
     }
 
