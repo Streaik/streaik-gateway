@@ -273,7 +273,7 @@ internal static class ChatCompletionsBridge
         }
         return new MessagesResponse { Id = result.Id, Model = result.Model, Role = "assistant", Type = "message", Content = blocks,
             StopReason = StopReason(choice.FinishReason, blocks.Any(block => block.Type == "tool_use"), message.Refusal is { Length: > 0 }),
-            Usage = Usage(result.Usage), Metadata = metadata };
+            Usage = Usage(result.Usage, metadataProvider), Metadata = metadata };
     }
 
     public static async IAsyncEnumerable<MessageStreamPart> Updates(IAsyncEnumerable<ChatCompletionUpdate> source,
@@ -294,6 +294,7 @@ internal static class ChatCompletionsBridge
         var ids = new HashSet<string>(StringComparer.Ordinal);
         Dictionary<string, JsonElement>? nativeFields = preserveNativeFields ? new(StringComparer.Ordinal) : null;
         List<object>? nativeDeltas = preserveNativeFields ? [] : null;
+        var anymizeCitationUrls = new HashSet<string>(StringComparer.Ordinal);
         var precontext = metadataProvider == Streaik.Providers.Interfaze.InterfazeProvider.Id ? new InterfazePrecontext.Parser() : null;
         List<JsonElement> tasks = [];
         HashSet<int> closed = [];
@@ -346,6 +347,30 @@ internal static class ChatCompletionsBridge
             foreach (var task in structured)
                 foreach (var frame in PrecontextPart(new(Task: task))) yield return frame;
             finish = choice?.FinishReason ?? finish;
+            if (metadataProvider == Streaik.Providers.Anymize.AnymizeProvider.Id)
+            {
+                foreach (var citations in new[] { part.AdditionalProperties?.GetValueOrDefault("citations"), choice?.Delta?.AdditionalProperties?.GetValueOrDefault("citations") })
+                {
+                    if (citations is not { ValueKind: JsonValueKind.Array } list) continue;
+                    foreach (var citation in list.EnumerateArray())
+                    {
+                        if (citation.ValueKind != JsonValueKind.Object || !citation.TryGetProperty("citation_url", out var url)
+                            || url.ValueKind != JsonValueKind.String || !Uri.TryCreate(url.GetString(), UriKind.Absolute, out var link)
+                            || link.Scheme is not ("https" or "http") || !anymizeCitationUrls.Add(url.GetString()!)) continue;
+                        if (!textIndex.HasValue)
+                        {
+                            textIndex = next++;
+                            yield return Start(textIndex.Value, new() { Type = "text", Text = "" });
+                        }
+                        yield return Delta(textIndex.Value, new() { Type = "citations_delta", Citation = new()
+                        {
+                            Type = "web_search_result_location", Url = url.GetString(),
+                            Title = citation.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String ? title.GetString() : null,
+                            AdditionalProperties = new() { [Streaik.Providers.Anymize.AnymizeProvider.Id] = citation }
+                        } });
+                    }
+                }
+            }
             if (choice?.Delta is not { } delta) continue;
             if (delta.FunctionCall is not null || delta.Audio is not null && audio is null) throw new IOException("Unsupported Chat Completions delta.");
             if (delta.Audio is { } audioDelta) audio!.Add(audioDelta);
@@ -465,7 +490,7 @@ internal static class ChatCompletionsBridge
                     yield return Start(index, block);
                     yield return new MessageStreamPart { Type = "content_block_stop", Index = index };
                 }
-        yield return new MessageStreamPart { Type = "message_delta", Delta = new() { StopReason = StopReason(finish, tools.Count != 0, refusal) }, Usage = Usage(usage) };
+        yield return new MessageStreamPart { Type = "message_delta", Delta = new() { StopReason = StopReason(finish, tools.Count != 0, refusal) }, Usage = Usage(usage, metadataProvider) };
         if (nativeFields is not null && nativeDeltas is { Count: > 0 }) AddRaw(nativeFields, "choice_deltas", nativeDeltas);
         if (nativeFields is not null && tasks.Count > 0) AddRaw(nativeFields, "precontext_tasks", tasks);
         var metadata = GatewayPricing.CostMetadata(cost);
@@ -589,13 +614,16 @@ internal static class ChatCompletionsBridge
         catch (ContractException error) { throw new IOException("Invalid upstream function arguments.", error); }
     }
 
-    private static MessagesUsage? Usage(ChatCompletionUsage? usage)
+    private static MessagesUsage? Usage(ChatCompletionUsage? usage, string? provider)
     {
         if (usage is null) return null;
         var cached = usage.PromptTokensDetails?.CachedTokens;
         var written = usage.PromptTokensDetails?.CacheWriteTokens;
+        var output = provider == Streaik.Providers.Aditya.AdityaProvider.Id
+            ? (int)Math.Min(int.MaxValue, (long)usage.CompletionTokens + (usage.CompletionTokensDetails?.ReasoningTokens ?? 0))
+            : usage.CompletionTokens;
         return new MessagesUsage { InputTokens = Math.Max(0, usage.PromptTokens - (cached ?? 0) - (written ?? 0)),
-            OutputTokens = usage.CompletionTokens, CacheReadInputTokens = cached, CacheCreationInputTokens = written,
+            OutputTokens = output, CacheReadInputTokens = cached, CacheCreationInputTokens = written,
             OutputTokensDetails = usage.CompletionTokensDetails?.ReasoningTokens is { } thinking ? new() { ThinkingTokens = thinking } : null };
     }
 

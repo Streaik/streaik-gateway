@@ -31,6 +31,8 @@ internal static partial class GatewayPricing
 
     private static JsonObject? RateCard(string provider, string model, string? variant = null)
     {
+        // Aditya publishes INR prices. A stale catalog must not interpret them as USD.
+        if (provider == Streaik.Providers.Aditya.AdityaProvider.Id) return null;
         var data = Catalog.GetOrAdd(variant is null ? provider : $"{provider}/{variant}", id => ProviderCatalog.ReadPricing(id) ?? new());
         var qualified = model.StartsWith(provider + "/", StringComparison.Ordinal) ? model : $"{provider}/{model}";
         if (provider == "openai" && Streaik.Providers.OpenAI.OpenAIVoiceModels.Alias(qualified[(provider.Length + 1)..]) is { } voice)
@@ -139,6 +141,7 @@ internal static partial class GatewayPricing
                 ?? UsageAmount("cost_in_nano_usd") / 1_000_000_000m,
             "cortecs" => UsageAmount("cost") / 1_000_000m,
             "openrouter" or "carouter" or "eurouter" or VeralensProvider.Id or AudomeProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id => UsageAmount("cost"),
+            Streaik.Providers.Kataleptic.KatalepticProvider.Id => UsageAmount("cost"),
             "deepinfra" => UsageAmount("estimated_cost"),
             PerplexityProvider.Id => PerplexityCost(UsageField("cost")),
             Streaik.Providers.Tako.TakoProvider.Id => UsageAmount("total_cost_usd"),

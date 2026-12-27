@@ -69,6 +69,16 @@ internal sealed class GatewayCall
     // These providers publish model modalities; their slugs are not a routing convention.
     internal async Task ResolveCatalogModelAsync(bool vercel = false, bool translatedResponses = false)
     {
+        if (Get<IModelListingProvider>() is Streaik.Providers.Kataleptic.KatalepticProvider kataleptic)
+        {
+            CatalogModelType = await kataleptic.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
+        if (Get<IChatAudioRoutingProvider>() is Streaik.Providers.Anymize.AnymizeProvider anymize && anymize.IsTranscriptionModel(NativeModel))
+        {
+            CatalogModelType = "transcription";
+            return;
+        }
         if ((vercel || translatedResponses) && ProviderId == MusherProvider.Id && Get<IModelListingProvider>() is MusherProvider musher)
         {
             musherMessagesOnly = await musher.IsMessagesOnlyAsync(NativeModel, Ct);
@@ -369,6 +379,7 @@ internal sealed class GatewayCall
 
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
     public bool PreferChatBridge => OpenAIAudioChat || ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id or OpenAdapterProvider.Id or InferwayProvider.Id
+        or Streaik.Providers.Anymize.AnymizeProvider.Id or Streaik.Providers.Kataleptic.KatalepticProvider.Id
         or Streaik.Providers.KissAPI.KissAPIProvider.Id
         or Streaik.Providers.Thaura.ThauraProvider.Id
         or Streaik.Providers.Melious.MeliousProvider.Id
@@ -449,6 +460,8 @@ internal sealed class GatewayCall
         if (ProviderId == CondenseChatProvider.Id && (CondenseChatProvider.IsAnthropicModel(NativeModel)
             ? typeof(T) == typeof(IChatCompletionsProvider) || typeof(T) == typeof(IResponsesProvider)
             : typeof(T) == typeof(IMessagesProvider))) return null;
+        if (ProviderId == Streaik.Providers.Anymize.AnymizeProvider.Id && Streaik.Providers.Anymize.AnymizeProvider.IsAgent(NativeModel)
+            && (typeof(T) == typeof(IResponsesProvider) || typeof(T) == typeof(IMessagesProvider))) return null;
         return Context.RequestServices.GetKeyedService<T>(ProviderId);
     }
     public IChatCompletionsProvider? GetChatBridge() => Get<IChatBridgeProvider>()?.ChatBridge ?? Get<IChatCompletionsProvider>();
@@ -559,6 +572,15 @@ internal sealed class GatewayCall
             }
             if (part.AdditionalProperties?.TryGetValue("error", out var error) == true)
             {
+                if (ProviderId == Streaik.Providers.Aditya.AdityaProvider.Id)
+                {
+                    // The native API signals a failed turn in-band, followed by [DONE], without a success usage frame.
+                    var message = SafeProviderMessage(Context, ProviderErrorText.Message(error)) ?? StreamErrorMessage;
+                    var type = error.ValueKind == JsonValueKind.Object && error.TryGetProperty("type", out var nativeType)
+                        && nativeType.ValueKind == JsonValueKind.String ? SafeProviderMessage(Context, nativeType.GetString()) : null;
+                    await WriteFrameAsync(Context.Response, JsonSerializer.Serialize(new { error = new { message, type } }, JsonSerializerOptions.Web), null, Ct);
+                    break;
+                }
                 if (ProviderId == CheaperInferenceProvider.Id && cost is not null) ObserveUsage(authoritativeUsage ?? part.Usage, cost);
                 throw new UpstreamStreamException(ProviderErrorText.Message(error));
             }

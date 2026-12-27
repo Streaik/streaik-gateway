@@ -117,6 +117,8 @@ public static partial class StreaikGateway
             call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
         }
         var tools = hosted.Definitions;
+        if (call.ProviderId == Streaik.Providers.Anymize.AnymizeProvider.Id && Streaik.Providers.Anymize.AnymizeProvider.IsAgent(call.NativeModel))
+            RejectManagedAgentHostedTools(tools);
         HostedMcpForms.ValidateTools(call, tools.Local);
         if (tools.Any) ValidateHostedNativeRoute(call);
         if (tools.HasAsync) throw new ContractException("Chat Completions cannot represent async tool history. Use Responses or Messages.", 422);

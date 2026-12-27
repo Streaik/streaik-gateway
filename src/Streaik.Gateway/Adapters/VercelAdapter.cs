@@ -28,6 +28,9 @@ internal static partial class VercelAdapter
 
     public static async Task RunAsync(GatewayCall call, ChatRequest request, HostedToolDefinition[]? hosted = null, McpToolDefinition[]? providerMcp = null)
     {
+        if (call.ProviderId == Streaik.Providers.Anymize.AnymizeProvider.Id && Streaik.Providers.Anymize.AnymizeProvider.IsAgent(call.NativeModel)
+            && (hosted is { Length: > 0 } || providerMcp is { Length: > 0 }))
+            throw new ContractException("anymize Ready Agents orchestrate their own tools; select the allowed assets instead.", 422);
         var services = call.Context.RequestServices;
         var signer = services.GetService<ToolApprovalSigner>();
         var converted = request.Messages.SelectMany(m => m.Parts).OfType<ToolInvocationPart>().Any(UpstreamMcpReview.IsReview);
@@ -55,6 +58,7 @@ internal static partial class VercelAdapter
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
         var preserveNativeChatMetadata = call.ProviderId is FabrykaProvider.Id or FaurInferProvider.Id
+            or Streaik.Providers.Anymize.AnymizeProvider.Id or Streaik.Providers.Kataleptic.KatalepticProvider.Id or Streaik.Providers.Aditya.AdityaProvider.Id
             or ZetaProvider.Id or CheaperInferenceProvider.Id or UltraSafeProvider.Id or XALENProvider.Id or WAIProvider.Id
             or Streaik.Providers.Nodion.NodionProvider.Id or Streaik.Providers.Occludra.OccludraProvider.Id
             or Streaik.Providers.Poolside.PoolsideProvider.Id or Streaik.Providers.RelaxAI.RelaxAIProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id

@@ -3,6 +3,9 @@ using Streaik.Providers.AgentDiscuss;
 using Streaik.Providers.Blink;
 using Streaik.Providers.CamelAI;
 using Streaik.Providers;
+using Streaik.Providers.Aditya;
+using Streaik.Providers.Anymize;
+using Streaik.Providers.Kataleptic;
 using Streaik.Providers.MemoryRouter;
 using Streaik.Providers.ModelMax;
 using Streaik.Providers.RaxAI;
@@ -338,7 +341,7 @@ internal static class HeaderAuthProviders
             .AddAPIPASS().AddEntrim().AddAlphaNeural()
             .AddOpenference().AddOPInference().AddParel()
             .AddBaidu().AddNagaAI().AddSambaNova()
-            .AddAINative().AddCloudFerro().AddAppNZ().AddZai()
+            .AddAINative().AddCloudFerro().AddAppNZ().AddZai().AddAnymize().AddKataleptic().AddAditya()
             .AddEdgee().AddEAGM().AddBytez()
             .AddBazaarLink().AddKugelAudio().AddUVoiceAI()
             .AddBrainiall().AddIONOS().AddNarakeet()
