@@ -152,27 +152,32 @@ public sealed class PrimitivePricingTests
     [InlineData(true, "{\"type\":\"duration\",\"seconds\":-1}", null)]
     public async Task OpenAI_transcription_keeps_native_completion_usage_and_prices_reported_duration(bool stream, string usage, string? price)
     {
-        var payload = $$$"""{"text":"hello","usage":{{{usage}}},"future":{"value":true}}""";
-        await using var host = await FixtureHost.StartAsync(_ => WithHeaders(stream
-            ? FixtureHost.Sse("""{"type":"transcript.text.delta","delta":"hello"}""", payload.Insert(1, "\"type\":\"transcript.text.done\","))
-            : FixtureHost.Json(payload)));
+        var payload = $$$"""{"text":"hello","words":[{"word":"hello","start":0.1,"end":0.4}],"usage":{{{usage}}},"future":{"value":true}}""";
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            Assert.DoesNotContain("timestamp_granularities", request.RawBody);
+            return WithHeaders(stream
+                ? FixtureHost.Sse("""{"type":"transcript.text.delta","delta":"hello"}""", payload.Insert(1, "\"type\":\"transcript.text.done\","))
+                : FixtureHost.Json(payload));
+        });
         using var response = await host.PostAsync(stream ? "/api/transcriptions/stream" : "/api/transcriptions",
             stream ? """{"model":"openai/gpt-transcribe","audio":"AQID","inputAudioFormat":{"type":"wav"}}"""
-                   : """{"model":"openai/gpt-transcribe","audio":"AQID","mediaType":"audio/wav"}""", OpenAiKey);
+                   : """{"model":"openai/gpt-transcribe","audio":"AQID","mediaType":"audio/wav","timestampGranularities":["word","segment"]}""", OpenAiKey);
         var raw = await GatewayTests.Success(response);
         var result = stream ? GatewayTests.Part(raw, "finish") : JsonNode.Parse(raw)!;
         Assert.Equal(price is null ? null : JsonNode.Parse(price)!.GetValue<decimal>(), Cost(result));
         Assert.True((bool?)result["providerMetadata"]!["openai"]!["future"]!["value"]);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(usage), result["usage"]));
         if (stream)
         {
             AssertHeaders(GatewayTests.Part(raw, "response-metadata"));
             Assert.Null(Cost(GatewayTests.Part(raw, "transcript-delta")));
-            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(usage), result["usage"]));
         }
         else
         {
             AssertHeaders(result["response"]!);
             Assert.True(JsonNode.DeepEquals(JsonNode.Parse(payload), result["response"]!["body"]));
+            Assert.Equal(0.4, (double?)Assert.Single(result["words"]!.AsArray())!["endSecond"]);
         }
     }
 
@@ -211,6 +216,7 @@ public sealed class PrimitivePricingTests
         var transcription = stream ? GatewayTests.Part(transcriptWire, "finish") : JsonNode.Parse(transcriptWire)!;
         Assert.Equal(0.0044625m, Cost(transcription));
         Assert.True((bool?)transcription["providerMetadata"]!["mistral"]!["extra"]);
+        Assert.True(JsonNode.DeepEquals(transcription["providerMetadata"]!["mistral"]!["usage"], transcription["usage"]));
         AssertHeaders(stream ? GatewayTests.Part(transcriptWire, "response-metadata") : transcription["response"]!);
     }
 

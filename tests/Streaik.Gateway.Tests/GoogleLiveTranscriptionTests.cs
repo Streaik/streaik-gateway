@@ -115,6 +115,8 @@ public sealed class GoogleLiveTranscriptionTests
         if (!chat)
         {
             Assert.Equal(0.1, (double?)result["segments"]![0]!["startSecond"]);
+            Assert.True(JsonNode.DeepEquals(result["segments"], result["words"]));
+            Assert.True(JsonNode.DeepEquals(metadata["google"]!["usage"], result["usage"]));
             Assert.Equal("model_output", (string?)result["response"]!["body"]!["steps"]![0]!["type"]);
             Assert.Contains(result["response"]!["headers"]!.AsObject(), field => field.Key.Equals("content-type", StringComparison.OrdinalIgnoreCase));
         }
@@ -122,5 +124,31 @@ public sealed class GoogleLiveTranscriptionTests
         Assert.Equal("gemini-transcribe-1", (string?)body["model"]);
         Assert.Equal("audio", (string?)Assert.Single(body["input"]!.AsArray())!["type"]);
         Assert.Equal("word", (string?)body["generation_config"]!["transcription_config"]!["mode"]!["timestamp_granularities"]![0]);
+    }
+
+    [Theory]
+    [InlineData("null", "{\"type\":\"verbatim\",\"timestamp_granularities\":[\"word\"]}")]
+    [InlineData("{\"type\":\"verbatim\",\"diarization_mode\":\"speaker\"}", "{\"type\":\"verbatim\",\"diarization_mode\":\"speaker\",\"timestamp_granularities\":[\"word\"]}")]
+    [InlineData("{\"type\":\"verbatim\",\"timestamp_granularities\":[]}", "{\"type\":\"verbatim\",\"timestamp_granularities\":[]}")]
+    [InlineData("\"smart\"", "\"smart\"")]
+    public async Task Batch_timestamp_defaults_fill_only_missing_Gemini_verbatim_options(string nativeMode, string expectedMode)
+    {
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""
+            {"steps":[{"type":"model_output","content":[{"type":"text","text":"Hello","annotations":[{"type":"word_info","text":"Hello","language_code":"en"}]}]}]}
+            """), liveProviders: true);
+        var config = new JsonObject { ["language_codes"] = new JsonArray(JsonValue.Create("en-US")) };
+        if (nativeMode != "null") config["mode"] = JsonNode.Parse(nativeMode);
+        var native = new JsonObject { ["google"] = new JsonObject { ["generation_config"] = new JsonObject { ["transcription_config"] = config } } };
+        using var response = await host.PostAsync("/api/transcriptions", $$"""
+            {"model":"google/gemini-transcribe-1","audio":"AQID","mediaType":"audio/wav","timestampGranularities":["word","segment"],"providerOptions":{{native}} }
+            """, ("x-google-key", "google-fixture-key"));
+        var result = JsonNode.Parse(await GatewayTests.Success(response))!;
+        var sent = Assert.Single(host.Requests).Body!["generation_config"]!["transcription_config"]!;
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expectedMode), sent["mode"]));
+        Assert.Equal("en-US", (string?)sent["language_codes"]![0]);
+        Assert.Null(result["words"]);
+        Assert.Empty(result["segments"]!.AsArray());
+        Assert.Equal(new[] { "timestampGranularities.word", "timestampGranularities.segment" },
+            result["warnings"]!.AsArray().Select(value => (string?)value!["feature"]));
     }
 }

@@ -147,7 +147,45 @@ public sealed class ProviderExpansionTests
         {
             Assert.Equal("wav", (string?)request.Body!["input_audio"]!["format"]);
             Assert.Equal("AQID", (string?)request.Body["input_audio"]!["data"]);
+            Assert.Null(request.Body["response_format"]);
             return FixtureHost.Json("""{"text":"Hello there","language":"en","duration":1.2}""");
+        }
+    }
+
+    [Theory]
+    [InlineData("{}", "verbose_json", "[\"word\",\"segment\"]")]
+    [InlineData("{\"timestamp_granularities\":[\"segment\"]}", "verbose_json", "[\"segment\"]")]
+    [InlineData("{\"response_format\":\"json\"}", "json", null)]
+    public async Task OpenRouter_batch_transcription_respects_native_options_and_returns_timings_and_raw_usage(string options, string format, string? timestamps)
+    {
+        const string usage = """{"cost":0.002,"seconds":1.25,"future":{"details":[true,null,9007199254740993]}}""";
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json(format == "json"
+            ? $$"""{"text":"Hello","usage":{{usage}} }"""
+            : $$"""
+                {"text":"Hello","duration":1.25,"segments":[{"text":"Hello","start":0,"end":1.25,"speaker":0}],
+                 "words":[{"word":"Hello","start":0.1,"end":0.5,"speaker_label":"speaker_0"},{"word":"No timing"}],"usage":{{usage}} }
+                """), media: true);
+        using var response = await host.PostAsync("/api/transcriptions", $$"""
+            {"model":"openrouter/org/stt","audio":"AQID","mediaType":"audio/wav","timestampGranularities":["word","segment"],"providerOptions":{"openrouter":{{options}} } }
+            """, ("x-openrouter-key", "fixture"));
+        var result = JsonNode.Parse(await GatewayTests.Success(response))!;
+        var sent = Assert.Single(host.Requests).Body!;
+        Assert.Equal(format, (string?)sent["response_format"]);
+        Assert.True(JsonNode.DeepEquals(timestamps is null ? null : JsonNode.Parse(timestamps), sent["timestamp_granularities"]));
+        Assert.Null(sent["timestampGranularities"]);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(usage), result["usage"]));
+        Assert.Equal(1.25, (double?)result["durationInSeconds"]);
+        if (format == "json")
+        {
+            Assert.Null(result["words"]);
+            Assert.Equal(2, result["warnings"]!.AsArray().Count);
+        }
+        else
+        {
+            Assert.Empty(result["warnings"]!.AsArray());
+            Assert.Equal(0.1, (double?)Assert.Single(result["words"]!.AsArray())!["startSecond"]);
+            Assert.Equal(1.25, (double?)Assert.Single(result["segments"]!.AsArray())!["endSecond"]);
+            Assert.Equal("speaker_0", (string?)result["response"]!["body"]!["words"]![0]!["speaker_label"]);
         }
     }
 
@@ -169,7 +207,7 @@ public sealed class ProviderExpansionTests
                 ("POST", "/v2/upload") => Upload(request),
                 ("POST", "/v2/pre-recorded") => Start(request),
                 ("GET", "/v2/pre-recorded/" + id) => FixtureHost.Json("""
-                    {"status":"done","result":{"transcription":{"full_transcript":"Bonjour","languages":["fr"],"utterances":[{"text":"Bonjour","start":0.2,"end":0.9,"speaker":0}]},"metadata":{"audio_duration":1.25,"billing_time":15}}}
+                    {"status":"done","result":{"transcription":{"full_transcript":"Bonjour","languages":["fr"],"utterances":[{"text":"Bonjour","start":0.2,"end":0.9,"speaker":0,"words":[{"word":"Bonjour","start":0.2,"end":0.9}]}]},"metadata":{"audio_duration":1.25,"billing_time":15}}}
                     """),
                 ("DELETE", "/v2/pre-recorded/" + id) => new(HttpStatusCode.NoContent),
                 _ => throw new InvalidOperationException("Unexpected Gladia request.")
@@ -187,6 +225,7 @@ public sealed class ProviderExpansionTests
         using var response = multipart ? await host.PostFormAsync("/v1/audio/transcriptions", form, key)
             : await host.PostAsync("/api/transcriptions", $$$$"""{"model":"gladia/{{{{model}}}}","audio":"AQID","mediaType":"audio/wav","providerOptions":{"gladia":{"language_config":{"languages":["fr","en"],"code_switching":true},"diarization":true,"custom_vocabulary":true,"custom_vocabulary_config":{"vocabulary":["Streaik"]},"detect_entities":true,"named_entity_recognition":true}}}""", key);
         var result = JsonNode.Parse(await GatewayTests.Success(response))!;
+        if (!multipart) Assert.Equal("Bonjour", (string?)Assert.Single(result["words"]!.AsArray())!["text"]);
         Assert.Equal("Bonjour", (string?)result["text"]);
         Assert.Equal("fr", (string?)result["language"]);
         Assert.Equal(1.25, (double)(result[multipart ? "duration" : "durationInSeconds"]!));

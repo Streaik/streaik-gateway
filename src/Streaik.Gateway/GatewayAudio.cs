@@ -1029,6 +1029,10 @@ public static partial class StreaikGateway
         var request = await ReadAsync<TranscriptionRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
         var options = SelectedOptions(call, request.ProviderOptions, "model", "file");
+        var granularities = request.TimestampGranularities?.Distinct(StringComparer.Ordinal).ToArray() ?? [];
+        var supportsTimestampOption = call.ProviderId is "google" or "openrouter";
+        if (supportsTimestampOption && granularities.Where(value => value is "word" or "segment").ToArray() is { Length: > 0 } supported)
+            (options ??= new())["timestampGranularities"] = JsonSerializer.SerializeToElement(supported);
         var token360Url = call.ProviderId == Token360Provider.Id && options?.TryGetValue("file_url", out var fileUrl) == true
             && fileUrl.ValueKind != JsonValueKind.Null;
         var input = request.Audio is JsonElement { ValueKind: JsonValueKind.String } text ? text : default;
@@ -1068,6 +1072,17 @@ public static partial class StreaikGateway
         result.Response.ModelId = call.Model;
         if (result.Response.Timestamp == default) result.Response.Timestamp = DateTime.UtcNow;
         result.ProviderMetadata = GatewayPricing.Transcription(call, result.ProviderMetadata);
+        if (supportsTimestampOption)
+        {
+            var missing = granularities.Where(value => value switch
+            {
+                "word" => result.Words is null,
+                // Gemini's legacy segments are a projection of its words, not separate segment timings.
+                "segment" => call.ProviderId == "google" || !result.Segments.Any(),
+                _ => true
+            }).Select(value => new { type = "unsupported", feature = $"timestampGranularities.{value}" });
+            result.Warnings = result.Warnings.Concat(missing);
+        }
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
         if (UsesBatchAudioMeter(call)) ObserveBatchAudio(call, result);
         else if (GatewayPricing.Cost(result.ProviderMetadata) is { } cost)
