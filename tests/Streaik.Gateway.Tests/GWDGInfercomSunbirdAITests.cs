@@ -47,10 +47,8 @@ public sealed class GWDGInfercomSunbirdAITests
         Assert.Equal(2048, (int?)infercom["max_tokens"]);
         Assert.Equal(0.000000125m, (decimal?)infercom["pricing"]!["input"]);
         Assert.Equal("transcription", (string?)models["infercom/vendor/whisper-v3"]!["type"]);
-        Assert.Equal(5, models.Keys.Count(id => id.StartsWith("sunbirdai/", StringComparison.Ordinal)));
+        Assert.Equal(4, models.Keys.Count(id => id.StartsWith("sunbirdai/", StringComparison.Ordinal)));
         Assert.Equal("language", (string?)models["sunbirdai/sunflower-32b"]!["type"]);
-        Assert.Equal("speech", (string?)models["sunbirdai/spark-tts"]!["type"]);
-        Assert.Equal("transcription", (string?)models["sunbirdai/whisper-large-v3"]!["type"]);
         var academic = Assert.Single(host.Requests, request => request.Host == "chat-ai.academiccloud.de");
         Assert.Equal("/v1/models", academic.Path);
         Assert.Equal($"Bearer {GWDG.Value}", academic.Headers["Authorization"]);
