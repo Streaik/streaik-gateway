@@ -226,7 +226,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (gladia) ids.Add("gladia");
         if (portedProviders) ids.AddRange(["canopywave", "daglo", "voyageai"]);
         if (sluisZyphraZeroEntropy) ids.AddRange(["sluis", "zyphra", "zeroentropy"]);
-        if (moonshotJinaBlackForestLabs) ids.AddRange(["moonshot", "jina", "jina-search", "blackforestlabs", "blackforestlabs-assets"]);
+        if (moonshotJinaBlackForestLabs) ids.AddRange(["moonshot", "jina", "jina-search", "jina-reader", "blackforestlabs", "blackforestlabs-assets"]);
         if (chutesPineconeRecraft) ids.AddRange(["chutes", "pinecone", "recraft", "recraft-assets"]);
         if (arliAICartesiaCeleris) ids.AddRange(["arliai", "cartesia", "celeris"]);
         if (basetenCohereBria) ids.AddRange(["baseten", "cohere", "bria", "bria-delivery"]);

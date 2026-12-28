@@ -27,12 +27,13 @@ internal static partial class ProtocolAdapters
         => provider is IonosProvider or HetznerProvider or LucidQueryProvider or MonicaProvider or Streaik.Providers.Ditfa.DitfaProvider
             or Streaik.Providers.Requesty.RequestyProvider or Streaik.Providers.VLMRun.VLMRunProvider or SUFYProvider
             or ModalProvider or ModelsLabProvider or VeniceProvider or NodionProvider or OccludraProvider or ZetaProvider or Streaik.Providers.Veralens.VeralensProvider
-            or Streaik.Providers.GateRouter.GateRouterProvider or Streaik.Providers.IonRouter.IonRouterProvider or AltareProvider or PyroisProvider or LuminoAIProvider;
+            or Streaik.Providers.GateRouter.GateRouterProvider or Streaik.Providers.IonRouter.IonRouterProvider or AltareProvider or PyroisProvider or LuminoAIProvider
+            or Streaik.Providers.Jina.JinaProvider;
 
     private static bool TranslatesChatResponseFormat(IChatCompletionsProvider provider)
         => provider is NodionProvider or OccludraProvider or OCRSkillProvider or ZetaProvider or Streaik.Providers.Veralens.VeralensProvider
             or Streaik.Providers.GateRouter.GateRouterProvider or Streaik.Providers.IonRouter.IonRouterProvider or AltareProvider or PyroisProvider
-            or LinkupProvider or LuminoAIProvider;
+            or LinkupProvider or LuminoAIProvider or Streaik.Providers.Jina.JinaProvider;
 
     public static async Task MessagesViaChatAsync(GatewayCall call, MessagesRequest request, IChatCompletionsProvider provider)
     {
@@ -70,7 +71,8 @@ internal static partial class ProtocolAdapters
         native.AdditionalProperties = options;
         if (request.Stream == true)
         {
-            if (provider is ZetaProvider) native.StreamOptions = new() { IncludeUsage = true };
+            if (provider is ZetaProvider || provider is Streaik.Providers.Jina.JinaProvider && Streaik.Providers.Jina.JinaProvider.IsOcr(call.NativeModel))
+                native.StreamOptions = new() { IncludeUsage = true };
             await call.WriteMessagesStreamAsync(ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), metadataProvider is not null, metadataProvider));
         }
         else await call.WriteAsync(ChatCompletionsBridge.Result(await provider.CompleteChatAsync(native, call.Headers, call.Ct), metadataProvider));
@@ -100,7 +102,7 @@ internal static partial class ProtocolAdapters
         var translateTextFormat = provider is Streaik.Providers.ParallelAI.ParallelProvider || TranslatesChatResponseFormat(provider);
         var nativeFormat = translateTextFormat ? ResponsesChatFormat(request.Text) : null;
         var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments, googleInteractions: googleInteractions,
-                preserveImages: PreservesChatImageInput(provider) || provider is PerceptronProvider or GrundenProvider or HelmcodeProvider
+                preserveImages: PreservesChatImageInput(provider) && !ChatAttachments.IsJinaReader(call) || provider is PerceptronProvider or GrundenProvider or HelmcodeProvider
                     or Streaik.Providers.TencentHunyuan.TencentHunyuanProvider, openAIAudio: call.OpenAIAudioChat, translatedTextFormat: translateTextFormat,
                 thauraMedia: thauraMedia), request.MaxOutputTokens,
             preserveDocuments: preserveDocuments, googleInteractions: googleInteractions, openAIAudio: call.OpenAIAudioChat, thauraMedia: thauraMedia,
@@ -112,7 +114,8 @@ internal static partial class ProtocolAdapters
         var audioFormat = call.OpenAIAudioChat ? OpenAIAudioBridge.ApplyOutputOptions(native, audioOptions) : null;
         if (request.Stream == true)
         {
-            if (provider is ZetaProvider) native.StreamOptions = new() { IncludeUsage = true };
+            if (provider is ZetaProvider || provider is Streaik.Providers.Jina.JinaProvider && Streaik.Providers.Jina.JinaProvider.IsOcr(call.NativeModel))
+                native.StreamOptions = new() { IncludeUsage = true };
             await call.WriteResponsesStreamAsync(ResponseUpdates(ChatCompletionsBridge.Updates(provider is LingvanexProvider translator
                 ? translator.StreamTranslationAsync(native, call.Headers, batch: true, call.Ct) : provider.StreamChatAsync(native, call.Headers, call.Ct),
                 metadataProvider is not null, metadataProvider, googleInteractions: googleInteractions, openAIAudioFormat: audioFormat), metadataProvider,
@@ -263,7 +266,7 @@ internal static partial class ProtocolAdapters
         if (provider is Streaik.Providers.TextSynth.TextSynthProvider.Id or Streaik.Providers.Porten.PortenProvider.Id)
             return TakeAgentOptions(extensions, provider);
         if (provider is not null && extensions is not null && (call.Get<INativeChatOptionsProvider>()?.UsesScopedChatOptions == true ||
-            provider is TheOldAPIProvider.Id or SyntheticProvider.Id or TokenLabProvider.Id
+            provider is TheOldAPIProvider.Id or SyntheticProvider.Id or TokenLabProvider.Id or Streaik.Providers.Jina.JinaProvider.Id
             or PerceptronProvider.Id or PaxaLabsProvider.Id or MunitoProvider.Id or ZyloAPIProvider.Id or "plamo" or InterfazeProvider.Id or OPInferenceProvider.Id
             or ZeaburProvider.Id or ZenlayerProvider.Id or WiseRouterProvider.Id or XpersonaProvider.Id
             or Streaik.Providers.JuiceFactory.JuiceFactoryProvider.Id or Streaik.Providers.HorayAI.HorayAIProvider.Id

@@ -59,6 +59,7 @@ internal static partial class VercelAdapter
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
         var preserveNativeChatMetadata = call.ProviderId is FabrykaProvider.Id or FaurInferProvider.Id or PyroisProvider.Id or SandBaseProvider.Id
+            or Streaik.Providers.Jina.JinaProvider.Id
             or Streaik.Providers.Anymize.AnymizeProvider.Id or Streaik.Providers.Kataleptic.KatalepticProvider.Id or Streaik.Providers.Aditya.AdityaProvider.Id
             or ZetaProvider.Id or CheaperInferenceProvider.Id or UltraSafeProvider.Id or XALENProvider.Id or WAIProvider.Id
             or Streaik.Providers.Nodion.NodionProvider.Id or Streaik.Providers.Occludra.OccludraProvider.Id
@@ -392,7 +393,7 @@ internal static partial class VercelAdapter
             // These native text tasks use only the last user turn; the Messages adapter can coalesce consecutive turns.
             if ((chat is Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider
                     or Streaik.Providers.Lara.LaraProvider
-                    || ChatAttachments.IsDocumentOnlyOcr(call))
+                    || ChatAttachments.IsDocumentOnlyOcr(call) || ChatAttachments.IsJinaReader(call))
                 && request.Messages.LastOrDefault(message => message.Role == Role.user) is { } lastUser)
                 request.Messages.RemoveAll(message => message.Role == Role.user && !ReferenceEquals(message, lastUser));
             var native = ChatCompletionsBridge.Request(MessagesRequestFrom(call, request, viaChat: true), request.MaxOutputTokens,
@@ -403,7 +404,8 @@ internal static partial class VercelAdapter
                  preserveTextParts: chat is Streaik.Providers.LectoAI.LectoAIProvider or PaxaLabsProvider or Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider
                      or Streaik.Providers.KhayaAI.KhayaAIProvider or Streaik.Providers.Lara.LaraProvider or Streaik.Providers.Linkup.LinkupProvider);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
-            if (call.ProviderId is ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id)
+            if (call.ProviderId is ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id
+                || chat is Streaik.Providers.Jina.JinaProvider && Streaik.Providers.Jina.JinaProvider.IsOcr(call.NativeModel))
                 native.StreamOptions = new() { IncludeUsage = true };
             if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);
             if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
@@ -572,8 +574,9 @@ internal static partial class VercelAdapter
         {
             var translationInstructions = call.ProviderId == PaxaLabsProvider.Id && PaxaLabsProvider.IsTranslation(call.NativeModel)
                 && property.Name == "instructions";
-            var voraUsage = typeof(T) == typeof(ChatCompletionOptions) && call.ProviderId == VoraComputeProvider.Id && property.Name == "stream_options";
-            if (OwnedRequestFields.Contains(property.Name) && !translationInstructions && !voraUsage || property.Name.Equals(call.ProviderId, StringComparison.OrdinalIgnoreCase)) continue;
+            var nativeUsage = typeof(T) == typeof(ChatCompletionOptions) && property.Name == "stream_options"
+                && call.ProviderId is VoraComputeProvider.Id or Streaik.Providers.Jina.JinaProvider.Id;
+            if (OwnedRequestFields.Contains(property.Name) && !translationInstructions && !nativeUsage || property.Name.Equals(call.ProviderId, StringComparison.OrdinalIgnoreCase)) continue;
             if (call.ProviderId == "openai" && property.Name is "agent" or "environment") continue;
             if (hostedChat && (property.Name.Equals("parallel_tool_calls", StringComparison.OrdinalIgnoreCase)
                 || property.Name.Equals("n", StringComparison.OrdinalIgnoreCase))) continue;

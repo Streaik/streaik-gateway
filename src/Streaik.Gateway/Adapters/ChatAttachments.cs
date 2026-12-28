@@ -1,6 +1,7 @@
 using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Providers.DocsRouter;
+using Streaik.Providers.Jina;
 using Streaik.Providers.Munito;
 using Streaik.Providers.OCRRouter;
 using Streaik.Providers.EvalMatch;
@@ -25,8 +26,10 @@ internal static class ChatAttachments
         || call.ProviderId == Streaik.Providers.RekaAI.RekaAIProvider.Id
         || call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id
         || call.ProviderId == Streaik.Providers.Interfaze.InterfazeProvider.Id
-        || IsCohereParse(call) || IsMunitoOcr(call) || IsDocumentOnlyOcr(call)
+        || IsCohereParse(call) || IsMunitoOcr(call) || IsDocumentOnlyOcr(call) || IsJinaReader(call)
         || call.ProviderId == PaxaLabsProvider.Id && PaxaLabsProvider.IsOcr(call.NativeModel);
+
+    public static bool IsJinaReader(GatewayCall call) => call.ProviderId == JinaProvider.Id && JinaProvider.IsReader(call.NativeModel);
 
     public static bool IsMunitoOcr(GatewayCall call) => call.ProviderId == MunitoProvider.Id && MunitoProvider.IsOcr(call.NativeModel);
 
