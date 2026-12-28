@@ -104,6 +104,9 @@ internal static partial class VercelAdapter
         _ => false
     };
 
+    private static bool ClientSearchActivity(JsonElement item) => StringField(item, "type") is "tool_search_call" or "tool_search_output"
+        && StringField(item, "execution") == "client" && StringField(item, "call_id") is { Length: > 0 };
+
     private static bool NeedsOpenAIMultiAgent(JsonElement item) => IsSubagent(item)
         || StringField(item, "type") is "multi_agent_call" or "multi_agent_call_output" or "agent_message";
 
@@ -117,24 +120,24 @@ internal static partial class VercelAdapter
         && (item.Execution == "server" || item.Execution is null && item.FileId is { Length: > 0 });
 
     private static Dictionary<string, ResponseCaller?> AppendOpenAIHistory(GatewayCall call, JsonElement[] snapshot, List<UIMessagePart> step, List<ResponseInputItem> input,
-        HashSet<string> seen, List<ResponseToolDefinition> tools, bool includeEncryptedReasoning, Action<ToolInvocationPart> replayInterpreter,
+        HashSet<string> seen, List<ResponseToolDefinition> tools, bool includeEncryptedReasoning, bool hostedClientSearch, Action<ToolInvocationPart> replayInterpreter,
         HashSet<ResponseInputItem>? checkpoints)
     {
         Dictionary<string, ResponseCaller?> functions = new(StringComparer.Ordinal);
         var shells = OrderedShellHistory(snapshot, step, seen);
         var searchPairs = new HashSet<int>();
-        var searches = new Dictionary<string, Queue<int>>(StringComparer.Ordinal);
+        var searches = new Dictionary<(string? Execution, string? CallId), Queue<int>>();
         var searchIds = new HashSet<string>(StringComparer.Ordinal);
         var hostedVideos = new HashSet<(string? Type, string? CallId)>();
         var searchEnabled = tools.Any(tool => tool.Type == "tool_search" && ToolField(tool, "execution") != "client");
-        for (var index = 0; searchEnabled && index < snapshot.Length; index++)
+        for (var index = 0; (searchEnabled || hostedClientSearch) && index < snapshot.Length; index++)
         {
             var entry = snapshot[index];
             var type = StringField(entry, "type");
-            if (type is not ("tool_search_call" or "tool_search_output") || !NativeOpenAIActivity(entry)
+            if (type is not ("tool_search_call" or "tool_search_output") || !(searchEnabled && NativeOpenAIActivity(entry) || hostedClientSearch && ClientSearchActivity(entry))
                 || StringField(entry, "status") != "completed" || StringField(entry, "id") is { Length: > 0 } id
                     && (seen.Contains(id) || !searchIds.Add(id))) continue;
-            var key = StringField(entry, "call_id") ?? "";
+            var key = (StringField(entry, "execution"), StringField(entry, "call_id"));
             if (type == "tool_search_call")
             {
                 if (!searches.TryGetValue(key, out var queue)) searches[key] = queue = new();
@@ -237,7 +240,7 @@ internal static partial class VercelAdapter
         };
     }
 
-    private sealed class OpenAIAgentOutput(string model, bool multiAgent, bool includeEncryptedReasoning, bool automaticCompaction, bool persistent)
+    private sealed class OpenAIAgentOutput(string model, bool multiAgent, bool includeEncryptedReasoning, bool automaticCompaction, bool persistent, bool hostedClientSearch)
     {
         private sealed class Invocation
         {
@@ -246,7 +249,7 @@ internal static partial class VercelAdapter
             public Dictionary<string, object>? Output { get; set; }
         }
         private readonly Dictionary<string, Invocation> _tools = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, Queue<string>> _searches = new(StringComparer.Ordinal);
+        private readonly Dictionary<(string? Execution, string CallId), Queue<string>> _searches = new();
         private readonly HashSet<string> _nativeIds = new(StringComparer.Ordinal);
         private readonly HashSet<string> _compactionStarted = new(StringComparer.Ordinal);
         private readonly HashSet<string> _compactionCompleted = new(StringComparer.Ordinal);
@@ -288,11 +291,12 @@ internal static partial class VercelAdapter
             }
         }
 
-        private IEnumerable<UIMessagePart> ProjectNative(JsonElement item, string? fallbackId = null)
+        private IEnumerable<UIMessagePart> ProjectNative(JsonElement item, string? fallbackId = null, bool gatewaySearch = false)
         {
-            if (!NativeOpenAIActivity(item) || (StringField(item, "id") ?? fallbackId) is not { Length: > 0 } id || _nativeIds.Contains(id)) yield break;
+            if (!(NativeOpenAIActivity(item) || gatewaySearch) || (StringField(item, "id") ?? fallbackId) is not { Length: > 0 } id || _nativeIds.Contains(id)) yield break;
             var type = StringField(item, "type");
             var key = StringField(item, "call_id") ?? "";
+            var searchKey = (StringField(item, "execution"), key);
             if (type is ("tool_search_call" or "tool_search_output") && StringField(item, "status") != "completed") yield break;
             Dictionary<string, Dictionary<string, object>?> metadata = new()
             {
@@ -301,7 +305,7 @@ internal static partial class VercelAdapter
             string handle = id;
             if (type == "tool_search_output")
             {
-                if (!_searches.TryGetValue(key, out var pending) || !pending.TryDequeue(out var matched)) yield break;
+                if (!_searches.TryGetValue(searchKey, out var pending) || !pending.TryDequeue(out var matched)) yield break;
                 handle = matched;
             }
             else
@@ -317,7 +321,7 @@ internal static partial class VercelAdapter
                 if (type == "tool_search_call")
                 {
                     handle = key.Length == 0 ? id : key;
-                    if (!_searches.TryGetValue(key, out var queue)) _searches[key] = queue = new();
+                    if (!_searches.TryGetValue(searchKey, out var queue)) _searches[searchKey] = queue = new();
                     queue.Enqueue(handle);
                 }
                 _nativeIds.Add(id);
@@ -418,10 +422,13 @@ internal static partial class VercelAdapter
                 .Select(item => StringField(item, "id")).OfType<string>().Where(id => id.Length > 0).ToArray();
             var results = items.Where(item => StringField(item, "type") == "multi_agent_call_output")
                 .Select(item => StringField(item, "call_id")).ToHashSet(StringComparer.Ordinal);
+            var completedSearches = hostedClientSearch ? items.Where(item => ClientSearchActivity(item) && StringField(item, "type") == "tool_search_output"
+                && StringField(item, "status") == "completed").Select(item => StringField(item, "call_id")).ToHashSet(StringComparer.Ordinal) : [];
+            bool GatewaySearch(JsonElement item) => ClientSearchActivity(item) && completedSearches.Contains(StringField(item, "call_id"));
             for (var index = 0; index < items.Length; index++)
             {
                 var item = items[index];
-                foreach (var part in ProjectNative(item, $"openai-hosted:{result.Id}:{index}")) yield return part;
+                foreach (var part in ProjectNative(item, $"openai-hosted:{result.Id}:{index}", GatewaySearch(item))) yield return part;
                 if (multiAgent && Projected(StringField(item, "type")))
                     foreach (var part in Project(item, true, !results.Contains(StringField(item, "call_id")))) yield return part;
             }
@@ -462,7 +469,7 @@ internal static partial class VercelAdapter
             var replay = new { model, items = items.Where(item => StringField(item, "type") is
                 "message" or "reasoning" or "function_call" or "web_search_call" or "file_search_call" or "compaction" or "configuration_update"
                 or "multi_agent_call" or "multi_agent_call_output" or "agent_message" or "shell_call" or "shell_call_output" or "code_interpreter_call"
-                || NativeOpenAIActivity(item) || VideoActivity(StringField(item, "type")) || ResponseTimingItem.IsTimingType(StringField(item, "type"))
+                || NativeOpenAIActivity(item) || GatewaySearch(item) || VideoActivity(StringField(item, "type")) || ResponseTimingItem.IsTimingType(StringField(item, "type"))
                 || StringField(item, "type") == "mcp_call" && NativeMcpApprovals.IsHostedHistoryId(StringField(item, "id")))
                 .Select(item => StringField(item, "type") == "code_interpreter_call"
                     ? JsonSerializer.SerializeToElement(new { type = "code_interpreter_call", id = StringField(item, "id") }, Json)

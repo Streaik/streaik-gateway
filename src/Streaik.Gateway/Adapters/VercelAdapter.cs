@@ -316,7 +316,8 @@ internal static partial class VercelAdapter
                     clientHistoryNames: clientHistoryNames, reportMcpResult: result => write(HostedMcpResultPart(call, result)), artifacts: artifacts);
                 return WithApprovals(ResponseParts(call, GatewayHostedTools.Events(handled.Events, call.Ct), artifacts,
                     native.Include?.Contains(EncryptedReasoningInclude, StringComparer.Ordinal) == true, ConvertReview(native), handled.Approval, started, multiAgent,
-                    automaticCompaction: automaticCompaction, persistent: IsPersistentResponse(native)));
+                    automaticCompaction: automaticCompaction, persistent: IsPersistentResponse(native),
+                    hostedClientSearch: GatewayHostedTools.UsesHostedClientSearch(call, native.Tools, hosted)));
             });
             return;
         }

@@ -241,6 +241,7 @@ internal static partial class GatewayHostedTools
         var programmatic = call.ProviderId == OpenAIProvider.Id && providerTools.Any(tool => tool.Type == "programmatic_tool_calling");
         var nativeSearch = call.ProviderId == OpenAIProvider.Id && providerTools.Any(tool => tool.Type == "tool_search"
             && (tool.Extra?.GetValueOrDefault("execution") is not { ValueKind: JsonValueKind.String } execution || !execution.ValueEquals("client")));
+        var hostedSearch = UsesHostedClientSearch(call, providerTools, definitions);
         var clientNamespaces = providerTools.Where(tool => tool.Type == "namespace").Select(FunctionName)
             .OfType<string>().ToHashSet(StringComparer.Ordinal);
         bool UnclaimedScope(ResponseFunctionCallItem function) => function.Namespace is { Length: > 0 } scope && !clientNamespaces.Contains(scope);
@@ -275,6 +276,13 @@ internal static partial class GatewayHostedTools
             }
             foreach (var function in turn.Functions()) CheckHostedName(function.Name);
             List<ResponseInputItem> history = nativeApprovals?.RestoreHistory(request, initial).Items?.ToList() ?? initial;
+            if (hostedSearch)
+            {
+                const string reasoning = "reasoning.encrypted_content";
+                request.Include = [.. (request.Include ?? []).Append(reasoning).Distinct(StringComparer.Ordinal)];
+            }
+            var searchIds = hostedSearch ? history.OfType<ResponseToolSearchCallItem>().Where(item => item.Execution == "client")
+                .Select(item => item.CallId).OfType<string>().ToHashSet(StringComparer.Ordinal) : [];
             var prefixLength = history.Count;
             var formRound = 0;
             Round FormPause(McpCallOutcome.InputRequired pending, GatewayAsyncContinuation.Frame[] frames)
@@ -453,7 +461,7 @@ internal static partial class GatewayHostedTools
             var codeParents = ProtocolAdapters.ResumingCodeParents(anthropicHistory, codeContainer);
             if (codeParents.Count == 0) codeContainer = null;
             var replayMessages = anthropic && nativeApprovals is not null && readRound is not null;
-            var replay = !nativeProtocol && (nativeSearch || programmatic && programTurn is not null || replayMessages)
+            var replay = !nativeProtocol && (nativeSearch || hostedSearch || programmatic && programTurn is not null || replayMessages)
                 ? NativeMcpApprovals.HistoryProtection(call) : null;
             var automaticCompaction = call.ProviderId == OpenAIProvider.Id && readRound is null && OpenAICompaction.IsAutomatic(request);
             var checkpoints = request.ExecutionMetadata?.GetValueOrDefault(OpenAICompaction.CheckpointsKey) as HashSet<ResponseInputItem>
@@ -466,14 +474,28 @@ internal static partial class GatewayHostedTools
                 var hostedNames = functions.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
                 foreach (var name in hostedNames) CheckHostedName(name);
                 if (asyncTools is not null) hostedNames.Add(asyncTools.WaitName);
-                request.Tools = [.. providerTools, .. functions.Select(f =>
+                ResponseToolDefinition Declaration(HostedFunction f)
                 {
                     var tool = ProtocolAdapters.ResponseFunction(f.Name, f.Description, f.InputSchema, deferLoading: f.DeferLoading);
                     if (programFunctions.ContainsKey(f.Name)) (tool.Extra ??= [])["allowed_callers"] = JsonSerializer.SerializeToElement(
                         directFunctions.ContainsKey(f.Name) ? new[] { "direct", "programmatic" } : new[] { "programmatic" });
                     if (asyncTools is not null && !anthropic && f.Async && !programFunctions.ContainsKey(f.Name)) GatewayAsyncTools.EnableOpenAI(tool);
                     return tool;
-                }), .. asyncTools is null ? [] : new[] { asyncTools.WaitDeclaration() }];
+                }
+                bool SearchOnly(HostedFunction f) => hostedSearch && !nativeSearch && f.DeferLoading == true && directFunctions.ContainsKey(f.Name)
+                    && !programFunctions.ContainsKey(f.Name);
+                var searchCatalog = hostedSearch ? directFunctions.Values.Where(f => f.DeferLoading == true)
+                    .ToDictionary(f => f.Name, Declaration, StringComparer.Ordinal) : new Dictionary<string, ResponseToolDefinition>(StringComparer.Ordinal);
+                // Replay is a selection of currently allowed definitions, not a way to inject a new hosted tool or schema.
+                if (hostedSearch && round == 0)
+                    foreach (var item in history.OfType<ResponseToolSearchOutputItem>().Where(item => item.Execution == "client"))
+                        item.Tools = ResolveSearchSelection(item.Tools.Where(tool => tool.Type == "function").Select(FunctionName), searchCatalog);
+                var loaded = hostedSearch ? history.OfType<ResponseToolSearchOutputItem>().Where(item => item.Execution == "client"
+                        && item.Status == "completed" && item.CallId is { } id && searchIds.Contains(id))
+                    .SelectMany(item => item.Tools).Where(tool => tool.Type == "function").Select(FunctionName).OfType<string>()
+                    .Where(searchCatalog.ContainsKey).ToHashSet(StringComparer.Ordinal) : [];
+                request.Tools = [.. providerTools, .. functions.Where(f => !hostedSearch || f.Name != HostedToolTurn.ToolSearch && !SearchOnly(f)).Select(Declaration),
+                    .. asyncTools is null ? [] : new[] { asyncTools.WaitDeclaration() }];
                 // Keep the validated transcript for tool dispatch, receipt hashes and protected continuations.
                 // Only shorten the upstream window, never a caller's initial native input.
                 request.Input = new ResponseInput(asyncTools is null ? OpenAICompaction.Prune(history, checkpoints) : history);
@@ -491,6 +513,29 @@ internal static partial class GatewayHostedTools
                         checkpoints.Add(checkpoint);
                 if (nativeProtocol) RejectApproval(result);
                 var calls = outputItems.OfType<ResponseFunctionCallItem>().ToArray();
+                if (hostedSearch && outputItems.OfType<ResponseToolSearchCallItem>().Where(item => item.Execution == "client").ToArray() is { Length: > 0 } searches)
+                {
+                    if (round == MaxRounds || result.Result.Status != "completed" || result.Result.Error is not null
+                        || searches is not [var search] || search is not { Status: "completed", CallId: { Length: > 0 } id, Arguments.ValueKind: JsonValueKind.Object }
+                        || !PermitsSearch(request.ToolChoice) || !searchIds.Add(id) || calls.Length != 0
+                        || outputItems.Any(item => item is ResponseToolSearchOutputItem { Execution: "client" } or ResponseCustomToolCallItem
+                            or ResponseMcpApprovalRequestItem or ResponseApplyPatchCallItem))
+                        throw new ContractException("The provider returned an invalid hosted tool search call.", 502);
+
+                    var searchOutcome = await turn.InvokeAsync(HostedToolTurn.ToolSearch, id, search.Arguments, call.Ct);
+                    if (searchOutcome is not McpCallOutcome.Completed match || !match.Output.TryGetProperty("selectedTools", out var selected))
+                        throw new ContractException("Hosted tool search could not load tool definitions.", 502);
+                    var answer = new ResponseToolSearchOutputItem { CallId = id, Execution = "client", Status = "completed",
+                        Tools = ResolveSearchSelection(selected.EnumerateArray().Select(tool => tool.GetProperty("name").GetString()), searchCatalog) };
+                    var transcript = outputItems.Where(item => item is not ResponseReasoningItem { EncryptedContent: null or "" }).ToArray();
+                    history.AddRange(transcript);
+                    history.Add(answer);
+                    priorNativeOutput.AddRange(transcript);
+                    priorNativeOutput.Add(answer);
+                    if (ForcedSearch(request.ToolChoice)) request.ToolChoice = "auto";
+                    else RelaxToolChoice(request);
+                    continue;
+                }
                 if (nativeProtocol && calls.Any(f => f.Namespace is not null && IsReserved(f.Name)))
                     throw new ContractException("The provider returned an unexpected hosted tool call.", 502);
                 bool HostedTarget(ResponseFunctionCallItem function) => Flat(function)
@@ -498,8 +543,12 @@ internal static partial class GatewayHostedTools
                     : UnclaimedScope(function) && hostedNames.Contains(function.Name);
                 // A deferred flat function can carry a search-assigned scope. The exact current
                 // declaration is authoritative, never a namespace or function name from history.
-                bool HostedScope(ResponseFunctionCallItem function) => Flat(function) || nativeSearch && UnclaimedScope(function)
-                    && functions.Any(tool => tool.Name == function.Name && tool.DeferLoading == true);
+                bool HostedScope(ResponseFunctionCallItem function) =>
+                    (!hostedSearch || function.Name != HostedToolTurn.ToolSearch &&
+                        (!directFunctions.TryGetValue(function.Name, out var direct) || !SearchOnly(direct) || loaded.Contains(function.Name)))
+                    && (Flat(function) || UnclaimedScope(function) &&
+                        (nativeSearch && functions.Any(tool => tool.Name == function.Name && tool.DeferLoading == true)
+                            || hostedSearch && function.Namespace == function.Name && loaded.Contains(function.Name)));
                 if (asyncTools is not null)
                 {
                     bool AsyncLaunch(ResponseFunctionCallItem function) => directFunctions.GetValueOrDefault(function.Name)?.Async == true
@@ -962,6 +1011,13 @@ internal static partial class GatewayHostedTools
 
     // Keep legacy/internal names reserved. Upstream names are owned by the active turn, not by a prefix.
     internal static bool IsReserved(string? name) => name?.StartsWith(ReservedPrefix, StringComparison.Ordinal) == true;
+    internal static bool IsClientSearch(ResponseToolDefinition tool) => tool.Type == "tool_search"
+        && tool.Extra?.GetValueOrDefault("execution") is { ValueKind: JsonValueKind.String } value && value.ValueEquals("client");
+    internal static bool UsesHostedClientSearch(GatewayCall call, IEnumerable<ResponseToolDefinition>? tools, IEnumerable<HostedToolDefinition>? hosted) =>
+        call.ProviderId == OpenAIProvider.Id && tools?.Any(IsClientSearch) == true &&
+        hosted?.OfType<ToolSearchDefinition>().Any(definition => definition.Allows(ToolCaller.Direct)) == true;
+    private static List<ResponseToolDefinition> ResolveSearchSelection(IEnumerable<string?> names, IReadOnlyDictionary<string, ResponseToolDefinition> catalog) =>
+        names.OfType<string>().Distinct(StringComparer.Ordinal).Where(catalog.ContainsKey).Take(10).Select(name => catalog[name]).ToList();
     internal static string? FunctionName(ResponseToolDefinition tool) => tool.Extra?.GetValueOrDefault("name") is { ValueKind: JsonValueKind.String } name
         ? name.GetString() : null;
     private static ResponseFunctionCallOutputItem Output(string callId, string output, ResponseCaller? caller = null) => new() { CallId = callId, Output = output, Caller = caller };
@@ -970,6 +1026,9 @@ internal static partial class GatewayHostedTools
         if (request.ToolChoice is "required" || request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } required && required.ValueEquals("required"))
             request.ToolChoice = "auto";
     }
+    private static bool ForcedSearch(object? choice) => choice is JsonElement { ValueKind: JsonValueKind.Object } obj
+        && obj.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.ValueEquals("tool_search");
+    private static bool PermitsSearch(object? choice) => ForcedSearch(choice) || Permits(choice, "tool_search");
     private static bool Permits(object? choice, string name) => choice switch
     {
         null => true,

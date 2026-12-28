@@ -56,7 +56,8 @@ internal static partial class VercelAdapter
             (include ??= []).Add(EncryptedReasoningInclude);
             includeEncryptedReasoning = true;
         }
-        var clientSearch = call.ProviderId == "openai" && tools.Any(tool => tool.Type == "tool_search" && ToolField(tool, "execution") == "client");
+        var hostedClientSearch = GatewayHostedTools.UsesHostedClientSearch(call, tools, hosted);
+        var clientSearch = call.ProviderId == "openai" && tools.Any(GatewayHostedTools.IsClientSearch);
         var input = new List<ResponseInputItem>();
         var checkpoints = new HashSet<ResponseInputItem>(ReferenceEqualityComparer.Instance);
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -99,7 +100,7 @@ internal static partial class VercelAdapter
             if (asyncReplay?.TryAppend(message, input) == true) continue;
             var (snapshot, automaticCompaction) = call.ProviderId == "openai" && message.Role == Role.assistant ? ReadOpenAIHistory(step, call.Model) : ([], false);
             if (!multiAgent && snapshot.Any(NeedsOpenAIMultiAgent)) snapshot = [];
-            var replayedFunctions = AppendOpenAIHistory(call, snapshot, step, input, seen, tools, includeEncryptedReasoning, tool =>
+            var replayedFunctions = AppendOpenAIHistory(call, snapshot, step, input, seen, tools, includeEncryptedReasoning, hostedClientSearch, tool =>
             {
                 if ((Replay<ResponseInputItem>(tool.ResultProviderMetadata, call.ProviderId, NativeItem, ResponseJson.Default)
                     ?? Replay<ResponseInputItem>(tool.CallProviderMetadata, call.ProviderId, NativeItem, ResponseJson.Default)) is ResponseCodeInterpreterCallItem interpreter)
@@ -508,12 +509,12 @@ internal static partial class VercelAdapter
         IAsyncEnumerable<ResponseStreamPart> source, GatewayContainerArtifacts.Turn artifacts, bool includeEncryptedReasoning,
         Func<ResponseMcpApprovalRequestItem, Task<IReadOnlyList<UIMessagePart>>>? convertReview = null,
          IReadOnlyList<UIMessagePart>? hostedApproval = null, bool stepStarted = false, bool multiAgent = false, bool clientAsync = false, bool automaticCompaction = false,
-         bool persistent = false)
+         bool persistent = false, bool hostedClientSearch = false)
     {
         var text = new HashSet<(string Item, int Index)>();
         var reasoning = new HashSet<string>(StringComparer.Ordinal);
         var subagents = new HashSet<string>(StringComparer.Ordinal);
-        var agentOutput = call.ProviderId == "openai" ? new OpenAIAgentOutput(call.Model, multiAgent, includeEncryptedReasoning, automaticCompaction, persistent) : null;
+        var agentOutput = call.ProviderId == "openai" ? new OpenAIAgentOutput(call.Model, multiAgent, includeEncryptedReasoning, automaticCompaction, persistent, hostedClientSearch) : null;
         var shellOutput = call.ProviderId == "openai" ? new OpenAIShellOutput() : null;
         var interpreterOutput = new CodeInterpreterOutput(call);
         var calls = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -563,7 +564,8 @@ internal static partial class VercelAdapter
 
         IEnumerable<UIMessagePart> SearchParts(ResponseInputItem item)
         {
-            if (call.ProviderId != "openai") yield break;
+            // Gateway-executed client searches are projected as completed pairs at the terminal event.
+            if (call.ProviderId != "openai" || hostedClientSearch) yield break;
             if (item is ResponseToolSearchCallItem { Id: { Length: > 0 } callId, Status: "completed", Execution: "client", CallId: { Length: > 0 } handle } search
                 && searchItems.Add(callId) && sentCalls.Add(handle))
                 yield return new ToolCallPart { ToolCallId = handle, ToolName = "tool_search", Dynamic = true, ProviderExecuted = false,

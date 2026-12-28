@@ -1299,6 +1299,142 @@ public sealed class HostedToolTests
         }
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task OpenAI_client_search_loads_gateway_hosted_MCP_tools(bool apiChat, bool stream)
+    {
+        var route = apiChat ? "/api/chat" : "/v1/responses";
+        var body = GatewayTests.Request(route, "openai/test", stream);
+        var search = JsonNode.Parse("""{"type":"tool_search","execution":"client","description":"Search for tools","parameters":{"type":"object","properties":{"goal":{"type":"string"}},"required":["goal"],"additionalProperties":false}}""");
+        if (apiChat)
+        {
+            body["providerMetadata"] = new JsonObject { ["openai"] = new JsonObject { ["tools"] = new JsonArray(search) } };
+            body["tools"] = JsonNode.Parse("""
+                [{"name":"mcp","inputSchema":{"type":"object","mcp":{"server_label":"inventory","server_url":"https://inventory.example.test/mcp","defer_loading":true,"require_approval":"never"}}},
+                {"name":"tool_search","inputSchema":{"type":"object","tool_search":{}}}]
+                """);
+        }
+        else
+        {
+            body["input"] = JsonNode.Parse("""[{"role":"user","content":"Use tools to look up Poland."}]""");
+            body["tools"] = JsonNode.Parse("""
+                [{"type":"mcp","name":"mcp","server_label":"inventory","server_url":"https://inventory.example.test/mcp","defer_loading":true,"require_approval":"never"},
+                {"type":"tool_search","name":"tool_search"}]
+                """);
+            body["tools"]!.AsArray().Add(search);
+        }
+
+        var rounds = 0;
+        var invokes = 0;
+        var searchCall = JsonNode.Parse("""{"type":"tool_search_call","id":"tsc_lookup","execution":"client","call_id":"call_search","status":"completed","arguments":{"goal":"lookup"}}""");
+        Exception? upstreamFailure = null;
+        HttpResponseMessage Upstream(FixtureHost.UpstreamRequest request)
+        {
+            if (request.Body is null) return FixtureHost.Json("""{"data":[],"has_more":false}""");
+            var upstream = request.Body!;
+            var tools = upstream["tools"]!.AsArray();
+            Assert.True(JsonNode.DeepEquals(search, Assert.Single(tools, tool => (string?)tool?["type"] == "tool_search")));
+            Assert.DoesNotContain(tools, tool => (string?)tool?["name"] is "client_tool_search" or "lookup");
+            Assert.DoesNotContain("to load deferred tools", (string?)upstream["instructions"] ?? "");
+            var input = upstream["input"]!.AsArray();
+            Assert.False((bool?)upstream["store"]);
+            Assert.Null(upstream["previous_response_id"]);
+            if (++rounds == 1) return Reply(searchCall!);
+
+            Assert.True(JsonNode.DeepEquals(searchCall, input[1]));
+            var loaded = input[2]!;
+            Assert.Equal("tool_search_output", (string?)loaded["type"]);
+            Assert.Equal("client", (string?)loaded["execution"]);
+            Assert.Equal("call_search", (string?)loaded["call_id"]);
+            Assert.Equal("completed", (string?)loaded["status"]);
+            var lookup = Assert.Single(loaded["tools"]!.AsArray())!;
+            Assert.Equal("lookup", (string?)lookup["name"]);
+            Assert.Equal("function", (string?)lookup["type"]);
+            Assert.True((bool?)lookup["defer_loading"]);
+            Assert.Equal("object", (string?)lookup["parameters"]?["type"]);
+            Assert.DoesNotContain(Endpoint.AbsoluteUri, tools.ToJsonString());
+            Assert.DoesNotContain(Endpoint.AbsoluteUri, loaded.ToJsonString());
+            if (rounds == 2)
+            {
+                Assert.Equal(0, invokes);
+                return Reply(JsonNode.Parse("""{"type":"function_call","id":"fc_poland","call_id":"call_poland","name":"lookup","namespace":"lookup","status":"completed","arguments":"{\"cca\":\"PL\"}"}""")!);
+            }
+            Assert.Equal("fc_poland", (string?)input[3]?["id"]);
+            Assert.Equal("lookup", (string?)input[3]?["namespace"]);
+            Assert.Equal("function_call_output", (string?)input[4]?["type"]);
+            Assert.Equal("call_poland", (string?)input[4]?["call_id"]);
+            Assert.Contains("Warsaw", input[4]!["output"]!.ToJsonString());
+            if (rounds == 5) return Reply(searchCall!);
+            return Reply(JsonNode.Parse("""{"type":"message","id":"msg_poland","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Poland's capital is Warsaw.","annotations":[]}]}""")!);
+        }
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            try { return Upstream(request); }
+            catch (Exception error) { upstreamFailure = error; throw; }
+        }, services =>
+        {
+            services.AddStreaikHostedTools();
+            services.AddSingleton(new HostedToolAccess((_, _, _, _) => ValueTask.FromResult<McpEndpointAccess?>(new()
+            {
+                ToolNames = new HashSet<string> { "lookup" }, AllowUnreviewedResults = true
+            }), CreateMcpHandler: _ => new McpFixture(() => invokes++, toolResult: """{"content":[{"type":"text","text":"Warsaw"}]}""",
+                toolList: """{"tools":[{"name":"lookup","inputSchema":{"type":"object"}},{"name":"lookup_private","inputSchema":{"type":"object"}}]}""",
+                observeCall: data => Assert.Equal("PL", data.GetProperty("arguments").GetProperty("cca").GetString()))));
+        });
+
+        using var response = await host.PostAsync(route, body.ToJsonString(), Key);
+        Assert.Null(upstreamFailure);
+        var wire = await GatewayTests.Success(response);
+        Assert.Contains("capital is Warsaw.", wire);
+        Assert.DoesNotContain("tool-approval-request", wire);
+        Assert.Equal(3, rounds);
+        Assert.Equal(1, invokes);
+
+        if (apiChat)
+        {
+            var parts = GatewayTests.StreamParts(wire).Where(part => (string?)part["type"] == "tool-input-available").ToArray();
+            Assert.All(parts, part => Assert.True((bool?)part["providerExecuted"]));
+            Assert.Contains(parts, part => (string?)part["toolName"] == "tool_search" && (string?)part["toolCallId"] == "call_search");
+            var historyParts = parts.Select(part =>
+            {
+                var result = GatewayTests.LastToolOutput(wire, (string)part["toolCallId"]!);
+                return (JsonNode)new JsonObject { ["type"] = "dynamic-tool", ["state"] = "output-available",
+                    ["toolCallId"] = part["toolCallId"]!.DeepClone(), ["toolName"] = part["toolName"]!.DeepClone(), ["providerExecuted"] = true,
+                    ["input"] = part["input"]?.DeepClone(), ["output"] = result["output"]?.DeepClone(),
+                    ["callProviderMetadata"] = part["providerMetadata"]?.DeepClone(), ["resultProviderMetadata"] = result["providerMetadata"]?.DeepClone() };
+            }).ToArray();
+            body["messages"]!.AsArray().Add(new JsonObject { ["id"] = "answer", ["role"] = "assistant", ["parts"] = new JsonArray(historyParts) });
+            body["messages"]!.AsArray().Add(JsonNode.Parse("""{"id":"next","role":"user","parts":[{"type":"text","text":"What was the capital?"}]}"""));
+        }
+        else
+        {
+            var answer = stream ? GatewayTests.Part(wire, "response.completed")["response"]! : JsonNode.Parse(wire)!;
+            foreach (var item in answer["output"]!.AsArray()) body["input"]!.AsArray().Add(item!.DeepClone());
+            body["streaik_mcp_history"] = answer["metadata"]!["streaik_mcp_history"]!.DeepClone();
+            body["input"]!.AsArray().Add(JsonNode.Parse("""{"role":"user","content":"What was the capital?"}"""));
+        }
+        using var followUp = await host.PostAsync(route, body.ToJsonString(), Key);
+        Assert.Null(upstreamFailure);
+        Assert.Contains("capital is Warsaw.", await GatewayTests.Success(followUp));
+        Assert.Equal(4, rounds);
+        Assert.Equal(1, invokes);
+
+        using var duplicate = await host.PostAsync(route, body.ToJsonString(), Key);
+        Assert.Null(upstreamFailure);
+        Assert.Equal(HttpStatusCode.BadGateway, duplicate.StatusCode);
+        Assert.Contains("invalid hosted tool search call", await duplicate.Content.ReadAsStringAsync());
+        Assert.Equal(5, rounds);
+        Assert.Equal(1, invokes);
+
+        HttpResponseMessage Reply(JsonNode item)
+        {
+            var result = JsonSerializer.Serialize(new { id = $"resp_{rounds}", @object = "response", model = "test", status = "completed", output = new[] { item } });
+            return stream ? FixtureHost.Sse($$"""{"type":"response.completed","sequence_number":0,"response":{{result}}}""") : FixtureHost.Json(result);
+        }
+    }
+
     [Fact]
     public async Task Anthropic_explicit_hosted_search_returns_references_to_deferred_MCP_tools()
     {
