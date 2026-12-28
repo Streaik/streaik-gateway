@@ -14,6 +14,8 @@ using Streaik.Providers.Lingvanex;
 using Streaik.Providers.Nextbit;
 using Streaik.Providers.Mireye;
 using Streaik.Providers.Lightcone;
+using Streaik.Providers.Hanzo;
+using Streaik.Providers.MeshAPI;
 using Streaik.Providers.Secrypt;
 using Streaik.Providers.SenseNova;
 using Streaik.Providers.Interfaze;
@@ -445,6 +447,7 @@ internal static class HeaderAuthProviders
             .AddFiveDock().AddGlio().AddLiteRouter()
             .AddHicap().AddMixlayer().AddVogent()
             .AddLightcone().AddSenseNova().AddSecrypt()
+            .AddMeshAPI().AddHanzo().AddM8tes()
             .AddGoogleTranslate().AddReGraph().AddRuntype()
             .AddRunAPI().AddPublicAI().AddQiniu()
             .AddParticle().AddLutheos().AddSundayPyjamas()

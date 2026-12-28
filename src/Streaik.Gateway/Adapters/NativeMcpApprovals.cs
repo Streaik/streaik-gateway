@@ -131,7 +131,7 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
 
     public ResponseResult Observe(ResponseResult result, McpExecutionApproval? local = null, string? function = null, ResponseFunctionCallItem? invocation = null)
     {
-        if (result.Status is not "completed" && !(call.ProviderId is AmpProvider.Id or EverrunsProvider.Id or LatentStackProvider.Id or PlungeAIProvider.Id or AudomeProvider.Id
+        if (result.Status is not "completed" && !(call.ProviderId is AmpProvider.Id or EverrunsProvider.Id or LatentStackProvider.Id or PlungeAIProvider.Id or AudomeProvider.Id or M8tesProvider.Id
             && result.Status == "incomplete")) return result;
         Dictionary<string, string> proofs = new(StringComparer.Ordinal);
         foreach (var item in result.OutputItems.OfType<ResponseMcpApprovalRequestItem>())

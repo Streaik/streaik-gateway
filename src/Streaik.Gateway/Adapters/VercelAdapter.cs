@@ -60,6 +60,7 @@ internal static partial class VercelAdapter
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
         var preserveNativeChatMetadata = call.ProviderId is FabrykaProvider.Id or FaurInferProvider.Id or PyroisProvider.Id or SandBaseProvider.Id
+            or Streaik.Providers.MeshAPI.MeshAPIProvider.Id or Streaik.Providers.Hanzo.HanzoProvider.Id
             or Streaik.Providers.Jina.JinaProvider.Id
             or Streaik.Providers.Anymize.AnymizeProvider.Id or Streaik.Providers.Kataleptic.KatalepticProvider.Id or Streaik.Providers.Aditya.AdityaProvider.Id
             or ZetaProvider.Id or CheaperInferenceProvider.Id or UltraSafeProvider.Id or XALENProvider.Id or WAIProvider.Id
@@ -151,7 +152,7 @@ internal static partial class VercelAdapter
         try { hostedReplay = await hostedApproval.ResolveAsync(); }
         catch (ToolApprovalSignatureException error) { throw new ContractException(error.Message); }
 
-        var nativeApprovals = call.ProviderId is DustRegistration.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or AmpProvider.Id or EverrunsProvider.Id or LatentStackProvider.Id or PlungeAIProvider.Id or NaiveProvider.Id or MobilerunProvider.Id
+        var nativeApprovals = call.ProviderId is DustRegistration.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or AmpProvider.Id or EverrunsProvider.Id or LatentStackProvider.Id or PlungeAIProvider.Id or NaiveProvider.Id or MobilerunProvider.Id or M8tesProvider.Id
             || call.ProviderId == AudomeProvider.Id && call.NativeModel == AudomeProvider.Agent;
         Func<Streaik.Responses.ResponseMcpApprovalRequestItem, Task<IReadOnlyList<UIMessagePart>>>? ConvertReview(
             Streaik.Responses.ResponseRequest native) => nativeResponses && !signingUnavailable && (upstreamReviews || providerMcp is { Length: > 0 } || nativeApprovals)

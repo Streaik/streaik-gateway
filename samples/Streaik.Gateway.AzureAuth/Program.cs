@@ -278,6 +278,8 @@ using Streaik.Providers.HorayAI;
 using Streaik.Providers.MatterAI;
 using Streaik.Providers.Octagon;
 using Streaik.Providers.Lightcone;
+using Streaik.Providers.Hanzo;
+using Streaik.Providers.MeshAPI;
 using Streaik.Providers.Secrypt;
 using Streaik.Providers.SenseNova;
 using Streaik.Telemetry;
@@ -476,6 +478,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddGiggy().AddModulate()
     .AddSimplismart().AddSitura().AddSovereignEG()
     .AddLightcone().AddSenseNova().AddSecrypt()
+    .AddMeshAPI().AddHanzo().AddM8tes()
     .AddGoogleTranslate().AddReGraph().AddRuntype()
     .AddRunAPI().AddPublicAI().AddQiniu()
     .AddParticle().AddLutheos().AddSundayPyjamas()

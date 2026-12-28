@@ -454,6 +454,7 @@ internal sealed class GatewayCall
         || ProviderId == ModelsLabProvider.Id
         || ProviderId == Streaik.Providers.Fal.FalProvider.Id
         || ProviderId == Streaik.Providers.Lightcone.LightconeProvider.Id
+        || ProviderId == Streaik.Providers.MeshAPI.MeshAPIProvider.Id
         || ProviderId == OVHcloudProvider.Id
         || ProviderId == CloudflareProvider.Id
         || ProviderId == IonosProvider.Id
@@ -473,7 +474,7 @@ internal sealed class GatewayCall
         || ProviderId == MusherProvider.Id && !musherMessagesOnly
         || ProviderId == PlungeAIProvider.Id && !PlungeAIProvider.IsAgent(NativeModel)
         || ProviderId == SandBaseProvider.Id && !SandBaseProvider.IsAgent(NativeModel);
-    public bool PreferResponsesForTranslatedChat => ProviderId is "bananapeel" or LumecoderProvider.Id or HatzAIProvider.Id
+    public bool PreferResponsesForTranslatedChat => ProviderId is "bananapeel" or LumecoderProvider.Id or HatzAIProvider.Id or M8tesProvider.Id
         || ProviderId == PerplexityProvider.Id && PerplexityProvider.ResponsesOnly(NativeModel)
         || ProviderId == AudomeProvider.Id && NativeModel == AudomeProvider.Agent
         || ProviderId == PlungeAIProvider.Id && PlungeAIProvider.IsAgent(NativeModel)

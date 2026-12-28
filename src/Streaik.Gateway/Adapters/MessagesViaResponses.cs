@@ -50,12 +50,12 @@ internal static partial class ProtocolAdapters
                 or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id
                 or Streaik.Providers.Runtype.RuntypeProvider.Id or PawaAIProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or EverrunsProvider.Id or SciSpaceProvider.Id or RushProvider.Id
                 || vlmFiles || dowseFiles || providerId is TwiggProvider.Id or ClicheFactoryProvider.Id || IsWebTaskProvider(providerId) || providerId == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel)
-                || providerId is Streaik.Providers.EasyAgent.EasyAgentProvider.Id or Streaik.Providers.HCompany.HCompanyProvider.Id,
+                || providerId is Streaik.Providers.EasyAgent.EasyAgentProvider.Id or Streaik.Providers.HCompany.HCompanyProvider.Id or M8tesProvider.Id,
             groupUserText: providerId is MireyeProvider.Id or Streaik.Providers.Valyu.ValyuProvider.Id or DowseProvider.Id, vlmFiles: vlmFiles, dowseFiles: dowseFiles,
-            webUrls: IsWebTaskProvider(providerId), structuredOutput: providerId is Streaik.Providers.Tavily.TavilyProvider.Id or Streaik.Providers.Tako.TakoProvider.Id or TwiggProvider.Id or ClicheFactoryProvider.Id or TinyFishProvider.Id or Streaik.Providers.HCompany.HCompanyProvider.Id,
-            documentFiles: providerId == ClicheFactoryProvider.Id);
+            webUrls: IsWebTaskProvider(providerId), structuredOutput: providerId is Streaik.Providers.Tavily.TavilyProvider.Id or Streaik.Providers.Tako.TakoProvider.Id or TwiggProvider.Id or ClicheFactoryProvider.Id or TinyFishProvider.Id or Streaik.Providers.HCompany.HCompanyProvider.Id or M8tesProvider.Id,
+            documentFiles: providerId is ClicheFactoryProvider.Id or M8tesProvider.Id);
         // Messages requires max_tokens even for agents whose generation limits are configured upstream.
-        if (providerId is ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id) native.MaxOutputTokens = null;
+        if (providerId is ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or M8tesProvider.Id) native.MaxOutputTokens = null;
         native.AdditionalProperties = nativeOptions;
         if (request.Stream == true)
             await call.WriteMessagesStreamAsync(MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), providerId, showAgentTools: true));
@@ -98,7 +98,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.Softref.SoftrefProvider.Id or UpiviaProvider.Id or TeamDayProvider.Id or WAYSCloudProvider.Id
         or Streaik.Providers.Octen.OctenProvider.Id or HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
         or Streaik.Providers.Valyu.ValyuProvider.Id or Streaik.Providers.VLMRun.VLMRunProvider.Id or SpawnlabsProvider.Id or SandBaseProvider.Id
-        or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id or VibeKitProvider.Id;
+        or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id or VibeKitProvider.Id or M8tesProvider.Id;
 
     private static string? AgentReceiptPrefix(string? provider) => provider switch
     {
@@ -113,6 +113,7 @@ internal static partial class ProtocolAdapters
         Agent37Provider.Id => Agent37Provider.ReceiptPrefix,
         KiosapiProvider.Id => KiosapiProvider.ReceiptPrefix,
         VibeKitProvider.Id => VibeKitProvider.ReceiptPrefix,
+        M8tesProvider.Id => M8tesProvider.ReceiptPrefix,
         "agentcontainer" => "agentcontainer-",
         "ellipsis" => "ellipsis-create-session-",
         Streaik.Providers.AgentCommons.AgentCommonsProvider.Id => Streaik.Providers.AgentCommons.AgentCommonsProvider.ReceiptPrefix,
@@ -168,6 +169,7 @@ internal static partial class ProtocolAdapters
             AmpProvider.Id => name == AmpProvider.SessionTool && id.StartsWith(AmpProvider.ReceiptPrefix, StringComparison.Ordinal),
             EverrunsProvider.Id => name == EverrunsProvider.SessionTool && id.StartsWith(EverrunsProvider.ReceiptPrefix, StringComparison.Ordinal),
             VibeKitProvider.Id => name == VibeKitProvider.TaskTool && id.StartsWith(VibeKitProvider.ReceiptPrefix, StringComparison.Ordinal),
+            M8tesProvider.Id => name == M8tesProvider.SessionTool && id.StartsWith(M8tesProvider.ReceiptPrefix, StringComparison.Ordinal),
             AudomeProvider.Id => name == AudomeAgent.SessionTool && id.StartsWith(AudomeAgent.ReceiptPrefix, StringComparison.Ordinal),
             PlungeAIProvider.Id => name == PlungeAIAgents.SessionTool && id.StartsWith(PlungeAIAgents.ReceiptPrefix, StringComparison.Ordinal),
             AuthoricProvider.Id => name == AuthoricProvider.SessionTool && id.StartsWith(AuthoricProvider.ReceiptPrefix, StringComparison.Ordinal),
@@ -208,7 +210,7 @@ internal static partial class ProtocolAdapters
     {
         var selected = TakeScopedOptions(properties, provider);
         if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id or OctagonProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id or FoundenProvider.Id or Streaik.Providers.HCompany.HCompanyProvider.Id
-            or Streaik.Providers.HarnessRouter.HarnessRouterProvider.Id
+            or Streaik.Providers.HarnessRouter.HarnessRouterProvider.Id or M8tesProvider.Id
             && properties?.Remove("providerMetadata", out var replay) == true)
         {
             if (replay.ValueKind != JsonValueKind.Object) throw new ContractException("providerMetadata must be an object.");
@@ -235,6 +237,7 @@ internal static partial class ProtocolAdapters
             Streaik.Providers.HarnessRouter.HarnessRouterProvider.SessionTool),
         EverrunsProvider.ReceiptPrefix => (EverrunsProvider.Id, EverrunsProvider.SessionTool),
         VibeKitProvider.ReceiptPrefix => (VibeKitProvider.Id, VibeKitProvider.TaskTool),
+        M8tesProvider.ReceiptPrefix => (M8tesProvider.Id, M8tesProvider.SessionTool),
         AudomeAgent.ReceiptPrefix => (AudomeProvider.Id, AudomeAgent.SessionTool),
         PlungeAIAgents.ReceiptPrefix => (PlungeAIProvider.Id, PlungeAIAgents.SessionTool),
         Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix => (Streaik.Providers.EasyAgent.EasyAgentProvider.Id, Streaik.Providers.EasyAgent.EasyAgentProvider.SessionTool),
@@ -259,6 +262,7 @@ internal static partial class ProtocolAdapters
         LatentStackProvider.Id => LatentStackProvider.ApprovalNotice,
         NaiveProvider.Id => "Naive is waiting for tool approval. Use Responses or API Chat to decide the pending call.",
         MobilerunProvider.Id => "Mobilerun is waiting for approval. Use Responses or API Chat to decide the pending call.",
+        M8tesProvider.Id => "M8tes is waiting for approval. Use Responses or API Chat to decide the pending call.",
         _ => null
     };
 
@@ -521,6 +525,7 @@ internal static partial class ProtocolAdapters
                 || metadata.TryGetProperty(EverrunsProvider.Id, out var everruns) && MediaHttp.String(everruns, "status") is "tool_approval" or "user_input" or "requires_action"
                 || metadata.TryGetProperty(LatentStackProvider.Id, out var latent) && MediaHttp.String(latent, "status") == "tool_approval"
                 || metadata.TryGetProperty(PlungeAIProvider.Id, out var plunge) && MediaHttp.String(plunge, "status") is "needs_approval" or "needs_input"
+                || metadata.TryGetProperty(M8tesProvider.Id, out var m8tes) && MediaHttp.String(m8tes, "status") is "paused" or "awaiting_approval"
                 || metadata.TryGetProperty(AuthoricProvider.Id, out var authoric) && MediaHttp.String(authoric, "status") is "pending_approval" or "awaiting_approval" or "budget_paused" or "paused" or "running" or "waiting"
                 || metadata.TryGetProperty(RushProvider.Id, out var rush) && MediaHttp.String(rush, "status") is not ("cancelled" or "interrupted"))
                 ? (tools ? "tool_use" : "pause_turn")
@@ -565,10 +570,11 @@ internal static partial class ProtocolAdapters
                     raw = JsonSerializer.SerializeToElement(fields);
                 }
             }
-            if (provider == RushProvider.Id && includeDownloads && raw.ValueKind == JsonValueKind.Object)
+            if (provider is RushProvider.Id or M8tesProvider.Id && includeDownloads && raw.ValueKind == JsonValueKind.Object)
             {
+                var sessionTool = provider == M8tesProvider.Id ? M8tesProvider.SessionTool : RushProvider.SessionTool;
                 var activities = response.OutputItems.OfType<ResponseMcpCallItem>().Where(item => item.ServerLabel == provider
-                    && item.Name != RushProvider.SessionTool).Cast<ResponseInputItem>().ToArray();
+                    && item.Name != sessionTool).Cast<ResponseInputItem>().ToArray();
                 if (activities.Length != 0)
                 {
                     var fields = raw.EnumerateObject().ToDictionary(p => p.Name, p => p.Value);

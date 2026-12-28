@@ -23,11 +23,29 @@ public static class StreaikReferences
         services.TryAddScoped<IEverrunsSessionReceipts, EverrunsSessionReceipts>();
         services.TryAddScoped<IT0SessionReceipts, T0SessionReceipts>();
         services.TryAddScoped<ISessionAgentReceipts, SessionAgentReceipts>();
+        services.TryAddScoped<IM8tesCaller, M8tesCaller>();
         return services;
     }
 }
 
 internal sealed class ReferencesEnabled;
+
+internal sealed class M8tesCaller(IHttpContextAccessor accessor) : IM8tesCaller
+{
+    public bool OwnsProviderKey => accessor.HttpContext?.RequestServices.GetService<IProviderCredentials>() is IHeaderProviderCredentials;
+
+    public string? EndUserId
+    {
+        get
+        {
+            if (OwnsProviderKey || accessor.HttpContext?.User is not { Identity.IsAuthenticated: true } user) return null;
+            var subject = user.FindFirstValue("oid") ?? user.FindFirstValue("sub") ?? user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrWhiteSpace(subject)) return null;
+            var owner = user.FindFirstValue("tid") ?? user.FindFirstValue("iss");
+            return string.IsNullOrWhiteSpace(owner) ? subject : $"{owner}:{subject}";
+        }
+    }
+}
 
 internal sealed class T0SessionReceipts(IHttpContextAccessor accessor) : IT0SessionReceipts
 {

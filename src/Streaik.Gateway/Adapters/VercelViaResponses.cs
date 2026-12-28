@@ -249,6 +249,9 @@ internal static partial class VercelAdapter
                         else if (call.ProviderId == SciSpaceProvider.Id && (ChatAttachments.IsLink(file.Url) || ChatAttachments.InlineData(file.Url, file.MediaType) is not null))
                             attachment = ChatAttachments.IsLink(file.Url) ? new InputFilePart { FileUrl = file.Url, Filename = file.Filename }
                                 : new InputFilePart { FileData = file.Url, Filename = file.Filename };
+                        else if (call.ProviderId == M8tesProvider.Id)
+                            attachment = new InputFilePart { FileData = ChatAttachments.InlineData(file.Url, file.MediaType) is not null
+                                ? file.Url : throw ChatAttachments.Unsupported(), Filename = file.Filename };
                         else if (call.ProviderId is EverrunsProvider.Id or RushProvider.Id && (ChatAttachments.IsLink(file.Url) || ChatAttachments.InlineData(file.Url, file.MediaType) is not null))
                             attachment = ChatAttachments.IsImage(file.MediaType) ? new InputImagePart { ImageUrl = file.Url }
                                 : ChatAttachments.IsLink(file.Url) ? new InputFilePart { FileUrl = file.Url, Filename = file.Filename }
@@ -405,7 +408,7 @@ internal static partial class VercelAdapter
         // These parameters belong to the agent rather than to the Responses wire schema.
         else if (call.ProviderId is QuiverAIProvider.Id or Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or FoundenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
             or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id or PloriProvider.Id
-            or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or AmpProvider.Id or EverrunsProvider.Id or T0Provider.Id or PlungeAIProvider.Id or AudomeProvider.Id
+            or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or AmpProvider.Id or EverrunsProvider.Id or T0Provider.Id or PlungeAIProvider.Id or AudomeProvider.Id or M8tesProvider.Id
              or AuthoricProvider.Id or RushProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id or NaiveProvider.Id or MobilerunProvider.Id
              or TwiggProvider.Id or ClicheFactoryProvider.Id
             or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
@@ -881,7 +884,7 @@ internal static partial class VercelAdapter
         throw new IOException("Responses ended without a terminal event.");
     }
 
-    private static bool SessionAgentAwaitingAction(string provider, ResponseResult result) => provider is AmpProvider.Id or EverrunsProvider.Id or LatentStackProvider.Id or PlungeAIProvider.Id or AudomeProvider.Id
+    private static bool SessionAgentAwaitingAction(string provider, ResponseResult result) => provider is AmpProvider.Id or EverrunsProvider.Id or LatentStackProvider.Id or PlungeAIProvider.Id or AudomeProvider.Id or M8tesProvider.Id
         && result.Status == "incomplete" && result.IncompleteDetails is { } details && StringField(details, "reason") == "requires_action";
 
     private static bool StreamsProviderProgress(string provider) => provider is

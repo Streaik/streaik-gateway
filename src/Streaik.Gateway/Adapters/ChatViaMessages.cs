@@ -79,6 +79,7 @@ internal static partial class ProtocolAdapters
         var rush = metadataProvider == RushProvider.Id;
         var easyagent = metadataProvider == Streaik.Providers.EasyAgent.EasyAgentProvider.Id;
         var hcompany = metadataProvider == Streaik.Providers.HCompany.HCompanyProvider.Id;
+        var m8tes = metadataProvider == M8tesProvider.Id;
         var hostedSession = ProtectedAgentSession(AgentReceiptPrefix(metadataProvider)) is not null;
         var mireye = metadataProvider == MireyeProvider.Id;
         var valyu = metadataProvider == Streaik.Providers.Valyu.ValyuProvider.Id;
@@ -110,7 +111,7 @@ internal static partial class ProtocolAdapters
             or Streaik.Providers.Tavily.TavilyProvider.Id or Streaik.Providers.Tako.TakoProvider.Id or TinyFishProvider.Id || parallel || dowse || twigg || cliche || hcompany || metadataProvider == WebCrawlerAPIProvider.Id;
         var agentFiles = metadataProvider is Agent37Provider.Id or AgentSkyProvider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id or "agentcontainer" or "ellipsis"
             or Streaik.Providers.Jenova.JenovaProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id
-            || everruns || rush || easyagent || vlmFiles || dowseFiles || twigg || cliche || webTask || hcompany || metadataProvider == SciSpaceProvider.Id || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
+            || everruns || rush || easyagent || vlmFiles || dowseFiles || twigg || cliche || webTask || hcompany || m8tes || metadataProvider == SciSpaceProvider.Id || metadataProvider == WriterProvider.Id && WriterProvider.IsAgent(call.NativeModel);
         var ampersand = metadataProvider == AmpersandProvider.Id;
         var upivia = metadataProvider == UpiviaProvider.Id;
         var sessionProvider = hostedSession || hcompany || metadataProvider is FoundenProvider.Id or UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
@@ -137,14 +138,14 @@ internal static partial class ProtocolAdapters
             metadataProvider is Agent37Provider.Id or BrowserUseProvider.Id or Streaik.Providers.CamelAI.CamelAIProvider.Id or "ellipsis",
             everruns || rush || vlmFiles || metadataProvider is AgentSkyProvider.Id or "agentcontainer" or Streaik.Providers.NaceAI.NaceAIProvider.Id or SciSpaceProvider.Id, ampersand, viaResponses: true,
             preserveTurns: hostedSession || webTask || hcompany || metadataProvider is SproutsDataProvider.Id or Streaik.Providers.Runtype.RuntypeProvider.Id or MireyeProvider.Id,
-            textSeparator: mireye || dowse ? "\n" : "", scispace: metadataProvider == SciSpaceProvider.Id, dowseFiles: dowseFiles || twigg || cliche, nativeResponseOptions: hatz || twigg,
-            webUrls: webTask, imageInput: easyagent || rush || twigg || cliche || hcompany, rushFiles: rush),
+            textSeparator: mireye || dowse ? "\n" : "", scispace: metadataProvider == SciSpaceProvider.Id, dowseFiles: dowseFiles || twigg || cliche || m8tes, nativeResponseOptions: hatz || twigg || m8tes,
+            webUrls: webTask, imageInput: easyagent || rush || twigg || cliche || hcompany || m8tes, rushFiles: rush),
             agent: HostedAgentResponse(metadataProvider),
             receiptPrefix: AgentReceiptPrefix(metadataProvider), agentFiles: agentFiles, groupUserText: mireye || valyu || dowse, vlmFiles: vlmFiles, dowseFiles: dowseFiles,
-            webUrls: webTask, documentFiles: cliche);
+            webUrls: webTask, documentFiles: cliche || m8tes);
         if (receipts.Count != 0)
             native.Input = new ResponseInput([.. receipts, .. native.Input!.Items!]);
-        if (ampersand && (request.ResponseFormat is not null || request.Verbosity is not null))
+        if ((ampersand || m8tes) && (request.ResponseFormat is not null || request.Verbosity is not null))
         {
             var text = new Dictionary<string, object>();
             if (request.ResponseFormat is not null) text["format"] = request.ResponseFormat;
@@ -171,15 +172,15 @@ internal static partial class ProtocolAdapters
             native.Text = new { format = request.ResponseFormat };
         if (request.Stream == true)
             await call.WriteChatStreamAsync(ChatUpdates(call, MessageUpdates(provider.StreamResponseAsync(native, call.Headers, call.Ct), metadataProvider,
-                    showAgentTools: hcompany || metadataProvider is PloriProvider.Id or FoundenProvider.Id or SandBaseProvider.Id or SpawnlabsProvider.Id,
-                    includeDownloads: vlmFiles || valyu || rush || metadataProvider == SciSpaceProvider.Id),
+                    showAgentTools: hcompany || metadataProvider is PloriProvider.Id or FoundenProvider.Id or SandBaseProvider.Id or SpawnlabsProvider.Id or M8tesProvider.Id,
+                    includeDownloads: vlmFiles || valyu || rush || m8tes || metadataProvider == SciSpaceProvider.Id),
                 request.StreamOptions?.IncludeUsage == true, metadataProvider));
         else
         {
             var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
             var result = ChatResult(ToMessages(response, agent: HostedAgentResponse(metadataProvider), showAgentTools: metadataProvider == SandBaseProvider.Id, approvalNotice: SessionApprovalNotice(metadataProvider),
                 scispace: metadataProvider == SciSpaceProvider.Id), scispace: metadataProvider == SciSpaceProvider.Id);
-            if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider, includeDownloads: vlmFiles || valyu || rush || metadataProvider == SciSpaceProvider.Id);
+            if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider, includeDownloads: vlmFiles || valyu || rush || m8tes || metadataProvider == SciSpaceProvider.Id);
             if ((mireye || valyu || parallel) && result.Choices?.FirstOrDefault()?.Message is { } answer)
                 answer.Annotations = MireyeChatCitations(response);
             if ((dowse || webTask || metadataProvider == VibeKitProvider.Id) && result.Choices?.FirstOrDefault()?.Message is { } report)

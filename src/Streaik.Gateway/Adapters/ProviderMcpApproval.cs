@@ -72,6 +72,7 @@ internal static class ProviderMcpApproval
         EverrunsProvider.Id => id?.StartsWith(EverrunsProvider.ApprovalPrefix, StringComparison.Ordinal) == true,
         AudomeProvider.Id => call.NativeModel == AudomeProvider.Agent && id?.StartsWith(AudomeAgent.ApprovalPrefix, StringComparison.Ordinal) == true,
         PlungeAIProvider.Id => name == PlungeAIAgents.ApprovalTool && id?.StartsWith(PlungeAIAgents.ApprovalPrefix, StringComparison.Ordinal) == true,
+        M8tesProvider.Id => name == M8tesProvider.ApprovalTool && id?.StartsWith(M8tesProvider.ApprovalPrefix, StringComparison.Ordinal) == true,
         LatentStackProvider.Id => id?.StartsWith(LatentStackProvider.ApprovalPrefix, StringComparison.Ordinal) == true,
         NaiveProvider.Id => id?.StartsWith(NaiveProvider.ApprovalPrefix, StringComparison.Ordinal) == true,
         MobilerunProvider.Id => id?.StartsWith(MobilerunProvider.ApprovalPrefix, StringComparison.Ordinal) == true,
