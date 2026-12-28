@@ -11,11 +11,14 @@ namespace Streaik.Gateway;
 internal static class ChatCompletionsBridge
 {
     internal const string GoogleMediaBlockPrefix = "google_interaction_media_";
+    internal const string NativeToolItem = "nativeItem";
     private const string ReasoningField = "streaik_chat_reasoning_field";
+
+    internal static bool ReplaysToolMetadata(string provider) => provider is SkypoolTokenProvider.Id or StreamLakeProvider.Id or SudoRouterProvider.Id;
 
     public static ChatCompletionOptions Request(MessagesRequest request, int? maxTokens, bool translatePresentation = false,
         bool documentUrls = false, bool googleInteractions = false, bool replayReasoning = false, bool preserveDocuments = false,
-        bool preserveTextParts = false, bool openAIAudio = false, bool thauraMedia = false)
+        bool preserveTextParts = false, bool openAIAudio = false, bool thauraMedia = false, bool replayToolMetadata = false)
     {
         if (request.CacheControl is not null || request.Container is not null || request.InferenceGeo is not null
             || request.Metadata is not null || request.ServiceTier is not null
@@ -76,6 +79,15 @@ internal static class ChatCompletionsBridge
                     && field.GetString() is "reasoning" or "reasoning_content")
                 {
                     (extensions ??= new())[field.GetString()!] = JsonSerializer.SerializeToElement(reasoning);
+                    continue;
+                }
+                if (replayToolMetadata && message.Role == "assistant" && block is { Type: "tool_use", Id: { Length: > 0 } toolId,
+                        Name: { Length: > 0 } toolName, Input: { ValueKind: JsonValueKind.Object } toolInput }
+                    && block.AdditionalProperties?.GetValueOrDefault(NativeToolItem) is { ValueKind: JsonValueKind.Object } item)
+                {
+                    var function = MediaHttp.Property(item, "function");
+                    calls.Add(new ChatCompletionMessageToolCall { Id = toolId, AdditionalProperties = ToolExtensions(item, "id", "type", "function", "index"),
+                        Function = new() { Name = toolName, Arguments = toolInput.GetRawText(), AdditionalProperties = ToolExtensions(function, "name", "arguments") } });
                     continue;
                 }
                 if (block.CacheControl is not null || block.Citations?.Count > 0 || block.AdditionalProperties?.Count > 0)
@@ -279,7 +291,7 @@ internal static class ChatCompletionsBridge
     public static async IAsyncEnumerable<MessageStreamPart> Updates(IAsyncEnumerable<ChatCompletionUpdate> source,
         bool preserveNativeFields = false, string? metadataProvider = null, bool translatePresentation = false, bool googleInteractions = false,
         bool replayReasoning = false, bool includeBraveActivity = false, bool includeAinventedActivity = false, bool includeGoogleMedia = false,
-        string? openAIAudioFormat = null)
+        string? openAIAudioFormat = null, string? toolReplayKey = null)
     {
         var tools = new Dictionary<int, ToolState>();
         using var audio = openAIAudioFormat is null ? null : new OpenAIAudioBridge.StreamAudio();
@@ -456,12 +468,17 @@ internal static class ChatCompletionsBridge
                 tool.Name ??= fragment.Function?.Name is { Length: > 0 } name ? name : null;
                 var args = fragment.Function?.Arguments;
                 tool.Arguments.Append(args);
+                if (toolReplayKey is not null)
+                {
+                    MergeExtensions(ref tool.Extensions, fragment.AdditionalProperties);
+                    MergeExtensions(ref tool.FunctionExtensions, fragment.Function?.AdditionalProperties);
+                }
                 if (tool.Index is null && tool.Id is { } callId && tool.Name is { } toolName)
                 {
                     if (!ids.Add(callId)) throw new IOException("Duplicate Chat Completions tool call ID.");
                     tool.Index = next++;
-                    yield return Start(tool.Index.Value, new() { Type = "tool_use", Id = callId, Name = toolName,
-                        Input = JsonSerializer.SerializeToElement(new { }) });
+                    tool.Block = new() { Type = "tool_use", Id = callId, Name = toolName, Input = JsonSerializer.SerializeToElement(new { }) };
+                    yield return Start(tool.Index.Value, tool.Block);
                     args = tool.Arguments.ToString();
                 }
                 if (tool.Index is { } index && args is { Length: > 0 })
@@ -475,6 +492,12 @@ internal static class ChatCompletionsBridge
         {
             if (!tool.Index.HasValue) throw new IOException("Incomplete Chat Completions tool call.");
             _ = Arguments(tool.Arguments.ToString());
+            if (toolReplayKey is not null && tool.Block is { } block && (tool.Extensions is not null || tool.FunctionExtensions is not null))
+            {
+                var native = JsonSerializer.SerializeToElement(new ChatCompletionMessageToolCall { Id = tool.Id!, AdditionalProperties = tool.Extensions,
+                    Function = new() { Name = tool.Name!, Arguments = tool.Arguments.ToString(), AdditionalProperties = tool.FunctionExtensions } });
+                block.AdditionalProperties = new() { [NativeToolItem] = NativeMediaOptions.SafeResult(native, toolReplayKey) };
+            }
         }
         if (precontext is not null)
             foreach (var piece in precontext.Finish())
@@ -641,8 +664,22 @@ internal static class ChatCompletionsBridge
 
     private static ContractException Unsupported(string feature) => new($"This {feature} has no Chat Completions translation.");
 
+    private static Dictionary<string, JsonElement>? ToolExtensions(JsonElement item, params string[] reserved)
+        => item.ValueKind == JsonValueKind.Object ? item.EnumerateObject()
+            .Where(field => !reserved.Contains(field.Name, StringComparer.OrdinalIgnoreCase) && !ProviderErrorText.IsCredentialHeader(field.Name))
+            .ToDictionary(field => field.Name, field => field.Value, StringComparer.Ordinal) : null;
+
+    private static void MergeExtensions(ref Dictionary<string, JsonElement>? fields, Dictionary<string, JsonElement>? updates)
+    {
+        if (updates is null) return;
+        foreach (var (name, value) in updates) (fields ??= new(StringComparer.Ordinal))[name] = value;
+    }
+
     private sealed class ToolState
     {
+        public MessageContentBlock? Block { get; set; }
+        public Dictionary<string, JsonElement>? Extensions;
+        public Dictionary<string, JsonElement>? FunctionExtensions;
         public string? Id { get; set; }
         public string? Name { get; set; }
         public int? Index { get; set; }

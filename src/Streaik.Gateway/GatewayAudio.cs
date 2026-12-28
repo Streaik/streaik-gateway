@@ -184,7 +184,7 @@ public static partial class StreaikGateway
             while (await source.ReadAsync(chunk, call.Ct) is > 0 and var length)
                 await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(new AudioSpeechStreamDelta
                     { Audio = Convert.ToBase64String(chunk, 0, length) }, Web), null, call.Ct);
-            var terminal = (HttpSpeechProvider(call) || call.ProviderId is LLM4AgentsProvider.Id or FastRouterProvider.Id)
+            var terminal = (HttpSpeechProvider(call) || call.ProviderId is LLM4AgentsProvider.Id or FastRouterProvider.Id or SudoRouterProvider.Id)
                 && binary is SpeechProviderResponse { ProviderMetadata: { } metadata }
                 ? JsonSerializer.Serialize(new { type = "speech.audio.done", providerMetadata = call.ProviderId == FastRouterProvider.Id
                     ? GatewayPricing.Speech(call, metadata, null) : metadata }, Web)

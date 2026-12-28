@@ -404,6 +404,7 @@ internal static partial class VercelAdapter
                  preserveDocuments: ChatAttachments.PreserveDocuments(call),
                  openAIAudio: call.OpenAIAudioChat,
                  thauraMedia: chat is Streaik.Providers.Thaura.ThauraProvider,
+                 replayToolMetadata: ChatCompletionsBridge.ReplaysToolMetadata(call.ProviderId),
                  preserveTextParts: chat is Streaik.Providers.LectoAI.LectoAIProvider or PaxaLabsProvider or Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider
                      or Streaik.Providers.KhayaAI.KhayaAIProvider or Streaik.Providers.Lara.LaraProvider or Streaik.Providers.Linkup.LinkupProvider);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
@@ -428,7 +429,8 @@ internal static partial class VercelAdapter
                     || call.OpenAIAudioChat || ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsDocumentOnlyOcr(call) ? call.ProviderId : null,
                 translatePresentation: translatePresentation, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
                 includeBraveActivity: call.ProviderId == "brave", includeAinventedActivity: call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id,
-                 includeGoogleMedia: googleBridge is not null, openAIAudioFormat: audioFormat));
+                 includeGoogleMedia: googleBridge is not null, openAIAudioFormat: audioFormat,
+                 toolReplayKey: ChatCompletionsBridge.ReplaysToolMetadata(call.ProviderId) ? call.Context.RequestServices.GetService<IProviderCredentials>()?.GetApiKey(call.ProviderId) : null));
             if (call.ProviderId == Streaik.Providers.JassieAI.JassieAIProvider.Id && StructuredFormat(request.ResponseFormat) is { } jassieFormat)
                 stream = StructuredDataParts(stream, jassieFormat);
         }

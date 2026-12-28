@@ -145,7 +145,7 @@ internal static class ImageAdapters
             var metadata = ProviderMetadata(result, call.ProviderId);
             if (provider is FlexAIProvider or HelmcodeProvider or LibertAIProvider or Streaik.Providers.MumeAI.MumeAIProvider or MonicaProvider or Streaik.Providers.Occludra.OccludraProvider
                 or Streaik.Providers.Routeway.RoutewayProvider or Streaik.Providers.Requesty.RequestyProvider or SovereignEGProvider or CheaperInferenceProvider
-                or Streaik.Providers.IonRouter.IonRouterProvider)
+                or Streaik.Providers.IonRouter.IonRouterProvider or SudoRouterProvider)
             {
                 var generate = provider is Streaik.Providers.MumeAI.MumeAIProvider
                     || files.Length == 0 && !(provider is MonicaProvider && MonicaProvider.IsImageTool(call.NativeModel));

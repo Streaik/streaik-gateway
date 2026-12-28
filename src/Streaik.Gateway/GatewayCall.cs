@@ -349,7 +349,7 @@ internal sealed class GatewayCall
             return;
         }
         if (ProviderId is Streaik.Providers.MumeAI.MumeAIProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or LogfareProvider.Id
-            or TheRouterAIProvider.Id or VeniceProvider.Id or VultrProvider.Id
+            or TheRouterAIProvider.Id or VeniceProvider.Id or VultrProvider.Id or SudoRouterProvider.Id
             && Get<IModelListingProvider>() is { } listing)
         {
             try
@@ -367,6 +367,11 @@ internal sealed class GatewayCall
                 // Discovery is best effort; a catalog failure must not block an explicitly selected model.
             }
             if (ProviderId is NexosAIProvider.Id or TheRouterAIProvider.Id or VeniceProvider.Id or VultrProvider.Id) return;
+            if (ProviderId == SudoRouterProvider.Id)
+            {
+                CatalogModelType = SudoRouterProvider.GuessType(NativeModel);
+                return;
+            }
             if (ProviderId == LogfareProvider.Id)
             {
                 CatalogModelType = LogfareProvider.GuessType(NativeModel);
@@ -447,7 +452,7 @@ internal sealed class GatewayCall
         or Streaik.Providers.Melious.MeliousProvider.Id
         or Streaik.Providers.LovelyRouter.LovelyRouterProvider.Id
         or HeliconeProvider.Id or RoutewayProvider.Id or RequestyProvider.Id or VivgridProvider.Id
-        or TheOldAPIProvider.Id or SyntheticProvider.Id or TokenLabProvider.Id or UniAPIProvider.Id or NeuralRingProvider.Id or LogfareProvider.Id
+        or TheOldAPIProvider.Id or SyntheticProvider.Id or TokenLabProvider.Id or UniAPIProvider.Id or NeuralRingProvider.Id or LogfareProvider.Id or SudoRouterProvider.Id
         || ProviderId == Streaik.Providers.Situra.SituraProvider.Id
         || ProviderId == AppNZProvider.Id
         || ProviderId == HicapProvider.Id

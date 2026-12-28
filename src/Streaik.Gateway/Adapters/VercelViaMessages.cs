@@ -30,6 +30,7 @@ internal static partial class VercelAdapter
         var anthropic = !viaChat && call.ProviderId == AnthropicProvider.Id;
         var replayListings = anthropic && MessagesMcp.CanReplayListings(call.Headers, managedConnector);
         var replayNativeBlocks = !viaChat && call.ProviderId is OctenProvider.Id or Streaik.Providers.OpusCode.OpusCodeProvider.Id;
+        var replayChatTools = viaChat && ChatCompletionsBridge.ReplaysToolMetadata(call.ProviderId);
         var stageAttachments = anthropic && (request.ToolChoice is null or "auto" or "required" or AnthropicProvider.CodeExecutionName)
             && request.Tools?.Any(tool => tool.Name == AnthropicProvider.CodeExecutionName) != true
             && Option(request, call.ProviderId, "tools") is { ValueKind: JsonValueKind.Array } requestedTools
@@ -182,10 +183,18 @@ internal static partial class VercelAdapter
                         var (output, isError) = ClientToolResult(tool);
                         var name = ToolName(tool);
                         var arguments = ToolInput(tool.Input);
-                        var nativeTool = replayNativeBlocks ? Replay<MessageContentBlock>(tool.CallProviderMetadata, call.ProviderId, NativeBlock, MessagesJson.Default) : null;
+                        var nativeTool = replayNativeBlocks || replayChatTools && tool.CallProviderMetadata?.GetValueOrDefault(call.ProviderId)?
+                            .GetValueOrDefault("model") is JsonElement { ValueKind: JsonValueKind.String } toolModel && toolModel.ValueEquals(call.Model)
+                            ? Replay<MessageContentBlock>(tool.CallProviderMetadata, call.ProviderId, NativeBlock, MessagesJson.Default) : null;
                         if (nativeTool is { Type: "tool_use", Input: { } original } && nativeTool.Id == tool.ToolCallId
                             && nativeTool.Name == name && JsonElement.DeepEquals(original, arguments))
-                            history.Add("assistant", nativeTool);
+                        {
+                            if (replayChatTools && nativeTool.AdditionalProperties?.GetValueOrDefault(ChatCompletionsBridge.NativeToolItem) is { ValueKind: JsonValueKind.Object } toolItem)
+                                history.Add("assistant", new() { Type = "tool_use", Id = tool.ToolCallId, Name = name, Input = arguments,
+                                    AdditionalProperties = new() { [ChatCompletionsBridge.NativeToolItem] = toolItem } });
+                            else if (replayNativeBlocks) history.Add("assistant", nativeTool);
+                            else history.Tool(tool.ToolCallId, name, arguments);
+                        }
                         else history.Tool(tool.ToolCallId, name, arguments);
                         var references = name == ClientToolSearch && !isError ? AnthropicToolSearch.References(output, deferred, wrapped: true) : null;
                         results.Add((tool.ToolCallId, references ?? (anthropic && !isError ? MemoryMessagesContent(tool) : null) ?? new MessagesContent(output), isError));
@@ -363,6 +372,8 @@ internal static partial class VercelAdapter
             var metadata = ToolMetadata(call.ProviderId, NativeBlock, WireBlock(block));
             if (call.ProviderId == "anthropic" && (CodeExecutionBlock(block) || AnthropicHostedSearch(block) || block.Type == "tool_search_tool_result"))
                 metadata[call.ProviderId]!["model"] = call.Model;
+            if (ChatCompletionsBridge.ReplaysToolMetadata(call.ProviderId) && block.AdditionalProperties?.ContainsKey(ChatCompletionsBridge.NativeToolItem) == true)
+                metadata[call.ProviderId]!["model"] = call.Model;
             return metadata;
         }
         await foreach (var part in source.WithCancellation(call.Ct))
@@ -531,7 +542,8 @@ internal static partial class VercelAdapter
                         if (completed.Arguments.Length > 0) output.Input = MessagesHistory.ParseArguments(completed.Arguments.ToString());
                         if (resolvedHostedCalls?.Contains(output.Id) != true) yield return new ToolCallPart { ToolCallId = output.Id!, ToolName = output.Name!, Input = ToolInput(output.Input),
                             ProviderExecuted = output.Type != "tool_use", Dynamic = true,
-                            ProviderMetadata = output.Type == "tool_use" && !octen && call.ProviderId != Streaik.Providers.OpusCode.OpusCodeProvider.Id
+                             ProviderMetadata = output.Type == "tool_use" && !octen && call.ProviderId != Streaik.Providers.OpusCode.OpusCodeProvider.Id
+                                && !(ChatCompletionsBridge.ReplaysToolMetadata(call.ProviderId) && output.AdditionalProperties?.ContainsKey(ChatCompletionsBridge.NativeToolItem) == true)
                                 && !(anthropic && ProgrammaticCall(output)) ? null : Meta(output) };
                     }
                     else if (IsServerResult(output.Type) && output.ToolUseId is { } toolId)

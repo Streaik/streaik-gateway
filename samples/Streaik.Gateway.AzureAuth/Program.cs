@@ -502,6 +502,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddSUFY().AddTrustedRouter().AddVivgrid()
     .AddTiarina().AddMaxlayer().AddKiosapi()
     .AddTheOldAPI().AddSynthetic().AddTokenLab()
+    .AddSkypoolToken().AddStreamLake().AddSudoRouter()
     .AddMonsterGaming().AddMelious().AddLyceum()
     .AddTokenHub().AddUniAPI().AddToken360()
     .AddFounden().AddJouleCloud().AddGrooveDev()

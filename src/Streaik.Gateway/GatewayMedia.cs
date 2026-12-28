@@ -95,7 +95,7 @@ public static partial class StreaikGateway
             var scopedEdit = router is Streaik.Providers.Routeway.RoutewayProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id or TokenLabProvider.Id
                 or Streaik.Providers.InferenceClub.InferenceClubProvider.Id or Streaik.Providers.Radient.RadientProvider.Id or LogfareProvider.Id or FastRouterProvider.Id
                 or Streaik.Providers.Lara.LaraProvider.Id or Streaik.Providers.TrueFoundry.TrueFoundryProvider.Id
-                or Streaik.Providers.OrqRouter.OrqRouterProvider.Id;
+                or Streaik.Providers.OrqRouter.OrqRouterProvider.Id or SudoRouterProvider.Id;
             var wai = form["model"].ToString().StartsWith(WAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var flux31 = form["model"].ToString().Trim().Equals($"{BlackForestLabsProvider.Id}/{BlackForestLabsProvider.Flux31Image}", StringComparison.OrdinalIgnoreCase);
             try
