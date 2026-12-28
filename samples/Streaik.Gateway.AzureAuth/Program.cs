@@ -214,6 +214,7 @@ using Streaik.Providers.RedPill;
 using Streaik.Providers.Jina;
 using Streaik.Providers.OpenAI;
 using Streaik.Providers.OpenRouter;
+using Streaik.Providers.OrqAgentRuntime;
 using Streaik.Providers.VoyageAI;
 using Streaik.Providers.Sluis;
 using Streaik.Providers.StrikeAI;
@@ -276,6 +277,7 @@ using Streaik.Vercel.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration["Providers:evalmatch:AllowKeylessModelListing"] ??= "true";
+builder.Configuration["Providers:shengsuanyun:AllowKeylessModelListing"] ??= "true";
 
 builder.WebHost.ConfigureKestrel(o =>
 {
@@ -471,6 +473,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddIndieRouter().AddKeiInference()
     .AddGateRouter().AddIonRouter().AddMachineFi()
     .AddLara().AddLinkup().AddLuminoAI()
+    .AddPaul().AddShengsuanyun().AddOrqAgentRuntime()
     .AddHeabsy().AddPicklyone().AddMireye()
     .AddMangoBoost().AddTokenSpend().AddHush()
     .AddFlatseek().AddKalpaLabs().AddLevantoLabs()

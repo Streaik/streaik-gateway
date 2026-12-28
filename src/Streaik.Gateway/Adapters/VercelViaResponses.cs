@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Streaik.Providers.OrqAgentRuntime;
 using Streaik.Providers.Dowse;
 using Streaik.Providers.ClicheFactory;
 using Streaik.Providers.Exa;
@@ -30,7 +31,8 @@ internal static partial class VercelAdapter
     {
         var nativeOptions = call.Get<INativeChatOptionsProvider>() is not null;
         var quiver = call.ProviderId == QuiverAIProvider.Id;
-        var optionalReasoningInclude = quiver || call.ProviderId is TrustedRouterProvider.Id or ViktorProvider.Id or VibeKitProvider.Id or TinyFishProvider.Id or "indierouter";
+        var orq = call.ProviderId == OrqAgentRuntimeProvider.Id;
+        var optionalReasoningInclude = quiver || orq || call.ProviderId is TrustedRouterProvider.Id or ViktorProvider.Id or VibeKitProvider.Id or TinyFishProvider.Id or "indierouter";
         var rawReasoning = Option(request, call.ProviderId, "reasoning", ignoreCase: nativeOptions);
         var persistent = call.ProviderId == "openai" && HasPersistentReasoning(rawReasoning ?? default);
         // The outgoing options and replay checks must use the same include setting.
@@ -127,8 +129,10 @@ internal static partial class VercelAdapter
                         break;
                     case ReasoningUIPart thought when message.Role == Role.assistant:
                         if (snapshot.Length > 0) break;
-                        if (includeEncryptedReasoning && ReplayPart<ResponseInputItem>(thought.ProviderMetadata, call.ProviderId, NativeItem, ResponseJson.Default)
-                            is ResponseReasoningItem { Id: { } thoughtId, EncryptedContent: not null, Agent: null } nativeReasoning && seen.Add(thoughtId)) input.Add(nativeReasoning);
+                        if ((includeEncryptedReasoning || orq) && ReplayPart<ResponseInputItem>(thought.ProviderMetadata, call.ProviderId, NativeItem, ResponseJson.Default)
+                            is ResponseReasoningItem { Id: { } thoughtId, Agent: null } nativeReasoning
+                            && (nativeReasoning.EncryptedContent is not null || orq && nativeReasoning.AdditionalProperties?.ContainsKey(call.ProviderId) == true)
+                            && seen.Add(thoughtId)) input.Add(nativeReasoning);
                         break;
                     case ToolInvocationPart tool when ProviderMcpApproval.IsApproval(tool):
                         if (message.Role != Role.assistant) throw new ContractException("Invalid provider MCP approval.", 403);
@@ -386,6 +390,8 @@ internal static partial class VercelAdapter
         if (call.ProviderId == KiosapiProvider.Id && request.ProviderMetadata?.TryGetValue(call.ProviderId, out var kiosapiOptions) == true)
             upstream.AdditionalProperties = new() { ["providerMetadata"] = JsonSerializer.SerializeToElement(
                 new Dictionary<string, JsonElement> { [call.ProviderId] = kiosapiOptions }) };
+        else if (orq)
+            upstream.AdditionalProperties = OrqChatReplay.Options(request, call.NativeModel);
         else if (call.ProviderId == BrowserUseProvider.Id)
         {
             if (request.ProviderMetadata?.TryGetValue(BrowserUseProvider.Id, out var options) == true)
@@ -698,7 +704,8 @@ internal static partial class VercelAdapter
                             var summary = string.Join('\n', thought.Summary.Select(part => part.Text));
                             if (summary.Length > 0) yield return new ReasoningDeltaUIPart { Id = id, Delta = summary };
                         }
-                        var thoughtMetadata = includeEncryptedReasoning ? new Dictionary<string, object> { [NativeItem] = Serialize(thought) } : null;
+                        var thoughtMetadata = includeEncryptedReasoning || call.ProviderId == OrqAgentRuntimeProvider.Id
+                            ? new Dictionary<string, object> { [NativeItem] = Serialize(thought) } : null;
                         thoughtMetadata = agentOutput?.WithFallback(thoughtMetadata) ?? thoughtMetadata;
                         yield return new ReasoningEndUIPart { Id = id, ProviderMetadata = thoughtMetadata is null ? null : new() { [call.ProviderId] = thoughtMetadata } };
                         break;
@@ -809,6 +816,8 @@ internal static partial class VercelAdapter
             }
             if (call.ProviderId == SciSpaceProvider.Id)
                 foreach (var part in SciSpaceOutput.Sources(result)) yield return part;
+            if (call.ProviderId == OrqAgentRuntimeProvider.Id)
+                foreach (var part in OrqChatReplay.Sources(result)) yield return part;
             if (call.ProviderId == Streaik.Providers.Mireye.MireyeProvider.Id && ev is ResponseCompleted
                 && result.AdditionalProperties?.TryGetValue("providerMetadata", out var mireye) == true
                 && mireye.TryGetProperty(call.ProviderId, out var final))

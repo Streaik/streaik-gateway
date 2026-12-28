@@ -185,6 +185,7 @@ using Streaik.Providers.RedPill;
 using Streaik.Providers.Jina;
 using Streaik.Providers.OpenAI;
 using Streaik.Providers.OpenRouter;
+using Streaik.Providers.OrqAgentRuntime;
 using Streaik.Providers.VoyageAI;
 using Streaik.Providers.Sluis;
 using Streaik.Providers.StrikeAI;
@@ -274,6 +275,7 @@ internal static class HeaderAuthProviders
     internal static void AddHeaderAuthProviders(this IServiceCollection services, IConfiguration configuration)
     {
         configuration["Providers:evalmatch:AllowKeylessModelListing"] ??= "true";
+        configuration["Providers:shengsuanyun:AllowKeylessModelListing"] ??= "true";
         services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
             .AddDeepSeek().AddGroq().AddTogether().AddCerebras().AddLogits().AddGoogle().AddSpaceXSI().AddAssemblyAI()
             .AddPlamo().AddInterfaze().AddPrunaAI()
@@ -468,6 +470,7 @@ internal static class HeaderAuthProviders
             .AddIndieRouter().AddKeiInference()
             .AddGateRouter().AddIonRouter().AddMachineFi()
             .AddLara().AddLinkup().AddLuminoAI()
+            .AddPaul().AddShengsuanyun().AddOrqAgentRuntime()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (configuration.GetValue<bool>("Providers:edgespeak:Enabled")) services.AddEdgeSpeak();
         // CondenseChat receives the selected upstream provider credential as well as its own.
