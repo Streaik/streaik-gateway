@@ -32,7 +32,8 @@ internal static partial class VercelAdapter
         var nativeOptions = call.Get<INativeChatOptionsProvider>() is not null;
         var quiver = call.ProviderId == QuiverAIProvider.Id;
         var orq = call.ProviderId == OrqAgentRuntimeProvider.Id;
-        var optionalReasoningInclude = quiver || orq || call.ProviderId is TrustedRouterProvider.Id or ViktorProvider.Id or VibeKitProvider.Id or TinyFishProvider.Id or "indierouter";
+        var optionalReasoningInclude = quiver || orq || call.ProviderId is TrustedRouterProvider.Id or ViktorProvider.Id or VibeKitProvider.Id or TinyFishProvider.Id or "indierouter"
+            or Streaik.Providers.Abliteration.AbliterationProvider.Id;
         var rawReasoning = Option(request, call.ProviderId, "reasoning", ignoreCase: nativeOptions);
         var persistent = call.ProviderId == "openai" && HasPersistentReasoning(rawReasoning ?? default);
         // The outgoing options and replay checks must use the same include setting.

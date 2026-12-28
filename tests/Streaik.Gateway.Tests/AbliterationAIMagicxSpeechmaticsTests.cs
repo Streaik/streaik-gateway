@@ -19,7 +19,7 @@ public sealed class AbliterationAIMagicxSpeechmaticsTests
             Assert.Equal(request.Host == "www.aimagicx.com" ? "/api/v1/models" : "/v1/models", request.Path);
             var key = request.Host == "www.aimagicx.com" ? AIMagicx : Abliteration;
             AssertCredential(request, key);
-            return FixtureHost.Json("""{"data":[{"id":"vendor/Model","owned_by":"fixture"}]}""");
+            return FixtureHost.Json("""{"data":[{"id":"vendor/Model","owned_by":"fixture","type":"other","context_length":262144}]}""");
         }, abliterationAIMagicxSpeechmatics: true);
         using var anonymous = await host.GetAsync("/v1/models");
         Assert.Empty(JsonNode.Parse(await GatewayTests.Success(anonymous))!["data"]!.AsArray());
@@ -29,10 +29,48 @@ public sealed class AbliterationAIMagicxSpeechmaticsTests
             .ToDictionary(row => (string)row!["id"]!, row => row!);
         Assert.Equal(12, rows.Count);
         Assert.Equal("fixture", (string?)rows["abliteration/vendor/Model"]["owned_by"]);
+        Assert.Equal("language", (string?)rows["abliteration/vendor/Model"]["type"]);
+        Assert.Equal(262144, (int?)rows["abliteration/vendor/Model"]["context_window"]);
         Assert.True(rows.ContainsKey("aimagicx/vendor/Model"));
         Assert.Equal("speech", (string?)rows["speechmatics/tts/voice/sarah"]["type"]);
         Assert.Contains("realtime", rows["speechmatics/linden-1"]["tags"]!.AsArray().Select(tag => (string?)tag));
         Assert.Equal(2, host.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Abliteration_API_Chat_forwards_native_search_without_forcing_tool_choice()
+    {
+        await using var host = await FixtureHost.StartAsync(abliterationAIMagicxSpeechmatics: true);
+        using var response = await host.PostAsync("/api/chat", """
+            {"model":"abliteration/arlen-1","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"hello"}]}],
+             "providerMetadata":{"abliteration":{"tools":[{"type":"web_search","filters":{"allowed_domains":["example.com"]}}]}}}
+            """, Abliteration);
+        Assert.Contains("hello", await GatewayTests.Success(response));
+        var request = Assert.Single(host.Requests);
+        Assert.Equal("/v1/responses", request.Path);
+        Assert.Equal("web_search", (string?)request.Body!["tools"]![0]!["type"]);
+        Assert.Equal("example.com", (string?)request.Body["tools"]![0]!["filters"]!["allowed_domains"]![0]);
+        Assert.NotEqual("required", (string?)request.Body["tool_choice"]);
+        Assert.Null(request.Body["include"]);
+    }
+
+    [Fact]
+    public async Task Abliteration_Messages_keeps_native_tool_definitions_but_does_not_replay_web_blocks()
+    {
+        await using var host = await FixtureHost.StartAsync(abliterationAIMagicxSpeechmatics: true);
+        using var response = await host.PostAsync("/v1/messages", """
+            {"model":"abliteration/arlen-1","max_tokens":32,
+             "tools":[{"type":"web_search_2025_03_05","name":"web_search"},{"type":"web_fetch_2025_03_05","name":"web_fetch","max_uses":1}],
+             "messages":[{"role":"user","content":"first"},{"role":"assistant","content":[
+               {"type":"server_tool_use","id":"srvtoolu_1","name":"web_fetch","input":{"url":"https://example.com"}},
+               {"type":"web_fetch_tool_result","tool_use_id":"srvtoolu_1","content":{"type":"web_fetch_tool_result_error","error_code":"unavailable"}},
+               {"type":"text","text":"prior answer"}]},{"role":"user","content":"hello"}]}
+            """, Abliteration);
+        await GatewayTests.Success(response);
+        var body = Assert.Single(host.Requests).Body!;
+        Assert.Equal("web_fetch_2025_03_05", (string?)body["tools"]![1]!["type"]);
+        Assert.Equal(1, (int?)body["tools"]![1]!["max_uses"]);
+        Assert.Equal("prior answer", (string?)Assert.Single(body["messages"]![1]!["content"]!.AsArray())!["text"]);
     }
 
     [Theory]
