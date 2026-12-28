@@ -196,6 +196,9 @@ using Streaik.Providers.Lara;
 using Streaik.Providers.Linkup;
 using Streaik.Providers.LuminoAI;
 using Streaik.Providers.Nodebyt;
+using Streaik.Providers.HarnessRouter;
+using Streaik.Providers.LLMStats;
+using Streaik.Providers.Osiris;
 using Streaik.Providers.OrqRouter;
 using Streaik.Providers.TensorX;
 using Streaik.Providers.JuiceFactory;
@@ -430,6 +433,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddBroadRouter().AddAudioPodAI(builder.Configuration.GetValue<bool>("Providers:audiopodai:AllowPrivateClones"))
     .AddDeProcess().AddMihuAI()
     .AddConway().AddCoze().AddEliza()
+    .AddLLMStats().AddOsiris().AddHarnessRouter()
     .AddOmneity().AddNeuralRing().AddLogfare()
     .AddZyloAPI().AddXVoice().AddWrenAI()
     .AddReByteModels().AddLangbasePipe().AddRewindAI()

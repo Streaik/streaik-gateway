@@ -427,6 +427,7 @@ internal sealed class GatewayCall
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
     public bool PreferChatBridge => OpenAIAudioChat || ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id or OpenAdapterProvider.Id or InferwayProvider.Id
         or Streaik.Providers.TensorX.TensorXProvider.Id
+        or Streaik.Providers.Osiris.OsirisProvider.Id
         or Streaik.Providers.Telnyx.TelnyxProvider.Id
         or Streaik.Providers.Nodion.NodionProvider.Id
         or Streaik.Providers.Anymize.AnymizeProvider.Id or Streaik.Providers.Kataleptic.KatalepticProvider.Id

@@ -85,7 +85,7 @@ internal static partial class ProtocolAdapters
     }
 
     private static bool PortedAgent(string? provider) => provider is AgentDiscussProvider.Id or CamelAIProvider.Id or Agent37Provider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id
-        or FoundenProvider.Id or Streaik.Providers.HCompany.HCompanyProvider.Id
+         or FoundenProvider.Id or Streaik.Providers.HCompany.HCompanyProvider.Id or Streaik.Providers.HarnessRouter.HarnessRouterProvider.Id
         or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
         or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id or PloriProvider.Id
         or Streaik.Providers.EasyAgent.EasyAgentProvider.Id
@@ -105,6 +105,7 @@ internal static partial class ProtocolAdapters
         Connect0Provider.Id => "connect0-run-",
         AgencyOSXProvider.Id => AgencyOSXProvider.ReceiptPrefix,
         FoundenProvider.Id => FoundenProvider.ReceiptPrefix,
+        Streaik.Providers.HarnessRouter.HarnessRouterProvider.Id => Streaik.Providers.HarnessRouter.HarnessRouterProvider.ReceiptPrefix,
         Streaik.Providers.HCompany.HCompanyProvider.Id => Streaik.Providers.HCompany.HCompanyProvider.ReceiptPrefix,
         EphoProvider.Id => EphoProvider.ReceiptPrefix,
         Streaik.Providers.Runtype.RuntypeProvider.Id => Streaik.Providers.Runtype.RuntypeProvider.ReceiptPrefix,
@@ -180,6 +181,8 @@ internal static partial class ProtocolAdapters
             NimblesiteProvider.Id => name == NimblesiteProvider.SessionTool && id.StartsWith(NimblesiteProvider.ReceiptPrefix, StringComparison.Ordinal),
             TwiggProvider.Id => name == TwiggProvider.SessionTool && id.StartsWith(TwiggProvider.ReceiptPrefix, StringComparison.Ordinal),
             FoundenProvider.Id => name == FoundenProvider.ReceiptTool && id.StartsWith(FoundenProvider.ReceiptPrefix, StringComparison.Ordinal),
+            Streaik.Providers.HarnessRouter.HarnessRouterProvider.Id => name == Streaik.Providers.HarnessRouter.HarnessRouterProvider.SessionTool
+                && id.StartsWith(Streaik.Providers.HarnessRouter.HarnessRouterProvider.ReceiptPrefix, StringComparison.Ordinal),
             Streaik.Providers.HCompany.HCompanyProvider.Id => name == Streaik.Providers.HCompany.HCompanyProvider.SessionTool
                 && id.StartsWith(Streaik.Providers.HCompany.HCompanyProvider.ReceiptPrefix, StringComparison.Ordinal),
             KiosapiProvider.Id => name == KiosapiProvider.ReceiptTool && id.StartsWith(KiosapiProvider.ReceiptPrefix, StringComparison.Ordinal),
@@ -205,6 +208,7 @@ internal static partial class ProtocolAdapters
     {
         var selected = TakeScopedOptions(properties, provider);
         if (provider is WrenAIProvider.Id or ParelProvider.Id or Streaik.Providers.Jenova.JenovaProvider.Id or UpiviaProvider.Id or OctagonProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id or MireyeProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id or FoundenProvider.Id or Streaik.Providers.HCompany.HCompanyProvider.Id
+            or Streaik.Providers.HarnessRouter.HarnessRouterProvider.Id
             && properties?.Remove("providerMetadata", out var replay) == true)
         {
             if (replay.ValueKind != JsonValueKind.Object) throw new ContractException("providerMetadata must be an object.");
@@ -227,6 +231,8 @@ internal static partial class ProtocolAdapters
     private static (string Provider, string Tool)? ProtectedAgentSession(string? prefix) => prefix switch
     {
         AmpProvider.ReceiptPrefix => (AmpProvider.Id, AmpProvider.SessionTool),
+        Streaik.Providers.HarnessRouter.HarnessRouterProvider.ReceiptPrefix => (Streaik.Providers.HarnessRouter.HarnessRouterProvider.Id,
+            Streaik.Providers.HarnessRouter.HarnessRouterProvider.SessionTool),
         EverrunsProvider.ReceiptPrefix => (EverrunsProvider.Id, EverrunsProvider.SessionTool),
         VibeKitProvider.ReceiptPrefix => (VibeKitProvider.Id, VibeKitProvider.TaskTool),
         AudomeAgent.ReceiptPrefix => (AudomeProvider.Id, AudomeAgent.SessionTool),

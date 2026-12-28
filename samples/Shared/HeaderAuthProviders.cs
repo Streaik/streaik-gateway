@@ -271,6 +271,9 @@ using Streaik.Providers.Lara;
 using Streaik.Providers.Linkup;
 using Streaik.Providers.LuminoAI;
 using Streaik.Providers.Nodebyt;
+using Streaik.Providers.HarnessRouter;
+using Streaik.Providers.LLMStats;
+using Streaik.Providers.Osiris;
 using Streaik.Providers.OrqRouter;
 using Streaik.Providers.TensorX;
 
@@ -372,6 +375,7 @@ internal static class HeaderAuthProviders
             .AddAderra().AddSpeko().AddDitfa()
             .AddDeProcess().AddMihuAI()
             .AddConway().AddCoze().AddEliza()
+            .AddLLMStats().AddOsiris().AddHarnessRouter()
             .AddOmneity().AddNeuralRing().AddLogfare()
             .AddZyloAPI().AddXVoice().AddWrenAI()
             .AddReByteModels().AddLangbasePipe().AddRewindAI()

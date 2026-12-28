@@ -7,6 +7,7 @@ using Streaik.Providers.Lara;
 using Streaik.Providers.LectoAI;
 using Streaik.Providers.Lingvanex;
 using Streaik.Providers.Linkup;
+using Streaik.Providers.LLMStats;
 using Streaik.Providers.LuminoAI;
 using Streaik.Providers.Munito;
 using Streaik.Providers.Nodion;
@@ -28,12 +29,12 @@ internal static partial class ProtocolAdapters
             or Streaik.Providers.Requesty.RequestyProvider or Streaik.Providers.VLMRun.VLMRunProvider or SUFYProvider
             or ModalProvider or ModelsLabProvider or VeniceProvider or NodionProvider or OccludraProvider or ZetaProvider or Streaik.Providers.Veralens.VeralensProvider
             or Streaik.Providers.GateRouter.GateRouterProvider or Streaik.Providers.IonRouter.IonRouterProvider or AltareProvider or PyroisProvider or LuminoAIProvider
-            or Streaik.Providers.Jina.JinaProvider;
+            or Streaik.Providers.Jina.JinaProvider or LLMStatsProvider;
 
     private static bool TranslatesChatResponseFormat(IChatCompletionsProvider provider)
         => provider is NodionProvider or OccludraProvider or OCRSkillProvider or ZetaProvider or Streaik.Providers.Veralens.VeralensProvider
             or Streaik.Providers.GateRouter.GateRouterProvider or Streaik.Providers.IonRouter.IonRouterProvider or AltareProvider or PyroisProvider
-            or LinkupProvider or LuminoAIProvider or Streaik.Providers.Jina.JinaProvider;
+            or LinkupProvider or LuminoAIProvider or Streaik.Providers.Jina.JinaProvider or LLMStatsProvider;
 
     public static async Task MessagesViaChatAsync(GatewayCall call, MessagesRequest request, IChatCompletionsProvider provider)
     {
