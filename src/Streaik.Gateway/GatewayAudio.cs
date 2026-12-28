@@ -150,7 +150,7 @@ public static partial class StreaikGateway
             string SerializeSpeechEvent<T>(T frame, Dictionary<string, JsonElement>? metadata)
             {
                 if (call.ProviderId is not (Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id or Token360Provider.Id
-                        or Streaik.Providers.TrueFoundry.TrueFoundryProvider.Id)
+                        or Streaik.Providers.TrueFoundry.TrueFoundryProvider.Id or Streaik.Providers.TensorX.TensorXProvider.Id or Streaik.Providers.OrqRouter.OrqRouterProvider.Id)
                     || metadata?.GetValueOrDefault(call.ProviderId) is not { ValueKind: JsonValueKind.Object } raw)
                     return JsonSerializer.Serialize(frame, Web);
                 var wire = JsonSerializer.SerializeToNode(frame, Web)!.AsObject();

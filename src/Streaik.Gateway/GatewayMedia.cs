@@ -94,7 +94,8 @@ public static partial class StreaikGateway
             var router = form["model"].ToString().Split('/', 2)[0].ToLowerInvariant();
             var scopedEdit = router is Streaik.Providers.Routeway.RoutewayProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id or TokenLabProvider.Id
                 or Streaik.Providers.InferenceClub.InferenceClubProvider.Id or Streaik.Providers.Radient.RadientProvider.Id or LogfareProvider.Id or FastRouterProvider.Id
-                or Streaik.Providers.Lara.LaraProvider.Id or Streaik.Providers.TrueFoundry.TrueFoundryProvider.Id;
+                or Streaik.Providers.Lara.LaraProvider.Id or Streaik.Providers.TrueFoundry.TrueFoundryProvider.Id
+                or Streaik.Providers.OrqRouter.OrqRouterProvider.Id;
             var wai = form["model"].ToString().StartsWith(WAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var flux31 = form["model"].ToString().Trim().Equals($"{BlackForestLabsProvider.Id}/{BlackForestLabsProvider.Flux31Image}", StringComparison.OrdinalIgnoreCase);
             try
@@ -140,7 +141,10 @@ public static partial class StreaikGateway
         var monicaTool = IsMonicaImageTool(call);
         if (call.ProviderId is not (QuiverAIProvider.Id or CheaperInferenceProvider.Id) && !monicaTool && request.Images is not { Length: > 0 } && request.ImageFiles is not { Length: > 0 })
             throw new ContractException("An edit requires at least one image.");
-        if (call.ProviderId is not ("ideogram" or "vanceai" or QuiverAIProvider.Id) && !monicaTool) Need(request.Prompt, "prompt");
+        var orqVariation = call.ProviderId == Streaik.Providers.OrqRouter.OrqRouterProvider.Id
+            && Streaik.Providers.OrqRouter.OrqRouterProvider.IsVariation(request.Prompt,
+                (request.ImageFiles?.Length ?? 0) + (request.Images?.Length ?? 0), request.Mask is not null || request.MaskFile is not null);
+        if (call.ProviderId is not ("ideogram" or "vanceai" or QuiverAIProvider.Id) && !monicaTool && !orqVariation) Need(request.Prompt, "prompt");
         request.Model = call.NativeModel;
         if (request.Stream == true && call.Get<IStreamingImagesProvider>() is { } native)
         { await WriteImageStreamAsync(call, native.StreamImagesAsync(request, call.Headers, call.Ct)); return; }
@@ -190,7 +194,7 @@ public static partial class StreaikGateway
                     or Streaik.Providers.ZyloAPI.ZyloAPIProvider.Id or PiAPIProvider.Id or GlioProvider.Id or Streaik.Providers.Simplismart.SimplismartProvider.Id or LumenfallProvider.Id
                      or Streaik.Providers.RewindAI.RewindAIProvider.Id or Streaik.Providers.NetMind.NetMindProvider.Id or TokenLabProvider.Id or Streaik.Providers.InferenceClub.InferenceClubProvider.Id
                      or Streaik.Providers.JouleCloud.JouleCloudProvider.Id or NexosAIProvider.Id or Streaik.Providers.Radient.RadientProvider.Id
-                     or Streaik.Providers.ModelMax.ModelMaxProvider.Id)) return;
+                     or Streaik.Providers.ModelMax.ModelMaxProvider.Id or Streaik.Providers.OrqRouter.OrqRouterProvider.Id)) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }
@@ -246,8 +250,10 @@ public static partial class StreaikGateway
             throw new ContractException("Mammouth does not translate aspectRatio. Use native image options instead.", 422);
         var quiver = call.ProviderId == "quiverai";
         var trueFoundryVariation = call.ProviderId == Streaik.Providers.TrueFoundry.TrueFoundryProvider.Id && request.Files?.Count() == 1;
+        var orqVariation = call.ProviderId == Streaik.Providers.OrqRouter.OrqRouterProvider.Id
+            && Streaik.Providers.OrqRouter.OrqRouterProvider.IsVariation(request.Prompt, request.Files?.Count() ?? 0, request.Mask is not null);
         if (!quiver && !IsMonicaImageTool(call) && call.ProviderId is not ("ideogram" or "segmind" or "vanceai")
-            && !trueFoundryVariation
+            && !trueFoundryVariation && !orqVariation
             && !(call.ProviderId == "deepinfra" && DeepInfraProvider.AllowsEmptyImagePrompt(call.NativeModel))
             && !(call.ProviderId == "picsart" && call.NativeModel.StartsWith("logo/", StringComparison.Ordinal))) Need(request.Prompt, "prompt");
         var provider = call.Require<IImageProvider>();
@@ -520,7 +526,7 @@ public static partial class StreaikGateway
         }
         else if (provider is IEmbeddingMetadataProvider raw && provider is LibertAIProvider or OpenAdapterProvider or CheaperInferenceProvider or AltareProvider or NodionProvider or OpenCodeInferenceProvider
             or AudomeProvider or InferenceAPIsProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider
-            or Streaik.Providers.Telnyx.TelnyxProvider or Streaik.Providers.TrueFoundry.TrueFoundryProvider)
+            or Streaik.Providers.Telnyx.TelnyxProvider or Streaik.Providers.TrueFoundry.TrueFoundryProvider or CompatibleBatchGatewayAudio)
         {
             var (embedding, body, headers) = await raw.EmbedWithMetadataAsync(request, call.Headers, call.Ct);
             var wire = MediaHttp.ToObject(body);

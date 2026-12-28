@@ -52,6 +52,7 @@ internal static partial class VercelAdapter
             || ChatAttachments.IsMunitoOcr(call)
             || call.ProviderId is PoeProvider.Id or VercelGatewayProvider.Id or Streaik.Providers.Inferel.InferelProvider.Id or TheRouterAIProvider.Id
             || call.ProviderId is GPTProtoProvider.Id or FastRouterProvider.Id
+            or Streaik.Providers.Nodebyt.NodebytProvider.Id or Streaik.Providers.TensorX.TensorXProvider.Id
             || openCodeApi is "chat-completions" or "generate-content"
             || call.ProviderId == InfercomProvider.Id && !InfercomProvider.UsesResponsesForChat(call.NativeModel)
             || call.ProviderId == HaimakerProvider.Id && call.Get<IResponsesProvider>() is HaimakerProvider haimaker
@@ -76,6 +77,7 @@ internal static partial class VercelAdapter
              or FredProvider.Id or GPTProtoProvider.Id or FastRouterProvider.Id or "keiinference"
              or Streaik.Providers.GateRouter.GateRouterProvider.Id or Streaik.Providers.IonRouter.IonRouterProvider.Id;
         var preservePortMetadata = call.ProviderId is "paul" or "shengsuanyun" or Streaik.Providers.OrqAgentRuntime.OrqAgentRuntimeProvider.Id
+            or Streaik.Providers.Nodebyt.NodebytProvider.Id or Streaik.Providers.TensorX.TensorXProvider.Id or Streaik.Providers.OrqRouter.OrqRouterProvider.Id
             or Streaik.Providers.Swarms.SwarmsProvider.Id or Streaik.Providers.Telnyx.TelnyxProvider.Id or Streaik.Providers.TrueFoundry.TrueFoundryProvider.Id
             or Streaik.Providers.Lara.LaraProvider.Id or Streaik.Providers.Linkup.LinkupProvider.Id or Streaik.Providers.LuminoAI.LuminoAIProvider.Id
             or Streaik.Providers.GeneralCompute.GeneralComputeProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id

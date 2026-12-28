@@ -195,6 +195,9 @@ using Streaik.Providers.MachineFi;
 using Streaik.Providers.Lara;
 using Streaik.Providers.Linkup;
 using Streaik.Providers.LuminoAI;
+using Streaik.Providers.Nodebyt;
+using Streaik.Providers.OrqRouter;
+using Streaik.Providers.TensorX;
 using Streaik.Providers.JuiceFactory;
 using Streaik.Providers.PaperInstruments;
 using Streaik.Providers.Upivia;
@@ -477,6 +480,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddGateRouter().AddIonRouter().AddMachineFi()
     .AddLara().AddLinkup().AddLuminoAI()
     .AddPaul().AddShengsuanyun().AddOrqAgentRuntime()
+    .AddNodebyt().AddTensorX().AddOrqRouter()
     .AddHeabsy().AddPicklyone().AddMireye()
     .AddMangoBoost().AddTokenSpend().AddHush()
     .AddFlatseek().AddKalpaLabs().AddLevantoLabs()

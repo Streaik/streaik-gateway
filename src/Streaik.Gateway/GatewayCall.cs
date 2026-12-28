@@ -112,6 +112,24 @@ internal sealed class GatewayCall
             return;
         }
         if (CatalogModelType is not null) return;
+        if (Get<IModelListingProvider>() is CompatibleBatchGatewayAudio batchGateway)
+        {
+            try
+            {
+                await foreach (var model in batchGateway.ListModelsAsync(Ct))
+                {
+                    if (model.Id != NativeModel) continue;
+                    GatewayModelMetadata.Normalize(model, ProviderId);
+                    if (model.Type is "image" or "speech" or "transcription") CatalogModelType = model.Type;
+                    return;
+                }
+            }
+            catch (Exception ex) when (!Ct.IsCancellationRequested && ex is HttpRequestException or JsonException or OperationCanceledException)
+            {
+                // Limited catalog access must not prevent ordinary text inference.
+            }
+            return;
+        }
         if (Get<IModelListingProvider>() is SandBaseProvider sandbase)
         {
             CatalogModelType = await sandbase.ResolveModelTypeAsync(NativeModel, Ct);
@@ -408,6 +426,7 @@ internal sealed class GatewayCall
 
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
     public bool PreferChatBridge => OpenAIAudioChat || ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id or OpenAdapterProvider.Id or InferwayProvider.Id
+        or Streaik.Providers.TensorX.TensorXProvider.Id
         or Streaik.Providers.Telnyx.TelnyxProvider.Id
         or Streaik.Providers.Nodion.NodionProvider.Id
         or Streaik.Providers.Anymize.AnymizeProvider.Id or Streaik.Providers.Kataleptic.KatalepticProvider.Id

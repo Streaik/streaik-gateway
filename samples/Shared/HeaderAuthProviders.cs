@@ -270,6 +270,9 @@ using Streaik.Providers.MachineFi;
 using Streaik.Providers.Lara;
 using Streaik.Providers.Linkup;
 using Streaik.Providers.LuminoAI;
+using Streaik.Providers.Nodebyt;
+using Streaik.Providers.OrqRouter;
+using Streaik.Providers.TensorX;
 
 namespace Streaik.Gateway.Sample;
 
@@ -475,6 +478,7 @@ internal static class HeaderAuthProviders
             .AddGateRouter().AddIonRouter().AddMachineFi()
             .AddLara().AddLinkup().AddLuminoAI()
             .AddPaul().AddShengsuanyun().AddOrqAgentRuntime()
+            .AddNodebyt().AddTensorX().AddOrqRouter()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (configuration.GetValue<bool>("Providers:edgespeak:Enabled")) services.AddEdgeSpeak();
         // CondenseChat receives the selected upstream provider credential as well as its own.
