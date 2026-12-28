@@ -437,6 +437,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddOmneity().AddNeuralRing().AddLogfare()
     .AddZyloAPI().AddXVoice().AddWrenAI()
     .AddReByteModels().AddLangbasePipe().AddRewindAI()
+    .AddKimrel().AddSovrGPT().AddNavyAI()
     .AddUltraSafe().AddXALEN().AddWAI()
     .AddZeabur().AddZenMux().AddZenlayer()
     .AddTheRouterAI().AddVenice().AddVultr().AddLyravox().AddInferenceAPIs().AddZeta().AddLynxTts().AddSpeechall().AddAltare()

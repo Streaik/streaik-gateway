@@ -112,6 +112,16 @@ internal sealed class GatewayCall
             return;
         }
         if (CatalogModelType is not null) return;
+        if (Get<IModelListingProvider>() is NavyAIProvider navy)
+        {
+            CatalogModelType = await navy.ResolveMediaTypeAsync(NativeModel, Ct);
+            return;
+        }
+        if (Get<IChatAudioRoutingProvider>() is SovrGPTProvider sovr)
+        {
+            CatalogModelType = sovr.IsSpeechModel(NativeModel) ? "speech" : sovr.IsTranscriptionModel(NativeModel) ? "transcription" : null;
+            return;
+        }
         if (Get<IModelListingProvider>() is CompatibleBatchGatewayAudio batchGateway)
         {
             try
@@ -426,6 +436,7 @@ internal sealed class GatewayCall
 
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
     public bool PreferChatBridge => OpenAIAudioChat || ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id or OpenAdapterProvider.Id or InferwayProvider.Id
+        or KimrelProvider.Id or NavyAIProvider.Id
         or Streaik.Providers.TensorX.TensorXProvider.Id
         or Streaik.Providers.Osiris.OsirisProvider.Id
         or Streaik.Providers.Telnyx.TelnyxProvider.Id
