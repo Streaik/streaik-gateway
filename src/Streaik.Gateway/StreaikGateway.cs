@@ -89,7 +89,9 @@ public static partial class StreaikGateway
                 await foreach (var model in listing.WithCancellation(ct))
                 {
                     if (string.IsNullOrWhiteSpace(model.Id)) continue;
-                    models.Add(GatewayModelCatalog.Describe(model, id));
+                    var entry = GatewayModelCatalog.Describe(model, id);
+                    if (entry.Type == "moderation") continue;
+                    models.Add(entry);
                     if (GatewayModelMetadata.HasRealtimeSpeechVariant(id, model.Id))
                         models.Add(GatewayModelCatalog.Describe(model, id, "speech"));
                 }

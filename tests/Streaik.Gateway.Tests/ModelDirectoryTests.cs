@@ -35,13 +35,14 @@ public sealed class ModelDirectoryTests
     }
 
     [Fact]
-    public async Task Listing_normalizes_types_and_tags_without_changing_model_identity()
+    public async Task Listing_normalizes_types_and_tags_and_omits_moderation()
     {
         await using var host = await FixtureHost.StartAsync(request => request.Host switch
         {
             "api.openai.com" => FixtureHost.Json("""
                 {"data":[
                   {"id":"gpt-6.2","tags":{"unexpected":true}}, {"id":"text-embedding-3-small"}, {"id":"image-to-video"},
+                  {"id":"omni-moderation-latest"}, {"id":"gpt-content-filter","type":" Moderation "},
                   {"id":"vendor/realtime-dashboard"}, {"id":"gpt-4o-audio-preview"},
                   {"id":"gpt-realtime-mini","tags":["Voice","real-time","Realtime","voice"]},
                   {"id":"gpt-realtime"}, {"id":"gpt-realtime-2025-08-28"},
@@ -71,6 +72,7 @@ public sealed class ModelDirectoryTests
             ("X-SpaceXSI-Key", "fixture"), ("X-AssemblyAI-Key", "fixture"), ("X-Deepgram-Key", "fixture"));
         var models = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray()
             .ToDictionary(item => ((string)item!["id"]!, (string)item["type"]!), item => item!);
+        Assert.DoesNotContain(models.Keys, key => key.Item2 == "moderation" || key.Item1 is "openai/omni-moderation-latest" or "openai/gpt-content-filter");
         Check("openai/gpt-6.2", "language");
         Check("openai/text-embedding-3-small", "embedding");
         Check("openai/image-to-video", "video");
