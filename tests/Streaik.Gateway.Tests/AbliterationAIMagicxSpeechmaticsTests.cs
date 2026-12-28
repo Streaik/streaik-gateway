@@ -37,6 +37,44 @@ public sealed class AbliterationAIMagicxSpeechmaticsTests
         Assert.Equal(2, host.Requests.Count);
     }
 
+    [Theory]
+    [InlineData("/v1/responses", false)]
+    [InlineData("/v1/responses", true)]
+    [InlineData("/api/chat", true)]
+    public async Task Abliteration_prices_reported_cache_and_web_tool_usage(string route, bool stream)
+    {
+        const string result = """
+            {"id":"resp_priced","object":"response","model":"abliteration/arlen-1","status":"completed","created_at":1798476968,
+             "usage":{"input_tokens":3316,"input_tokens_details":{"cached_tokens":500,"cache_write_tokens":2304},
+             "output_tokens":131,"output_tokens_details":{"reasoning_tokens":107},"total_tokens":3447,
+             "server_tool_use":{"web_search_requests":2,"web_fetch_requests":1}},
+             "output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"hello","annotations":[]}]}],
+             "metadata":{"gateway":{"tps":42}}}
+            """;
+        var completedEvent = new JsonObject { ["type"] = "response.completed", ["sequence_number"] = 1, ["response"] = JsonNode.Parse(result) };
+        await using var host = await FixtureHost.StartAsync(request => request.Path == "/v1/models"
+            ? FixtureHost.Json("""{"data":[{"id":"arlen-1"}]}""")
+            : stream ? FixtureHost.Sse(completedEvent.ToJsonString()) : FixtureHost.Json(result),
+            abliterationAIMagicxSpeechmatics: true);
+        using var modelList = await host.GetAsync("/v1/models", Abliteration);
+        var model = Assert.Single(JsonNode.Parse(await GatewayTests.Success(modelList))!["data"]!.AsArray());
+        Assert.Equal("abliteration/arlen-1", (string?)model!["id"]);
+        Assert.NotNull(model["pricing"]!["input_cache_write"]);
+
+        const string modelId = "abliteration/arlen-1";
+        using var response = await host.PostAsync(route, GatewayTests.Request(route, modelId, stream).ToJsonString(), Abliteration);
+        var body = await GatewayTests.Success(response);
+        var completed = route == "/api/chat" ? GatewayTests.Part(body, "finish")["messageMetadata"]!
+            : stream ? GatewayTests.Part(body, "response.completed")["response"]! : JsonNode.Parse(body)!;
+        var cost = completed[route == "/api/chat" ? "providerMetadata" : "metadata"]!["gateway"]!;
+        Assert.Equal(0.033908m, cost["cost"]!.GetValue<decimal>());
+        if (route != "/api/chat")
+        {
+            Assert.Equal(42, (int?)cost["tps"]);
+            Assert.Equal(1, (int?)completed["usage"]!["server_tool_use"]!["web_fetch_requests"]);
+        }
+    }
+
     [Fact]
     public async Task Abliteration_API_Chat_forwards_native_search_without_forcing_tool_choice()
     {

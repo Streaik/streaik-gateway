@@ -7,6 +7,7 @@ using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
+using Streaik.Providers.Abliteration;
 using Streaik.Providers.Mistral;
 using Streaik.Providers.Veralens;
 using Streaik.Responses;
@@ -54,12 +55,17 @@ internal static partial class GatewayPricing
         if (usage is ChatCompletionUsage { PromptTokensDetails: { } detail } && (detail.AudioTokens > 0 || detail.ImageTokens > 0))
             return null;
         if (usage is ChatCompletionUsage { CompletionTokensDetails.AudioTokens: > 0 }
-            || call.ProviderId != "anthropic" && usage is MessagesUsage { ServerToolUse: not null }) return null;
+            || call.ProviderId is not ("anthropic" or AbliterationProvider.Id) && usage is MessagesUsage { ServerToolUse: not null }) return null;
 
         // Anthropic bills web search at $10 per 1,000 searches. Web fetch has no separate fee.
         // Code execution reports invocation counts, not billed sandbox time or free-tier usage.
-        var toolCost = call.ProviderId == "anthropic" && usage is MessagesUsage { ServerToolUse.WebSearchRequests: > 0 } tools
-            ? tools.ServerToolUse!.WebSearchRequests!.Value * 0.01m : 0m;
+        var toolCost = call.ProviderId switch
+        {
+            "anthropic" when usage is MessagesUsage { ServerToolUse.WebSearchRequests: > 0 } tools
+                => tools.ServerToolUse!.WebSearchRequests!.Value * 0.01m,
+            AbliterationProvider.Id => AbliterationToolCost(usage),
+            _ => 0m
+        };
 
         (int? Input, int? Output, int? Read, int? Write, bool IncludesCache) counts = usage switch
         {
@@ -130,6 +136,22 @@ internal static partial class GatewayPricing
             return input > threshold && RateCard(call.ProviderId, model, "long_context") is { } variant
                 ? variant.Deserialize<ModelPricing>(Json) ?? standard : standard;
         }
+    }
+
+    private static decimal AbliterationToolCost(object? usage)
+    {
+        if (usage is MessagesUsage { ServerToolUse: { } tools })
+            return (Math.Max(0, tools.WebSearchRequests ?? 0) + (decimal)Math.Max(0, tools.WebFetchRequests ?? 0)) * 0.008m;
+        var wire = usage switch
+        {
+            ResponseUsage response => response.AdditionalProperties?.GetValueOrDefault("server_tool_use") ?? default,
+            ChatCompletionUsage chat => chat.AdditionalProperties?.GetValueOrDefault("server_tool_use") ?? default,
+            _ => default
+        };
+        return (Count("web_search_requests") + (decimal)Count("web_fetch_requests")) * 0.008m;
+
+        int Count(string name) => Property(wire, name) is { ValueKind: JsonValueKind.Number } value
+            && value.TryGetInt32(out var count) && count > 0 ? count : 0;
     }
 
     public static GatewayPrice? Reported(string provider, object? usage)

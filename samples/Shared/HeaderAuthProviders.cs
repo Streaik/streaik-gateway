@@ -286,7 +286,6 @@ internal static class HeaderAuthProviders
     internal static void AddHeaderAuthProviders(this IServiceCollection services, IConfiguration configuration)
     {
         configuration["Providers:evalmatch:AllowKeylessModelListing"] ??= "true";
-        configuration["Providers:shengsuanyun:AllowKeylessModelListing"] ??= "true";
         services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
             .AddDeepSeek().AddGroq().AddTogether().AddCerebras().AddLogits().AddGoogle().AddSpaceXSI().AddAssemblyAI()
             .AddPlamo().AddInterfaze().AddPrunaAI()

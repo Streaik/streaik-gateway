@@ -262,6 +262,61 @@ public sealed class BasetenCohereBriaTests
         Assert.Contains("transcript.text.done", frames);
     }
 
+    [Theory]
+    [InlineData("cohere-transcribe-2.0")]
+    [InlineData("cohere-transcribe-2.0-nano")]
+    public async Task Cohere_defaults_language_and_returns_word_timings_on_batch_and_native_routes(string model)
+    {
+        await using var host = await FixtureHost.StartAsync(req =>
+        {
+            Assert.Equal("/v2/audio/transcriptions", req.Path);
+            Assert.Contains("\r\n\r\nauto\r\n", req.RawBody);
+            Assert.Contains("\r\n\r\nverbose_json\r\n", req.RawBody);
+            Assert.Contains("timestamp_granularities[]", req.RawBody);
+            Assert.Contains("\r\n\r\nword\r\n", req.RawBody);
+            Assert.DoesNotContain("\r\n\r\nsegment\r\n", req.RawBody);
+            Assert.Contains("transcript_mode", req.RawBody);
+            Assert.Contains("\r\n\r\nclean\r\n", req.RawBody);
+            Assert.Contains("\r\n\r\n0.25\r\n", req.RawBody);
+            return FixtureHost.Json("""{"text":"hello","language":"auto","duration":1.25,"segments":[],"words":[{"word":"hello","start":0.2,"end":0.8}],"future":true}""");
+        }, basetenCohereBria: true);
+        using var batch = await host.PostAsync("/api/transcriptions", $$$$"""
+            {"model":"cohere/{{{{model}}}}","audio":"AQID","mediaType":"audio/wav","timestampGranularities":["word","segment"],
+             "providerOptions":{"cohere":{"temperature":0.25,"transcript_mode":"clean"}}}
+            """, Cohere);
+        var projected = await Body(batch);
+        Assert.Equal(1.25, (double?)projected["durationInSeconds"]);
+        Assert.Equal("hello", (string?)projected["words"]![0]!["text"]);
+        Assert.Equal(0.2, (double?)projected["words"]![0]!["startSecond"]);
+        Assert.Empty(projected["segments"]!.AsArray());
+        Assert.Equal("timestampGranularities.segment", (string?)Assert.Single(projected["warnings"]!.AsArray())!["feature"]);
+        Assert.True((bool?)projected["providerMetadata"]!["cohere"]!["future"]);
+
+        using var form = new MultipartFormDataContent
+        {
+            { new StringContent("cohere/" + model), "model" }, { new StringContent("verbose_json"), "response_format" },
+            { new StringContent("0.25"), "temperature" }, { new StringContent("word"), "timestamp_granularities[]" },
+            { new StringContent("clean"), "transcript_mode" }
+        };
+        form.Add(new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new MediaTypeHeaderValue("audio/wav") } }, "file", "fixture.wav");
+        using var native = await host.PostFormAsync("/v1/audio/transcriptions", form, Cohere);
+        var upstream = await Body(native);
+        Assert.Equal(1.25, (double?)upstream["duration"]);
+        Assert.Equal(0.8, (double?)upstream["words"]![0]!["end"]);
+        Assert.True((bool?)upstream["future"]);
+    }
+
+    [Fact]
+    public async Task Cohere_legacy_transcription_still_requires_explicit_language()
+    {
+        await using var host = await FixtureHost.StartAsync(_ => throw new InvalidOperationException("Missing language reached Cohere."), basetenCohereBria: true);
+        using var response = await host.PostAsync("/api/transcriptions", """
+            {"model":"cohere/cohere-transcribe-03-2026","audio":"AQID","mediaType":"audio/wav"}
+            """, Cohere);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(host.Requests);
+    }
+
     [Fact]
     public async Task Bria_supports_async_image_edit_and_preserves_provider_metadata_without_asset_credentials()
     {

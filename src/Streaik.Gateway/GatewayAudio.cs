@@ -1115,8 +1115,13 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         var options = SelectedOptions(call, request.ProviderOptions, "model", "file");
         var granularities = request.TimestampGranularities?.Distinct(StringComparer.Ordinal).ToArray() ?? [];
-        var supportsTimestampOption = call.ProviderId is "google" or "openrouter";
-        if (supportsTimestampOption && granularities.Where(value => value is "word" or "segment").ToArray() is { Length: > 0 } supported)
+        var cohere = call.ProviderId == CohereProvider.Id;
+        if (cohere && CohereProvider.SupportsModernTranscription(call.NativeModel) && granularities.Contains("word", StringComparer.Ordinal)
+            && (options?.GetValueOrDefault("response_format") is not { ValueKind: JsonValueKind.String } format || format.ValueEquals("verbose_json"))
+            && options?.ContainsKey("timestamp_granularities[]") != true)
+            (options ??= new()).TryAdd("timestamp_granularities", JsonSerializer.SerializeToElement(new[] { "word" }));
+        var existingTimestampOptions = call.ProviderId is "google" or "openrouter";
+        if (existingTimestampOptions && granularities.Where(value => value is "word" or "segment").ToArray() is { Length: > 0 } supported)
             (options ??= new())["timestampGranularities"] = JsonSerializer.SerializeToElement(supported);
         var token360Url = call.ProviderId == Token360Provider.Id && options?.TryGetValue("file_url", out var fileUrl) == true
             && fileUrl.ValueKind != JsonValueKind.Null;
@@ -1157,13 +1162,13 @@ public static partial class StreaikGateway
         result.Response.ModelId = call.Model;
         if (result.Response.Timestamp == default) result.Response.Timestamp = DateTime.UtcNow;
         result.ProviderMetadata = GatewayPricing.Transcription(call, result.ProviderMetadata);
-        if (supportsTimestampOption)
+        if (existingTimestampOptions || cohere)
         {
             var missing = granularities.Where(value => value switch
             {
                 "word" => result.Words is null,
-                // Gemini's legacy segments are a projection of its words, not separate segment timings.
-                "segment" => call.ProviderId == "google" || !result.Segments.Any(),
+                // Gemini's legacy segments are projections of words; Cohere only supplies word timings.
+                "segment" => call.ProviderId == "google" || cohere || !result.Segments.Any(),
                 _ => true
             }).Select(value => new { type = "unsupported", feature = $"timestampGranularities.{value}" });
             result.Warnings = result.Warnings.Concat(missing);

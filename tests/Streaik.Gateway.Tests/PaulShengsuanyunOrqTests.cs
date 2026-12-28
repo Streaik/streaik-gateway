@@ -47,6 +47,20 @@ public sealed class PaulShengsuanyunOrqTests
         Assert.All(host.Requests.Where(request => request.Host == "api.orq.ai"), request => Assert.Equal("Bearer orqagentruntime-fixture-key", request.Headers["Authorization"]));
     }
 
+    [Fact]
+    public async Task Shengsuanyun_discovery_requires_a_key_unless_the_host_opts_in()
+    {
+        await using var host = await Start(request => request.Host == "router.shengsuanyun.com"
+            ? FixtureHost.Json("""{"data":[{"id":"vendor/sheng"}]}""") : throw new InvalidOperationException(request.Host), keyless: false);
+        using var unkeyed = await host.GetAsync("/v1/models");
+        Assert.Empty(JsonNode.Parse(await GatewayTests.Success(unkeyed))!["data"]!.AsArray());
+        Assert.Empty(host.Requests);
+        using var keyed = await host.GetAsync("/v1/models", Key("shengsuanyun"));
+        var row = Assert.Single(JsonNode.Parse(await GatewayTests.Success(keyed))!["data"]!.AsArray());
+        Assert.Equal("shengsuanyun/vendor/sheng", (string?)row!["id"]);
+        Assert.DoesNotContain("Authorization", Assert.Single(host.Requests).Headers);
+    }
+
     [Theory]
     [InlineData("paul", Chat, false)]
     [InlineData("paul", Chat, true)]
@@ -203,8 +217,8 @@ public sealed class PaulShengsuanyunOrqTests
     private static JsonNode[] Events(string stream) => stream.Split('\n').Where(line => line.StartsWith("data: {", StringComparison.Ordinal))
         .Select(line => JsonNode.Parse(line[6..])!).ToArray();
 
-    private static Task<FixtureHost> Start(Func<FixtureHost.UpstreamRequest, HttpResponseMessage> reply)
+    private static Task<FixtureHost> Start(Func<FixtureHost.UpstreamRequest, HttpResponseMessage> reply, bool keyless = true)
         => FixtureHost.StartAsync(reply, services => services.AddPaul().AddShengsuanyun().AddOrqAgentRuntime(),
-            configureHost: builder => builder.Configuration["Providers:shengsuanyun:AllowKeylessModelListing"] = "true",
+            configureHost: builder => { if (keyless) builder.Configuration["Providers:shengsuanyun:AllowKeylessModelListing"] = "true"; },
             additionalHttpClients: ["paul", "shengsuanyun", "orqagentruntime"]);
 }

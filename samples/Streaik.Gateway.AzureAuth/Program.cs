@@ -288,7 +288,6 @@ using Streaik.Vercel.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration["Providers:evalmatch:AllowKeylessModelListing"] ??= "true";
-builder.Configuration["Providers:shengsuanyun:AllowKeylessModelListing"] ??= "true";
 
 builder.WebHost.ConfigureKestrel(o =>
 {
