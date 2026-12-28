@@ -94,7 +94,7 @@ public static partial class StreaikGateway
             var router = form["model"].ToString().Split('/', 2)[0].ToLowerInvariant();
             var scopedEdit = router is Streaik.Providers.Routeway.RoutewayProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id or TokenLabProvider.Id
                 or Streaik.Providers.InferenceClub.InferenceClubProvider.Id or Streaik.Providers.Radient.RadientProvider.Id or LogfareProvider.Id or FastRouterProvider.Id
-                or Streaik.Providers.Lara.LaraProvider.Id;
+                or Streaik.Providers.Lara.LaraProvider.Id or Streaik.Providers.TrueFoundry.TrueFoundryProvider.Id;
             var wai = form["model"].ToString().StartsWith(WAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var flux31 = form["model"].ToString().Trim().Equals($"{BlackForestLabsProvider.Id}/{BlackForestLabsProvider.Flux31Image}", StringComparison.OrdinalIgnoreCase);
             try
@@ -245,7 +245,9 @@ public static partial class StreaikGateway
         if (call.ProviderId == "mammouth" && request.AspectRatio is not null)
             throw new ContractException("Mammouth does not translate aspectRatio. Use native image options instead.", 422);
         var quiver = call.ProviderId == "quiverai";
+        var trueFoundryVariation = call.ProviderId == Streaik.Providers.TrueFoundry.TrueFoundryProvider.Id && request.Files?.Count() == 1;
         if (!quiver && !IsMonicaImageTool(call) && call.ProviderId is not ("ideogram" or "segmind" or "vanceai")
+            && !trueFoundryVariation
             && !(call.ProviderId == "deepinfra" && DeepInfraProvider.AllowsEmptyImagePrompt(call.NativeModel))
             && !(call.ProviderId == "picsart" && call.NativeModel.StartsWith("logo/", StringComparison.Ordinal))) Need(request.Prompt, "prompt");
         var provider = call.Require<IImageProvider>();
@@ -312,6 +314,7 @@ public static partial class StreaikGateway
                 Streaik.Providers.Melious.MeliousProvider melious => await melious.GenerateWithReferencesAsync(edit, call.Headers, call.Ct),
                 TokenLabProvider tokenLab => await tokenLab.EditPrimitiveImageAsync(edit, call.Headers, call.Ct),
                 LogfareProvider logfare => await logfare.EditPrimitiveImageAsync(edit, call.Headers, call.Ct),
+                Streaik.Providers.TrueFoundry.TrueFoundryProvider foundry => await foundry.EditImageAsync(edit, call.Headers, call.Ct, primitive: true),
                 _ => await provider.EditImageAsync(edit, call.Headers, call.Ct)
             };
         }
@@ -327,6 +330,7 @@ public static partial class StreaikGateway
             {
                 DeepInfraProvider deepInfra => await deepInfra.GeneratePrimitiveImageAsync(generation, call.Headers, call.Ct),
                 EuqaiProvider euqai => await euqai.GeneratePrimitiveImageAsync(generation, call.Headers, call.Ct),
+                Streaik.Providers.TrueFoundry.TrueFoundryProvider foundry => await foundry.GeneratePrimitiveImageAsync(generation, call.Headers, call.Ct),
                 _ => await provider.GenerateImageAsync(generation, call.Headers, call.Ct)
             };
         }
@@ -515,7 +519,8 @@ public static partial class StreaikGateway
             ForwardMediaHeaders(context, headers.Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value!));
         }
         else if (provider is IEmbeddingMetadataProvider raw && provider is LibertAIProvider or OpenAdapterProvider or CheaperInferenceProvider or AltareProvider or NodionProvider or OpenCodeInferenceProvider
-            or AudomeProvider or InferenceAPIsProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider)
+            or AudomeProvider or InferenceAPIsProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider
+            or Streaik.Providers.Telnyx.TelnyxProvider or Streaik.Providers.TrueFoundry.TrueFoundryProvider)
         {
             var (embedding, body, headers) = await raw.EmbedWithMetadataAsync(request, call.Headers, call.Ct);
             var wire = MediaHttp.ToObject(body);

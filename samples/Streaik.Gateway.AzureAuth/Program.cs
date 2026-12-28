@@ -184,6 +184,9 @@ using Streaik.Providers.OfoxAI;
 using Streaik.Providers.Tavily;
 using Streaik.Providers.Tako;
 using Streaik.Providers.GeneralCompute;
+using Streaik.Providers.Swarms;
+using Streaik.Providers.Telnyx;
+using Streaik.Providers.TrueFoundry;
 using Streaik.Providers.GreenPT;
 using Streaik.Providers.Inferel;
 using Streaik.Providers.GateRouter;
@@ -499,6 +502,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddMIAPI().AddOpusCode().AddSennoric()
     .AddKissAPI().AddOfoxAI().AddTavily().AddTako()
     .AddGeneralCompute().AddGreenPT().AddInferel()
+    .AddSwarms().AddTelnyx().AddTrueFoundry()
     .AddHCompany().AddScrapeLLM().AddShuttleAI()
     .AddPyrois().AddSpawnlabs().AddSandBase()
     .AddStreaikReferences().AddStreaikPublicHostedTools();
