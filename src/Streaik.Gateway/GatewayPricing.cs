@@ -99,7 +99,7 @@ internal static partial class GatewayPricing
                 rates = new ModelPricing { Input = 16m / 1_000_000m, Output = 60m / 1_000_000m,
                     InputCacheRead = .8m / 1_000_000m, InputCacheWrite = 20m / 1_000_000m };
         }
-        if (rates is null && call.ProviderId is ("arceeai" or "aionlabs" or "hyperbolic" or "eurouter" or LLM4AgentsProvider.Id or CheaperInferenceProvider.Id) && call.Get<IModelListingProvider>() is { } listing)
+        if (rates is null && call.ProviderId is ("arceeai" or "aionlabs" or "hyperbolic" or "eurouter" or LLM4AgentsProvider.Id or CheaperInferenceProvider.Id or SkytellsProvider.Id) && call.Get<IModelListingProvider>() is { } listing)
         {
             // These providers publish rates via model discovery rather than the static catalog.
             ModelPricing? fallback = null;

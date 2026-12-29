@@ -74,7 +74,7 @@ internal static partial class ProtocolAdapters
         native.AdditionalProperties = options;
         if (request.Stream == true)
         {
-            if (provider is ZetaProvider || provider is Streaik.Providers.Jina.JinaProvider && Streaik.Providers.Jina.JinaProvider.IsOcr(call.NativeModel))
+            if (provider is LahjaProvider or ZetaProvider || provider is Streaik.Providers.Jina.JinaProvider && Streaik.Providers.Jina.JinaProvider.IsOcr(call.NativeModel))
                 native.StreamOptions = new() { IncludeUsage = true };
             await call.WriteMessagesStreamAsync(ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), metadataProvider is not null, metadataProvider));
         }
@@ -118,7 +118,7 @@ internal static partial class ProtocolAdapters
         var audioFormat = call.OpenAIAudioChat ? OpenAIAudioBridge.ApplyOutputOptions(native, audioOptions) : null;
         if (request.Stream == true)
         {
-            if (provider is ZetaProvider || provider is Streaik.Providers.Jina.JinaProvider && Streaik.Providers.Jina.JinaProvider.IsOcr(call.NativeModel))
+            if (provider is LahjaProvider or ZetaProvider || provider is Streaik.Providers.Jina.JinaProvider && Streaik.Providers.Jina.JinaProvider.IsOcr(call.NativeModel))
                 native.StreamOptions = new() { IncludeUsage = true };
             await call.WriteResponsesStreamAsync(ResponseUpdates(ChatCompletionsBridge.Updates(provider is LingvanexProvider translator
                 ? translator.StreamTranslationAsync(native, call.Headers, batch: true, call.Ct) : provider.StreamChatAsync(native, call.Headers, call.Ct),

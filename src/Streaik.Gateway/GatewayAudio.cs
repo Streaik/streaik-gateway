@@ -577,11 +577,11 @@ public static partial class StreaikGateway
         return warnings.ToArray();
     }
 
-    private static bool FileOnlySpeech(GatewayCall call) => call.ProviderId is EverlitProvider.Id or TabblyProvider.Id or OpenSpeechProvider.Id or AltareProvider.Id or Streaik.Providers.Nodion.NodionProvider.Id;
+    private static bool FileOnlySpeech(GatewayCall call) => call.ProviderId is TegeurinAIProvider.Id or EverlitProvider.Id or TabblyProvider.Id or OpenSpeechProvider.Id or AltareProvider.Id or Streaik.Providers.Nodion.NodionProvider.Id;
     private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is CastReaderProvider.Id or KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id or VoicelyProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id
         or Streaik.Providers.PyAI.PyAIProvider.Id or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or LyravoxProvider.Id or InferenceAPIsProvider.Id or LynxTtsProvider.Id
         or Streaik.Providers.IonRouter.IonRouterProvider.Id or Streaik.Providers.JassieAI.JassieAIProvider.Id or BairLabProvider.Id or DjeliaProvider.Id;
-    private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
+    private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is TegeurinAIProvider.Id or KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
         or Streaik.Providers.Thaura.ThauraProvider.Id or BotnoiProvider.Id or SperoProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id or AirCapsAIProvider.Id
         or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or ModulateProvider.Id or InferenceAPIsProvider.Id or SpeechallProvider.Id or AltareProvider.Id
         or Streaik.Providers.Nodion.NodionProvider.Id or BairLabProvider.Id or DjeliaProvider.Id;
@@ -633,11 +633,11 @@ public static partial class StreaikGateway
     }
 
     private static bool UsesBatchAudioMeter(GatewayCall call) => call.ProviderId is GiggyProvider.Id or ModulateProvider.Id or InferenceAPIsProvider.Id or ZetaProvider.Id
-        or AltareProvider.Id or Streaik.Providers.Nodion.NodionProvider.Id;
+        or TegeurinAIProvider.Id or AltareProvider.Id or Streaik.Providers.Nodion.NodionProvider.Id;
 
     private static void ObserveBatchAudio(GatewayCall call, TranscriptionResponse result)
     {
-        if (call.ProviderId is AltareProvider.Id or Streaik.Providers.Nodion.NodionProvider.Id)
+        if (call.ProviderId is TegeurinAIProvider.Id or AltareProvider.Id or Streaik.Providers.Nodion.NodionProvider.Id)
         {
             var raw = result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) ?? default;
             var nativeUsage = MediaHttp.Property(raw, "usage");
@@ -871,7 +871,7 @@ public static partial class StreaikGateway
             if (native is SperoProvider spero) ForwardMediaHeaders(context, spero.Headers(upstream), includeDisposition: false);
             if (native is ReadAloudAIProvider && upstream.Headers.TryGetValues("x-compat-ignored", out var ignored))
                 context.Response.Headers["x-compat-ignored"] = string.Join(", ", ignored);
-            if (native is AltareProvider or Streaik.Providers.Nodion.NodionProvider)
+            if (native is TegeurinAIProvider or AltareProvider or Streaik.Providers.Nodion.NodionProvider)
             {
                 var headerCost = native is AltareProvider ? AltareProvider.HeaderCost(upstream) : null;
                 if (headerCost is { } amount) context.Response.Headers[AltareProvider.CostHeader] = amount.ToString(System.Globalization.CultureInfo.InvariantCulture);

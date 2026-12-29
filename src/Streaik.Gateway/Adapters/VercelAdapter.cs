@@ -79,7 +79,7 @@ internal static partial class VercelAdapter
              or Streaik.Providers.HCompany.HCompanyProvider.Id or Streaik.Providers.ShuttleAI.ShuttleAIProvider.Id
              or FredProvider.Id or GPTProtoProvider.Id or FastRouterProvider.Id or "keiinference"
              or Streaik.Providers.GateRouter.GateRouterProvider.Id or Streaik.Providers.IonRouter.IonRouterProvider.Id;
-        var preservePortMetadata = call.ProviderId is "paul" or "shengsuanyun" or Streaik.Providers.OrqAgentRuntime.OrqAgentRuntimeProvider.Id
+        var preservePortMetadata = call.ProviderId is TegeurinAIProvider.Id or LahjaProvider.Id or "paul" or "shengsuanyun" or Streaik.Providers.OrqAgentRuntime.OrqAgentRuntimeProvider.Id
             or Streaik.Providers.Nodebyt.NodebytProvider.Id or Streaik.Providers.TensorX.TensorXProvider.Id or Streaik.Providers.OrqRouter.OrqRouterProvider.Id
             or Streaik.Providers.Swarms.SwarmsProvider.Id or Streaik.Providers.Telnyx.TelnyxProvider.Id or Streaik.Providers.TrueFoundry.TrueFoundryProvider.Id
             or Streaik.Providers.Lara.LaraProvider.Id or Streaik.Providers.Linkup.LinkupProvider.Id or Streaik.Providers.LuminoAI.LuminoAIProvider.Id
@@ -226,7 +226,7 @@ internal static partial class VercelAdapter
                         preserveDocuments: ChatAttachments.PreserveDocuments(call), openAIAudio: call.OpenAIAudioChat,
                         thauraMedia: provider is Streaik.Providers.Thaura.ThauraProvider);
                     if (request.Reasoning is { } effort) native.ReasoningEffort = new(effort);
-                    if (call.ProviderId is ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id)
+                    if (call.ProviderId is LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id)
                         native.StreamOptions = new() { IncludeUsage = true };
                     if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web, hostedChat: true);
                     if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
@@ -411,7 +411,7 @@ internal static partial class VercelAdapter
                  preserveTextParts: chat is Streaik.Providers.LectoAI.LectoAIProvider or PaxaLabsProvider or Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider
                      or Streaik.Providers.KhayaAI.KhayaAIProvider or Streaik.Providers.Lara.LaraProvider or Streaik.Providers.Linkup.LinkupProvider);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
-            if (call.ProviderId is ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id
+            if (call.ProviderId is LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id
                 || chat is Streaik.Providers.Jina.JinaProvider && Streaik.Providers.Jina.JinaProvider.IsOcr(call.NativeModel))
                 native.StreamOptions = new() { IncludeUsage = true };
             if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);
@@ -419,6 +419,7 @@ internal static partial class VercelAdapter
             var audioFormat = call.OpenAIAudioChat ? OpenAIAudioBridge.OutputFormat(native) : null;
             var updates = chat is Streaik.Providers.Loynd.LoyndProvider loynd
                 ? loynd.StreamWithHeadersAsync(native, call.Headers, call.Ct, headers => GatewayHeaders.ForwardLoyndResponseHeaders(call.Context.Response, headers))
+                : chat is TegeurinAIProvider tegeurin ? tegeurin.CompletedChatAsync(native, call.Headers, call.Ct)
                 : (googleBridge ?? chat).StreamChatAsync(native, call.Headers, call.Ct);
             stream = MessageParts(call, ChatCompletionsBridge.Updates(updates, nativeOptions,
                  metadataProvider: preserveNativeChatMetadata || preserveRouterMetadata || preservePortMetadata || call.ProviderId is DjeliaProvider.Id or "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.GMICloud.GMICloudProvider.Id

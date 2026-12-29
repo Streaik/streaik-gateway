@@ -606,7 +606,7 @@ internal sealed class GatewayCall
     internal string ResponseModel(string? upstreamModel)
         => ProviderId == PerplexityProvider.Id && !PerplexityProvider.IsOperation(NativeModel) && upstreamModel?.Contains('/') == true
             ? $"{ProviderId}/{(PerplexityProvider.IsAgent(NativeModel) ? PerplexityProvider.Agent : PerplexityProvider.Orchestrator)}{upstreamModel}"
-            : (ProviderId == AltareProvider.Id || ProviderId == StellarBaseProvider.Id && StellarBaseProvider.IsPolicy(NativeModel)) && !string.IsNullOrWhiteSpace(upstreamModel)
+            : (ProviderId is AltareProvider.Id or LahjaProvider.Id || ProviderId == StellarBaseProvider.Id && StellarBaseProvider.IsPolicy(NativeModel)) && !string.IsNullOrWhiteSpace(upstreamModel)
             ? upstreamModel.StartsWith(ProviderId + "/", StringComparison.Ordinal) ? upstreamModel : $"{ProviderId}/{upstreamModel}"
             : Model;
 
