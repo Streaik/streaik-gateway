@@ -318,6 +318,7 @@ public static partial class StreaikGateway
                 Streaik.Providers.NetMind.NetMindProvider netMind => await netMind.EditPrimitiveImageAsync(edit, call.Headers, call.Ct),
                 Streaik.Providers.MumeAI.MumeAIProvider mume => await mume.GenerateWithReferencesAsync(edit, call.Headers, call.Ct),
                 Streaik.Providers.Melious.MeliousProvider melious => await melious.GenerateWithReferencesAsync(edit, call.Headers, call.Ct),
+                NanoGPTProvider nano => await nano.GenerateWithReferencesAsync(edit, call.Headers, call.Ct),
                 TokenLabProvider tokenLab => await tokenLab.EditPrimitiveImageAsync(edit, call.Headers, call.Ct),
                 LogfareProvider logfare => await logfare.EditPrimitiveImageAsync(edit, call.Headers, call.Ct),
                 Streaik.Providers.TrueFoundry.TrueFoundryProvider foundry => await foundry.EditImageAsync(edit, call.Headers, call.Ct, primitive: true),
