@@ -78,6 +78,17 @@ internal static partial class GatewayPricing
             _ => default
         };
         if (counts.Input is not { } input || counts.Output is not { } output) return ToolCostOnly();
+        if (call.ProviderId is AvernicProvider.Id or OlaverseLabProvider.Id && usage is ChatCompletionUsage tokens)
+        {
+            if ((long)input + output != tokens.TotalTokens) return null;
+            if (call.ProviderId == AvernicProvider.Id)
+            {
+                // Avernic reports the cached subset directly on usage. Keep the native payload intact.
+                if (tokens.AdditionalProperties?.GetValueOrDefault("cached_tokens") is not { ValueKind: JsonValueKind.Number } cached
+                    || !cached.TryGetInt32(out var count) || counts.Read is { } nested && nested != count) return null;
+                counts.Read = count;
+            }
+        }
         var read = counts.Read ?? 0;
         var write = counts.Write ?? 0;
         var uncached = input - (counts.IncludesCache ? (long)read + write : 0);
@@ -114,7 +125,7 @@ internal static partial class GatewayPricing
                 rates = new ModelPricing { Input = 16m / 1_000_000m, Output = 60m / 1_000_000m,
                     InputCacheRead = .8m / 1_000_000m, InputCacheWrite = 20m / 1_000_000m };
         }
-        if (rates is null && call.ProviderId is ("arceeai" or "aionlabs" or "hyperbolic" or "eurouter" or LLM4AgentsProvider.Id or CheaperInferenceProvider.Id or SkytellsProvider.Id) && call.Get<IModelListingProvider>() is { } listing)
+        if (rates is null && call.ProviderId is ("arceeai" or "aionlabs" or "hyperbolic" or "eurouter" or LLM4AgentsProvider.Id or CheaperInferenceProvider.Id or SkytellsProvider.Id or OlaverseLabProvider.Id) && call.Get<IModelListingProvider>() is { } listing)
         {
             // These providers publish rates via model discovery rather than the static catalog.
             ModelPricing? fallback = null;

@@ -146,7 +146,7 @@ public static partial class StreaikGateway
                         done.Usage = usage.Deserialize<AudioSpeechUsage>(Web);
                     await GatewayCall.WriteFrameAsync(context.Response, SerializeSpeechEvent(done, finish.ProviderMetadata),
                         call.ProviderId == SarashinaProvider.Id ? "speech.audio.done" : null, call.Ct);
-                    if (call.ProviderId == MiniMaxProvider.Id) ObserveProviderSpeech(call, finish.ProviderMetadata);
+                    if (call.ProviderId is MiniMaxProvider.Id or OlaverseLabProvider.Id) ObserveProviderSpeech(call, finish.ProviderMetadata);
                     else call.ObserveUsage(done.Usage, GatewayPricing.Cost(finish.ProviderMetadata));
                 }
             }
@@ -156,7 +156,7 @@ public static partial class StreaikGateway
             {
                 if (call.ProviderId == SarashinaProvider.Id && metadata?.GetValueOrDefault(SarashinaProvider.Id) is { ValueKind: JsonValueKind.Object } speech)
                     return speech.GetRawText();
-                if (call.ProviderId is not (Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id or Token360Provider.Id
+                if (call.ProviderId is not (OlaverseLabProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id or Token360Provider.Id
                         or Streaik.Providers.TrueFoundry.TrueFoundryProvider.Id or Streaik.Providers.TensorX.TensorXProvider.Id or Streaik.Providers.OrqRouter.OrqRouterProvider.Id)
                     || metadata?.GetValueOrDefault(call.ProviderId) is not { ValueKind: JsonValueKind.Object } raw)
                     return JsonSerializer.Serialize(frame, Web);
@@ -252,7 +252,7 @@ public static partial class StreaikGateway
         if (call.ProviderId == LLM4AgentsProvider.Id && GatewayPricing.Cost((upstream as SpeechProviderResponse)?.ProviderMetadata) is { } speechCost)
             call.ObserveUsage(null, speechCost);
         if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, upstream);
-        if (call.ProviderId is FastRouterProvider.Id or MiniMaxProvider.Id)
+        if (call.ProviderId is FastRouterProvider.Id or MiniMaxProvider.Id or OlaverseLabProvider.Id)
             ObserveProviderSpeech(call, (upstream as SpeechProviderResponse)?.ProviderMetadata);
         if (SynchronousSpeechMeter(call)) ObserveSynchronousSpeech(call, (upstream as SpeechProviderResponse)?.ProviderMetadata, upstream.Content.Headers.ContentLength);
         else if (call.ProviderId == LynxTtsProvider.Id) call.ObserveUsage(LynxTtsProvider.UsageForTelemetry((upstream as SpeechProviderResponse)?.ProviderMetadata));
@@ -447,7 +447,7 @@ public static partial class StreaikGateway
         else if (call.ProviderId == CastReaderProvider.Id) ObserveCastReaderSpeech(call, metadata);
         else if (SynchronousSpeechMeter(call)) ObserveSynchronousSpeech(call, metadata, buffer.Length);
         else if (call.ProviderId == LynxTtsProvider.Id) call.ObserveUsage(LynxTtsProvider.UsageForTelemetry(metadata));
-        else if (call.ProviderId is FastRouterProvider.Id or MiniMaxProvider.Id) ObserveProviderSpeech(call, metadata);
+        else if (call.ProviderId is FastRouterProvider.Id or MiniMaxProvider.Id or OlaverseLabProvider.Id) ObserveProviderSpeech(call, metadata);
         else if (GatewayPricing.Cost(metadata) is { } cost)
             call.ObserveUsage(call.ProviderId == CheaperInferenceProvider.Id ? new { input_characters = request.Text?.Length } : null, cost);
     }
@@ -584,7 +584,7 @@ public static partial class StreaikGateway
     private static bool FileOnlySpeech(GatewayCall call) => call.ProviderId is TegeurinAIProvider.Id or EverlitProvider.Id or TabblyProvider.Id or OpenSpeechProvider.Id or AltareProvider.Id or Streaik.Providers.Nodion.NodionProvider.Id;
     private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is CastReaderProvider.Id or KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id or VoicelyProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id
         or Streaik.Providers.PyAI.PyAIProvider.Id or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or LyravoxProvider.Id or InferenceAPIsProvider.Id or LynxTtsProvider.Id
-        or Streaik.Providers.IonRouter.IonRouterProvider.Id or Streaik.Providers.JassieAI.JassieAIProvider.Id or BairLabProvider.Id or DjeliaProvider.Id;
+        or Streaik.Providers.IonRouter.IonRouterProvider.Id or Streaik.Providers.JassieAI.JassieAIProvider.Id or BairLabProvider.Id or DjeliaProvider.Id or OlaverseLabProvider.Id;
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is FOTOhubProvider.Id or TegeurinAIProvider.Id or KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
         or Streaik.Providers.Thaura.ThauraProvider.Id or BotnoiProvider.Id or SperoProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id or AirCapsAIProvider.Id
         or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or ModulateProvider.Id or InferenceAPIsProvider.Id or SpeechallProvider.Id or AltareProvider.Id
@@ -605,7 +605,7 @@ public static partial class StreaikGateway
     {
         var native = metadata?.GetValueOrDefault(call.ProviderId) ?? default;
         var cost = GatewayPricing.Cost(GatewayPricing.Speech(call, metadata, null));
-        if (call.ProviderId == FastRouterProvider.Id)
+        if (call.ProviderId is FastRouterProvider.Id or OlaverseLabProvider.Id)
         {
             var usage = MediaHttp.Property(native, "usage");
             if (usage.ValueKind == JsonValueKind.Object || cost is not null)
@@ -664,7 +664,7 @@ public static partial class StreaikGateway
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
         // PiAPI's native "input" is the task parameter object, not the public speech text field.
         => call.ProviderId == PiAPIProvider.Id ? SelectedOptions(call, options, "model", "response_format", "stream_format", "stream")
-            : SynchronousSpeechMeter(call) ? SelectedOptions(call, options, "model", "input", "stream_format", "stream")
+            : SynchronousSpeechMeter(call) || call.ProviderId == OlaverseLabProvider.Id ? SelectedOptions(call, options, "model", "input", "stream_format", "stream")
             : FileOnlySpeech(call) ? SelectedOptions(call, options, "model", "input", "stream_format")
             : call.ProviderId == GlioProvider.Id ? options is not null && options.TryGetValue(GlioProvider.Id, out var native) ? new() { [GlioProvider.Id] = native } : null
             : call.ProviderId == XVoiceProvider.Id ? SelectedOptions(call, options, "model", "input")

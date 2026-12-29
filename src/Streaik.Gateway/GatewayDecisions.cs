@@ -45,13 +45,14 @@ public static partial class StreaikGateway
             return;
         }
 
-        if ((provider as HostedSystemOneProvider ?? (provider as NodionProvider)?.DecisionAdapter ?? (provider as TensorXProvider)?.DecisionAdapter) is { } hosted)
+        if ((provider as HostedSystemOneProvider ?? (provider as NodionProvider)?.DecisionAdapter
+            ?? (provider as TensorXProvider)?.DecisionAdapter ?? (provider as OlaverseLabProvider)?.DecisionAdapter) is { } hosted)
         {
             var decision = await hosted.DecideWithMetadataAsync(request, call.Headers, call.Ct);
             foreach (var (name, value) in decision.Headers)
                 if (hosted.IsTrackingHeader(name) && value is not null) context.Response.Headers[name] = value;
             var hostedMetadata = decision.Response.AdditionalProperties!["providerMetadata"].Deserialize<Dictionary<string, JsonElement>>();
-            call.ObserveUsage(provider is NodionProvider ? MediaHttp.Property(hostedMetadata?.GetValueOrDefault(NodionProvider.Id) ?? default, "usage")
+            call.ObserveUsage(provider is NodionProvider or OlaverseLabProvider ? MediaHttp.Property(hostedMetadata?.GetValueOrDefault(call.ProviderId) ?? default, "usage")
                 : (object?)decision.Usage, GatewayPricing.Cost(hostedMetadata));
             await context.Response.WriteAsJsonAsync(decision.Response, JsonSerializerOptions.Web, call.Ct);
             return;
@@ -137,8 +138,8 @@ public static partial class StreaikGateway
         if (call.ProviderId == CheaperInferenceProvider.Id && GatewayPricing.Cost(result.ProviderMetadata) is null)
             result.ProviderMetadata = GatewayPricing.Attach(result.ProviderMetadata,
                 await GatewayPricing.CheaperInputEstimateAsync(call, null, "decision", result.Usage?.InputTokens));
-        call.ObserveUsage(call.ProviderId == NodionProvider.Id
-            ? MediaHttp.Property(result.ProviderMetadata?.GetValueOrDefault(NodionProvider.Id) ?? default, "usage")
+        call.ObserveUsage(call.ProviderId is NodionProvider.Id or OlaverseLabProvider.Id
+            ? MediaHttp.Property(result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) ?? default, "usage")
             : (object?)result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
         await context.Response.WriteAsJsonAsync(result, JsonSerializerOptions.Web, call.Ct);
     }

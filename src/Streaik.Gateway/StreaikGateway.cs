@@ -78,6 +78,8 @@ public static partial class StreaikGateway
             {
                 // Discovery has no model to bind a bearer credential to. Echo's named header is only a local opt-in.
                 var include = id == "echo" ? GatewayHeaderAuth.ReadProviderKeyHeader(context.Request.Headers, id) is not null
+                    // This provider checks independent service credentials for each static model.
+                    : id == AlemPlusProvider.Id ? credentials is IModelCredentials
                     : capabilities.IsKeyedService(typeof(IHostAuthenticatedModelProvider), id)
                         ? credentials is not IHeaderProviderCredentials && context.User.Identity?.IsAuthenticated == true
                         : !string.IsNullOrWhiteSpace(credentials?.GetApiKey(id))

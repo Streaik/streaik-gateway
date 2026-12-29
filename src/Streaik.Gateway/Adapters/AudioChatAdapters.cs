@@ -90,6 +90,7 @@ public static partial class StreaikGateway
             if (request.Stream == true && call.Get<IStreamingSpeechEventsProvider>() is { } events
                 && (call.ProviderId == "murfai" ? call.NativeModel.Split('/')[0] is "falcon-2.1" or "falcon-2"
                     : route is AddisAIProvider ? format is null or "mp3"
+                    : route is OlaverseLabProvider ? format is null or "mp3" or "wav"
                     : call.ProviderId is "deepdub" or "astica" or "speechmatics" or "rime" or "fishaudio" or "humeai" or "gradium" or SarvamProvider.Id or "xvoice" || format is (null or "pcm16" or "pcm" or "raw")
                         || call.ProviderId == Streaik.Providers.InferexAI.InferexAIProvider.Id && format == "mulaw"))
                 await call.WriteChatStreamAsync(SpeechStream(events, speechRequest));
@@ -541,7 +542,7 @@ public static partial class StreaikGateway
         if (call.ProviderId == CheaperInferenceProvider.Id)
             call.ObserveUsage(new { input_characters = request.Input.Length, output_audio_bytes = buffer.Length }, GatewayPricing.Cost(metadata));
         else if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, upstream);
-        else if (call.ProviderId is FastRouterProvider.Id or MiniMaxProvider.Id)
+        else if (call.ProviderId is FastRouterProvider.Id or MiniMaxProvider.Id or OlaverseLabProvider.Id)
         {
             metadata = GatewayPricing.Speech(call, metadata, null);
             ObserveProviderSpeech(call, metadata);

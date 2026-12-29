@@ -290,7 +290,8 @@ using Streaik.Telemetry.SqlServer;
 using Streaik.Vercel.Security;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.Configuration["Providers:evalmatch:AllowKeylessModelListing"] ??= "true";
+builder.Configuration["Providers:evalmatch:AllowKeylessModelListing"] ??= "false";
+builder.Configuration["Providers:olaverselab:AllowKeylessModelListing"] ??= "false";
 
 builder.WebHost.ConfigureKestrel(o =>
 {
@@ -413,6 +414,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddEasyAgent().AddIncord()
     .AddAmp().AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse().AddStorkAI().AddPlori().AddEverruns().AddAuthoric().AddRush().AddT0().AddLatentStack().AddCloudeCodes().AddSciSpace().AddIntron().AddNaive()
     .AddInferway().AddXpander()
+    .AddOlaverseLab().AddAlemPlus().AddAvernic()
     .AddFabryka().AddFaurInfer()
     .AddAgentDiscuss().AddCamelAI().AddBlink()
     .AddTinfoil().AddWaveSpeed().AddWaslo()

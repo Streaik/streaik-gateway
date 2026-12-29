@@ -288,7 +288,8 @@ internal static class HeaderAuthProviders
 {
     internal static void AddHeaderAuthProviders(this IServiceCollection services, IConfiguration configuration)
     {
-        configuration["Providers:evalmatch:AllowKeylessModelListing"] ??= "true";
+        configuration["Providers:evalmatch:AllowKeylessModelListing"] ??= "false";
+        configuration["Providers:olaverselab:AllowKeylessModelListing"] ??= "false";
         services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
             .AddDeepSeek().AddGroq().AddTogether().AddCerebras().AddLogits().AddGoogle().AddSpaceXSI().AddAssemblyAI()
             .AddPlamo().AddInterfaze().AddPrunaAI()
@@ -424,6 +425,7 @@ internal static class HeaderAuthProviders
             .AddEasyAgent().AddIncord()
             .AddAmp().AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse().AddStorkAI().AddPlori().AddEverruns().AddAuthoric().AddRush().AddT0().AddLatentStack().AddCloudeCodes().AddSciSpace().AddIntron().AddNaive()
             .AddInferway().AddXpander()
+            .AddOlaverseLab().AddAvernic()
             .AddFabryka().AddFaurInfer()
             .AddAgentDiscuss().AddCamelAI().AddBlink()
             .AddTinfoil().AddWaveSpeed().AddWaslo()
