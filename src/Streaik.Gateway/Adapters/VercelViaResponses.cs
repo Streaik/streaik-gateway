@@ -95,10 +95,16 @@ internal static partial class VercelAdapter
         ResponseInputMessage? latestUser = null;
         var multiAgent = OpenAIMultiAgent(call, request);
         var asyncReplay = clientWait ? new AsyncReplay(call, "responses") : null;
-        foreach (var message in messages)
-        foreach (var step in call.ProviderId == "openai" && message.Role == Role.assistant ? ResponseSteps(message.Parts) : new[] { message.Parts })
+        IEnumerable<List<UIMessagePart>> ReplaySteps(UIMessage message)
         {
-            if (asyncReplay?.TryAppend(message, input) == true) continue;
+            if (asyncReplay?.TryAppend(message, input) == true) return [];
+            // A UI message can contain multiple Responses turns. Flush a step's client results
+            // before replaying the later assistant output that was generated from those results.
+            return message.Role == Role.assistant ? ResponseSteps(message.Parts) : [message.Parts];
+        }
+        foreach (var message in messages)
+        foreach (var step in ReplaySteps(message))
+        {
             var (snapshot, automaticCompaction) = call.ProviderId == "openai" && message.Role == Role.assistant ? ReadOpenAIHistory(step, call.Model) : ([], false);
             if (!multiAgent && snapshot.Any(NeedsOpenAIMultiAgent)) snapshot = [];
             var replayedFunctions = AppendOpenAIHistory(call, snapshot, step, input, seen, tools, includeEncryptedReasoning, hostedClientSearch, tool =>

@@ -92,6 +92,100 @@ public sealed class AbliterationAIMagicxSpeechmaticsTests
         Assert.Null(request.Body["include"]);
     }
 
+    [Theory]
+    [InlineData("/api/chat", true)]
+    [InlineData("/v1/responses", true)]
+    [InlineData("/v1/responses", false)]
+    public async Task Abliteration_stateless_continuation_pairs_client_tools_and_preserves_native_search(string route, bool stream)
+    {
+        const string search1 = """{"type":"web_search_call","id":"ws_one","status":"completed","action":{"type":"search","query":"first"}}""";
+        const string search2 = """{"type":"web_search_call","id":"ws_two","status":"completed","action":{"type":"search","query":"second","sources":[{"type":"url","url":"https://example.test/"}]}}""";
+        const string function = """{"type":"function_call","id":"fc_fixture","call_id":"call_fixture","name":"get_clock","arguments":"{}","status":"completed"}""";
+        const string output = """{"type":"function_call_output","call_id":"call_fixture","output":"{\"now\":42}"}""";
+        const string answer = """{"type":"message","id":"msg_answer","role":"assistant","status":"completed","content":[{"type":"output_text","text":"The tool has finished.","annotations":[]}]}""";
+        const string tools = """[{"type":"function","name":"get_clock","parameters":{"type":"object"}},{"type":"web_search","filters":{"allowed_domains":["example.test"]}}]""";
+        var firstResponse = $$"""{"id":"resp_first","object":"response","model":"arlen-1","status":"completed","output":[{{function}},{{search1}},{{search2}}],"usage":{"input_tokens":20,"output_tokens":5,"total_tokens":25,"server_tool_use":{"web_search_requests":2} } }""";
+        var secondResponse = $$"""{"id":"resp_second","object":"response","model":"arlen-1","status":"completed","output":[{{answer}}]}""";
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            if (request.Body!["input"] is not JsonArray input || !input.Any(item => (string?)item?["type"] == "function_call_output"))
+                return stream ? FixtureHost.Sse(
+                    $$"""{"type":"response.output_item.done","output_index":0,"item":{{function}}}""",
+                    $$"""{"type":"response.output_item.done","output_index":1,"item":{{search1}}}""",
+                    $$"""{"type":"response.output_item.done","output_index":2,"item":{{search2}}}""",
+                    $$"""{"type":"response.completed","response":{{firstResponse}}}""") : FixtureHost.Json(firstResponse);
+            if (!input.Any(item => (string?)item?["role"] == "assistant"))
+                return stream ? FixtureHost.Sse(
+                    $$"""{"type":"response.output_item.added","output_index":0,"item":{{answer}}}""",
+                    """{"type":"response.output_text.delta","item_id":"msg_answer","output_index":0,"content_index":0,"delta":"The tool has finished."}""",
+                    $$"""{"type":"response.output_item.done","output_index":0,"item":{{answer}}}""",
+                    $$"""{"type":"response.completed","response":{{secondResponse}}}""") : FixtureHost.Json(secondResponse);
+            return FixtureHost.Reply(request);
+        }, abliterationAIMagicxSpeechmatics: true);
+
+        var initial = route == "/api/chat" ? JsonNode.Parse("""
+            {"model":"abliteration/arlen-1","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"Check time and news"}]}],
+             "tools":[{"name":"get_clock","inputSchema":{"type":"object"}}],
+             "providerMetadata":{"abliteration":{"tools":[{"type":"web_search","filters":{"allowed_domains":["example.test"]}}]}}}
+            """)! : JsonNode.Parse($$"""
+            {"model":"abliteration/arlen-1","input":"Check time and news","tools":{{tools}},"stream":{{(stream ? "true" : "false")}}}
+            """)!;
+        using var first = await host.PostAsync(route, initial.ToJsonString(), Abliteration);
+        var wire = await GatewayTests.Success(first);
+        Assert.Contains("ws_two", wire);
+
+        if (route == "/api/chat")
+        {
+            var searches = new[] { search1, search2 }.Select(search => new JsonObject
+            {
+                ["type"] = "dynamic-tool", ["toolName"] = "web_search", ["toolCallId"] = (string?)JsonNode.Parse(search)!["id"],
+                ["state"] = "output-available", ["providerExecuted"] = true, ["input"] = new JsonObject(), ["output"] = new JsonObject(),
+                ["callProviderMetadata"] = new JsonObject { ["abliteration"] = new JsonObject { ["nativeItem"] = JsonNode.Parse(search) } }
+            });
+            var clock = JsonNode.Parse("""
+                {"type":"dynamic-tool","toolName":"get_clock","toolCallId":"call_fixture","state":"output-available","input":{},"output":{"now":42}}
+                """)!;
+            var approval = GatewayTests.Part(wire, "tool-approval-request");
+            clock["approval"] = new JsonObject { ["id"] = approval["approvalId"]!.DeepClone(),
+                ["signature"] = approval["signature"]?.DeepClone(), ["approved"] = true };
+            initial["messages"]!.AsArray().Add(new JsonObject { ["id"] = "a", ["role"] = "assistant",
+                ["parts"] = new JsonArray([new JsonObject { ["type"] = "step-start" }, clock, .. searches]) });
+        }
+        else initial["input"] = JsonNode.Parse($$"""[{"role":"user","content":"Check time and news"},{{function}},{{search1}},{{search2}},{{output}}]""");
+
+        using var continued = await host.PostAsync(route, initial.ToJsonString(), Abliteration);
+        Assert.Contains("The tool has finished.", await GatewayTests.Success(continued));
+        var sent = host.Requests.Last().Body!;
+        var items = sent["input"]!.AsArray().Where(item => (string?)item?["type"] is "function_call" or "function_call_output" or "web_search_call").ToArray();
+        Assert.Equal(new[] { "function_call", "web_search_call", "web_search_call", "function_call_output" }, items.Select(item => (string?)item!["type"]));
+        Assert.Equal((string?)items[0]!["call_id"], (string?)items[3]!["call_id"]);
+        Assert.Equal(42, (int?)JsonNode.Parse((string)items[3]!["output"]!)!["now"]);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(search2), items[2]));
+        Assert.Contains(sent["tools"]!.AsArray(), tool => (string?)tool!["type"] == "web_search" && (string?)tool["filters"]!["allowed_domains"]![0] == "example.test");
+
+        // A later user message replays both rounds of the previous assistant message.
+        if (route == "/api/chat")
+        {
+            var history = initial["messages"]!.AsArray();
+            var parts = history[^1]!["parts"]!.AsArray();
+            parts.Add(new JsonObject { ["type"] = "step-start" });
+            parts.Add(JsonNode.Parse("""{"type":"text","text":"The tool has finished."}"""));
+            history.Add(JsonNode.Parse("""{"id":"u2","role":"user","parts":[{"type":"text","text":"Thanks"}]}"""));
+        }
+        else
+        {
+            initial["input"]!.AsArray().Add(JsonNode.Parse(answer));
+            initial["input"]!.AsArray().Add(JsonNode.Parse("""{"role":"user","content":"Thanks"}"""));
+        }
+
+        using var followUp = await host.PostAsync(route, initial.ToJsonString(), Abliteration);
+        Assert.Contains("hello", await GatewayTests.Success(followUp));
+        var replay = host.Requests.Last().Body!["input"]!.AsArray();
+        Assert.Equal(new[] { "user", "function_call", "web_search_call", "web_search_call", "function_call_output", "assistant", "user" },
+            replay.Select(item => (string?)item!["role"] ?? (string?)item["type"]));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(search2), replay[3]));
+    }
+
     [Fact]
     public async Task Abliteration_Messages_keeps_native_tool_definitions_but_does_not_replay_web_blocks()
     {

@@ -69,7 +69,7 @@ internal static partial class GatewayPricing
         {
             DecisionNodeProvider.Id or DecisionsApiProvider.Id => ReportedDecisionCost(call.ProviderId, native),
             FastRouterProvider.Id => ReportedDecisionCost(call.ProviderId, native),
-            "openrouter" => Reported(call.ProviderId, Property(native, "usage")),
+            "openrouter" or CortecsProvider.Id => Reported(call.ProviderId, Property(native, "usage")),
             PerplexityProvider.Id when PerplexityProvider.DecisionCost(nativeModel ?? call.NativeModel, native) is { } amount => new(amount),
             "google" or "openai" or AxForgeProvider.Id => NativeDecisionCost(call, nativeModel, result.Usage?.InputTokens),
             _ => null
@@ -156,7 +156,8 @@ internal static partial class GatewayPricing
         {
             CheaperInferenceProvider.Id => CheaperCost(Native(ImageAdapters.ProviderMetadata(result, call.ProviderId), call.ProviderId)),
             AltareProvider.Id => Cost(ImageAdapters.ProviderMetadata(result, call.ProviderId)),
-            "openrouter" or AudomeProvider.Id or OpenCodeConsoleProvider.Id or ExperientialLabsProvider.Id => Reported(call.ProviderId, ImageProviderUsage.Get(result)),
+            "openrouter" or AudomeProvider.Id or OpenCodeConsoleProvider.Id or ExperientialLabsProvider.Id or CortecsProvider.Id
+                => Reported(call.ProviderId, ImageProviderUsage.Get(result)),
             AxForgeProvider.Id when result.Data is { Count: > 0 } images => Scale(images.Count, CatalogInput(call.ProviderId, call.NativeModel)),
             PerplexityProvider.Id => PerplexityImage(call.NativeModel, result),
             LLM4AgentsProvider.Id => Amount(Property(ImageProviderUsage.Get(result), "cost")) is { } cost ? new(cost) : null,

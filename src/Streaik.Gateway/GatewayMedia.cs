@@ -207,7 +207,7 @@ public static partial class StreaikGateway
     private static async Task WriteImagesAsync(GatewayCall call, OpenAIImagesResponse result, bool stream, bool edit)
     {
         var cost = GatewayPricing.ImageCost(call, result, edit);
-        var nativeUsage = call.ProviderId is AltareProvider.Id or NodionProvider.Id or OpenCodeConsoleProvider.Id ? ImageProviderUsage.Get(result) : default;
+        var nativeUsage = call.ProviderId is AltareProvider.Id or NodionProvider.Id or OpenCodeConsoleProvider.Id or CortecsProvider.Id ? ImageProviderUsage.Get(result) : default;
         if (call.ProviderId is AltareProvider.Id or NodionProvider.Id && ImageProviderUsage.Details(result).Headers is { } headers)
             ForwardMediaHeaders(call.Context, headers, includeDisposition: false);
         if (!stream)
@@ -416,7 +416,7 @@ public static partial class StreaikGateway
                     OutputTokens = GoogleCount("total_output_tokens"), TotalTokens = GoogleCount("total_tokens") } : null
         };
         await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
-        var nativeUsage = call.ProviderId is AltareProvider.Id or NodionProvider.Id ? ImageProviderUsage.Get(result) : default;
+        var nativeUsage = call.ProviderId is AltareProvider.Id or NodionProvider.Id or CortecsProvider.Id ? ImageProviderUsage.Get(result) : default;
         call.ObserveUsage(nativeUsage.ValueKind == JsonValueKind.Object ? nativeUsage : outbound.Usage ?? (object?)(call.ProviderId is CheaperInferenceProvider.Id or AltareProvider.Id or NodionProvider.Id
             ? new { generated_images = outbound.Images?.Count() } : null), GatewayPricing.Cost(outbound.ProviderMetadata));
 
@@ -597,7 +597,7 @@ public static partial class StreaikGateway
         result.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, result.ProviderMetadata);
         if (call.ProviderId == CheaperInferenceProvider.Id && result.Response.Body is JsonElement body)
             call.ObserveUsage(MediaHttp.Property(MediaHttp.Property(body, "meta"), "billed_units"), GatewayPricing.Cost(result.ProviderMetadata));
-        else if (call.ProviderId is InferenceAPIsProvider.Id or AltareProvider.Id or NodionProvider.Id or SarashinaProvider.Id && result.Response.Body is JsonElement native)
+        else if (call.ProviderId is InferenceAPIsProvider.Id or AltareProvider.Id or NodionProvider.Id or SarashinaProvider.Id or CortecsProvider.Id && result.Response.Body is JsonElement native)
             call.ObserveUsage(MediaHttp.Property(native, "usage"), GatewayPricing.Cost(result.ProviderMetadata));
         else if (call.ProviderId == ZetaProvider.Id)
             call.ObserveUsage(new { input_documents = request.Documents.Values.GetArrayLength() });

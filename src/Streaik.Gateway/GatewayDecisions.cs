@@ -8,6 +8,7 @@ using Streaik.Providers.DecisionNode;
 using Streaik.Providers.DecisionsAPI;
 using Streaik.Providers.Nodion;
 using Streaik.Providers.SovereignEG;
+using Streaik.Providers.TensorX;
 using Streaik.Vercel.Models;
 
 namespace Streaik.Gateway;
@@ -44,7 +45,7 @@ public static partial class StreaikGateway
             return;
         }
 
-        if ((provider as HostedSystemOneProvider ?? (provider as NodionProvider)?.DecisionAdapter) is { } hosted)
+        if ((provider as HostedSystemOneProvider ?? (provider as NodionProvider)?.DecisionAdapter ?? (provider as TensorXProvider)?.DecisionAdapter) is { } hosted)
         {
             var decision = await hosted.DecideWithMetadataAsync(request, call.Headers, call.Ct);
             foreach (var (name, value) in decision.Headers)
@@ -70,6 +71,15 @@ public static partial class StreaikGateway
         }
         object? usage = result.Usage;
         var cost = GatewayPricing.NativeDecisionCost(call, result.Model, result.Usage?.InputTokens);
+        GatewayPricing.RemoveNativeCost(result.AdditionalProperties);
+        if (provider is CortecsProvider && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } cortecs)
+        {
+            var fields = GatewayPricing.AttachReportedUsage(call.ProviderId, cortecs.Deserialize<Dictionary<string, JsonElement>>());
+            var reportedUsage = MediaHttp.Property(MediaHttp.Property(cortecs, call.ProviderId), "usage");
+            if (reportedUsage.ValueKind == JsonValueKind.Object) usage = reportedUsage;
+            cost = GatewayPricing.Cost(fields);
+            result.AdditionalProperties["providerMetadata"] = JsonSerializer.SerializeToElement(fields);
+        }
         if (call.ProviderId == CheaperInferenceProvider.Id)
             cost = CheaperInferenceProvider.BilledCost(result.AdditionalProperties) is { } billed ? new(billed)
                 : await GatewayPricing.CheaperInputEstimateAsync(call, result.Model, "decision", result.Usage?.InputTokens);
@@ -80,7 +90,6 @@ public static partial class StreaikGateway
             if (PerplexityProvider.DecisionCost(result.Model, raw) is { } amount) cost = new(amount);
             perplexity["providerMetadata"] = JsonSerializer.SerializeToElement(GatewayPricing.Attach(nativeMetadata.Deserialize<Dictionary<string, JsonElement>>(), cost));
         }
-        GatewayPricing.RemoveNativeCost(result.AdditionalProperties);
         if (call.ProviderId == FastRouterProvider.Id && result.AdditionalProperties is { } fastRouterExtras
             && fastRouterExtras.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } fastRouterMetadata)
         {

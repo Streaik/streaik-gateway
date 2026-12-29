@@ -29,7 +29,8 @@ public sealed class NodebytTensorXOrqRouterTests
         Assert.Equal("transcription", (string?)Model("tensorx/team/Listen")["type"]);
         Assert.Equal("image", (string?)Model("orqrouter/team/Draw")["type"]);
         Assert.Equal("/v2/router/models", Assert.Single(host.Requests, r => r.Host == "my.orq.ai").Path);
-        Assert.All(host.Requests.Where(r => r.Host != "my.orq.ai"), r => Assert.Equal("/v1/models", r.Path));
+        Assert.All(host.Requests.Where(r => r.Host != "my.orq.ai" && r.Path != "/v1/model/info"), r => Assert.Equal("/v1/models", r.Path));
+        Assert.Equal("api.tensorx.ai", Assert.Single(host.Requests, r => r.Path == "/v1/model/info").Host);
     }
 
     [Theory]

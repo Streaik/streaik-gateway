@@ -22,12 +22,16 @@ public sealed class AndyApiArWriterCortecsTests
             Assert.Equal("language", (string?)models[id]!["type"]);
         Assert.Equal("speech", (string?)models["cortecs/chatterbox-turbo"]!["type"]);
         Assert.Equal("transcription", (string?)models["cortecs/whisper-large-v3"]!["type"]);
-        Assert.Equal(3, host.Requests.Count());
         var andy = host.Requests.Single(request => request.Host == "andy.mindcraft-ce.com");
         Assert.Equal("/api/v1/models", andy.Path);
         Assert.False(andy.Headers.ContainsKey("Authorization"));
         Assert.Equal("Bearer writer-fixture", host.Requests.Single(request => request.Host == "api.arwriter.ai").Headers["Authorization"]);
-        Assert.Equal("Bearer cortecs-fixture", host.Requests.Single(request => request.Host == "api.cortecs.ai").Headers["Authorization"]);
+        var catalog = host.Requests.Where(request => request.Host == "api.cortecs.ai").ToArray();
+        Assert.Contains(catalog, request => request.Path == "/v1/models?tag=Image-Gen");
+        Assert.Contains(catalog, request => request.Path == "/v1/models?tag=Image-Edit");
+        Assert.Contains(catalog, request => request.Path == "/v1/models?tag=Decision");
+        Assert.Contains(catalog, request => request.Path == "/v1/models?tag=Rerank");
+        Assert.All(catalog, request => Assert.Equal("Bearer cortecs-fixture", request.Headers["Authorization"]));
     }
 
     [Theory]
@@ -70,11 +74,12 @@ public sealed class AndyApiArWriterCortecsTests
     [InlineData("/v1/messages", "/v1/messages", "vendor/claude", true)]
     public async Task Cortecs_uses_native_protocols_and_authoritative_router_preferences(string route, string upstreamPath, string model, bool stream)
     {
-        await using var host = await FixtureHost.StartAsync(FixtureHost.Reply, andyApiArWriterCortecs: true);
+        await using var host = await FixtureHost.StartAsync(request => request.Method == "GET"
+            ? FixtureHost.Json("""{"data":[]}""") : FixtureHost.Reply(request), andyApiArWriterCortecs: true);
         var options = JsonNode.Parse("""{"custom":[1,null],"preference":"forged","model":"forged","stream":false}""");
         using var response = await host.PostAsync(route, Turn(route, $"cortecs/{model}", stream, options, "cortecs"), Cortecs);
         Assert.Contains("hello", await GatewayTests.Success(response));
-        var native = Assert.Single(host.Requests);
+        var native = Assert.Single(host.Requests, request => request.Method == "POST");
         Assert.Equal(upstreamPath, native.Path);
         Assert.Equal("api.cortecs.ai", native.Host);
         Assert.Equal("Bearer cortecs-fixture", native.Headers["Authorization"]);
