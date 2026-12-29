@@ -267,6 +267,12 @@ internal sealed class GatewayCall
             }
             return;
         }
+        if (Get<IModelListingProvider>() is Streaik.Providers.FOTOhub.FOTOhubProvider fotohub)
+        {
+            CatalogModelType = await fotohub.ResolveMediaTypeAsync(NativeModel, Ct);
+            if (!vercel && CatalogModelType == "music") throw new ContractException("Use API Chat for FOTOhub music or sound effects.", 422);
+            return;
+        }
         if (Get<IModelListingProvider>() is Streaik.Providers.Aderra.AderraProvider aderra)
         {
             CatalogModelType = await aderra.ResolveMediaTypeAsync(NativeModel, Ct);
@@ -936,6 +942,8 @@ internal sealed class GatewayCall
             if (outbound is FinishUIPart { MessageMetadata: { } metadata })
             {
                 if (ProviderId == ZetaProvider.Id) ObserveUsage(ZetaProvider.UsageForTelemetry(metadata.Usage, metadata.ProviderMetadata));
+                else if (ProviderId == "fotohub" && Streaik.Providers.FOTOhub.FOTOhubProvider.MediaUsage(metadata.ProviderMetadata) is { } media)
+                    ObserveUsage(media, GatewayPricing.Cost(metadata.ProviderMetadata));
                 else if (!ObserveDjeliaCharacters(metadata.ProviderMetadata?.GetValueOrDefault(DjeliaProvider.Id)))
                     ObserveUsage(metadata.Usage, GatewayPricing.Cost(metadata.ProviderMetadata));
             }

@@ -248,6 +248,8 @@ public static partial class StreaikGateway
         if (googleMcp is not null) { await ProtocolAdapters.ResponsesViaChatAsync(call, request, googleMcp, googleInteractions: true); return; }
         if (tools.Provider.Length == 0)
         {
+            if (call.ProviderId == "fotohub" && call.NativeModel == "grok" && HasTranscriptionFile(request))
+            { await TranscriptionViaResponsesAsync(call, request); return; }
             if (call.ProviderId != Streaik.Providers.KalpaLabs.KalpaLabsProvider.Id && UseSpeechFileAdapter(call)) { await SpeechViaResponsesAsync(call, request); return; }
             if (UseTranscriptionFileAdapter(call)) { await TranscriptionViaResponsesAsync(call, request); return; }
             if (ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsAxForgeOcr(call))
@@ -312,6 +314,8 @@ public static partial class StreaikGateway
             await ProtocolAdapters.HostedNativeMessagesAsync(call, request, tools);
             return;
         }
+        if (call.ProviderId == "fotohub" && call.NativeModel == "grok" && request.Messages?.LastOrDefault(x => x.Role == "user")?.Content.Blocks?.Any(x => x.Type == "document") == true)
+        { await TranscriptionViaMessagesAsync(call, request); return; }
         if (call.ProviderId != Streaik.Providers.KalpaLabs.KalpaLabsProvider.Id && UseSpeechFileAdapter(call)) { await SpeechViaMessagesAsync(call, request); return; }
         if (UseTranscriptionFileAdapter(call)) { await TranscriptionViaMessagesAsync(call, request); return; }
         if (call.ProviderId == ThauraProvider.Id && ChatAttachments.NeedsThauraChatMedia(request))
@@ -446,6 +450,13 @@ public static partial class StreaikGateway
         if (tools.Local.Length != 0 && context.RequestServices.GetService<HostedToolsEnabled>() is null)
             throw new ContractException("Streaik hosted tools are not enabled on this gateway.", 422);
         await call.ResolveCatalogModelAsync(vercel: true);
+        if (call.ProviderId == "fotohub" && call.CatalogModelType == "music")
+        {
+            RejectStructuredOutput(request);
+            if (tools.Any || request.Tools?.Any() == true) throw new ContractException("FOTOhub audio generation does not support tools.", 422);
+            await FOTOhubAudioChatAsync(call, request);
+            return;
+        }
         if (call.ProviderId == AudomeProvider.Id && call.CatalogModelType is "music" or "sfx")
         {
             RejectStructuredOutput(request);

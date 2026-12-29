@@ -47,7 +47,7 @@ internal static partial class GatewayPricing
     public static async ValueTask<GatewayPrice?> EstimateAsync(GatewayCall call, string? upstreamModel, object? usage, string? serviceTier = null)
     {
         if (Reported(call.ProviderId, usage) is { } reported) return reported;
-        if (call.ProviderId == AltareProvider.Id) return null;
+        if (call.ProviderId is AltareProvider.Id or "gebai" or "fotohub") return null;
         // Native audio accounting requires the upstream modality and tier, not a projected chat token total.
         if (call.UsesProviderAudioPricing) return null;
         if (usage is JsonElement { ValueKind: JsonValueKind.Object } wire)
@@ -87,6 +87,21 @@ internal static partial class GatewayPricing
             ? call.Get<IModelListingProvider>() is TogetherProvider together
                 ? await together.ServerlessPricingAsync(call.NativeModel, upstreamModel, call.Ct) : null
             : (upstreamModel is null ? null : TurnRates(upstreamModel)) ?? TurnRates(call.NativeModel);
+        if (call.ProviderId == Streaik.Providers.Mibyan.MibyanProvider.Id && call.Get<IModelListingProvider>() is Streaik.Providers.Mibyan.MibyanProvider mibyan)
+        {
+            if (usage is ChatCompletionUsage chatUsage && chatUsage.TotalTokens != (long)input + output
+                || usage is ResponseUsage responseUsage && responseUsage.TotalTokens != (long)input + output) return null;
+            var model = string.IsNullOrWhiteSpace(upstreamModel) ? call.NativeModel : upstreamModel;
+            if (model == call.Model) model = call.NativeModel;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(call.Ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(3));
+            try { rates = await mibyan.RatesAsync(model, timeout.Token); }
+            catch (Exception ex) when (!call.Ct.IsCancellationRequested && ex is HttpRequestException or IOException or JsonException or OperationCanceledException or ProviderRequestException)
+            {
+                // Catalog availability must not determine whether an already-generated reply succeeds.
+                return null;
+            }
+        }
         if (rates is null && call.Get<IModelListingProvider>() is InferenceAPIsProvider inferenceApis)
             rates = await inferenceApis.RatesAsync(call.NativeModel, call.Ct);
         if (call.Get<IModelListingProvider>() is PerplexityProvider perplexity)

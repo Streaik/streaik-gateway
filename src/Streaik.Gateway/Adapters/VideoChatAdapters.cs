@@ -294,6 +294,8 @@ public static partial class StreaikGateway
         var provider = backend.Async!;
         var references = new GatewayReferences(call, "video");
         var started = await provider.StartVideoAsync(video, call.Headers, call.Ct);
+        // A chat turn reports the settled job cost, not a second charge on submission.
+        if (provider is Streaik.Providers.FOTOhub.FOTOhubProvider) started.ProviderMetadata?.Remove("gateway");
         ObserveVideoStart(call, started);
         return new(ProtectVideo(call, references, started.Operation), started, PollVideoAsync(call, provider, started, call.Ct));
 

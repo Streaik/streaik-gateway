@@ -61,6 +61,7 @@ internal static partial class VercelAdapter
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
         var opaqueReasoning = call.ProviderId == SarashinaProvider.Id;
         var preserveNativeChatMetadata = call.ProviderId is AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
+            or "gebai" or "fotohub" or "mibyan"
             or FabrykaProvider.Id or FaurInferProvider.Id or PyroisProvider.Id or SandBaseProvider.Id
             or Streaik.Providers.MeshAPI.MeshAPIProvider.Id or Streaik.Providers.Hanzo.HanzoProvider.Id
             or Streaik.Providers.Jina.JinaProvider.Id

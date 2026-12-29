@@ -151,6 +151,9 @@ using Streaik.Providers.BreadTTS;
 using Streaik.Providers.Hoppou;
 using Streaik.Providers.NeuronAI;
 using Streaik.Providers.Aderra;
+using Streaik.Providers.FOTOhub;
+using Streaik.Providers.GebAI;
+using Streaik.Providers.Mibyan;
 using Streaik.Providers.AudioPodAI;
 using Streaik.Providers.BroadRouter;
 using Streaik.Providers.Ditfa;
@@ -432,6 +435,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddHicap().AddMixlayer().AddVogent()
     .AddAllternit().AddAmnt().AddApertis()
     .AddAderra().AddSpeko().AddDitfa().AddAxForge().AddExperientialLabs()
+    .AddFOTOhub().AddMibyan().AddGebAI()
     .AddBroadRouter().AddAudioPodAI(builder.Configuration.GetValue<bool>("Providers:audiopodai:AllowPrivateClones"))
     .AddDeProcess().AddMihuAI().AddBairLab().AddDjelia()
     .AddConway().AddCoze().AddEliza()

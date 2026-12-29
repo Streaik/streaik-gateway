@@ -4,6 +4,7 @@ using Streaik.Messages;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
 using Streaik.Providers.BreadTTS;
+using Streaik.Providers.FOTOhub;
 using Streaik.Providers.ILMU;
 using Streaik.Providers.Nabrah;
 using Streaik.Providers.Simplismart;
@@ -19,6 +20,28 @@ namespace Streaik.Gateway;
 
 public static partial class StreaikGateway
 {
+    private static bool HasTranscriptionFile(ResponseRequest request) => request.Input?.Items?.OfType<ResponseInputMessage>()
+        .LastOrDefault(x => x.Role == ResponseRole.User)?.Content?.Parts?.OfType<InputFilePart>().Any() == true;
+
+    private static Task FOTOhubAudioChatAsync(GatewayCall call, ChatRequest request)
+    {
+        var user = request.Messages.LastOrDefault(x => x.Role == Role.user);
+        if (user is null || user.Parts.Any(p => p is not TextUIPart)) throw new ContractException("Use a text prompt for audio generation.", 422);
+        var prompt = string.Join('\n', user.Parts.OfType<TextUIPart>().Select(p => p.Text));
+        Need(prompt, "prompt");
+        return call.WriteVercelStreamAsync(Parts());
+
+        async IAsyncEnumerable<UIMessagePart> Parts()
+        {
+            var provider = (FOTOhubProvider)call.Require<IModelListingProvider>();
+            var (metadata, content) = await provider.GenerateAudioAsync(call.NativeModel, prompt, request.ProviderMetadata, call.Headers, call.Ct);
+            yield return new StartStepUIPart();
+            foreach (var part in MediaResult("audio_generation", "Generate audio", new { model = call.NativeModel }, [content], metadata)) yield return part;
+            yield return new FinishUIPart { FinishReason = "tool-calls", MessageMetadata = new()
+                { Model = call.Model, Timestamp = DateTimeOffset.UtcNow, Usage = new(), ProviderMetadata = metadata } };
+        }
+    }
+
     private static async Task<bool> TryChatAudioAsync(GatewayCall call, ChatCompletionOptions request)
     {
         var route = call.Get<IChatAudioRoutingProvider>();
@@ -39,6 +62,7 @@ public static partial class StreaikGateway
         var id = $"chatcmpl_{Guid.NewGuid():N}";
         var audioId = $"audio_{Guid.NewGuid():N}";
         var created = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if (route is FOTOhubProvider && transcription && user.Content.Parts?.OfType<ChatMessageInputAudioPart>().Any() == true) speech = false;
         if (speech)
         {
             var parts = user.Content.Parts;
@@ -88,6 +112,13 @@ public static partial class StreaikGateway
             if (parts?.OfType<ChatMessageInputAudioPart>().ToArray() is not [{ InputAudio: { } audio }]
                 || parts.Any(part => part is not (ChatMessageInputAudioPart or ChatMessageTextPart)))
                 throw new ContractException("Transcription turns require one input_audio part.", 422);
+            if (route is FOTOhubProvider)
+            {
+                var transcript = await TranscribeInlineAsync(call, audio.Data, null, null, request.AdditionalProperties);
+                if (request.Stream == true) await call.WriteChatStreamAsync(BufferedStream(new() { Role = "assistant", Content = transcript.Text }, transcript.ProviderMetadata));
+                else await Write(new() { Content = transcript.Text }, transcript.ProviderMetadata);
+                return true;
+            }
             var thaura = call.ProviderId == Streaik.Providers.Thaura.ThauraProvider.Id;
             var inputType = (thaura ? ChatAttachments.ThauraAudioMediaType(audio.Format) : ChatAttachments.ChatAudioMediaType(audio.Format))
                 ?? throw new ContractException(thaura ? "Unsupported Thaura input audio format." : "Use wav or mp3 input audio.", 422);
@@ -223,6 +254,7 @@ public static partial class StreaikGateway
             ?? throw new ContractException("An audio chat turn requires a user message.");
         if (lyria && request.Messages.Count(message => message.Role == Role.user || message.Role == Role.assistant) != 1)
             throw new ContractException("Lyria music generation is single-turn.", 422);
+        if (route is FOTOhubProvider && transcription && user.Parts.OfType<FileUIPart>().Any()) speech = false;
         if (speech)
         {
             if (user.Parts.Any(part => part is not TextUIPart)) throw new ContractException("Speech turns require text input only.", 422);
@@ -233,6 +265,7 @@ public static partial class StreaikGateway
             if (user.Parts.OfType<FileUIPart>().ToArray() is not [{ } file] || (file.Url?.StartsWith("data:audio/", StringComparison.OrdinalIgnoreCase) != true
                     && !(call.ProviderId is "khayaai" or MurmelProvider.Id or Streaik.Providers.AudioPodAI.AudioPodAIProvider.Id && file.Url?.StartsWith("data:video/", StringComparison.OrdinalIgnoreCase) == true)
                     && !(call.ProviderId == SperoProvider.Id && file.Url?.StartsWith("data:video/mp4;base64,", StringComparison.OrdinalIgnoreCase) == true)
+                    && !(route is FOTOhubProvider && file.Url is not null && ChatAttachments.IsLink(file.Url))
                     && !(call.ProviderId == VoiceMakerProvider.Id && file.MediaType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true && file.Url is { } url && ChatAttachments.IsLink(url)))
                 || user.Parts.Any(part => part is not (FileUIPart or TextUIPart)))
                 throw new ContractException("Transcription turns require one inline audio file.", 422);
@@ -372,7 +405,7 @@ public static partial class StreaikGateway
         if (parts?.OfType<InputFilePart>().ToArray() is not [var file]
             || parts.Any(part => part is not (InputTextPart or InputFilePart)))
             throw new ContractException("Transcription Responses require one inline audio file.", 422);
-        var data = file.FileData ?? (call.ProviderId is NLPCloudProvider.Id or VoiceMakerProvider.Id or BotnoiProvider.Id ? file.FileUrl : null)
+        var data = file.FileData ?? (call.ProviderId is NLPCloudProvider.Id or VoiceMakerProvider.Id or BotnoiProvider.Id or FOTOhubProvider.Id ? file.FileUrl : null)
             ?? throw new ContractException("Transcription Responses require an audio file.", 422);
         var transcript = await TranscribeInlineAsync(call, data, null, file.Filename, request.AdditionalProperties);
         await ProtocolAdapters.WriteTranscriptAsync(call, transcript, request.Stream == true, responses: true);
@@ -386,7 +419,7 @@ public static partial class StreaikGateway
         if (parts?.Where(part => part.Type == "document").ToArray() is not [{ Source: { } source } file]
             || parts.Any(part => part.Type is not ("text" or "document")))
             throw new ContractException("Transcription Messages require one inline audio document.", 422);
-        var data = source.Data ?? (call.ProviderId is NLPCloudProvider.Id or VoiceMakerProvider.Id or BotnoiProvider.Id ? source.Url : null)
+        var data = source.Data ?? (call.ProviderId is NLPCloudProvider.Id or VoiceMakerProvider.Id or BotnoiProvider.Id or FOTOhubProvider.Id ? source.Url : null)
             ?? throw new ContractException("Transcription Messages require an audio document.", 422);
         var transcript = await TranscribeInlineAsync(call, data, source.MediaType, file.Title, request.AdditionalProperties);
         await ProtocolAdapters.WriteTranscriptAsync(call, transcript, request.Stream == true, responses: false);
@@ -396,6 +429,8 @@ public static partial class StreaikGateway
         string? filename, Dictionary<string, JsonElement>? extensions)
     {
         var options = SelectedOptions(call, extensions, "model", "file", "stream");
+        if (call.Get<ITranscriptionProvider>() is FOTOhubProvider foto)
+            return await foto.TranscribeUrlAsync(call.NativeModel, data, null, options, call.Headers, call.Ct);
         if (call.ProviderId == NLPCloudProvider.Id && call.Get<ITranscriptionProvider>() is NLPCloudProvider nlp && ChatAttachments.IsLink(data))
             return await nlp.TranscribeUrlAsync(call.NativeModel, data, null, options, call.Headers, call.Ct);
         if (call.Get<ITranscriptionProvider>() is VoiceMakerProvider maker && ChatAttachments.IsLink(data))

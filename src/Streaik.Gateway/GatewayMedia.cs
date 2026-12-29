@@ -208,6 +208,7 @@ public static partial class StreaikGateway
     {
         var cost = GatewayPricing.ImageCost(call, result, edit);
         var nativeUsage = call.ProviderId is AltareProvider.Id or NodionProvider.Id or OpenCodeConsoleProvider.Id or CortecsProvider.Id ? ImageProviderUsage.Get(result) : default;
+        if (call.ProviderId == "fotohub") nativeUsage = Streaik.Providers.FOTOhub.FOTOhubProvider.MediaUsage(ImageAdapters.ProviderMetadata(result, call.ProviderId)) ?? default;
         if (call.ProviderId is AltareProvider.Id or NodionProvider.Id && ImageProviderUsage.Details(result).Headers is { } headers)
             ForwardMediaHeaders(call.Context, headers, includeDisposition: false);
         if (!stream)
@@ -417,6 +418,7 @@ public static partial class StreaikGateway
         };
         await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
         var nativeUsage = call.ProviderId is AltareProvider.Id or NodionProvider.Id or CortecsProvider.Id ? ImageProviderUsage.Get(result) : default;
+        if (call.ProviderId == "fotohub") nativeUsage = Streaik.Providers.FOTOhub.FOTOhubProvider.MediaUsage(metadata) ?? default;
         call.ObserveUsage(nativeUsage.ValueKind == JsonValueKind.Object ? nativeUsage : outbound.Usage ?? (object?)(call.ProviderId is CheaperInferenceProvider.Id or AltareProvider.Id or NodionProvider.Id
             ? new { generated_images = outbound.Images?.Count() } : null), GatewayPricing.Cost(outbound.ProviderMetadata));
 
@@ -476,7 +478,9 @@ public static partial class StreaikGateway
         else if (provider is FastInfraProvider)
             context.Response.Headers.RetryAfter = FastInfraProvider.PollSeconds(call.NativeModel).ToString(System.Globalization.CultureInfo.InvariantCulture);
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
-        ObserveVideoStart(call, result);
+        if (provider is Streaik.Providers.FOTOhub.FOTOhubProvider)
+            call.ObserveUsage(Streaik.Providers.FOTOhub.FOTOhubProvider.MediaUsage(result.ProviderMetadata), GatewayPricing.Cost(result.ProviderMetadata));
+        else ObserveVideoStart(call, result);
     }
 
     private static void ObserveVideoStart(GatewayCall call, VideoOperationStartResult result)

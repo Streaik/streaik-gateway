@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Streaik.Core.Models;
 using Streaik.OpenAI.Models;
 using Streaik.Providers;
+using Streaik.Providers.FOTOhub;
 using Streaik.Providers.BreadTTS;
 using Streaik.Providers.OVHcloud;
 using Streaik.Providers.WavenAI;
@@ -95,6 +96,8 @@ public static partial class StreaikGateway
                     or Streaik.Providers.Aderra.AderraProvider or Streaik.Providers.Speko.SpekoProvider or CheaperInferenceProvider or SperoProvider or AudomeProvider or CastReaderProvider
                     ? (response as SpeechProviderResponse)?.ResponseHeaders : null;
                 await WriteRawAudioResponseAsync(context, response, call.Ct, captured);
+                if (nativeSpeech is FOTOhubProvider && response is SpeechProviderResponse fotoSpeech)
+                    call.ObserveUsage(fotoSpeech.Usage, GatewayPricing.Cost(fotoSpeech.ProviderMetadata));
                 if (call.ProviderId is CheaperInferenceProvider.Id or AudomeProvider.Id)
                     call.ObserveUsage(new { input_characters = request.Input.Length }, GatewayPricing.Cost((response as SpeechProviderResponse)?.ProviderMetadata));
                 if (nativeSpeech is SperoProvider) ObserveSperoSpeech(call, response);
@@ -438,7 +441,8 @@ public static partial class StreaikGateway
             Warnings = warnings, Usage = captured?.Usage,
             ProviderMetadata = metadata, Request = requestBody is null ? null : new() { Body = requestBody },
             Response = SpeechDetails(call, upstream) }, Web, call.Ct);
-        if (call.ProviderId == SperoProvider.Id) ObserveSperoSpeech(call, upstream);
+        if (call.ProviderId == FOTOhubProvider.Id) call.ObserveUsage(captured?.Usage, GatewayPricing.Cost(metadata));
+        else if (call.ProviderId == SperoProvider.Id) ObserveSperoSpeech(call, upstream);
         else if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, upstream);
         else if (call.ProviderId == CastReaderProvider.Id) ObserveCastReaderSpeech(call, metadata);
         else if (SynchronousSpeechMeter(call)) ObserveSynchronousSpeech(call, metadata, buffer.Length);
@@ -581,7 +585,7 @@ public static partial class StreaikGateway
     private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is CastReaderProvider.Id or KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id or VoicelyProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id
         or Streaik.Providers.PyAI.PyAIProvider.Id or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or LyravoxProvider.Id or InferenceAPIsProvider.Id or LynxTtsProvider.Id
         or Streaik.Providers.IonRouter.IonRouterProvider.Id or Streaik.Providers.JassieAI.JassieAIProvider.Id or BairLabProvider.Id or DjeliaProvider.Id;
-    private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is TegeurinAIProvider.Id or KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
+    private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is FOTOhubProvider.Id or TegeurinAIProvider.Id or KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
         or Streaik.Providers.Thaura.ThauraProvider.Id or BotnoiProvider.Id or SperoProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id or AirCapsAIProvider.Id
         or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or ModulateProvider.Id or InferenceAPIsProvider.Id or SpeechallProvider.Id or AltareProvider.Id
         or Streaik.Providers.Nodion.NodionProvider.Id or BairLabProvider.Id or DjeliaProvider.Id;
@@ -749,12 +753,28 @@ public static partial class StreaikGateway
         var requested = context.Request.Query["model"].ToString();
         if (context.Request.HasJsonContentType()
             && (context.RequestServices.GetKeyedService<IRawAudioTranscriptionProvider>(DeProcessProvider.Id) is DeProcessProvider
+                || context.RequestServices.GetKeyedService<ITranscriptionProvider>(FOTOhubProvider.Id) is FOTOhubProvider
                 || context.RequestServices.GetKeyedService<IRawAudioTranscriptionProvider>(BotnoiProvider.Id) is BotnoiProvider
                 || context.RequestServices.GetKeyedService<INativeAudioTranscriptionProvider>(AudomeProvider.Id) is AudomeProvider))
         {
             using var document = await ReadAsync<JsonDocument>(context, Web);
             var body = document.RootElement;
             var qualified = MediaHttp.String(body, "model") ?? requested;
+            if (qualified.StartsWith(FOTOhubProvider.Id + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                var fotoCall = new GatewayCall(context, qualified);
+                if (fotoCall.Require<ITranscriptionProvider>() is not FOTOhubProvider foto || body.TryGetProperty("file", out _)
+                    || body.TryGetProperty("audio", out _) || MediaHttp.Property(body, "stream").ValueKind == JsonValueKind.True)
+                    throw new ContractException("FOTOhub accepts one public HTTPS audio_url and returns a complete transcript.", 422);
+                var transcript = await foto.TranscribeUrlAsync(fotoCall.NativeModel, MediaHttp.String(body, "audio_url"),
+                    MediaHttp.String(body, "language"), null, fotoCall.Headers, fotoCall.Ct);
+                var wire = JsonObject.Create(transcript.ProviderMetadata![FOTOhubProvider.Id])!;
+                wire["text"] = transcript.Text;
+                wire["providerMetadata"] = JsonSerializer.SerializeToNode(transcript.ProviderMetadata, Web);
+                await context.Response.WriteAsJsonAsync(wire, Web, fotoCall.Ct);
+                fotoCall.ObserveUsage(transcript.Usage, GatewayPricing.Cost(transcript.ProviderMetadata));
+                return;
+            }
             if (qualified.StartsWith(AudomeProvider.Id + "/", StringComparison.OrdinalIgnoreCase))
             {
                 var audomeCall = new GatewayCall(context, qualified);
@@ -1140,14 +1160,16 @@ public static partial class StreaikGateway
         var giggyUrl = call.ProviderId == GiggyProvider.Id && (options?.GetValueOrDefault("source_url").ValueKind == JsonValueKind.String
             || value is not null && ChatAttachments.IsLink(value));
         if (giggyUrl && value is not null && ChatAttachments.IsLink(value)) (options ??= new()).TryAdd("source_url", input);
-        if (!token360Url && !cheaperUrl && !botnoiUrl && !giggyUrl && input.ValueKind == JsonValueKind.Undefined) throw new ContractException("'audio' must be a base64 string.");
+        if (call.ProviderId != FOTOhubProvider.Id && !token360Url && !cheaperUrl && !botnoiUrl && !giggyUrl && input.ValueKind == JsonValueKind.Undefined) throw new ContractException("'audio' must be a base64 string.");
         var deapiUrl = call.ProviderId == "deapi" && (options?.ContainsKey("source_url") == true
             || Uri.TryCreate(value, UriKind.Absolute, out var url) && url.Scheme is "https" or "http");
         if (deapiUrl) (options ??= new()).TryAdd("source_url", input);
         var language = call.ProviderId != HasabProvider.Id && options?.TryGetValue("language", out var lang) == true && lang.ValueKind == JsonValueKind.String ? lang.GetString() : null;
         var provider = call.Require<ITranscriptionProvider>();
         TranscriptionResponse result;
-        if (provider is NLPCloudProvider nlp && value is not null && ChatAttachments.IsLink(value))
+        if (provider is FOTOhubProvider foto)
+            result = await foto.TranscribeUrlAsync(call.NativeModel, value, language, options, call.Headers, call.Ct);
+        else if (provider is NLPCloudProvider nlp && value is not null && ChatAttachments.IsLink(value))
             result = await nlp.TranscribeUrlAsync(call.NativeModel, value, language, options, call.Headers, call.Ct);
         else if (provider is VoiceMakerProvider maker && value is not null && ChatAttachments.IsLink(value))
             result = await maker.TranscribeUrlAsync(call.NativeModel, value, language, options, call.Headers, call.Ct);
@@ -1180,7 +1202,8 @@ public static partial class StreaikGateway
             result.Warnings = result.Warnings.Concat(missing);
         }
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
-        if (UsesBatchAudioMeter(call)) ObserveBatchAudio(call, result);
+        if (provider is FOTOhubProvider) call.ObserveUsage(result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
+        else if (UsesBatchAudioMeter(call)) ObserveBatchAudio(call, result);
         else if (GatewayPricing.Cost(result.ProviderMetadata) is { } cost)
             call.ObserveUsage(call.ProviderId is CheaperInferenceProvider.Id or SperoProvider.Id
                 ? new { audio_seconds = result.DurationInSeconds, output_characters = result.Text.Length } : null, cost);

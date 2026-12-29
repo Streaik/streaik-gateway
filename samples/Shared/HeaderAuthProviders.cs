@@ -154,6 +154,9 @@ using Streaik.Providers.BreadTTS;
 using Streaik.Providers.Hoppou;
 using Streaik.Providers.NeuronAI;
 using Streaik.Providers.Aderra;
+using Streaik.Providers.FOTOhub;
+using Streaik.Providers.GebAI;
+using Streaik.Providers.Mibyan;
 using Streaik.Providers.Ditfa;
 using Streaik.Providers.Speko;
 using Streaik.Providers.Anthropic;
@@ -375,6 +378,7 @@ internal static class HeaderAuthProviders
             .AddAgentics().AddAgenticWorkforceME().AddDust().AddPlungeAI().AddMusher()
             .AddAllternit().AddAmnt().AddApertis()
             .AddAderra().AddSpeko().AddDitfa().AddAxForge().AddExperientialLabs()
+            .AddFOTOhub().AddMibyan().AddGebAI()
             .AddDeProcess().AddMihuAI().AddBairLab().AddDjelia()
             .AddConway().AddCoze().AddEliza()
             .AddLLMStats().AddOsiris().AddHarnessRouter()
