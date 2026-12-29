@@ -374,7 +374,7 @@ internal static class HeaderAuthProviders
             .AddAgentics().AddAgenticWorkforceME().AddDust().AddPlungeAI().AddMusher()
             .AddAllternit().AddAmnt().AddApertis()
             .AddAderra().AddSpeko().AddDitfa().AddAxForge().AddExperientialLabs()
-            .AddDeProcess().AddMihuAI()
+            .AddDeProcess().AddMihuAI().AddBairLab().AddDjelia()
             .AddConway().AddCoze().AddEliza()
             .AddLLMStats().AddOsiris().AddHarnessRouter()
             .AddOmneity().AddNeuralRing().AddLogfare()

@@ -232,7 +232,7 @@ internal static partial class VercelAdapter
                     var audioFormat = call.OpenAIAudioChat ? OpenAIAudioBridge.OutputFormat(native) : null;
                     return await ProtocolAdapters.ReadHostedMessageUpdatesAsync(call,
                         ChatCompletionsBridge.Updates(provider.StreamChatAsync(native, call.Headers, call.Ct), preserveNativeFields: nativeOptions,
-                            metadataProvider: preserveNativeChatMetadata || preserveRouterMetadata || preservePortMetadata || call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.GMICloud.GMICloudProvider.Id
+                            metadataProvider: preserveNativeChatMetadata || preserveRouterMetadata || preservePortMetadata || call.ProviderId is DjeliaProvider.Id or "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.GMICloud.GMICloudProvider.Id
                                 or Streaik.Providers.Fikra.FikraProvider.Id or Streaik.Providers.Keyplex.KeyplexProvider.Id or "situra" or "sovereigneg" or "simplismart"
                                 or Streaik.Providers.Tinfoil.TinfoilProvider.Id or Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id or Streaik.Providers.ZeroG.ZeroGProvider.Id or VoraComputeProvider.Id ? call.ProviderId : null,
                             translatePresentation: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning,
@@ -396,7 +396,7 @@ internal static partial class VercelAdapter
             var googleInteractions = call.ProviderId == "google" || openCodeApi == "generate-content";
             // These native text tasks use only the last user turn; the Messages adapter can coalesce consecutive turns.
             if ((chat is Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider
-                    or Streaik.Providers.Lara.LaraProvider
+                    or Streaik.Providers.Lara.LaraProvider or DjeliaProvider
                     || ChatAttachments.IsDocumentOnlyOcr(call) || ChatAttachments.IsJinaReader(call))
                 && request.Messages.LastOrDefault(message => message.Role == Role.user) is { } lastUser)
                 request.Messages.RemoveAll(message => message.Role == Role.user && !ReferenceEquals(message, lastUser));
@@ -419,7 +419,7 @@ internal static partial class VercelAdapter
                 ? loynd.StreamWithHeadersAsync(native, call.Headers, call.Ct, headers => GatewayHeaders.ForwardLoyndResponseHeaders(call.Context.Response, headers))
                 : (googleBridge ?? chat).StreamChatAsync(native, call.Headers, call.Ct);
             stream = MessageParts(call, ChatCompletionsBridge.Updates(updates, nativeOptions,
-                 metadataProvider: preserveNativeChatMetadata || preserveRouterMetadata || preservePortMetadata || call.ProviderId is "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.GMICloud.GMICloudProvider.Id
+                 metadataProvider: preserveNativeChatMetadata || preserveRouterMetadata || preservePortMetadata || call.ProviderId is DjeliaProvider.Id or "auriko" or "beastlabai" or "llm7" or WriterProvider.Id or SarvamProvider.Id or NLPCloudProvider.Id or Streaik.Providers.GMICloud.GMICloudProvider.Id
                     or Streaik.Providers.Fikra.FikraProvider.Id or Streaik.Providers.Keyplex.KeyplexProvider.Id or "situra" or "sovereigneg" or "simplismart"
                     or Streaik.Providers.LectoAI.LectoAIProvider.Id or Streaik.Providers.Kilo.KiloProvider.Id or Streaik.Providers.Infomaniak.InfomaniakProvider.Id
                     or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.ClawLite.ClawLiteProvider.Id

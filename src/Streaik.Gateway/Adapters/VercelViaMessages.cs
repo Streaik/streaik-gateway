@@ -602,7 +602,7 @@ internal static partial class VercelAdapter
                     }
                     if (listings.Count != 0) yield return new MessageMetadataUIPart { MessageMetadata = new() { [McpListingsMetadata] = listings } };
                     if ((call.ProviderId is FabrykaProvider.Id or FaurInferProvider.Id
-                        or ZetaProvider.Id or "paxalabs" or "perceptron" or "plamo" or NeuralwattProvider.Id or Streaik.Providers.Interfaze.InterfazeProvider.Id
+                        or ZetaProvider.Id or DjeliaProvider.Id or "paxalabs" or "perceptron" or "plamo" or NeuralwattProvider.Id or Streaik.Providers.Interfaze.InterfazeProvider.Id
                         or Streaik.Providers.Jina.JinaProvider.Id
                         or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id
                         or Streaik.Providers.Loynd.LoyndProvider.Id or Streaik.Providers.OpusCode.OpusCodeProvider.Id

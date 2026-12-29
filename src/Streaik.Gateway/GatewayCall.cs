@@ -570,6 +570,15 @@ internal sealed class GatewayCall
     internal void ObserveUsage(object? usage, GatewayPrice? cost = null, JsonSerializerOptions? options = null)
         => GatewayUsage.Observe(this, usage, cost, options);
 
+    private bool ObserveDjeliaCharacters(JsonElement? metadata)
+    {
+        if (ProviderId != DjeliaProvider.Id || metadata is not { ValueKind: JsonValueKind.Object } native
+            || MediaHttp.Property(native, "usage") is not { ValueKind: JsonValueKind.Object } usage
+            || MediaHttp.String(usage, "unit_type") != "characters") return false;
+        ObserveUsage(usage);
+        return true;
+    }
+
     internal static string? SafeProviderMessage(HttpContext context, string? message)
     {
         if (message is null) return null;
@@ -610,7 +619,8 @@ internal sealed class GatewayCall
         result.Model = ResponseModel(result.Model);
         await Context.Response.WriteAsJsonAsync(result, Ct);
         if (ProviderId == ZetaProvider.Id) ObserveUsage(ZetaProvider.UsageForTelemetry(result.Usage, result.MetadataExtensions));
-        else ObserveUsage(result.Usage, GatewayPricing.Cost(result.MetadataExtensions) ?? cost);
+        else if (!ObserveDjeliaCharacters(result.MetadataExtensions?.GetValueOrDefault(DjeliaProvider.Id)))
+            ObserveUsage(result.Usage, GatewayPricing.Cost(result.MetadataExtensions) ?? cost);
     }
 
     public async Task WriteAsync(ResponseResult result, GatewayContainerArtifacts.Turn? artifacts = null)
@@ -638,7 +648,8 @@ internal sealed class GatewayCall
         result.Model = ResponseModel(result.Model);
         await Context.Response.WriteAsJsonAsync(result, MessagesJson.Default, Ct);
         if (ProviderId == ZetaProvider.Id) ObserveUsage(ZetaProvider.UsageForTelemetry(result.Usage, result.Metadata));
-        else ObserveUsage(result.Usage, GatewayPricing.Cost(result.Metadata) ?? cost, MessagesJson.Default);
+        else if (!ObserveDjeliaCharacters(result.Metadata?.GetValueOrDefault(DjeliaProvider.Id)))
+            ObserveUsage(result.Usage, GatewayPricing.Cost(result.Metadata) ?? cost, MessagesJson.Default);
     }
 
     public async Task WriteChatStreamAsync(IAsyncEnumerable<ChatCompletionUpdate> source, bool? includeUsage = null)
@@ -649,9 +660,12 @@ internal sealed class GatewayCall
         string? upstreamModel = null, upstreamTier = null;
         ChatCompletionUsage? authoritativeUsage = null;
         GatewayPrice? reportedCost = null;
+        JsonElement? djeliaMetadata = null;
         await foreach (var part in source.WithCancellation(Ct))
         {
-            var cost = GatewayPricing.Cost(GatewayPricing.ChatMetadata(part.AdditionalProperties));
+            var metadata = GatewayPricing.ChatMetadata(part.AdditionalProperties);
+            var cost = GatewayPricing.Cost(metadata);
+            if (ProviderId == DjeliaProvider.Id && metadata?.TryGetValue(DjeliaProvider.Id, out var djelia) == true) djeliaMetadata = djelia;
             if (ProviderId == "evalmatch" && GatewayPricing.EvalMatchCost(part.AdditionalProperties) is { } reported)
             {
                 cost = reported;
@@ -703,6 +717,7 @@ internal sealed class GatewayCall
         }
         if ((includeUsage.HasValue || ProviderId is "evalmatch" or Streaik.Providers.Tako.TakoProvider.Id)
             && authoritativeUsage is null && reportedCost is not null) ObserveUsage(null, reportedCost);
+        if (djeliaMetadata is not null) ObserveDjeliaCharacters(djeliaMetadata);
         await WriteFrameAsync(Context.Response, "[DONE]", null, Ct);
 
         Task WritePartAsync(ChatCompletionUpdate part)
@@ -819,7 +834,8 @@ internal sealed class GatewayCall
         var usage = EndpointResponseUsage(response);
         if (ProviderId == ZetaProvider.Id)
             ObserveUsage(ZetaProvider.UsageForTelemetry(usage, response.Metadata?.GetValueOrDefault(ZetaProvider.Id) is JsonElement zeta ? zeta : default));
-        else ObserveUsage(usage, cost, ResponseJson.Default);
+        else if (!ObserveDjeliaCharacters(response.Metadata?.GetValueOrDefault(DjeliaProvider.Id) is JsonElement djelia ? djelia : null))
+            ObserveUsage(usage, cost, ResponseJson.Default);
     }
 
     private static ResponseUsage? EndpointResponseUsage(ResponseResult response) => response.Usage switch
@@ -879,7 +895,8 @@ internal sealed class GatewayCall
             if (part.Type == "message_stop")
             {
                 if (ProviderId == ZetaProvider.Id) ObserveUsage(ZetaProvider.UsageForTelemetry(usage, part.Metadata));
-                else ObserveUsage(usage, GatewayPricing.Cost(part.Metadata) ?? reportedCost, MessagesJson.Default);
+                else if (!ObserveDjeliaCharacters(part.Metadata?.GetValueOrDefault(DjeliaProvider.Id)))
+                    ObserveUsage(usage, GatewayPricing.Cost(part.Metadata) ?? reportedCost, MessagesJson.Default);
             }
         }
     }
@@ -919,7 +936,8 @@ internal sealed class GatewayCall
             if (outbound is FinishUIPart { MessageMetadata: { } metadata })
             {
                 if (ProviderId == ZetaProvider.Id) ObserveUsage(ZetaProvider.UsageForTelemetry(metadata.Usage, metadata.ProviderMetadata));
-                else ObserveUsage(metadata.Usage, GatewayPricing.Cost(metadata.ProviderMetadata));
+                else if (!ObserveDjeliaCharacters(metadata.ProviderMetadata?.GetValueOrDefault(DjeliaProvider.Id)))
+                    ObserveUsage(metadata.Usage, GatewayPricing.Cost(metadata.ProviderMetadata));
             }
         }
         var source = await prepare(Write);
