@@ -480,6 +480,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddMeshAPI().AddHanzo().AddM8tes()
     .AddGoogleTranslate().AddReGraph().AddRuntype()
     .AddRunAPI().AddPublicAI().AddQiniu()
+    .AddSarashina().AddNileAI().AddRunaii()
     .AddParticle().AddLutheos().AddSundayPyjamas()
     .AddMemoryRouter().AddRaxAI().AddModelMax()
     .AddFred().AddGPTProto().AddFastRouter()

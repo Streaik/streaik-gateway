@@ -449,6 +449,7 @@ internal static class HeaderAuthProviders
             .AddMeshAPI().AddHanzo().AddM8tes()
             .AddGoogleTranslate().AddReGraph().AddRuntype()
             .AddRunAPI().AddPublicAI().AddQiniu()
+            .AddSarashina().AddNileAI().AddRunaii()
             .AddParticle().AddLutheos().AddSundayPyjamas()
             .AddHeabsy().AddPicklyone().AddMireye()
             .AddMangoBoost().AddTokenSpend().AddHush()

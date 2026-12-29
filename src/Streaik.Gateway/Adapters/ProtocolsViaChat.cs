@@ -31,12 +31,12 @@ internal static partial class ProtocolAdapters
             or Streaik.Providers.Requesty.RequestyProvider or Streaik.Providers.VLMRun.VLMRunProvider or SUFYProvider
             or ModalProvider or ModelsLabProvider or VeniceProvider or NodionProvider or OccludraProvider or ZetaProvider or Streaik.Providers.Veralens.VeralensProvider
             or Streaik.Providers.GateRouter.GateRouterProvider or Streaik.Providers.IonRouter.IonRouterProvider or AltareProvider or PyroisProvider or LuminoAIProvider
-            or Streaik.Providers.Jina.JinaProvider or LLMStatsProvider or HanzoProvider;
+            or Streaik.Providers.Jina.JinaProvider or LLMStatsProvider or HanzoProvider or SarashinaProvider;
 
     private static bool TranslatesChatResponseFormat(IChatCompletionsProvider provider)
         => provider is NodionProvider or OccludraProvider or OCRSkillProvider or ZetaProvider or Streaik.Providers.Veralens.VeralensProvider
             or Streaik.Providers.GateRouter.GateRouterProvider or Streaik.Providers.IonRouter.IonRouterProvider or AltareProvider or PyroisProvider
-            or LinkupProvider or LuminoAIProvider or Streaik.Providers.Jina.JinaProvider or LLMStatsProvider or HanzoProvider or MeshAPIProvider;
+            or LinkupProvider or LuminoAIProvider or Streaik.Providers.Jina.JinaProvider or LLMStatsProvider or HanzoProvider or MeshAPIProvider or SarashinaProvider;
 
     public static async Task MessagesViaChatAsync(GatewayCall call, MessagesRequest request, IChatCompletionsProvider provider)
     {
@@ -68,7 +68,7 @@ internal static partial class ProtocolAdapters
         }
         // Messages has a mandatory max_tokens field; Zoom's native summarizer has no token limit option.
         var native = ChatCompletionsBridge.Request(request, provider is Streaik.Providers.Zoom.ZoomProvider ? null : request.MaxTokens,
-            preserveDocuments: ChatAttachments.PreserveDocuments(call), thauraMedia: thauraMedia,
+            preserveDocuments: ChatAttachments.PreserveDocuments(call), thauraMedia: thauraMedia, opaqueReasoning: provider is SarashinaProvider,
             preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider or LaraProvider or LinkupProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
         if (format is not null) native.ResponseFormat = format;
         native.AdditionalProperties = options;
@@ -107,8 +107,9 @@ internal static partial class ProtocolAdapters
         var native = ChatCompletionsBridge.Request(ToMessages(request, preserveDocuments: preserveDocuments, googleInteractions: googleInteractions,
                 preserveImages: PreservesChatImageInput(provider) && !ChatAttachments.IsJinaReader(call) || provider is PerceptronProvider or GrundenProvider or HelmcodeProvider
                     or Streaik.Providers.TencentHunyuan.TencentHunyuanProvider, openAIAudio: call.OpenAIAudioChat, translatedTextFormat: translateTextFormat,
-                thauraMedia: thauraMedia), request.MaxOutputTokens,
+                 thauraMedia: thauraMedia, opaqueChatReasoning: provider is SarashinaProvider), request.MaxOutputTokens,
             preserveDocuments: preserveDocuments, googleInteractions: googleInteractions, openAIAudio: call.OpenAIAudioChat, thauraMedia: thauraMedia,
+            opaqueReasoning: provider is SarashinaProvider,
             preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider or LaraProvider or LinkupProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
         if (call.ProviderId == "google" && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
             native.ToolChoice = "none";
@@ -181,7 +182,8 @@ internal static partial class ProtocolAdapters
             var thauraMedia = chat is Streaik.Providers.Thaura.ThauraProvider;
             var native = ChatCompletionsBridge.Request(ToMessages(request, googleInteractions: google,
                 preserveImages: PreservesChatImageInput(chat) || chat is GrundenProvider or HelmcodeProvider, openAIAudio: call.OpenAIAudioChat,
-                thauraMedia: thauraMedia), request.MaxOutputTokens, googleInteractions: google, openAIAudio: call.OpenAIAudioChat, thauraMedia: thauraMedia);
+                thauraMedia: thauraMedia, opaqueChatReasoning: chat is SarashinaProvider), request.MaxOutputTokens, googleInteractions: google,
+                openAIAudio: call.OpenAIAudioChat, thauraMedia: thauraMedia, opaqueReasoning: chat is SarashinaProvider);
             native.AdditionalProperties = options;
             var audioFormat = call.OpenAIAudioChat ? OpenAIAudioBridge.ApplyOutputOptions(native, audioOptions) : null;
             var completion = await chat.CompleteChatAsync(native, call.Headers, call.Ct);
@@ -211,7 +213,8 @@ internal static partial class ProtocolAdapters
             var thauraMedia = chat is Streaik.Providers.Thaura.ThauraProvider;
             var native = ChatCompletionsBridge.Request(ToMessages(request, googleInteractions: google,
                 preserveImages: PreservesChatImageInput(chat) || chat is GrundenProvider or HelmcodeProvider, openAIAudio: call.OpenAIAudioChat,
-                thauraMedia: thauraMedia), request.MaxOutputTokens, googleInteractions: google, openAIAudio: call.OpenAIAudioChat, thauraMedia: thauraMedia);
+                thauraMedia: thauraMedia, opaqueChatReasoning: chat is SarashinaProvider), request.MaxOutputTokens, googleInteractions: google,
+                openAIAudio: call.OpenAIAudioChat, thauraMedia: thauraMedia, opaqueReasoning: chat is SarashinaProvider);
             native.AdditionalProperties = options;
             var audioFormat = call.OpenAIAudioChat ? OpenAIAudioBridge.ApplyOutputOptions(native, audioOptions) : null;
             return ResponseUpdates(ChatCompletionsBridge.Updates(chat.StreamChatAsync(native, call.Headers, call.Ct), metadataProvider is not null,
@@ -250,7 +253,8 @@ internal static partial class ProtocolAdapters
     {
         var mcp = call.OpenAIAudioChat || metadataProvider == InterfazeProvider.Id ? McpItems(message.Content).ToDictionary(item => item.Id!) : null;
         var parallel = metadataProvider is Streaik.Providers.ParallelAI.ParallelProvider.Id or VeniceProvider.Id or LinkupProvider.Id;
-        var items = message.Content.Select((block, index) => mcp is null ? OutputItem(message.Id!, index, block, parallel: parallel) : block.Type switch
+        var items = message.Content.Select((block, index) => metadataProvider == SarashinaProvider.Id && block is { Type: "redacted_thinking", Data: { } opaque }
+            ? OpaqueChatReasoningItem(message.Id!, index, opaque) : mcp is null ? OutputItem(message.Id!, index, block, parallel: parallel) : block.Type switch
         {
             "mcp_tool_use" => mcp.GetValueOrDefault(block.Id!),
             "mcp_tool_result" => null,
@@ -280,7 +284,7 @@ internal static partial class ProtocolAdapters
              or Streaik.Providers.ReByteModels.ReByteModelsProvider.Id or Streaik.Providers.RewindAI.RewindAIProvider.Id
              or Streaik.Providers.MemoryRouter.MemoryRouterProvider.Id or Streaik.Providers.RaxAI.RaxAIProvider.Id or Streaik.Providers.ModelMax.ModelMaxProvider.Id
              or SUFYProvider.Id or VivgridProvider.Id or TrustedRouterProvider.Id
-             or Streaik.Providers.GateRouter.GateRouterProvider.Id or Streaik.Providers.IonRouter.IonRouterProvider.Id))
+             or Streaik.Providers.GateRouter.GateRouterProvider.Id or Streaik.Providers.IonRouter.IonRouterProvider.Id or SarashinaProvider.Id))
         {
             var scoped = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
             foreach (var name in new[] { "providerMetadata", "providerOptions" })

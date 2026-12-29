@@ -129,18 +129,20 @@ public static partial class StreaikGateway
                     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
                 }
                 else if (part is SpeechAudioPart { Audio.Length: > 0 } audio)
-                    await GatewayCall.WriteFrameAsync(context.Response, SerializeSpeechEvent(new AudioSpeechStreamDelta { Audio = audio.Audio }, audio.ProviderMetadata), null, call.Ct);
+                    await GatewayCall.WriteFrameAsync(context.Response, SerializeSpeechEvent(new AudioSpeechStreamDelta { Audio = audio.Audio }, audio.ProviderMetadata),
+                        call.ProviderId == SarashinaProvider.Id ? "speech.audio.delta" : null, call.Ct);
                 else if (part is SpeechFinishPart finish)
                 {
                     if (call.ProviderId == MiniMaxProvider.Id)
                         finish.ProviderMetadata = GatewayPricing.Speech(call, finish.ProviderMetadata, null);
                     var done = new AudioSpeechStreamDone();
                     if (call.ProviderId == XiaomiMIMOProvider.Id) done.Usage = XiaomiMIMOProvider.OpenAISpeechUsage(finish.Usage);
-                    else if (call.ProviderId is "edgespeak" or "aihubmix" or "hostyourai" or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id
+                    else if (call.ProviderId is "edgespeak" or "aihubmix" or "hostyourai" or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id or SarashinaProvider.Id
                         && finish.ProviderMetadata?.TryGetValue(call.ProviderId, out var native) == true
                         && native.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
                         done.Usage = usage.Deserialize<AudioSpeechUsage>(Web);
-                    await GatewayCall.WriteFrameAsync(context.Response, SerializeSpeechEvent(done, finish.ProviderMetadata), null, call.Ct);
+                    await GatewayCall.WriteFrameAsync(context.Response, SerializeSpeechEvent(done, finish.ProviderMetadata),
+                        call.ProviderId == SarashinaProvider.Id ? "speech.audio.done" : null, call.Ct);
                     if (call.ProviderId == MiniMaxProvider.Id) ObserveProviderSpeech(call, finish.ProviderMetadata);
                     else call.ObserveUsage(done.Usage, GatewayPricing.Cost(finish.ProviderMetadata));
                 }
@@ -149,6 +151,8 @@ public static partial class StreaikGateway
 
             string SerializeSpeechEvent<T>(T frame, Dictionary<string, JsonElement>? metadata)
             {
+                if (call.ProviderId == SarashinaProvider.Id && metadata?.GetValueOrDefault(SarashinaProvider.Id) is { ValueKind: JsonValueKind.Object } speech)
+                    return speech.GetRawText();
                 if (call.ProviderId is not (Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id or Token360Provider.Id
                         or Streaik.Providers.TrueFoundry.TrueFoundryProvider.Id or Streaik.Providers.TensorX.TensorXProvider.Id or Streaik.Providers.OrqRouter.OrqRouterProvider.Id)
                     || metadata?.GetValueOrDefault(call.ProviderId) is not { ValueKind: JsonValueKind.Object } raw)
@@ -229,7 +233,8 @@ public static partial class StreaikGateway
             if (upstream.Headers.CacheControl is { } cache) context.Response.Headers.CacheControl = cache.ToString();
         }
         context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-        if (voicelyBinaryStream || call.ProviderId == FastInfraProvider.Id && upstream is SpeechProviderResponse { ResponseHeaders: { } fastHeaders }
+        if (voicelyBinaryStream || call.ProviderId == SarashinaProvider.Id && request.StreamFormat == "audio"
+            || call.ProviderId == FastInfraProvider.Id && upstream is SpeechProviderResponse { ResponseHeaders: { } fastHeaders }
             && fastHeaders.GetValueOrDefault("X-Speech-Stream") == "1")
         {
             await using var source = await upstream.Content.ReadAsStreamAsync(call.Ct);
@@ -661,7 +666,7 @@ public static partial class StreaikGateway
             : call.ProviderId == XVoiceProvider.Id ? SelectedOptions(call, options, "model", "input")
             : call.ProviderId == Streaik.Providers.PyAI.PyAIProvider.Id ? SelectedOptions(call, options, "model", "input", "stream_format")
             : call.Get<INativeAudioSpeechProvider>() is not null ? SelectedOptions(call, options, "model", "input", "stream_format")
-             : call.ProviderId is XiaomiMIMOProvider.Id or OpenAdapterProvider.Id or Streaik.Providers.Nabrah.NabrahProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.NetMind.NetMindProvider.Id or VivgridProvider.Id or Streaik.Providers.JouleCloud.JouleCloudProvider.Id
+             : call.ProviderId is XiaomiMIMOProvider.Id or OpenAdapterProvider.Id or Streaik.Providers.Nabrah.NabrahProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.NetMind.NetMindProvider.Id or VivgridProvider.Id or Streaik.Providers.JouleCloud.JouleCloudProvider.Id or SarashinaProvider.Id
             ? SelectedOptions(call, options, "model", "input", "stream_format", "stream")
             : call.ProviderId is "async" or "edgespeak" or "respeecher" or "speechmatics" or "rime" or "cometapi" or WavenAIProvider.Id or TTSReaderProvider.Id or EverypixelLabsProvider.Id or CrazyrouterProvider.Id or BreadTTSProvider.Id || call.Get<IStreamingSpeechProvider>() is not null
             ? SelectedOptions(call, options, "model", "input", "response_format", "stream_format", "stream")
@@ -814,6 +819,7 @@ public static partial class StreaikGateway
             }
             await WriteRawAudioResponseAsync(context, response, call.Ct,
                 rawTranscription is Streaik.Providers.NeuronAI.NeuronAIProvider neuron ? neuron.NativeMediaHeaders(response)
+                : rawTranscription is SarashinaProvider ? SarashinaProvider.TranscriptionHeaders(response)
                 : call.ProviderId == CheaperInferenceProvider.Id ? CheaperInferenceProvider.AudioHeaders(response) : null);
             if (call.ProviderId == CheaperInferenceProvider.Id)
                 call.ObserveUsage(new { input_audio_bytes = form.Files.GetFile("file")?.Length, output_bytes = response.Content.Headers.ContentLength },

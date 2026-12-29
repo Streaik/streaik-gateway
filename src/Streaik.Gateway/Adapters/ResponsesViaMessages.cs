@@ -51,10 +51,10 @@ internal static partial class ProtocolAdapters
 
     private static MessagesRequest ToMessages(ResponseRequest request, McpToolDefinition[]? mcp = null, bool listings = false, bool anthropic = false,
         bool preserveDocuments = false, bool googleInteractions = false, bool preserveImages = false, bool openAIAudio = false,
-        bool translatedTextFormat = false, bool thauraMedia = false)
+        bool translatedTextFormat = false, bool thauraMedia = false, bool opaqueChatReasoning = false)
     {
         if (request.Text is not null && !translatedTextFormat || request.Prompt is not null
-            || request.Include?.Any(include => !googleInteractions || include != "reasoning.encrypted_content") == true
+            || request.Include?.Any(include => !(googleInteractions || opaqueChatReasoning) || include != "reasoning.encrypted_content") == true
             || request.ContextManagement?.Length > 0 || request.AdditionalProperties?.Keys.Any(key => !anthropic || key != "anthropic") == true || request.TopLogprobs is not null
             || request.Truncation is not null || request.MaxToolCalls is not null || request.ServiceTier is not null || request.Metadata?.Count > 0
             || request.User is not null || request.SafetyIdentifier is not null || request.PromptCacheKey is not null || request.PromptCacheRetention is not null)
@@ -144,6 +144,9 @@ internal static partial class ProtocolAdapters
                     && reasoning.EncryptedContent is { } payload && payload.StartsWith(GoogleResponsesReplayPrefix, StringComparison.Ordinal):
                     var snapshot = ReadGoogleResponsesReplay(payload) ?? throw new ContractException("Invalid Google replay metadata.");
                     history.Add("assistant", new() { Type = GoogleGeminiProvider.InteractionReplayKey, Data = snapshot.GetRawText() });
+                    break;
+                case ResponseReasoningItem { EncryptedContent: { Length: > 0 } opaque } when opaqueChatReasoning:
+                    history.Add("assistant", new() { Type = "redacted_thinking", Data = opaque });
                     break;
                 case ResponseReasoningItem:
                     break; // Responses reasoning is not replayable as native Messages history.
@@ -349,6 +352,9 @@ internal static partial class ProtocolAdapters
     private static List<ResponseReasoningSummaryTextPart> Summary(string? text)
         => string.IsNullOrEmpty(text) ? [] : [new() { Text = text }];
 
+    private static ResponseReasoningItem OpaqueChatReasoningItem(string id, int index, string data)
+        => new() { Id = $"rs_{id}_{index}", Summary = [], EncryptedContent = data };
+
     private static ResponseReasoningItem GoogleReplayItem(string id, int index, string replay) => new()
     {
         Id = $"rs_{id}_{index}", Summary = [], EncryptedContent = GoogleResponsesReplayPrefix + replay
@@ -473,6 +479,11 @@ internal static partial class ProtocolAdapters
                 case { Type: "content_block_start", ContentBlock: { Type: "mcp_tool_use" or "mcp_tool_result" or "mcp_tool_listing" } block } when nativeMcp:
                     mcpBlocks.Add(nativeIndex, (block, new StringBuilder()));
                     if (block.Type == "mcp_tool_result") omittedBlocks.Add(nativeIndex);
+                    break;
+                case { Type: "content_block_start", ContentBlock: { Type: "redacted_thinking", Data: { } opaque } } when metadataProvider == SarashinaProvider.Id:
+                    var opaqueItem = OpaqueChatReasoningItem(id, index, opaque);
+                    nativeItems.Add(index, opaqueItem);
+                    foreach (var update in NativeItemEvents(index, opaqueItem)) yield return update;
                     break;
                 case { Type: "content_block_start", ContentBlock.Type: "redacted_thinking" }: omittedBlocks.Add(nativeIndex); break;
                 case { Type: "content_block_start", ContentBlock: { } server } when anthropic && IsAnthropicServerBlock(server.Type):

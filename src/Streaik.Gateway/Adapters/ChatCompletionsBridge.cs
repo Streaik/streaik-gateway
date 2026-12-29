@@ -14,11 +14,15 @@ internal static class ChatCompletionsBridge
     internal const string NativeToolItem = "nativeItem";
     private const string ReasoningField = "streaik_chat_reasoning_field";
 
+    private static string? OpaqueReasoning(Dictionary<string, JsonElement>? fields)
+        => fields?.GetValueOrDefault("reasoning") is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
+
     internal static bool ReplaysToolMetadata(string provider) => provider is SkypoolTokenProvider.Id or StreamLakeProvider.Id or SudoRouterProvider.Id;
 
     public static ChatCompletionOptions Request(MessagesRequest request, int? maxTokens, bool translatePresentation = false,
         bool documentUrls = false, bool googleInteractions = false, bool replayReasoning = false, bool preserveDocuments = false,
-        bool preserveTextParts = false, bool openAIAudio = false, bool thauraMedia = false, bool replayToolMetadata = false)
+        bool preserveTextParts = false, bool openAIAudio = false, bool thauraMedia = false, bool replayToolMetadata = false,
+        bool opaqueReasoning = false)
     {
         if (request.CacheControl is not null || request.Container is not null || request.InferenceGeo is not null
             || request.Metadata is not null || request.ServiceTier is not null
@@ -60,7 +64,8 @@ internal static class ChatCompletionsBridge
                     text.Append(expiredTranscript);
                 expiredTranscript = null;
                 if (audio is null && text.Length == 0 && calls.Count == 0 && parts.Count == 0
-                    && (!googleInteractions || extensions?.ContainsKey(GoogleGeminiProvider.InteractionReplayKey) != true)) return;
+                    && (!googleInteractions || extensions?.ContainsKey(GoogleGeminiProvider.InteractionReplayKey) != true)
+                    && (!opaqueReasoning || extensions?.ContainsKey("reasoning") != true)) return;
                 ChatMessageContent content;
                 if (parts.Count > 0) { FlushText(); content = new ChatMessageContent(parts); }
                 else content = text.Length == 0 ? ChatMessageContent.Null : text.ToString();
@@ -74,6 +79,11 @@ internal static class ChatCompletionsBridge
             }
             foreach (var block in blocks)
             {
+                if (opaqueReasoning && message.Role == "assistant" && block is { Type: "redacted_thinking", Data: { Length: > 0 } opaque })
+                {
+                    (extensions ??= new())["reasoning"] = JsonSerializer.SerializeToElement(opaque);
+                    continue;
+                }
                 if (replayReasoning && message.Role == "assistant" && block is { Type: "thinking", Thinking: { Length: > 0 } reasoning }
                     && block.AdditionalProperties?.GetValueOrDefault(ReasoningField) is { ValueKind: JsonValueKind.String } field
                     && field.GetString() is "reasoning" or "reasoning_content")
@@ -227,7 +237,9 @@ internal static class ChatCompletionsBridge
             tasks.AddRange(InterfazePrecontext.Tasks(message.AdditionalProperties?.GetValueOrDefault("precontext") ?? default));
             foreach (var task in tasks) blocks.AddRange(InterfazePrecontext.Blocks(task));
         }
-        if (ReasoningBridge.ChatText(message.AdditionalProperties) is { } thought)
+        if (metadataProvider == SarashinaProvider.Id && OpaqueReasoning(message.AdditionalProperties) is { } opaque)
+            blocks.Add(new() { Type = "redacted_thinking", Data = opaque });
+        else if (ReasoningBridge.ChatText(message.AdditionalProperties) is { } thought)
             blocks.Add(new() { Type = "thinking", Thinking = thought, Signature = "" });
         if (message.Content is { Length: > 0 } text)
         {
@@ -393,7 +405,14 @@ internal static class ChatCompletionsBridge
             if (delta.FunctionCall is not null || delta.Audio is not null && audio is null) throw new IOException("Unsupported Chat Completions delta.");
             if (delta.Audio is { } audioDelta) audio!.Add(audioDelta);
             refusal |= delta.Refusal is { Length: > 0 };
-            if (ReasoningBridge.ChatText(delta.AdditionalProperties) is { } reasoning)
+            if (metadataProvider == SarashinaProvider.Id && OpaqueReasoning(delta.AdditionalProperties) is { } opaque)
+            {
+                var index = next++;
+                yield return Start(index, new() { Type = "redacted_thinking", Data = opaque });
+                closed.Add(index);
+                yield return new() { Type = "content_block_stop", Index = index };
+            }
+            else if (ReasoningBridge.ChatText(delta.AdditionalProperties) is { } reasoning)
             {
                 if (!reasoningIndex.HasValue)
                 {

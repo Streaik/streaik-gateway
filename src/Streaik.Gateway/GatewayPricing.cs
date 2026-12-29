@@ -163,7 +163,7 @@ internal static partial class GatewayPricing
                 ?? UsageAmount("cost_in_nano_usd") / 1_000_000_000m,
             "cortecs" => UsageAmount("cost") / 1_000_000m,
             "openrouter" or "carouter" or "eurouter" or VeralensProvider.Id or AudomeProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id
-                or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id or ExperientialLabsProvider.Id => UsageAmount("cost"),
+                or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id or ExperientialLabsProvider.Id or RunaiiProvider.Id => UsageAmount("cost"),
             Streaik.Providers.Kataleptic.KatalepticProvider.Id => UsageAmount("cost"),
             "deepinfra" => UsageAmount("estimated_cost"),
             PerplexityProvider.Id => PerplexityCost(UsageField("cost")),
