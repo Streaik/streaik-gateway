@@ -224,7 +224,7 @@ public static partial class StreaikGateway
             }
             else await call.Context.Response.WriteAsJsonAsync(result, Web, call.Ct);
             call.ObserveUsage(nativeUsage.ValueKind == JsonValueKind.Object ? nativeUsage : result.Usage ?? (object?)result.SvgUsage
-                ?? (call.ProviderId is CheaperInferenceProvider.Id or PerplexityProvider.Id or AltareProvider.Id or NodionProvider.Id ? new { generated_images = result.Data?.Count } : null), cost);
+                ?? (call.ProviderId is AlbastarProvider.Id or CheaperInferenceProvider.Id or PerplexityProvider.Id or AltareProvider.Id or NodionProvider.Id ? new { generated_images = result.Data?.Count } : null), cost);
             return;
         }
         if (result.Data is not [{ B64Json: { Length: > 0 } image }])
@@ -240,7 +240,7 @@ public static partial class StreaikGateway
         StartMediaStream(call);
         await GatewayCall.WriteFrameAsync(call.Context.Response, JsonSerializer.Serialize(completed, completed.GetType(), Web), completed.Type, call.Ct);
         call.ObserveUsage(nativeUsage.ValueKind == JsonValueKind.Object ? nativeUsage : result.Usage
-            ?? (object?)(call.ProviderId is PerplexityProvider.Id or AltareProvider.Id ? new { generated_images = result.Data?.Count } : null), cost);
+            ?? (object?)(call.ProviderId is AlbastarProvider.Id or PerplexityProvider.Id or AltareProvider.Id ? new { generated_images = result.Data?.Count } : null), cost);
     }
 
     private static async Task VercelImagesAsync(HttpContext context)
@@ -419,7 +419,7 @@ public static partial class StreaikGateway
         await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
         var nativeUsage = call.ProviderId is HopscotchLabsProvider.Id or AltareProvider.Id or NodionProvider.Id or CortecsProvider.Id or TrueOpenProvider.Id ? ImageProviderUsage.Get(result) : default;
         if (call.ProviderId == "fotohub") nativeUsage = Streaik.Providers.FOTOhub.FOTOhubProvider.MediaUsage(metadata) ?? default;
-        call.ObserveUsage(nativeUsage.ValueKind == JsonValueKind.Object ? nativeUsage : outbound.Usage ?? (object?)(call.ProviderId is CheaperInferenceProvider.Id or AltareProvider.Id or NodionProvider.Id
+        call.ObserveUsage(nativeUsage.ValueKind == JsonValueKind.Object ? nativeUsage : outbound.Usage ?? (object?)(call.ProviderId is AlbastarProvider.Id or CheaperInferenceProvider.Id or AltareProvider.Id or NodionProvider.Id
             ? new { generated_images = outbound.Images?.Count() } : null), GatewayPricing.Cost(outbound.ProviderMetadata));
 
         int? GoogleCount(string name) => MediaHttp.Property(googleUsage, name) is { ValueKind: JsonValueKind.Number } value
@@ -501,6 +501,7 @@ public static partial class StreaikGateway
         var reference = new GatewayReferences(call, "video").Read<VideoReference>((string)context.Request.RouteValues["operation"]!);
         var result = await provider.GetVideoAsync(reference.Operation, call.Headers, call.Ct);
         result.Response.ModelId = reference.Model;
+        ObserveVideoDuration(call, result);
         if (provider is Streaik.Providers.SandAI.SandAIProvider && result is VideoOperationPendingResult)
             context.Response.Headers.RetryAfter = Streaik.Providers.SandAI.SandAIProvider.PollSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         else if (provider is StorkAIProvider && result is VideoOperationPendingResult)
@@ -513,6 +514,13 @@ public static partial class StreaikGateway
         if (result is VideoOperationCompletedResult || call.ProviderId == SpaceXSIProvider.Id && result is not VideoOperationPendingResult)
             result.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, result.ProviderMetadata);
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
+    }
+
+    private static void ObserveVideoDuration(GatewayCall call, VideoOperationStatusResult result)
+    {
+        if (call.ProviderId == AlbastarProvider.Id && result is VideoOperationCompletedResult
+            && result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) is { } job)
+            call.ObserveUsage(MediaHttp.UsageCounts(MediaHttp.Array(MediaHttp.Property(job, "results")).FirstOrDefault(), "duration_s"));
     }
 
     private static async Task NativeEmbeddingsAsync(HttpContext context)

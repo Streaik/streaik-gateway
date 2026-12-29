@@ -267,6 +267,7 @@ public static partial class StreaikGateway
         while (true)
         {
             var status = await provider.GetVideoAsync(started.Operation, call.Headers, timeout.Token);
+            ObserveVideoDuration(call, status);
             if (call.ProviderId == SpaceXSIProvider.Id && status is not VideoOperationPendingResult)
                 status.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, status.ProviderMetadata);
             yield return status;

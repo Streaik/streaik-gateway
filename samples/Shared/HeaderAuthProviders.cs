@@ -387,6 +387,7 @@ internal static class HeaderAuthProviders
             .AddFOTOhub().AddMibyan().AddGebAI()
             .AddDeProcess().AddMihuAI().AddBairLab().AddDjelia()
             .AddTarka().AddAthanLab().AddAishaAI()
+            .AddDeepScript().AddAlbastar().AddVoicefinder()
             .AddDataVault().AddShihab().AddSmAI()
             .AddConway().AddCoze().AddEliza()
             .AddLLMStats().AddOsiris().AddHarnessRouter()
