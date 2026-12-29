@@ -332,7 +332,7 @@ internal sealed class GatewayCall
             CatalogModelType = await flex.ResolveModelTypeAsync(NativeModel, Ct);
             return;
         }
-        if (ProviderId is TarkaProvider.Id or AthanLabProvider.Id or AishaAIProvider.Id
+        if (ProviderId is TarkaProvider.Id or AthanLabProvider.Id or AishaAIProvider.Id or ShihabProvider.Id or SmAIProvider.Id
             or GrundenProvider.Id or HelmcodeProvider.Id or OpenAdapterProvider.Id or Streaik.Providers.Telnyx.TelnyxProvider.Id
             && Get<IChatAudioRoutingProvider>() is { } audio)
         {
