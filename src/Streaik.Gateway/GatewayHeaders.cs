@@ -99,6 +99,9 @@ internal static class GatewayHeaders
         var prefix = registration.Id + "-";
         foreach (var (name, values) in headers)
         {
+            if (registration.Id == TrustRouteProvider.Id && name.Equals(TrustRouteProvider.Classification, StringComparison.OrdinalIgnoreCase)
+                && (connection.Contains(name) || values.Count != 1 || string.IsNullOrWhiteSpace(values[0])))
+                throw new ContractException("Provide a single non-empty X-Data-Classification header.");
             // Idempotency-Key identifies a request, not a credential. Only opt-in providers receive it.
             var idempotency = name.Equals("Idempotency-Key", StringComparison.OrdinalIgnoreCase)
                 && registration.AdditionalHeaders.Contains(name, StringComparer.OrdinalIgnoreCase);

@@ -45,7 +45,8 @@ internal static partial class VercelAdapter
         // independently of which protocols the provider exposes on native ingress routes.
         var cheaperEndpoint = call.Get<IModelListingProvider>() is CheaperInferenceProvider cheaperInference
             ? await cheaperInference.ResolveChatEndpointAsync(call.NativeModel, call.Ct) : null;
-        var useChatCompletions = call.ProviderId == CheaperInferenceProvider.Id && cheaperEndpoint is null or "/v1/chat/completions"
+        var useChatCompletions = call.EldrimModel?.Has("chat/completions") == true
+            || call.ProviderId == CheaperInferenceProvider.Id && cheaperEndpoint is null or "/v1/chat/completions"
             || call.OpenAIAudioChat || call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi" or "aihubmix" or CrazyrouterProvider.Id or OpenferenceProvider.Id
             or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub" or "boundless" or "empiriolabsai" or "alibaba" or StepFunProvider.Id or FriendliProvider.Id or ToAPIsProvider.Id or CloudflareProvider.Id or NexosAIProvider.Id
             or Streaik.Providers.MatterAI.MatterAIProvider.Id or LiteRouterProvider.Id or LogitsProvider.Id or "situra" or "sovereigneg" or "simplismart" or VoraComputeProvider.Id
@@ -61,6 +62,7 @@ internal static partial class VercelAdapter
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
         var opaqueReasoning = call.ProviderId == SarashinaProvider.Id;
         var preserveNativeChatMetadata = call.ProviderId is AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
+            or TrustRouteProvider.Id or EldrimProvider.Id or ModelRushProvider.Id
             or LuxiaProvider.Id or NamuProvider.Id
             or "gebai" or "fotohub" or "mibyan"
             or FabrykaProvider.Id or FaurInferProvider.Id or PyroisProvider.Id or SandBaseProvider.Id
@@ -414,6 +416,7 @@ internal static partial class VercelAdapter
                      or Streaik.Providers.KhayaAI.KhayaAIProvider or Streaik.Providers.Lara.LaraProvider or Streaik.Providers.Linkup.LinkupProvider);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
             if (call.ProviderId is LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id
+                or EldrimProvider.Id or ModelRushProvider.Id
                 || chat is Streaik.Providers.Jina.JinaProvider && Streaik.Providers.Jina.JinaProvider.IsOcr(call.NativeModel))
                 native.StreamOptions = new() { IncludeUsage = true };
             if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);

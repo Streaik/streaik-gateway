@@ -83,12 +83,31 @@ internal sealed class GatewayCall
         && Get<IChatBridgeProvider>() is GoogleGeminiProvider { UsesNativeAudioPricing: true };
     internal string? CatalogModelType { get; private set; }
     internal OpenCodeInferenceProvider.OpenCodeModel? OpenCodeModel { get; private set; }
+    internal EldrimProvider.Entry? EldrimModel { get; private set; }
     internal bool NodionOcr { get; private set; }
     private bool musherMessagesOnly;
 
     // These providers publish model modalities; their slugs are not a routing convention.
     internal async Task ResolveCatalogModelAsync(bool vercel = false, bool translatedResponses = false)
     {
+        if (Get<IModelListingProvider>() is EldrimProvider eldrim)
+        {
+            EldrimModel = await eldrim.ResolveAsync(NativeModel, Ct);
+            if (!EldrimModel.Has("chat/completions") && !EldrimModel.Has("messages") && !EldrimModel.Has("responses"))
+                throw new ContractException("The selected Eldrim model does not offer a conversational protocol.", 422);
+            CatalogModelType = "language";
+            return;
+        }
+        if (Get<IModelListingProvider>() is ModelRushProvider modelRush)
+        {
+            CatalogModelType = await modelRush.ResolveAsync(NativeModel, Ct);
+            return;
+        }
+        if (Get<IModelListingProvider>() is TrustRouteProvider trustRoute)
+        {
+            CatalogModelType = await trustRoute.ResolveAsync(NativeModel, Headers, Ct);
+            return;
+        }
         if (Get<IModelListingProvider>() is OpenCodeInferenceProvider openCode)
         {
             OpenCodeModel = await openCode.FindModelAsync(NativeModel, Ct)
@@ -515,6 +534,9 @@ internal sealed class GatewayCall
         || ProviderId == SandBaseProvider.Id && SandBaseProvider.IsAgent(NativeModel);
     public T? Get<T>() where T : class
     {
+        if (EldrimModel is { } eldrim && (typeof(T) == typeof(IResponsesProvider) && !eldrim.Has("responses")
+            || typeof(T) == typeof(IMessagesProvider) && !eldrim.Has("messages")
+            || typeof(T) == typeof(IChatCompletionsProvider) && !eldrim.Has("chat/completions"))) return null;
         if (OpenCodeModel is { Model.Type: "language" } openCode
             && (typeof(T) == typeof(IResponsesProvider) && !openCode.Has("responses", "openai/v1")
                 || typeof(T) == typeof(IMessagesProvider) && !openCode.Has("messages", "anthropic/v1")

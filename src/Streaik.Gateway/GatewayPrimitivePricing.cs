@@ -349,6 +349,12 @@ internal static partial class GatewayPricing
     public static async ValueTask<GatewayPrice?> EmbeddingCostAsync(GatewayCall call, OpenAIEmbeddingResponse result, JsonElement body = default,
         IReadOnlyDictionary<string, string?>? headers = null)
     {
+        if (call.Get<IModelListingProvider>() is EldrimProvider eldrim)
+        {
+            var entry = await eldrim.ResolveAsync(call.NativeModel, call.Ct);
+            return entry.Rates is { } rates && result.Usage is { PromptTokens: > 0 } counts && counts.PromptTokens == counts.TotalTokens
+                ? new(counts.PromptTokens * rates.Input) : null;
+        }
         if (call.ProviderId is OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id or ExperientialLabsProvider.Id) return Reported(call.ProviderId, Property(body, "usage"));
         if (call.ProviderId == AltareProvider.Id) return AltareProvider.Cost(body, headers) is { } amount ? new(amount) : null;
         if (call.ProviderId == PerplexityProvider.Id) return Reported(call.ProviderId, Property(body, "usage"));

@@ -648,7 +648,8 @@ internal static class ChatCompletionsBridge
     }
 
     private static bool PreservesRouterMetadata(string provider)
-        => provider is Streaik.Providers.GateRouter.GateRouterProvider.Id or Streaik.Providers.IonRouter.IonRouterProvider.Id or Streaik.Providers.LuminoAI.LuminoAIProvider.Id;
+        => provider is TrustRouteProvider.Id or EldrimProvider.Id or ModelRushProvider.Id
+            or Streaik.Providers.GateRouter.GateRouterProvider.Id or Streaik.Providers.IonRouter.IonRouterProvider.Id or Streaik.Providers.LuminoAI.LuminoAIProvider.Id;
 
     private static MessageStreamPart Start(int index, MessageContentBlock block)
         => new() { Type = "content_block_start", Index = index, ContentBlock = block };

@@ -33,7 +33,7 @@ internal static partial class GatewayPricing
     private static JsonObject? RateCard(string provider, string model, string? variant = null)
     {
         // Aditya publishes INR prices. A stale catalog must not interpret them as USD.
-        if (provider == Streaik.Providers.Aditya.AdityaProvider.Id) return null;
+        if (provider is Streaik.Providers.Aditya.AdityaProvider.Id or EldrimProvider.Id or ModelRushProvider.Id or TrustRouteProvider.Id) return null;
         var data = Catalog.GetOrAdd(variant is null ? provider : $"{provider}/{variant}", id => ProviderCatalog.ReadPricing(id) ?? new());
         var qualified = model.StartsWith(provider + "/", StringComparison.Ordinal) ? model : $"{provider}/{model}";
         if (provider == "openai" && Streaik.Providers.OpenAI.OpenAIVoiceModels.Alias(qualified[(provider.Length + 1)..]) is { } voice)
@@ -115,6 +115,14 @@ internal static partial class GatewayPricing
         }
         if (rates is null && call.Get<IModelListingProvider>() is InferenceAPIsProvider inferenceApis)
             rates = await inferenceApis.RatesAsync(call.NativeModel, call.Ct);
+        if (call.ProviderId is EldrimProvider.Id or ModelRushProvider.Id)
+        {
+            if (usage is ChatCompletionUsage tokensUsed && tokensUsed.TotalTokens != (long)input + output) return null;
+            if (call.EldrimModel is { } eldrim) rates = eldrim.Rates;
+            else if (call.Get<IModelListingProvider>() is ModelRushProvider rush
+                && (string.IsNullOrEmpty(upstreamModel) || upstreamModel == call.NativeModel || upstreamModel == call.Model))
+                rates = await rush.TurnRatesAsync(call.NativeModel, call.Ct);
+        }
         if (call.Get<IModelListingProvider>() is PerplexityProvider perplexity)
         {
             using var lookup = CancellationTokenSource.CreateLinkedTokenSource(call.Ct);
