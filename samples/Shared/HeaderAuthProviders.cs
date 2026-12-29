@@ -346,6 +346,7 @@ internal static class HeaderAuthProviders
             .AddEmbyAI().AddAIsa().AddDepaza()
             .AddCARouter().AddDatabricks().AddDeepInfra()
             .AddModelRush().AddEldrim().AddTrustRoute()
+            .AddButlerCompute().AddGeluAI().AddGPUtw()
             .AddPowerspring().AddHopscotchLabs().AddHackrouter()
             .AddAPIyi().AddChainGPT().AddAbacusAI()
             .AddCailos().AddNvidia().AddJSON2Video()

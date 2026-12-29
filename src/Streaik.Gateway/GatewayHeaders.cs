@@ -110,11 +110,14 @@ internal static class GatewayHeaders
                 throw new ContractException("Provide a single non-empty Idempotency-Key header.");
             var loyndStorage = registration.Id == LoyndProvider.Id && values.Count == 1
                 && name.Equals(LoyndProvider.StorageKeyHeader, StringComparison.OrdinalIgnoreCase);
+            var geluIsolation = registration.Id == GeluAIProvider.Id && name.Equals(GeluAIProvider.IsolationHeader, StringComparison.OrdinalIgnoreCase);
+            if (geluIsolation && (connection.Contains(name) || values.Count != 1 || string.IsNullOrWhiteSpace(values[0]) || values[0]!.Length > 256))
+                throw new ContractException("Provide a single non-empty x-prompt-cache-isolation-key of at most 256 characters.");
             if (Blocked.Contains(name) || ProviderCatalog.HeaderProvider(name) is not null
                 || registration.Id == MusherProvider.Id && (name.Equals("X-Musher-Slug", StringComparison.OrdinalIgnoreCase)
                     || name.Equals("X-Musher-Hash", StringComparison.OrdinalIgnoreCase))
                 || connection.Contains(name) || name.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase)
-                || !idempotency && !loyndStorage && name.EndsWith("-key", StringComparison.OrdinalIgnoreCase) || name.EndsWith("-token", StringComparison.OrdinalIgnoreCase)
+                || !idempotency && !loyndStorage && !geluIsolation && name.EndsWith("-key", StringComparison.OrdinalIgnoreCase) || name.EndsWith("-token", StringComparison.OrdinalIgnoreCase)
                 || name.EndsWith("-secret", StringComparison.OrdinalIgnoreCase) || name.EndsWith("-authorization", StringComparison.OrdinalIgnoreCase)
                 || name.EndsWith("-cookie", StringComparison.OrdinalIgnoreCase)) continue;
             var value = values.ToString();

@@ -18,6 +18,7 @@ internal static class ChatCompletionsBridge
         => fields?.GetValueOrDefault("reasoning") is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
 
     internal static bool ReplaysToolMetadata(string provider) => provider is SkypoolTokenProvider.Id or StreamLakeProvider.Id or SudoRouterProvider.Id
+        or ButlerComputeProvider.Id or GeluAIProvider.Id or GPUtwProvider.Id
         or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id;
 
     public static ChatCompletionOptions Request(MessagesRequest request, int? maxTokens, bool translatePresentation = false,
