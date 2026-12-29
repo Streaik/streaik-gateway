@@ -521,6 +521,7 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         var structuredInput = request.Input.ValueKind == JsonValueKind.Object && (call.ProviderId == Streaik.Providers.Octen.OctenProvider.Id
             && Streaik.Providers.Octen.OctenProvider.IsVlEmbedding(call.NativeModel)
+            || call.ProviderId == TarkaProvider.Id
             || call.ProviderId == SarashinaProvider.Id && call.NativeModel == SarashinaProvider.VisionEmbeddingModel);
         if (!structuredInput && request.Input.ValueKind is not (JsonValueKind.Array or JsonValueKind.String)) throw new ContractException("'input' is required.");
         request.Model = call.NativeModel;
@@ -586,7 +587,7 @@ public static partial class StreaikGateway
             Usage = result.Usage is { } usage ? new() { Tokens = usage.TotalTokens } : null, Response = metadata
         };
         await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
-        call.ObserveUsage(call.ProviderId is LuxiaProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id or Streaik.Providers.VidmanAI.VidmanAIProvider.Id or OptidataProvider.Id or SkytellsProvider.Id or NodionProvider.Id && metadata?.Body is JsonElement wire
+        call.ObserveUsage(call.ProviderId is TarkaProvider.Id or LuxiaProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id or Streaik.Providers.VidmanAI.VidmanAIProvider.Id or OptidataProvider.Id or SkytellsProvider.Id or NodionProvider.Id && metadata?.Body is JsonElement wire
             ? MediaHttp.Property(wire, "usage") : outbound.Usage, GatewayPricing.Cost(outbound.ProviderMetadata));
     }
 
@@ -603,7 +604,7 @@ public static partial class StreaikGateway
         result.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, result.ProviderMetadata);
         if (call.ProviderId == CheaperInferenceProvider.Id && result.Response.Body is JsonElement body)
             call.ObserveUsage(MediaHttp.Property(MediaHttp.Property(body, "meta"), "billed_units"), GatewayPricing.Cost(result.ProviderMetadata));
-        else if (call.ProviderId is InferenceAPIsProvider.Id or AltareProvider.Id or NodionProvider.Id or SarashinaProvider.Id or CortecsProvider.Id && result.Response.Body is JsonElement native)
+        else if (call.ProviderId is TarkaProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id or NodionProvider.Id or SarashinaProvider.Id or CortecsProvider.Id && result.Response.Body is JsonElement native)
             call.ObserveUsage(MediaHttp.Property(native, "usage"), GatewayPricing.Cost(result.ProviderMetadata));
         else if (call.ProviderId == ZetaProvider.Id)
             call.ObserveUsage(new { input_documents = request.Documents.Values.GetArrayLength() });

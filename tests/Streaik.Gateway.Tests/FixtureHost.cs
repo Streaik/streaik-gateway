@@ -91,6 +91,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool clineEphoAgen = false,
         bool askArcAgnesSoniox = false, bool anyRouterAetherRunway = false, bool ambientAllTokenCirrascale = false, bool mistral = false,
         bool waferSpeechactorsVanceAI = false, bool askCodiReplicateYourVoic = false, bool cailosNvidiaJSON2Video = false, bool vakyamHasab = false,
+        bool tarkaAthanLabAishaAI = false,
         bool braveHumeAicc = false, bool chatQTGuardGradium = false, bool darkbloomAICreditsDataForSEO = false,
         bool deepbricksRegoloHedra = false, bool mammouthRespeecherLtx = false, bool clodViduVoiceAI = false,
         bool aionLabsHyperbolicAIBadgr = false, bool apiPieCanRouterClaudible = false, bool embyAIAIsaDepaza = false, bool apiYiChainGptAbacusAI = false,
@@ -161,6 +162,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (mistral) builder.Services.AddMistral();
         if (waferSpeechactorsVanceAI) builder.Services.AddWafer().AddSpeechactors().AddVanceAI();
         if (vakyamHasab) builder.Services.AddVakyam().AddHasab();
+        if (tarkaAthanLabAishaAI) builder.Services.AddTarka().AddAthanLab().AddAishaAI();
         if (whissle) builder.Services.AddWhissle();
         if (telenow) builder.Services.AddTelenow();
         if (askCodiReplicateYourVoic) builder.Services.AddAskCodi().AddReplicate().AddYourVoic();
@@ -265,6 +267,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (mistral) ids.Add("mistral");
         if (waferSpeechactorsVanceAI) ids.AddRange(["wafer", "speechactors", "vanceai", "vanceai-transfer"]);
         if (vakyamHasab) ids.AddRange(["vakyamai", "hasabai"]);
+        if (tarkaAthanLabAishaAI) ids.AddRange(["tarka", "athanlab", "aishaai"]);
         if (whissle) ids.Add("whissle");
         if (telenow) ids.Add("telenow");
         if (askCodiReplicateYourVoic) ids.AddRange(["askcodi", "replicate", "replicate-assets", "yourvoic"]);

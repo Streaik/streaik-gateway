@@ -332,7 +332,8 @@ internal sealed class GatewayCall
             CatalogModelType = await flex.ResolveModelTypeAsync(NativeModel, Ct);
             return;
         }
-        if (ProviderId is GrundenProvider.Id or HelmcodeProvider.Id or OpenAdapterProvider.Id or Streaik.Providers.Telnyx.TelnyxProvider.Id
+        if (ProviderId is TarkaProvider.Id or AthanLabProvider.Id or AishaAIProvider.Id
+            or GrundenProvider.Id or HelmcodeProvider.Id or OpenAdapterProvider.Id or Streaik.Providers.Telnyx.TelnyxProvider.Id
             && Get<IChatAudioRoutingProvider>() is { } audio)
         {
             CatalogModelType = audio.IsSpeechModel(NativeModel) ? "speech" : audio.IsTranscriptionModel(NativeModel) ? "transcription" : null;
@@ -500,7 +501,8 @@ internal sealed class GatewayCall
     internal bool OpenAIAudioChat => ProviderId == OpenAIProvider.Id && OpenAIProvider.IsAudioChatModel(NativeModel);
 
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
-    public bool PreferChatBridge => OpenAIAudioChat || ProviderId == AxForgeProvider.Id && NativeModel is (AxForgeProvider.Ocr or AxForgeProvider.VisionOcr)
+    public bool PreferChatBridge => OpenAIAudioChat || ProviderId == TarkaProvider.Id && TarkaProvider.IsDocument(NativeModel)
+        || ProviderId == AxForgeProvider.Id && NativeModel is (AxForgeProvider.Ocr or AxForgeProvider.VisionOcr)
         || ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id or OpenAdapterProvider.Id or InferwayProvider.Id
         or KimrelProvider.Id or NavyAIProvider.Id or NanoGPTProvider.Id
         or Streaik.Providers.TensorX.TensorXProvider.Id
@@ -607,7 +609,8 @@ internal sealed class GatewayCall
             : typeof(T) == typeof(IMessagesProvider))) return null;
         if (ProviderId == Streaik.Providers.Anymize.AnymizeProvider.Id && Streaik.Providers.Anymize.AnymizeProvider.IsAgent(NativeModel)
             && (typeof(T) == typeof(IResponsesProvider) || typeof(T) == typeof(IMessagesProvider))) return null;
-        if (ProviderId == AxForgeProvider.Id && NativeModel is (AxForgeProvider.Ocr or AxForgeProvider.VisionOcr)
+        if ((ProviderId == TarkaProvider.Id && TarkaProvider.IsDocument(NativeModel)
+            || ProviderId == AxForgeProvider.Id && NativeModel is (AxForgeProvider.Ocr or AxForgeProvider.VisionOcr))
             && (typeof(T) == typeof(IResponsesProvider) || typeof(T) == typeof(IMessagesProvider))) return null;
         return Context.RequestServices.GetKeyedService<T>(ProviderId);
     }

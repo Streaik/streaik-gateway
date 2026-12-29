@@ -67,7 +67,7 @@ internal static partial class GatewayPricing
         var nativeModel = Property(native, "model") is { ValueKind: JsonValueKind.String } model ? model.GetString() : null;
         var cost = call.ProviderId switch
         {
-            DecisionNodeProvider.Id or DecisionsApiProvider.Id => ReportedDecisionCost(call.ProviderId, native),
+            DecisionNodeProvider.Id or DecisionsApiProvider.Id or TarkaProvider.Id => ReportedDecisionCost(call.ProviderId, native),
             FastRouterProvider.Id => ReportedDecisionCost(call.ProviderId, native),
             "openrouter" or CortecsProvider.Id => Reported(call.ProviderId, Property(native, "usage")),
             PerplexityProvider.Id when PerplexityProvider.DecisionCost(nativeModel ?? call.NativeModel, native) is { } amount => new(amount),
@@ -79,6 +79,8 @@ internal static partial class GatewayPricing
 
     public static GatewayPrice? ReportedDecisionCost(string provider, JsonElement native) => provider switch
     {
+        TarkaProvider.Id when Property(Property(native, "usage"), "cost") is { ValueKind: JsonValueKind.Number } charge
+            && charge.TryGetDecimal(out var amount) && amount >= 0 => new(amount),
         FastRouterProvider.Id when FastRouterProvider.ReportedCost(native) is { } cost => new(cost),
         DecisionNodeProvider.Id when Amount(Property(Property(Property(native, "usage"), "cost"), "usd")) is { } usd => new(usd),
         DecisionsApiProvider.Id when Property(Property(native, "data"), "creditsUsed") is { ValueKind: JsonValueKind.Number } used

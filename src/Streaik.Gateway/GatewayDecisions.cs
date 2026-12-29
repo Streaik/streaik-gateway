@@ -109,10 +109,11 @@ public static partial class StreaikGateway
             usage = FastRouterProvider.DecisionTelemetry(native);
             fastRouterExtras["providerMetadata"] = JsonSerializer.SerializeToElement(GatewayPricing.Attach(fields, cost));
         }
-        if (call.ProviderId is DecisionNodeProvider.Id or DecisionsApiProvider.Id && result.AdditionalProperties is { } extras
+        if (call.ProviderId is DecisionNodeProvider.Id or DecisionsApiProvider.Id or TarkaProvider.Id && result.AdditionalProperties is { } extras
             && extras.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } decisionMetadata)
         {
             var decisionFields = decisionMetadata.Deserialize<Dictionary<string, JsonElement>>()!;
+            if (provider is TarkaProvider) usage = MediaHttp.Property(decisionFields.GetValueOrDefault(call.ProviderId), "usage");
             cost = GatewayPricing.ReportedDecisionCost(call.ProviderId, decisionFields.GetValueOrDefault(call.ProviderId));
             extras["providerMetadata"] = JsonSerializer.SerializeToElement(GatewayPricing.Attach(decisionFields, cost));
         }
@@ -147,7 +148,7 @@ public static partial class StreaikGateway
         if (call.ProviderId == CheaperInferenceProvider.Id && GatewayPricing.Cost(result.ProviderMetadata) is null)
             result.ProviderMetadata = GatewayPricing.Attach(result.ProviderMetadata,
                 await GatewayPricing.CheaperInputEstimateAsync(call, null, "decision", result.Usage?.InputTokens));
-        call.ObserveUsage(call.ProviderId is NodionProvider.Id or OlaverseLabProvider.Id
+        call.ObserveUsage(call.ProviderId is NodionProvider.Id or OlaverseLabProvider.Id or TarkaProvider.Id
             ? MediaHttp.Property(result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) ?? default, "usage")
             : (object?)result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
         await context.Response.WriteAsJsonAsync(result, JsonSerializerOptions.Web, call.Ct);

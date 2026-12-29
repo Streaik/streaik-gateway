@@ -445,6 +445,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddFOTOhub().AddMibyan().AddGebAI()
     .AddBroadRouter().AddAudioPodAI(builder.Configuration.GetValue<bool>("Providers:audiopodai:AllowPrivateClones"))
     .AddDeProcess().AddMihuAI().AddBairLab().AddDjelia()
+    .AddTarka().AddAthanLab().AddAishaAI()
     .AddConway().AddCoze().AddEliza()
     .AddLLMStats().AddOsiris().AddHarnessRouter()
     .AddOmneity().AddNeuralRing().AddLogfare()

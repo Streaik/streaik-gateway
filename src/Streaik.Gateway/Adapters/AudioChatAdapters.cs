@@ -540,7 +540,8 @@ public static partial class StreaikGateway
         if (buffer.Length == 0) throw new IOException("The upstream returned no audio.");
         if (call.ProviderId == "khayaai" && mediaType == "audio/mp3") mediaType = "audio/mpeg";
         var metadata = (upstream as SpeechProviderResponse)?.ProviderMetadata;
-        if (call.ProviderId == CheaperInferenceProvider.Id)
+        if (call.ProviderId is AthanLabProvider.Id or AishaAIProvider.Id) call.ObserveUsage((upstream as SpeechProviderResponse)?.Usage);
+        else if (call.ProviderId == CheaperInferenceProvider.Id)
             call.ObserveUsage(new { input_characters = request.Input.Length, output_audio_bytes = buffer.Length }, GatewayPricing.Cost(metadata));
         else if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, upstream);
         else if (call.ProviderId is FastRouterProvider.Id or MiniMaxProvider.Id or OlaverseLabProvider.Id or TrueOpenProvider.Id or GPUtwProvider.Id)
