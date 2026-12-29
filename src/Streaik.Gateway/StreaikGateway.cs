@@ -162,7 +162,8 @@ public static partial class StreaikGateway
             return;
         }
         if (request.Stream == true) await call.WriteChatStreamAsync(native.StreamChatAsync(request, call.Headers, call.Ct),
-            includeUsage: ChatAttachments.IsCohereParse(call) ? request.StreamOptions?.IncludeUsage == true : null);
+            includeUsage: ChatAttachments.IsCohereParse(call) ? request.StreamOptions?.IncludeUsage == true
+                : call.RouterModel is not null ? request.StreamOptions?.IncludeUsage : null);
         else await call.WriteAsync(await native.CompleteChatAsync(request, call.Headers, call.Ct));
     }
 

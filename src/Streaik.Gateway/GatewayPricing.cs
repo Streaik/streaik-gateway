@@ -47,7 +47,7 @@ internal static partial class GatewayPricing
     public static async ValueTask<GatewayPrice?> EstimateAsync(GatewayCall call, string? upstreamModel, object? usage, string? serviceTier = null)
     {
         if (Reported(call.ProviderId, usage) is { } reported) return reported;
-        if (call.ProviderId is AltareProvider.Id or "gebai" or "fotohub" or "solheim") return null;
+        if (call.ProviderId is AltareProvider.Id or "gebai" or "fotohub" or "solheim" or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id) return null;
         // Native audio accounting requires the upstream modality and tier, not a projected chat token total.
         if (call.UsesProviderAudioPricing) return null;
         if (usage is JsonElement { ValueKind: JsonValueKind.Object } wire)

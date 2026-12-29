@@ -149,6 +149,10 @@ internal static partial class VercelAdapter
                     case ToolInvocationPart tool when googleInteractions && message.Role == Role.assistant && IsGoogleReplayMediaCard(tool):
                         if (googleMedia) history.Add("assistant", ReadGoogleMediaCard(tool));
                         break;
+                    case ToolInvocationPart tool when viaChat && call.ProviderId == HopscotchLabsProvider.Id && message.Role == Role.assistant
+                        && IsGoogleReplayMediaCard(tool) && GoogleMediaCardKind(tool) == "image":
+                        history.Add("assistant", ReadGoogleMediaCard(tool));
+                        break;
                     case ToolInvocationPart tool when message.Role == Role.assistant && IsOcrReceipt(call, tool):
                         // OCR cards are completed presentation artifacts; the next job only reads new attachments.
                         break;
@@ -471,6 +475,7 @@ internal static partial class VercelAdapter
                     { ToolCallId = block.Id!, ToolName = block.Name!, ProviderExecuted = block.Type != "tool_use", Dynamic = true };
                     }
                     else if (!resumable && block.Type != "mcp_tool_listing" && !(call.ProviderId == "google" && ChatCompletionsBridge.GoogleMediaKind(block.Type) is not null)
+                        && !(call.ProviderId == HopscotchLabsProvider.Id && block.Type == "image")
                         && !IsServerResult(block.Type))
                         throw new IOException("Unsupported Messages content block for Vercel chat.");
                     break;
@@ -525,12 +530,13 @@ internal static partial class VercelAdapter
                         Citations = output.Citations?.Select(citation => JsonSerializer.SerializeToElement(citation, MessagesJson.Default)).ToList() };
                     else if (output.Type is "thinking" or "redacted_thinking") yield return new ReasoningEndUIPart { Id = partId,
                         ProviderMetadata = new() { [call.ProviderId] = new() { [NativeBlock] = WireBlock(output) } } };
-                    else if (call.ProviderId == "google" && ChatCompletionsBridge.GoogleMediaKind(output.Type) is { } kind
+                    else if ((call.ProviderId == "google" || call.ProviderId == HopscotchLabsProvider.Id && output.Type == "image")
+                        && ChatCompletionsBridge.GoogleMediaKind(output.Type) is { } kind
                         && output is { Source: { Type: "base64", MediaType: { } mime, Data: { } data } })
                     {
                         var (name, title) = GoogleMediaTool(kind);
                         var mediaId = $"{partId}/{kind}";
-                        var blob = new { type = "resource", resource = new { uri = $"streaik://google/{mediaId}", mimeType = mime, blob = data } };
+                        var blob = new { type = "resource", resource = new { uri = $"streaik://{call.ProviderId}/{mediaId}", mimeType = mime, blob = data } };
                         yield return new ToolCallPart { ToolCallId = mediaId, ToolName = name, Title = title,
                             Input = new { }, Dynamic = true, ProviderExecuted = true,
                             ToolMetadata = new() { [HostedToolActivity.UiMetadataKey] = JsonSerializer.SerializeToElement(true) } };
@@ -602,6 +608,7 @@ internal static partial class VercelAdapter
                     }
                     if (listings.Count != 0) yield return new MessageMetadataUIPart { MessageMetadata = new() { [McpListingsMetadata] = listings } };
                     if ((call.ProviderId is FabrykaProvider.Id or FaurInferProvider.Id
+                        or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id
                         or LuxiaProvider.Id or NamuProvider.Id
                         or ZetaProvider.Id or DjeliaProvider.Id or "paxalabs" or "perceptron" or "plamo" or NeuralwattProvider.Id or Streaik.Providers.Interfaze.InterfazeProvider.Id
                         or Streaik.Providers.Jina.JinaProvider.Id
@@ -633,6 +640,7 @@ internal static partial class VercelAdapter
                             yield return new FileUIPart { MediaType = "audio/wav", Url = $"data:audio/wav;base64,{wav}" };
                     }
                     var reportedCost = call.ProviderId is NeuralwattProvider.Id or CheaperInferenceProvider.Id or Streaik.Providers.Veralens.VeralensProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id
+                        or HackrouterProvider.Id or HopscotchLabsProvider.Id
                         or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id
                         || ChatAttachments.IsCohereParse(call) || call.ProviderId == "evalmatch" || call.UsesProviderAudioPricing
                         ? GatewayPricing.Cost(part.Metadata) : null;

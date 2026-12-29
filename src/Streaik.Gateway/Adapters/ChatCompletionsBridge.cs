@@ -17,12 +17,13 @@ internal static class ChatCompletionsBridge
     private static string? OpaqueReasoning(Dictionary<string, JsonElement>? fields)
         => fields?.GetValueOrDefault("reasoning") is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
 
-    internal static bool ReplaysToolMetadata(string provider) => provider is SkypoolTokenProvider.Id or StreamLakeProvider.Id or SudoRouterProvider.Id;
+    internal static bool ReplaysToolMetadata(string provider) => provider is SkypoolTokenProvider.Id or StreamLakeProvider.Id or SudoRouterProvider.Id
+        or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id;
 
     public static ChatCompletionOptions Request(MessagesRequest request, int? maxTokens, bool translatePresentation = false,
         bool documentUrls = false, bool googleInteractions = false, bool replayReasoning = false, bool preserveDocuments = false,
         bool preserveTextParts = false, bool openAIAudio = false, bool thauraMedia = false, bool replayToolMetadata = false,
-        bool opaqueReasoning = false)
+        bool opaqueReasoning = false, bool replayImages = false)
     {
         if (request.CacheControl is not null || request.Container is not null || request.InferenceGeo is not null
             || request.Metadata is not null || request.ServiceTier is not null
@@ -59,11 +60,13 @@ internal static class ChatCompletionsBridge
             {
                 if (replayMedia.Count > 0 && extensions?.ContainsKey(GoogleGeminiProvider.InteractionReplayKey) == true)
                     extensions[GoogleGeminiProvider.InteractionReplayMediaKey] = JsonSerializer.SerializeToElement(replayMedia);
+                if (replayImages && replayMedia.Count > 0) (extensions ??= new())["images"] = JsonSerializer.SerializeToElement(replayMedia);
                 replayMedia.Clear();
                 if (audio is null && text.Length == 0 && parts.Count == 0 && expiredTranscript is { Length: > 0 })
                     text.Append(expiredTranscript);
                 expiredTranscript = null;
                 if (audio is null && text.Length == 0 && calls.Count == 0 && parts.Count == 0
+                    && (!replayImages || extensions?.ContainsKey("images") != true)
                     && (!googleInteractions || extensions?.ContainsKey(GoogleGeminiProvider.InteractionReplayKey) != true)
                     && (!opaqueReasoning || extensions?.ContainsKey("reasoning") != true)) return;
                 ChatMessageContent content;
@@ -128,6 +131,9 @@ internal static class ChatCompletionsBridge
                     case { Type: "image", Source: { Type: "base64", MediaType: { } media, Data: { } data, AdditionalProperties: null } }
                         when message.Role == "user" && ChatAttachments.IsImage(media):
                         FlushText(); parts.Add(new ChatMessageImagePart { ImageUrl = new() { Url = $"data:{media};base64,{data}" } }); break;
+                    case { Type: "image", Source: { Type: "base64", MediaType: { } media, Data: { } data } }
+                        when replayImages && message.Role == "assistant" && ChatAttachments.IsImage(media):
+                        replayMedia.Add(new { type = "image_url", image_url = new { url = $"data:{media};base64,{data}" } }); break;
                     case { Source: { Type: "base64", MediaType: { } replayMime, Data: { } replayData, AdditionalProperties: null } }
                         when googleInteractions && message.Role == "assistant" && GoogleMediaKind(block.Type) is { } kind:
                         replayMedia.Add(new { type = kind, mime_type = replayMime, data = replayData });
@@ -262,7 +268,7 @@ internal static class ChatCompletionsBridge
         if (openAIAudioFormat is not null && message.Audio is { Data.Length: > 0 } audio)
             blocks.AddRange(OpenAIAudioBridge.Blocks(openAIAudioFormat, audio.Id, audio.ExpiresAt, audio.Transcript,
                 OpenAIAudioBridge.Decode(audio.Data), audio.AdditionalProperties));
-        if (googleInteractions) blocks.AddRange(GoogleImages(message.AdditionalProperties));
+        if (googleInteractions || metadataProvider == HopscotchLabsProvider.Id) blocks.AddRange(GoogleImages(message.AdditionalProperties));
         foreach (var tool in message.ToolCalls ?? [])
         {
             if (tool is not ChatCompletionMessageToolCall { Id.Length: > 0, Function.Name.Length: > 0 } function)
@@ -433,7 +439,7 @@ internal static class ChatCompletionsBridge
                 foreach (var piece in precontext?.Push(text) ?? [new(Text: text)])
                     foreach (var frame in PrecontextPart(piece)) yield return frame;
             }
-            if (googleInteractions)
+            if (googleInteractions || metadataProvider == HopscotchLabsProvider.Id)
                 foreach (var image in GoogleImages(delta.AdditionalProperties)) yield return Start(next++, image);
             if (includeGoogleMedia && delta.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionHostedActivityKey)
                 is { ValueKind: JsonValueKind.Object } activity)
@@ -584,11 +590,11 @@ internal static class ChatCompletionsBridge
         if (fields?.GetValueOrDefault("images") is not { ValueKind: JsonValueKind.Array } images) yield break;
         foreach (var image in images.EnumerateArray())
         {
-            // This is the inline image_url extension produced by the Google Interactions bridge.
+            // Both the Google Interactions bridge and Hopscotch Gemini use inline image_url entries.
             var url = image.GetProperty("image_url").GetProperty("url").GetString();
             var split = url?.IndexOf(";base64,", StringComparison.Ordinal) ?? -1;
             if (url is null || split <= 5 || !url.StartsWith("data:", StringComparison.Ordinal))
-                throw new IOException("Invalid Google image output.");
+                throw new IOException("Invalid inline image output.");
             yield return new() { Type = "image", Source = new() { Type = "base64", MediaType = url[5..split], Data = url[(split + 8)..] } };
         }
     }
@@ -616,7 +622,8 @@ internal static class ChatCompletionsBridge
             metadata = metadata is null ? new() : new(metadata);
             foreach (var property in supplied.EnumerateObject()) metadata.TryAdd(property.Name, property.Value);
         }
-        if (provider is ZetaProvider.Id or DjeliaProvider.Id && GatewayPricing.ChatMetadata(raw) is { } nativeMetadata)
+        if (provider is ZetaProvider.Id or DjeliaProvider.Id or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id
+            && GatewayPricing.ChatMetadata(raw) is { } nativeMetadata)
         {
             metadata = metadata is null ? new() : new(metadata);
             foreach (var (name, value) in nativeMetadata) metadata.TryAdd(name, value);

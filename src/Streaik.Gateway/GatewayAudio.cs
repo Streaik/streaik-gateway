@@ -98,7 +98,7 @@ public static partial class StreaikGateway
                 await WriteRawAudioResponseAsync(context, response, call.Ct, captured);
                 if (nativeSpeech is FOTOhubProvider && response is SpeechProviderResponse fotoSpeech)
                     call.ObserveUsage(fotoSpeech.Usage, GatewayPricing.Cost(fotoSpeech.ProviderMetadata));
-                if (call.ProviderId is CheaperInferenceProvider.Id or AudomeProvider.Id)
+                if (call.ProviderId is CheaperInferenceProvider.Id or AudomeProvider.Id or HopscotchLabsProvider.Id)
                     call.ObserveUsage(new { input_characters = request.Input.Length }, GatewayPricing.Cost((response as SpeechProviderResponse)?.ProviderMetadata));
                 if (nativeSpeech is SperoProvider) ObserveSperoSpeech(call, response);
                 if (nativeSpeech is CastReaderProvider) ObserveCastReaderSpeech(call, (response as SpeechProviderResponse)?.ProviderMetadata);
@@ -843,6 +843,9 @@ public static partial class StreaikGateway
                 rawTranscription is Streaik.Providers.NeuronAI.NeuronAIProvider neuron ? neuron.NativeMediaHeaders(response)
                 : rawTranscription is SarashinaProvider ? SarashinaProvider.TranscriptionHeaders(response)
                 : call.ProviderId == CheaperInferenceProvider.Id ? CheaperInferenceProvider.AudioHeaders(response) : null);
+            if (rawTranscription is HopscotchLabsProvider hopscotch)
+                call.ObserveUsage(new { input_audio_bytes = form.Files.GetFile("file")?.Length },
+                    await hopscotch.TranscriptionCostAsync(response, call.Ct) is { } amount ? new(amount) : null);
             if (call.ProviderId == CheaperInferenceProvider.Id)
                 call.ObserveUsage(new { input_audio_bytes = form.Files.GetFile("file")?.Length, output_bytes = response.Content.Headers.ContentLength },
                     CheaperInferenceProvider.AudioBilledCost(response) is { } billed ? new(billed) : null);

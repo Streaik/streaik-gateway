@@ -59,6 +59,15 @@ public static partial class StreaikGateway
         }
 
         var result = await provider.DecideAsync(request, call.Headers, call.Ct);
+        if (provider is HopscotchLabsProvider && result.AdditionalProperties is { } hopFields)
+        {
+            var fields = hopFields["providerMetadata"].Deserialize<Dictionary<string, JsonElement>>()!;
+            var native = MediaHttp.ToObject(fields[call.ProviderId]);
+            native["providerMetadata"] = MediaHttp.Copy(hopFields["providerMetadata"]);
+            call.ObserveUsage(result.Usage, GatewayPricing.Cost(fields));
+            await context.Response.WriteAsJsonAsync(native, JsonSerializerOptions.Web, call.Ct);
+            return;
+        }
         if (provider is OpenCodeInferenceProvider && result.AdditionalProperties?.GetValueOrDefault("providerMetadata")
             is { ValueKind: JsonValueKind.Object } openCodeMetadata
             && MediaHttp.Property(openCodeMetadata, call.ProviderId) is { ValueKind: JsonValueKind.Object } openCodeRaw)

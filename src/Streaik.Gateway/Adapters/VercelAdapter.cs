@@ -46,6 +46,7 @@ internal static partial class VercelAdapter
         var cheaperEndpoint = call.Get<IModelListingProvider>() is CheaperInferenceProvider cheaperInference
             ? await cheaperInference.ResolveChatEndpointAsync(call.NativeModel, call.Ct) : null;
         var useChatCompletions = call.EldrimModel?.Has("chat/completions") == true
+            || call.RouterModel is { Chat: true } or { LegacyOnly: true }
             || call.ProviderId == CheaperInferenceProvider.Id && cheaperEndpoint is null or "/v1/chat/completions"
             || call.OpenAIAudioChat || call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi" or "aihubmix" or CrazyrouterProvider.Id or OpenferenceProvider.Id
             or "databricks" or "deepinfra" or "apiairforce" or "blackbox" or "electronhub" or "boundless" or "empiriolabsai" or "alibaba" or StepFunProvider.Id or FriendliProvider.Id or ToAPIsProvider.Id or CloudflareProvider.Id or NexosAIProvider.Id
@@ -63,6 +64,7 @@ internal static partial class VercelAdapter
         var opaqueReasoning = call.ProviderId == SarashinaProvider.Id;
         var preserveNativeChatMetadata = call.ProviderId is AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
             or TrustRouteProvider.Id or EldrimProvider.Id or ModelRushProvider.Id
+            or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id
             or LuxiaProvider.Id or NamuProvider.Id
             or "gebai" or "fotohub" or "mibyan"
             or FabrykaProvider.Id or FaurInferProvider.Id or PyroisProvider.Id or SandBaseProvider.Id
@@ -227,10 +229,11 @@ internal static partial class VercelAdapter
                     }
                     var native = ChatCompletionsBridge.Request(round, request.MaxOutputTokens, translatePresentation: mistralChat,
                         documentUrls: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning, opaqueReasoning: opaqueReasoning,
+                        replayImages: call.ProviderId == HopscotchLabsProvider.Id,
                         preserveDocuments: ChatAttachments.PreserveDocuments(call), openAIAudio: call.OpenAIAudioChat,
                         thauraMedia: provider is Streaik.Providers.Thaura.ThauraProvider);
                     if (request.Reasoning is { } effort) native.ReasoningEffort = new(effort);
-                    if (call.ProviderId is LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id)
+                    if (call.RouterModel is { LegacyOnly: false } || call.ProviderId is LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id)
                         native.StreamOptions = new() { IncludeUsage = true };
                     if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web, hostedChat: true);
                     if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
@@ -408,6 +411,7 @@ internal static partial class VercelAdapter
                 request.Messages.RemoveAll(message => message.Role == Role.user && !ReferenceEquals(message, lastUser));
             var native = ChatCompletionsBridge.Request(MessagesRequestFrom(call, request, viaChat: true), request.MaxOutputTokens,
                  translatePresentation, documentUrls: mistralChat, googleInteractions: googleInteractions, replayReasoning: replayChatReasoning, opaqueReasoning: opaqueReasoning,
+                 replayImages: call.ProviderId == HopscotchLabsProvider.Id,
                  preserveDocuments: ChatAttachments.PreserveDocuments(call),
                  openAIAudio: call.OpenAIAudioChat,
                  thauraMedia: chat is Streaik.Providers.Thaura.ThauraProvider,
@@ -415,7 +419,7 @@ internal static partial class VercelAdapter
                  preserveTextParts: chat is Streaik.Providers.LectoAI.LectoAIProvider or PaxaLabsProvider or Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider
                      or Streaik.Providers.KhayaAI.KhayaAIProvider or Streaik.Providers.Lara.LaraProvider or Streaik.Providers.Linkup.LinkupProvider);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
-            if (call.ProviderId is LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id
+            if (call.RouterModel is { LegacyOnly: false } || call.ProviderId is LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id
                 or EldrimProvider.Id or ModelRushProvider.Id
                 || chat is Streaik.Providers.Jina.JinaProvider && Streaik.Providers.Jina.JinaProvider.IsOcr(call.NativeModel))
                 native.StreamOptions = new() { IncludeUsage = true };
@@ -586,10 +590,17 @@ internal static partial class VercelAdapter
         var extensions = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         foreach (var property in options.EnumerateObject())
         {
+            // Hopscotch also accepts booleans and integers where OpenAI's typed contract requires a string.
+            if (typeof(T) == typeof(ChatCompletionOptions) && call.ProviderId == HopscotchLabsProvider.Id
+                && property.Name == "reasoning_effort" && property.Value.ValueKind is JsonValueKind.True or JsonValueKind.False or JsonValueKind.Number)
+            {
+                extensions[call.ProviderId] = JsonSerializer.SerializeToElement(new { reasoning_effort = property.Value });
+                continue;
+            }
             var translationInstructions = call.ProviderId == PaxaLabsProvider.Id && PaxaLabsProvider.IsTranslation(call.NativeModel)
                 && property.Name == "instructions";
             var nativeUsage = typeof(T) == typeof(ChatCompletionOptions) && property.Name == "stream_options"
-                && call.ProviderId is VoraComputeProvider.Id or Streaik.Providers.Jina.JinaProvider.Id;
+                && (call.RouterModel is not null || call.ProviderId is VoraComputeProvider.Id or Streaik.Providers.Jina.JinaProvider.Id);
             if (OwnedRequestFields.Contains(property.Name) && !translationInstructions && !nativeUsage || property.Name.Equals(call.ProviderId, StringComparison.OrdinalIgnoreCase)) continue;
             if (call.ProviderId == "openai" && property.Name is "agent" or "environment") continue;
             if (hostedChat && (property.Name.Equals("parallel_tool_calls", StringComparison.OrdinalIgnoreCase)

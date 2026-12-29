@@ -84,12 +84,20 @@ internal sealed class GatewayCall
     internal string? CatalogModelType { get; private set; }
     internal OpenCodeInferenceProvider.OpenCodeModel? OpenCodeModel { get; private set; }
     internal EldrimProvider.Entry? EldrimModel { get; private set; }
+    internal TextRouterProvider.Offering? RouterModel { get; private set; }
     internal bool NodionOcr { get; private set; }
     private bool musherMessagesOnly;
 
     // These providers publish model modalities; their slugs are not a routing convention.
     internal async Task ResolveCatalogModelAsync(bool vercel = false, bool translatedResponses = false)
     {
+        if (Get<IModelListingProvider>() is TextRouterProvider textRouter)
+        {
+            RouterModel = await textRouter.ResolveAsync(NativeModel, Ct);
+            CatalogModelType ??= RouterModel.Types().FirstOrDefault();
+            if (CatalogModelType is null or "decision") throw new ContractException("The selected model does not offer a chat protocol.", 422);
+            return;
+        }
         if (Get<IModelListingProvider>() is EldrimProvider eldrim)
         {
             EldrimModel = await eldrim.ResolveAsync(NativeModel, Ct);
@@ -539,6 +547,9 @@ internal sealed class GatewayCall
         || ProviderId == SandBaseProvider.Id && SandBaseProvider.IsAgent(NativeModel);
     public T? Get<T>() where T : class
     {
+        if (RouterModel is { } offer && (typeof(T) == typeof(IResponsesProvider) && !offer.Responses
+            || typeof(T) == typeof(IMessagesProvider) && !offer.Messages
+            || typeof(T) == typeof(IChatCompletionsProvider) && !offer.Chat && !offer.LegacyOnly)) return null;
         if (EldrimModel is { } eldrim && (typeof(T) == typeof(IResponsesProvider) && !eldrim.Has("responses")
             || typeof(T) == typeof(IMessagesProvider) && !eldrim.Has("messages")
             || typeof(T) == typeof(IChatCompletionsProvider) && !eldrim.Has("chat/completions"))) return null;
