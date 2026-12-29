@@ -117,6 +117,17 @@ internal sealed class GatewayCall
             CatalogModelType = await navy.ResolveMediaTypeAsync(NativeModel, Ct);
             return;
         }
+        if (Get<IModelListingProvider>() is ExperientialLabsProvider experiential)
+        {
+            CatalogModelType = await experiential.ResolveMediaTypeAsync(NativeModel, Ct);
+            return;
+        }
+        if (Get<IChatAudioRoutingProvider>() is AxForgeProvider axForge)
+        {
+            CatalogModelType = axForge.IsSpeechModel(NativeModel) ? "speech" : axForge.IsTranscriptionModel(NativeModel) ? "transcription"
+                : await axForge.IsImageModelAsync(NativeModel, Ct) ? "image" : null;
+            return;
+        }
         if (Get<IChatAudioRoutingProvider>() is SovrGPTProvider sovr)
         {
             CatalogModelType = sovr.IsSpeechModel(NativeModel) ? "speech" : sovr.IsTranscriptionModel(NativeModel) ? "transcription" : null;
@@ -440,7 +451,8 @@ internal sealed class GatewayCall
     internal bool OpenAIAudioChat => ProviderId == OpenAIProvider.Id && OpenAIProvider.IsAudioChatModel(NativeModel);
 
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
-    public bool PreferChatBridge => OpenAIAudioChat || ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id or OpenAdapterProvider.Id or InferwayProvider.Id
+    public bool PreferChatBridge => OpenAIAudioChat || ProviderId == AxForgeProvider.Id && NativeModel is (AxForgeProvider.Ocr or AxForgeProvider.VisionOcr)
+        || ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id or OpenAdapterProvider.Id or InferwayProvider.Id
         or KimrelProvider.Id or NavyAIProvider.Id or NanoGPTProvider.Id
         or Streaik.Providers.TensorX.TensorXProvider.Id
         or Streaik.Providers.Osiris.OsirisProvider.Id
@@ -539,6 +551,8 @@ internal sealed class GatewayCall
             ? typeof(T) == typeof(IChatCompletionsProvider) || typeof(T) == typeof(IResponsesProvider)
             : typeof(T) == typeof(IMessagesProvider))) return null;
         if (ProviderId == Streaik.Providers.Anymize.AnymizeProvider.Id && Streaik.Providers.Anymize.AnymizeProvider.IsAgent(NativeModel)
+            && (typeof(T) == typeof(IResponsesProvider) || typeof(T) == typeof(IMessagesProvider))) return null;
+        if (ProviderId == AxForgeProvider.Id && NativeModel is (AxForgeProvider.Ocr or AxForgeProvider.VisionOcr)
             && (typeof(T) == typeof(IResponsesProvider) || typeof(T) == typeof(IMessagesProvider))) return null;
         return Context.RequestServices.GetKeyedService<T>(ProviderId);
     }

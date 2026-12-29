@@ -28,6 +28,14 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         request.Model = call.NativeModel;
         var provider = call.Require<IDecisionsProvider>();
+        if (provider is ExperientialLabsProvider experiential)
+        {
+            var native = await experiential.DecideNativeAsync(request, call.Headers, call.Ct);
+            var experientialUsage = MediaHttp.Property(native, "usage");
+            call.ObserveUsage(experientialUsage, GatewayPricing.Reported(call.ProviderId, experientialUsage));
+            await context.Response.WriteAsJsonAsync(native, JsonSerializerOptions.Web, call.Ct);
+            return;
+        }
         if (provider is SovereignEGProvider sovereign)
         {
             var native = await sovereign.DecideNativeAsync(request, call.Headers, call.Ct);

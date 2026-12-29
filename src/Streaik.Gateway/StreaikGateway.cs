@@ -250,7 +250,8 @@ public static partial class StreaikGateway
         {
             if (call.ProviderId != Streaik.Providers.KalpaLabs.KalpaLabsProvider.Id && UseSpeechFileAdapter(call)) { await SpeechViaResponsesAsync(call, request); return; }
             if (UseTranscriptionFileAdapter(call)) { await TranscriptionViaResponsesAsync(call, request); return; }
-            if (ChatAttachments.IsMunitoOcr(call)) { await ProtocolAdapters.ResponsesViaChatAsync(call, request, call.Require<IChatCompletionsProvider>()); return; }
+            if (ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsAxForgeOcr(call))
+            { await ProtocolAdapters.ResponsesViaChatAsync(call, request, call.Require<IChatCompletionsProvider>()); return; }
             if (await ImageRouteAsync(call) is { } image) { await ImageAdapters.ResponsesAsync(call, request, image); return; }
             if (VideoRoute(call) is { } video) { await VideoViaResponsesAsync(call, request, video); return; }
         }
@@ -318,7 +319,8 @@ public static partial class StreaikGateway
             await ProtocolAdapters.MessagesViaChatAsync(call, request, call.Require<IChatCompletionsProvider>());
             return;
         }
-        if (ChatAttachments.IsMunitoOcr(call)) { await ProtocolAdapters.MessagesViaChatAsync(call, request, call.Require<IChatCompletionsProvider>()); return; }
+        if (ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsAxForgeOcr(call))
+        { await ProtocolAdapters.MessagesViaChatAsync(call, request, call.Require<IChatCompletionsProvider>()); return; }
         if (await ImageRouteAsync(call) is { } image) { await ImageAdapters.MessagesAsync(call, request, image); return; }
         if (VideoRoute(call) is { } video) throw new ContractException(video.Inline is not null
             ? "Use streaming Chat Completions, Responses, or SDK chat for this video model."

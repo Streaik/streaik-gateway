@@ -71,7 +71,7 @@ internal static partial class GatewayPricing
             FastRouterProvider.Id => ReportedDecisionCost(call.ProviderId, native),
             "openrouter" => Reported(call.ProviderId, Property(native, "usage")),
             PerplexityProvider.Id when PerplexityProvider.DecisionCost(nativeModel ?? call.NativeModel, native) is { } amount => new(amount),
-            "google" or "openai" => NativeDecisionCost(call, nativeModel, result.Usage?.InputTokens),
+            "google" or "openai" or AxForgeProvider.Id => NativeDecisionCost(call, nativeModel, result.Usage?.InputTokens),
             _ => null
         };
         return Attach(metadata, cost);
@@ -122,6 +122,8 @@ internal static partial class GatewayPricing
     public static GatewayPrice? NativeDecisionCost(GatewayCall call, string? nativeModel, int? inputTokens)
     {
         var model = string.IsNullOrEmpty(nativeModel) ? call.NativeModel : nativeModel;
+        if (call.ProviderId == AxForgeProvider.Id)
+            return Scale(inputTokens, CatalogInput(call.ProviderId, model == "xev" ? "xev-latest" : model));
         if (call.ProviderId == PerplexityProvider.Id) return Scale(inputTokens, PerplexityProvider.DecisionRate(model));
         if (call.ProviderId == "google")
         {
@@ -154,7 +156,8 @@ internal static partial class GatewayPricing
         {
             CheaperInferenceProvider.Id => CheaperCost(Native(ImageAdapters.ProviderMetadata(result, call.ProviderId), call.ProviderId)),
             AltareProvider.Id => Cost(ImageAdapters.ProviderMetadata(result, call.ProviderId)),
-            "openrouter" or AudomeProvider.Id or OpenCodeConsoleProvider.Id => Reported(call.ProviderId, ImageProviderUsage.Get(result)),
+            "openrouter" or AudomeProvider.Id or OpenCodeConsoleProvider.Id or ExperientialLabsProvider.Id => Reported(call.ProviderId, ImageProviderUsage.Get(result)),
+            AxForgeProvider.Id when result.Data is { Count: > 0 } images => Scale(images.Count, CatalogInput(call.ProviderId, call.NativeModel)),
             PerplexityProvider.Id => PerplexityImage(call.NativeModel, result),
             LLM4AgentsProvider.Id => Amount(Property(ImageProviderUsage.Get(result), "cost")) is { } cost ? new(cost) : null,
             "lumenfall" => LumenfallImageCost(result.AdditionalProperties?.GetValueOrDefault("providerMetadata") ?? default),
@@ -345,7 +348,7 @@ internal static partial class GatewayPricing
     public static async ValueTask<GatewayPrice?> EmbeddingCostAsync(GatewayCall call, OpenAIEmbeddingResponse result, JsonElement body = default,
         IReadOnlyDictionary<string, string?>? headers = null)
     {
-        if (call.ProviderId is OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id) return Reported(call.ProviderId, Property(body, "usage"));
+        if (call.ProviderId is OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id or ExperientialLabsProvider.Id) return Reported(call.ProviderId, Property(body, "usage"));
         if (call.ProviderId == AltareProvider.Id) return AltareProvider.Cost(body, headers) is { } amount ? new(amount) : null;
         if (call.ProviderId == PerplexityProvider.Id) return Reported(call.ProviderId, Property(body, "usage"));
         if (call.Get<IModelListingProvider>() is InferenceAPIsProvider inferenceApis)
@@ -359,6 +362,8 @@ internal static partial class GatewayPricing
             return CheaperCost(body) ?? await CheaperInputEstimateAsync(call, result.Model, "embedding", result.Usage?.PromptTokens);
         if (result.Usage?.PromptTokens is not > 0) return null;
         var model = string.IsNullOrEmpty(result.Model) ? call.NativeModel : result.Model;
+        if (call.ProviderId == AxForgeProvider.Id)
+            return Scale(result.Usage.PromptTokens, CatalogInput(call.ProviderId, model) ?? CatalogInput(call.ProviderId, call.NativeModel));
         if (call.ProviderId == LLM4AgentsProvider.Id && call.Get<IModelListingProvider>() is { } listing)
         {
             using var lookup = CancellationTokenSource.CreateLinkedTokenSource(call.Ct);
