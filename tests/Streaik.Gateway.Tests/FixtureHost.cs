@@ -135,7 +135,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (cloudRiftCoralBricksAudixa) builder.Services.AddCloudRift().AddCoralBricks().AddAudixa();
         if (crusoeAtlasCloudDeepdub) builder.Services.AddCrusoe().AddAtlasCloud().AddDeepdub();
         if (doublewordBananaPeelCreora) builder.Services.AddDoubleword().AddBananaPeel().AddCreora();
-        if (akumiClarifaiBespokeLabs) builder.Services.AddAkumi().AddClarifai().AddBespokeLabs();
+        if (akumiClarifaiBespokeLabs) builder.Services.AddClarifai().AddBespokeLabs();
         if (arkRouteBergetAstica) builder.Services.AddArkRoute().AddBergetAI().AddAstica();
         if (flexGrundenHelmcode) builder.Services.AddFlexAI().AddGrunden().AddHelmcode();
         if (bastionTensorUnreal) builder.Services.AddBastionGPT().AddTensorBlock().AddUnrealSpeech();
@@ -239,7 +239,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (cloudRiftCoralBricksAudixa) ids.AddRange(["cloudrift", "coralbricks", "audixa", "audixa-assets"]);
         if (crusoeAtlasCloudDeepdub) ids.AddRange(["crusoe", "atlascloud", "atlascloud-catalog", "atlascloud-assets", "deepdub", "deepdub-eu"]);
         if (doublewordBananaPeelCreora) ids.AddRange(["doubleword", "bananapeel", "creora"]);
-        if (akumiClarifaiBespokeLabs) ids.AddRange(["akumi", "clarifai", "clarifai-catalog", "bespokelabs"]);
+        if (akumiClarifaiBespokeLabs) ids.AddRange(["clarifai", "clarifai-catalog", "bespokelabs"]);
         if (arkRouteBergetAstica) ids.AddRange(["arkroute", "bergetai", "astica", "astica-design"]);
         if (flexGrundenHelmcode) ids.AddRange(["flexai", "grunden", "helmcode"]);
         if (bastionTensorUnreal) ids.AddRange(["bastiongpt", "tensorblock", "tensorblock-assets", "unrealspeech", "unrealspeech-assets"]);

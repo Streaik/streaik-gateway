@@ -47,12 +47,12 @@ internal static partial class GatewayPricing
     public static async ValueTask<GatewayPrice?> EstimateAsync(GatewayCall call, string? upstreamModel, object? usage, string? serviceTier = null)
     {
         if (Reported(call.ProviderId, usage) is { } reported) return reported;
-        if (call.ProviderId is AltareProvider.Id or "gebai" or "fotohub") return null;
+        if (call.ProviderId is AltareProvider.Id or "gebai" or "fotohub" or "solheim") return null;
         // Native audio accounting requires the upstream modality and tier, not a projected chat token total.
         if (call.UsesProviderAudioPricing) return null;
         if (usage is JsonElement { ValueKind: JsonValueKind.Object } wire)
             usage = wire.Deserialize<ResponseUsage>(ResponseJson.Default);
-        if (usage is ChatCompletionUsage { PromptTokensDetails: { } detail } && (detail.AudioTokens > 0 || detail.ImageTokens > 0))
+        if (usage is ChatCompletionUsage { PromptTokensDetails: { } detail } && (detail.AudioTokens > 0 || detail.ImageTokens > 0 && call.ProviderId != "ezolabs"))
             return null;
         if (usage is ChatCompletionUsage { CompletionTokensDetails.AudioTokens: > 0 }
             || call.ProviderId is not ("anthropic" or AbliterationProvider.Id) && usage is MessagesUsage { ServerToolUse: not null }) return null;
@@ -78,6 +78,12 @@ internal static partial class GatewayPricing
             _ => default
         };
         if (counts.Input is not { } input || counts.Output is not { } output) return ToolCostOnly();
+        if (call.ProviderId is "ezolabs" or TrueOpenProvider.Id)
+        {
+            // Both services cache automatically. A missing cached subset is not a confirmed zero.
+            if (input > 0 && counts.Read is null || usage is ChatCompletionUsage turn && (long)input + output != turn.TotalTokens)
+                return null;
+        }
         if (call.ProviderId is AvernicProvider.Id or OlaverseLabProvider.Id && usage is ChatCompletionUsage tokens)
         {
             if ((long)input + output != tokens.TotalTokens) return null;
@@ -164,6 +170,8 @@ internal static partial class GatewayPricing
 
         ModelPricing? TurnRates(string model)
         {
+            if (call.ProviderId == TrueOpenProvider.Id && call.Get<IModelListingProvider>() is TrueOpenProvider trueOpen
+                && trueOpen.Rates(model == call.Model ? call.NativeModel : model) is { } live) return live;
             var standard = Rates(call.ProviderId, model);
             if (call.ProviderId != "byteplus") return standard;
             var threshold = model is "deepseek-v3-2-251201" or "byteplus/deepseek-v3-2-251201" ? 32_000 : 128_000;

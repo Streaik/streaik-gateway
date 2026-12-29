@@ -207,7 +207,7 @@ public static partial class StreaikGateway
     private static async Task WriteImagesAsync(GatewayCall call, OpenAIImagesResponse result, bool stream, bool edit)
     {
         var cost = GatewayPricing.ImageCost(call, result, edit);
-        var nativeUsage = call.ProviderId is AltareProvider.Id or NodionProvider.Id or OpenCodeConsoleProvider.Id or CortecsProvider.Id ? ImageProviderUsage.Get(result) : default;
+        var nativeUsage = call.ProviderId is AltareProvider.Id or NodionProvider.Id or OpenCodeConsoleProvider.Id or CortecsProvider.Id or TrueOpenProvider.Id ? ImageProviderUsage.Get(result) : default;
         if (call.ProviderId == "fotohub") nativeUsage = Streaik.Providers.FOTOhub.FOTOhubProvider.MediaUsage(ImageAdapters.ProviderMetadata(result, call.ProviderId)) ?? default;
         if (call.ProviderId is AltareProvider.Id or NodionProvider.Id && ImageProviderUsage.Details(result).Headers is { } headers)
             ForwardMediaHeaders(call.Context, headers, includeDisposition: false);
@@ -417,7 +417,7 @@ public static partial class StreaikGateway
                     OutputTokens = GoogleCount("total_output_tokens"), TotalTokens = GoogleCount("total_tokens") } : null
         };
         await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
-        var nativeUsage = call.ProviderId is AltareProvider.Id or NodionProvider.Id or CortecsProvider.Id ? ImageProviderUsage.Get(result) : default;
+        var nativeUsage = call.ProviderId is AltareProvider.Id or NodionProvider.Id or CortecsProvider.Id or TrueOpenProvider.Id ? ImageProviderUsage.Get(result) : default;
         if (call.ProviderId == "fotohub") nativeUsage = Streaik.Providers.FOTOhub.FOTOhubProvider.MediaUsage(metadata) ?? default;
         call.ObserveUsage(nativeUsage.ValueKind == JsonValueKind.Object ? nativeUsage : outbound.Usage ?? (object?)(call.ProviderId is CheaperInferenceProvider.Id or AltareProvider.Id or NodionProvider.Id
             ? new { generated_images = outbound.Images?.Count() } : null), GatewayPricing.Cost(outbound.ProviderMetadata));
@@ -475,6 +475,7 @@ public static partial class StreaikGateway
             context.Response.Headers.RetryAfter = StorkAIProvider.PollSeconds(call.NativeModel).ToString(System.Globalization.CultureInfo.InvariantCulture);
         else if (provider is FlexAIProvider)
             context.Response.Headers.RetryAfter = FlexAIProvider.VideoPollSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        else if (provider is TrueOpenProvider) context.Response.Headers.RetryAfter = TrueOpenProvider.PollSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         else if (provider is FastInfraProvider)
             context.Response.Headers.RetryAfter = FastInfraProvider.PollSeconds(call.NativeModel).ToString(System.Globalization.CultureInfo.InvariantCulture);
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
@@ -506,6 +507,7 @@ public static partial class StreaikGateway
             context.Response.Headers.RetryAfter = StorkAIProvider.PollSeconds(reference.Operation.Split(':', 2)[0]).ToString(System.Globalization.CultureInfo.InvariantCulture);
         else if (provider is FlexAIProvider && result is VideoOperationPendingResult)
             context.Response.Headers.RetryAfter = FlexAIProvider.VideoPollSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        else if (provider is TrueOpenProvider && result is VideoOperationPendingResult) context.Response.Headers.RetryAfter = TrueOpenProvider.PollSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         else if (provider is FastInfraProvider && result is VideoOperationPendingResult)
             context.Response.Headers.RetryAfter = FastInfraProvider.PollSeconds(reference.Model[(FastInfraProvider.Id.Length + 1)..]).ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (result is VideoOperationCompletedResult || call.ProviderId == SpaceXSIProvider.Id && result is not VideoOperationPendingResult)

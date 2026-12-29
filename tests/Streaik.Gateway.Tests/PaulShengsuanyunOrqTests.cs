@@ -15,7 +15,6 @@ public sealed class PaulShengsuanyunOrqTests
     {
         await using var host = await Start(request => request.Host switch
         {
-            "api.fatherpaulai.com" => FixtureHost.Json("""{"data":[{"id":"vendor/paul","owned_by":"fatherpaul"}]}"""),
             "router.shengsuanyun.com" => FixtureHost.Json("""{"data":[{"id":"vendor/sheng","company":"Vendor","name":"Display Name","description":"About","context_window":32768,"max_tokens":1024}]}"""),
             "api.orq.ai" when !request.Path.Contains("starting_after=") => FixtureHost.Json("""
                 {"has_more":true,"data":[{"id":"d1","key":"chat/team","description":"Team agent","created":"2026-01-01T00:00:00Z","prompt_config":{"model_type":"chat"}},
@@ -24,10 +23,8 @@ public sealed class PaulShengsuanyunOrqTests
             "api.orq.ai" => FixtureHost.Json("""{"has_more":false,"data":[{"id":"d3","key":"vision","prompt_config":{"model_type":"vision"}}]}"""),
             _ => throw new InvalidOperationException(request.Host)
         });
-        using var response = await host.GetAsync("/v1/models", Key("paul"), Key("orqagentruntime"));
+        using var response = await host.GetAsync("/v1/models",  Key("orqagentruntime"));
         var models = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray().ToDictionary(item => (string)item!["id"]!);
-        Assert.Equal("fatherpaul", (string?)models["paul/vendor/paul"]!["owned_by"]);
-        Assert.Equal("language", (string?)models["paul/vendor/paul"]!["type"]);
         var sheng = models["shengsuanyun/vendor/sheng"]!;
         Assert.Equal("Display Name", (string?)sheng["name"]);
         Assert.Equal("About", (string?)sheng["description"]);
@@ -37,9 +34,6 @@ public sealed class PaulShengsuanyunOrqTests
         Assert.Contains(models["orqagentruntime/chat/team"]!["tags"]!.AsArray(), value => (string?)value == "agent");
         Assert.Contains("orqagentruntime/vision", models.Keys);
         Assert.DoesNotContain("orqagentruntime/vector", models.Keys);
-        var paul = Assert.Single(host.Requests, request => request.Host == "api.fatherpaulai.com");
-        Assert.Equal("/v1/models", paul.Path);
-        Assert.Equal("Bearer paul-fixture-key", paul.Headers["Authorization"]);
         var publicCatalog = Assert.Single(host.Requests, request => request.Host == "router.shengsuanyun.com");
         Assert.Equal("/api/v1/models", publicCatalog.Path);
         Assert.DoesNotContain("Authorization", publicCatalog.Headers);
@@ -61,12 +55,7 @@ public sealed class PaulShengsuanyunOrqTests
         Assert.DoesNotContain("Authorization", Assert.Single(host.Requests).Headers);
     }
 
-    [Theory]
-    [InlineData("paul", Chat, false)]
-    [InlineData("paul", Chat, true)]
-    [InlineData("paul", Responses, true)]
-    [InlineData("paul", Messages, false)]
-    [InlineData("paul", Vercel, true)]
+    [Theory]  
     [InlineData("shengsuanyun", Chat, false)]
     [InlineData("shengsuanyun", Chat, true)]
     [InlineData("shengsuanyun", Responses, false)]
@@ -87,8 +76,6 @@ public sealed class PaulShengsuanyunOrqTests
         Assert.Contains("answer", text);
         Assert.Contains("native_result", text);
         var sent = Assert.Single(host.Requests);
-        Assert.Equal(provider == "paul" ? "api.fatherpaulai.com" : "router.shengsuanyun.com", sent.Host);
-        Assert.Equal(provider == "paul" ? "/v1/chat/completions" : "/api/v1/chat/completions", sent.Path);
         Assert.Equal($"Bearer {provider}-fixture-key", sent.Headers["Authorization"]);
         Assert.Equal("vendor/Chat", (string?)sent.Body!["model"]);
         Assert.Equal(stream, sent.Stream);
@@ -218,7 +205,7 @@ public sealed class PaulShengsuanyunOrqTests
         .Select(line => JsonNode.Parse(line[6..])!).ToArray();
 
     private static Task<FixtureHost> Start(Func<FixtureHost.UpstreamRequest, HttpResponseMessage> reply, bool keyless = true)
-        => FixtureHost.StartAsync(reply, services => services.AddPaul().AddShengsuanyun().AddOrqAgentRuntime(),
+        => FixtureHost.StartAsync(reply, services => services.AddShengsuanyun().AddOrqAgentRuntime(),
             configureHost: builder => { if (keyless) builder.Configuration["Providers:shengsuanyun:AllowKeylessModelListing"] = "true"; },
-            additionalHttpClients: ["paul", "shengsuanyun", "orqagentruntime"]);
+            additionalHttpClients: ["shengsuanyun", "orqagentruntime"]);
 }

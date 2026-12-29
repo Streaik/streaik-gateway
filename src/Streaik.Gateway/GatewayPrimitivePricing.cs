@@ -155,7 +155,7 @@ internal static partial class GatewayPricing
         => call.ProviderId switch
         {
             CheaperInferenceProvider.Id => CheaperCost(Native(ImageAdapters.ProviderMetadata(result, call.ProviderId), call.ProviderId)),
-            AltareProvider.Id or "fotohub" => Cost(ImageAdapters.ProviderMetadata(result, call.ProviderId)),
+            AltareProvider.Id or "fotohub" or TrueOpenProvider.Id => Cost(ImageAdapters.ProviderMetadata(result, call.ProviderId)),
             "openrouter" or AudomeProvider.Id or OpenCodeConsoleProvider.Id or ExperientialLabsProvider.Id or CortecsProvider.Id
                 => Reported(call.ProviderId, ImageProviderUsage.Get(result)),
             AxForgeProvider.Id when result.Data is { Count: > 0 } images => Scale(images.Count, CatalogInput(call.ProviderId, call.NativeModel)),

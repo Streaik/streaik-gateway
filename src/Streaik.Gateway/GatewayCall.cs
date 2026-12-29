@@ -142,6 +142,11 @@ internal sealed class GatewayCall
             return;
         }
         if (CatalogModelType is not null) return;
+        if (Get<IModelListingProvider>() is TrueOpenProvider trueOpen)
+        {
+            CatalogModelType = await trueOpen.ResolveTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (Get<IModelListingProvider>() is NavyAIProvider navy)
         {
             CatalogModelType = await navy.ResolveMediaTypeAsync(NativeModel, Ct);

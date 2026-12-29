@@ -83,7 +83,7 @@ internal static partial class VercelAdapter
              or Streaik.Providers.HCompany.HCompanyProvider.Id or Streaik.Providers.ShuttleAI.ShuttleAIProvider.Id
              or FredProvider.Id or GPTProtoProvider.Id or FastRouterProvider.Id or "keiinference"
              or Streaik.Providers.GateRouter.GateRouterProvider.Id or Streaik.Providers.IonRouter.IonRouterProvider.Id;
-        var preservePortMetadata = call.ProviderId is TegeurinAIProvider.Id or LahjaProvider.Id or "paul" or "shengsuanyun" or Streaik.Providers.OrqAgentRuntime.OrqAgentRuntimeProvider.Id
+        var preservePortMetadata = call.ProviderId is TegeurinAIProvider.Id or LahjaProvider.Id or "shengsuanyun" or Streaik.Providers.OrqAgentRuntime.OrqAgentRuntimeProvider.Id
             or Streaik.Providers.Nodebyt.NodebytProvider.Id or Streaik.Providers.TensorX.TensorXProvider.Id or Streaik.Providers.OrqRouter.OrqRouterProvider.Id
             or Streaik.Providers.Swarms.SwarmsProvider.Id or Streaik.Providers.Telnyx.TelnyxProvider.Id or Streaik.Providers.TrueFoundry.TrueFoundryProvider.Id
             or Streaik.Providers.Lara.LaraProvider.Id or Streaik.Providers.Linkup.LinkupProvider.Id or Streaik.Providers.LuminoAI.LuminoAIProvider.Id

@@ -145,7 +145,7 @@ internal static class ImageAdapters
             var metadata = ProviderMetadata(result, call.ProviderId);
             if (provider is FlexAIProvider or HelmcodeProvider or LibertAIProvider or Streaik.Providers.MumeAI.MumeAIProvider or MonicaProvider or Streaik.Providers.Occludra.OccludraProvider
                 or Streaik.Providers.Routeway.RoutewayProvider or Streaik.Providers.Requesty.RequestyProvider or SovereignEGProvider or CheaperInferenceProvider
-                or Streaik.Providers.IonRouter.IonRouterProvider or SudoRouterProvider)
+                or Streaik.Providers.IonRouter.IonRouterProvider or SudoRouterProvider or TrueOpenProvider)
             {
                 var generate = provider is Streaik.Providers.MumeAI.MumeAIProvider
                     || files.Length == 0 && !(provider is MonicaProvider && MonicaProvider.IsImageTool(call.NativeModel));
@@ -207,7 +207,7 @@ internal static class ImageAdapters
             });
         }
         if (provider is ApertisProvider apertis) await apertis.InlineImagesAsync(result, call.Ct);
-        if (provider is CheaperInferenceProvider)
+        if (provider is CheaperInferenceProvider or TrueOpenProvider)
             call.ObserveUsage(result.Usage ?? (object)new { generated_images = result.Data?.Count },
                 GatewayPricing.ImageCost(call, result, files.Length > 0));
         return result;

@@ -7,7 +7,6 @@ public sealed class AkumiClarifaiBespokeLabsTests
 {
     private const string ClarifaiModel = "https://clarifai.com/vendor/app/models/Model";
     private const string ClarifaiInference = "/v2/ext/openai/v1";
-    private static readonly (string, string) Akumi = ("X-Akumi-Key", "akumi-key");
     private static readonly (string, string) Clarifai = ("X-Clarifai-Key", "clarifai-key");
     private static readonly (string, string) BespokeLabs = ("X-BespokeLabs-Key", "bespoke-key");
 
@@ -30,26 +29,21 @@ public sealed class AkumiClarifaiBespokeLabsTests
 
         using var anonymous = await host.GetAsync("/v1/models");
         Assert.Empty((await Json(anonymous))["data"]!.AsArray());
-        using var response = await host.GetAsync("/v1/models", Akumi, Clarifai, BespokeLabs);
+        using var response = await host.GetAsync("/v1/models", Clarifai, BespokeLabs);
         var models = (await Json(response))["data"]!.AsArray().ToDictionary(item => item!["id"]!.GetValue<string>());
-        Assert.Contains("akumi/vendor/Model", models);
+   
         Assert.Equal("image", (string?)models[$"clarifai/{ClarifaiModel}"]!["type"]);
         Assert.DoesNotContain("clarifai/https://clarifai.com/vendor/app/models/skip", models);
         Assert.Equal(4, models.Keys.Count(id => id.StartsWith("bespokelabs/", StringComparison.Ordinal)));
         Assert.Equal("decision", (string?)models["bespokelabs/nimble-v4-max"]!["type"]);
         Assert.Equal(4, host.Requests.Count);
-        Check(host.Requests.Single(request => request.Host == "api.akumi.cloud"), "api.akumi.cloud", "/v1/models", "Bearer akumi-key");
         Assert.Collection(host.Requests.Where(request => request.Host == "api.clarifai.com"),
             request => Check(request, "api.clarifai.com", "/v2/models?page=1", "Key clarifai-key"),
             request => Check(request, "api.clarifai.com", "/v2/models?page=2", "Key clarifai-key"),
             request => Check(request, "api.clarifai.com", "/v2/models?page=3", "Key clarifai-key"));
     }
 
-    [Theory]
-    [InlineData("akumi", "/v1/chat/completions", false, "future_response")]
-    [InlineData("akumi", "/v1/chat/completions", true, "future_response")]
-    [InlineData("akumi", "/v1/responses", true, "hello")]
-    [InlineData("akumi", "/v1/messages", false, "hello")]
+    [Theory]  
     [InlineData("clarifai", "/v1/chat/completions", false, "future_response")]
     [InlineData("clarifai", "/v1/chat/completions", true, "future_response")]
     [InlineData("clarifai", "/v1/responses", false, "future_response")]
@@ -67,28 +61,27 @@ public sealed class AkumiClarifaiBespokeLabsTests
             "\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"test\"}]}],\"max_tokens\":32";
         using var response = await host.PostAsync(path, $$"""
             {"model":"{{provider}}/{{model}}",{{input}},"stream":{{(stream ? "true" : "false")}}}
-            """, isClarifai ? Clarifai : Akumi);
+            """, Clarifai);
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.IsSuccessStatusCode, text);
         Assert.Contains(marker, text);
         var request = Assert.Single(host.Requests);
-        Check(request, isClarifai ? "api.clarifai.com" : "api.akumi.cloud",
-            (isClarifai ? ClarifaiInference : "/v1") + (nativeResponses ? "/responses" : "/chat/completions"),
-            isClarifai ? "Bearer clarifai-key" : "Bearer akumi-key");
+        Check(request, "api.clarifai.com",
+            ClarifaiInference + (nativeResponses ? "/responses" : "/chat/completions"),
+            "Bearer clarifai-key");
         Assert.Equal(model, (string?)request.Body!["model"]);
         Assert.Equal(stream, request.Stream);
         if (!isClarifai) Assert.Equal("test", (string?)request.Body["messages"]!.AsArray().Last()!["content"]);
     }
 
-    [Theory]
-    [InlineData("akumi")]
+    [Theory]    
     [InlineData("clarifai")]
     public async Task Vercel_chat_keeps_nested_native_options_and_metadata(string provider)
     {
         await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Sse("""
             {"id":"chat_1","object":"chat.completion.chunk","created":1,"model":"native","choices":[{"index":0,"delta":{"content":"hello"},"finish_reason":"stop"}],"diagnostics":{"flags":[true,null]}}
             """, "[DONE]"), akumiClarifaiBespokeLabs: true);
-        var key = provider == "akumi" ? Akumi : Clarifai;
+        var key = Clarifai;
         using var response = await host.PostAsync("/api/chat", $$"""
             {"model":"{{provider}}/native","messages":[{"id":"u1","role":"user","parts":[{"type":"text","text":"hi"}]}],
              "providerMetadata":{"{{provider}}":{"stream":false,"model":"other","headers":{"authorization":"wrong"},"native_options":{"trace":["yes"]} } } }
@@ -106,15 +99,14 @@ public sealed class AkumiClarifaiBespokeLabsTests
         Assert.Equal($"Bearer {key.Item2}", request.Headers["Authorization"]);
     }
 
-    [Theory]
-    [InlineData("akumi")]
+    [Theory]   
     [InlineData("clarifai")]
     public async Task Embeddings_keep_openai_contract_and_sdk_raw_body(string provider)
     {
         await using var host = await FixtureHost.StartAsync(_ => WithHeaders(FixtureHost.Json("""
             {"object":"list","data":[{"index":0,"object":"embedding","embedding":[0.25,0.5],"details":{"tier":"fast"}}],"usage":{"prompt_tokens":1,"total_tokens":1},"diagnostics":{"flags":[true,null]}}
             """)), akumiClarifaiBespokeLabs: true);
-        var key = provider == "akumi" ? Akumi : Clarifai;
+        var key = Clarifai;
         using var native = await host.PostAsync("/v1/embeddings", $$"""
             {"model":"{{provider}}/vendor/embed","input":[[4,5]],"native_options":{"trace":true} }
             """, key);
@@ -133,7 +125,7 @@ public sealed class AkumiClarifaiBespokeLabsTests
         Assert.Equal("hello", (string?)host.Requests.Last().Body!["input"]![0]);
         Assert.All(host.Requests, request =>
         {
-            Assert.Equal((provider == "akumi" ? "/v1" : ClarifaiInference) + "/embeddings", request.Path);
+            Assert.Equal((ClarifaiInference) + "/embeddings", request.Path);
             Assert.True((bool?)request.Body!["native_options"]!["trace"]);
         });
     }

@@ -310,7 +310,7 @@ public static partial class StreaikGateway
                 googleChatOptions: call.ProviderId == "google" ? googleOptions ?? default(JsonElement) : null);
             yield return new StartStepUIPart();
             if (HttpSpeechProvider(call) || route is CompatibleInferenceProvider or INativeAudioSpeechProvider or AddisAIProvider || call.ProviderId is SonexLabsRegistration.Id or PawaAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.NetMind.NetMindProvider.Id
-                or Streaik.Providers.Requesty.RequestyProvider.Id or Streaik.Providers.JouleCloud.JouleCloudProvider.Id or FastRouterProvider.Id or SudoRouterProvider.Id or SarashinaProvider.Id)
+                or Streaik.Providers.Requesty.RequestyProvider.Id or Streaik.Providers.JouleCloud.JouleCloudProvider.Id or FastRouterProvider.Id or SudoRouterProvider.Id or SarashinaProvider.Id or TrueOpenProvider.Id)
             {
                 foreach (var part in MediaResult("synthesize_speech", "Synthesize speech", new { text = input },
                     [new { type = "audio", mimeType = mediaType, data = audio }], metadata)) yield return part;
@@ -542,7 +542,7 @@ public static partial class StreaikGateway
         if (call.ProviderId == CheaperInferenceProvider.Id)
             call.ObserveUsage(new { input_characters = request.Input.Length, output_audio_bytes = buffer.Length }, GatewayPricing.Cost(metadata));
         else if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, upstream);
-        else if (call.ProviderId is FastRouterProvider.Id or MiniMaxProvider.Id or OlaverseLabProvider.Id)
+        else if (call.ProviderId is FastRouterProvider.Id or MiniMaxProvider.Id or OlaverseLabProvider.Id or TrueOpenProvider.Id)
         {
             metadata = GatewayPricing.Speech(call, metadata, null);
             ObserveProviderSpeech(call, metadata);
