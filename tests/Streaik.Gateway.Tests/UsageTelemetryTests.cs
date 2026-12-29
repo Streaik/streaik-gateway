@@ -702,6 +702,64 @@ public sealed class UsageTelemetryTests
         await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
+    [Theory]
+    [InlineData("luxia", "/v1/chat/completions", "luxia3-llm-8b-0731", "prompt_tokens", 8)]
+    [InlineData("luxia", "/api/embeddings", "luxia-embedding", "prompt_tokens", 9)]
+    [InlineData("alphaedge", "/api/transcriptions", "alphaaudio-v1", "audio_duration_seconds", 45)]
+    [InlineData("alphaedge", "/v1/chat/completions", "alphadigit-fast", "pages", 1)]
+    [InlineData("namu", "/api/chat", "translation", "metered_seconds", 2)]
+    [InlineData("namu", "/api/transcriptions", "speech-recognition", "audio_seconds", 4)]
+    [InlineData("namu", "/v1/audio/speech", "speech-synthesis", "audio_seconds", 3)]
+    public async Task LuxiaAlphaEdgeNamu_usage_is_request_scoped(string provider, string route, string model, string counter, int expected)
+    {
+        var writer = new TestWriter();
+        await using var host = await FixtureHost.StartAsync(request => request.Path switch
+        {
+            "/luxia/v1/chat" => FixtureHost.Json("""{"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":8,"completion_tokens":3,"total_tokens":11}}"""),
+            "/luxia/v1/embedding" => FixtureHost.Json("""{"data":[{"index":0,"embedding":[1]}],"usage":{"prompt_tokens":9,"total_tokens":9}}"""),
+            "/models/alpha-audio-v1/transcript" => FixtureHost.Json("""{"text":"oui","inference_seconds":2,"audio_duration_seconds":45}"""),
+            "/models/alpha-digit-fast/ocr" => FixtureHost.Json("""{"text":"oui","inference_seconds":2}"""),
+            "/v1/translate" => FixtureHost.Json("""{"text":"bonjour","characters":30}"""),
+            "/v1/transcribe" => FixtureHost.Json("""{"text":"sannu","audio_seconds":4,"language":"ha"}"""),
+            "/v1/speech" => new(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2]), Headers = { { "X-Audio-Seconds", "3" } } },
+            _ => throw new InvalidOperationException(request.Path)
+        }, services =>
+        {
+            services.AddLuxia().AddAlphaEdge().AddNamu();
+            services.AddSingleton<IUsageWriter>(writer);
+            services.AddSingleton<IUsageUserIdResolver, EntraUsageUserIdResolver>();
+            services.AddSingleton<UsageRecorder>();
+        }, additionalHttpClients: ["luxia", "alphaedge", "namu"], configureApp: app => app.Use((context, next) =>
+        {
+            context.User = new(new ClaimsIdentity([new("tid", Tenant), new("oid", ObjectId)], "test"));
+            return next(context);
+        }));
+        var payload = JsonNode.Parse(route switch
+        {
+            "/api/chat" => """{"messages":[{"role":"user","id":"u","parts":[{"type":"text","text":"test"}]}],"providerMetadata":{"namu":{"source":"ha","target":"fr"}}}""",
+            "/api/embeddings" => """{"values":["test"]}""",
+            "/api/transcriptions" => """{"audio":"YWJj","mediaType":"audio/wav","providerOptions":{"namu":{"language":"ha"}}}""",
+            "/v1/audio/speech" => """{"input":"test","voice":"nadia","language":"ha"}""",
+            _ when provider == "alphaedge" => """{"messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,UE5H"}}]}]}""",
+            _ => """{"messages":[{"role":"user","content":"test"}]}"""
+        })!;
+        payload["model"] = $"{provider}/{model}";
+        using var response = await host.PostAsync(route, payload.ToJsonString(), ($"x-{provider}-key", "fixture"));
+        await GatewayTests.Success(response);
+        var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Single(writer.Rows);
+        Assert.Equal(model, row.Model);
+        Assert.Equal(expected, row.Usage.GetProperty(counter).GetInt32());
+        Assert.Equal(provider != "luxia" ? (decimal?)null : route == "/api/embeddings" ? 0.000000018m : 0.00000066m, row.Cost);
+        var sent = Assert.Single(host.Requests);
+        if (provider == "namu") Assert.Equal("Bearer fixture", sent.Headers["Authorization"]);
+        if (model == "speech-recognition")
+        {
+            Assert.Contains("name=file;", sent.RawBody);
+            Assert.Contains("name=language\r\n\r\nha", sent.RawBody);
+        }
+    }
+
     private static Task<FixtureHost> Start(TestWriter? writer, Func<HttpResponseMessage> reply, bool authenticated = true, bool liveProviders = false)
         => FixtureHost.StartAsync(_ => reply(), services =>
         {

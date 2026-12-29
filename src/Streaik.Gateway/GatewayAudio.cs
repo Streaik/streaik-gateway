@@ -581,11 +581,13 @@ public static partial class StreaikGateway
         return warnings.ToArray();
     }
 
-    private static bool FileOnlySpeech(GatewayCall call) => call.ProviderId is TegeurinAIProvider.Id or EverlitProvider.Id or TabblyProvider.Id or OpenSpeechProvider.Id or AltareProvider.Id or Streaik.Providers.Nodion.NodionProvider.Id;
+    private static bool FileOnlySpeech(GatewayCall call) => call.ProviderId is TegeurinAIProvider.Id or EverlitProvider.Id or TabblyProvider.Id or OpenSpeechProvider.Id or AltareProvider.Id or Streaik.Providers.Nodion.NodionProvider.Id
+        or LuxiaProvider.Id or NamuProvider.Id;
     private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is CastReaderProvider.Id or KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id or VoicelyProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id
         or Streaik.Providers.PyAI.PyAIProvider.Id or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or LyravoxProvider.Id or InferenceAPIsProvider.Id or LynxTtsProvider.Id
         or Streaik.Providers.IonRouter.IonRouterProvider.Id or Streaik.Providers.JassieAI.JassieAIProvider.Id or BairLabProvider.Id or DjeliaProvider.Id or OlaverseLabProvider.Id;
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is FOTOhubProvider.Id or TegeurinAIProvider.Id or KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
+        or AlphaEdgeProvider.Id or NamuProvider.Id
         or Streaik.Providers.Thaura.ThauraProvider.Id or BotnoiProvider.Id or SperoProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id or AirCapsAIProvider.Id
         or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or ModulateProvider.Id or InferenceAPIsProvider.Id or SpeechallProvider.Id or AltareProvider.Id
         or Streaik.Providers.Nodion.NodionProvider.Id or BairLabProvider.Id or DjeliaProvider.Id;
@@ -1181,7 +1183,7 @@ public static partial class StreaikGateway
         else
         {
             var (bytes, mediaType) = deapiUrl || token360Url || cheaperUrl || giggyUrl ? (System.Array.Empty<byte>(), "audio/wav")
-                : ReadAudio(value, request.MediaType, allowVideo: call.ProviderId is "deapi" or NLPCloudProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Zoom.ZoomProvider.Id or EvomLabsRegistration.Id or KhayaAIProvider.Id or HasabProvider.Id or SperoProvider.Id or AirCapsAIProvider.Id or SuisseSpeechProvider.Id or MurmelProvider.Id or Streaik.Providers.AudioPodAI.AudioPodAIProvider.Id or GiggyProvider.Id or ModulateProvider.Id);
+                : ReadAudio(value, request.MediaType, allowVideo: call.ProviderId is "deapi" or AlphaEdgeProvider.Id or NLPCloudProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Zoom.ZoomProvider.Id or EvomLabsRegistration.Id or KhayaAIProvider.Id or HasabProvider.Id or SperoProvider.Id or AirCapsAIProvider.Id or SuisseSpeechProvider.Id or MurmelProvider.Id or Streaik.Providers.AudioPodAI.AudioPodAIProvider.Id or GiggyProvider.Id or ModulateProvider.Id);
             using var audio = new MemoryStream(bytes, writable: false);
             result = await provider.TranscribeAsync(call.NativeModel, audio, mediaType,
                 $"audio.{(mediaType switch { "audio/mpeg" => "mp3", "audio/quicktime" or "video/quicktime" => "mov", "audio/x-aiff" => "aiff", _ => mediaType.Split('/').Last() })}", language, options, call.Headers, call.Ct);

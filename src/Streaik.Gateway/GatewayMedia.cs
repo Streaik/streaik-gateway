@@ -584,7 +584,7 @@ public static partial class StreaikGateway
             Usage = result.Usage is { } usage ? new() { Tokens = usage.TotalTokens } : null, Response = metadata
         };
         await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
-        call.ObserveUsage(call.ProviderId is InferenceAPIsProvider.Id or AltareProvider.Id or Streaik.Providers.VidmanAI.VidmanAIProvider.Id or OptidataProvider.Id or SkytellsProvider.Id or NodionProvider.Id && metadata?.Body is JsonElement wire
+        call.ObserveUsage(call.ProviderId is LuxiaProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id or Streaik.Providers.VidmanAI.VidmanAIProvider.Id or OptidataProvider.Id or SkytellsProvider.Id or NodionProvider.Id && metadata?.Body is JsonElement wire
             ? MediaHttp.Property(wire, "usage") : outbound.Usage, GatewayPricing.Cost(outbound.ProviderMetadata));
     }
 

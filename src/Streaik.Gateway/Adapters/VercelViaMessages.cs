@@ -602,6 +602,7 @@ internal static partial class VercelAdapter
                     }
                     if (listings.Count != 0) yield return new MessageMetadataUIPart { MessageMetadata = new() { [McpListingsMetadata] = listings } };
                     if ((call.ProviderId is FabrykaProvider.Id or FaurInferProvider.Id
+                        or LuxiaProvider.Id or NamuProvider.Id
                         or ZetaProvider.Id or DjeliaProvider.Id or "paxalabs" or "perceptron" or "plamo" or NeuralwattProvider.Id or Streaik.Providers.Interfaze.InterfazeProvider.Id
                         or Streaik.Providers.Jina.JinaProvider.Id
                         or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id
@@ -628,6 +629,8 @@ internal static partial class VercelAdapter
                             yield return new DataUIPart { Type = "data-linkup.structured-output", Data = researchOutput };
                         if (ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsDocumentOnlyOcr(call))
                             foreach (var card in OcrCards(call, scoped)) yield return card;
+                        if (call.ProviderId == NamuProvider.Id && MediaHttp.String(scoped, "audio") is { Length: > 0 } wav)
+                            yield return new FileUIPart { MediaType = "audio/wav", Url = $"data:audio/wav;base64,{wav}" };
                     }
                     var reportedCost = call.ProviderId is NeuralwattProvider.Id or CheaperInferenceProvider.Id or Streaik.Providers.Veralens.VeralensProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id
                         or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id

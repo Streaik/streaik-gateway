@@ -26,6 +26,8 @@ internal static partial class VercelAdapter
     private static (string Tool, string Title)? DocumentResultTool(string provider) => provider switch
     {
         OCRRouterProvider.Id => ("ocrrouter_ocr", "OCRRouter"),
+        AlphaEdgeProvider.Id => ("alphaedge_ocr", "AlphaEdge"),
+        LuxiaProvider.Id => ("luxia_parse", "Luxia"),
         EvalMatchProvider.Id => ("evalmatch_parse", "EvalMatch"),
         TheParserCompanyProvider.Id => ("theparsercompany_ocr", "The Parser Company"),
         SimplyParseProvider.Id => ("simplyparse_parse", "SimplyParse"),

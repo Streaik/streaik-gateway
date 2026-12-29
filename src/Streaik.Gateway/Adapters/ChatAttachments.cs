@@ -22,6 +22,7 @@ internal static class ChatAttachments
         || call.OpenCodeModel?.ChatApi == "generate-content"
         || call.ProviderId == CloudFerroProvider.Id && CloudFerroProvider.IsOcrModel(call.NativeModel)
         || call.ProviderId == UpstageProvider.Id && UpstageProvider.IsDocumentParseModel(call.NativeModel)
+        || call.ProviderId == NamuProvider.Id && call.NativeModel == "translation"
         || call.ProviderId == ZaiProvider.Id && ZaiProvider.IsMultimodalGlm(call.NativeModel)
         || call.ProviderId == Streaik.Providers.RekaAI.RekaAIProvider.Id
         || call.ProviderId == Streaik.Providers.Ainvented.AinventedProvider.Id
@@ -37,6 +38,8 @@ internal static class ChatAttachments
     public static bool IsDocumentOnlyOcr(GatewayCall call) => call.NodionOcr || call.ProviderId is OpenOCRProvider.Id or PennyOCRProvider.Id or OCRSkillProvider.Id
         or VeralensProvider.Id or OCRRouterProvider.Id or TheParserCompanyProvider.Id or SimplyParseProvider.Id or EvalMatchProvider.Id
         or Streaik.Providers.PDFluent.PDFluentProvider.Id
+        || call.ProviderId == AlphaEdgeProvider.Id && AlphaEdgeProvider.OcrSlug(call.NativeModel) is not null
+        || call.ProviderId == LuxiaProvider.Id && call.NativeModel == LuxiaProvider.Parse
         || call.ProviderId == IonosProvider.Id && IonosProvider.IsOcrModel(call.NativeModel)
         || call.ProviderId == Streaik.Providers.VidmanAI.VidmanAIProvider.Id && Streaik.Providers.VidmanAI.VidmanAIProvider.IsDocument(call.NativeModel);
 

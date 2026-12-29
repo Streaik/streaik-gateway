@@ -53,6 +53,17 @@ internal sealed class GatewayCall
         Ct = cancellationToken ?? context.RequestAborted;
         CatalogModelType = catalogModelType;
         if (activateProvider && ProviderId == "google") GatewayUsage.TrackGoogle(this);
+        if (activateProvider && ProviderId is AlphaEdgeProvider.Id or LuxiaProvider.Id or NamuProvider.Id)
+        {
+            // These counters have no token equivalent. Observe them before any chat or audio projection.
+            void Measure(object usage) => ObserveUsage(usage);
+            switch (Get<IModelListingProvider>())
+            {
+                case AlphaEdgeProvider alphaEdge: alphaEdge.NativeUsageObserver = Measure; break;
+                case LuxiaProvider luxia: luxia.NativeUsageObserver = Measure; break;
+                case NamuProvider namu: namu.NativeUsageObserver = Measure; break;
+            }
+        }
     }
 
     public HttpContext Context { get; }

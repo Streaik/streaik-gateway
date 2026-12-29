@@ -61,6 +61,7 @@ internal static partial class VercelAdapter
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
         var opaqueReasoning = call.ProviderId == SarashinaProvider.Id;
         var preserveNativeChatMetadata = call.ProviderId is AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
+            or LuxiaProvider.Id or NamuProvider.Id
             or "gebai" or "fotohub" or "mibyan"
             or FabrykaProvider.Id or FaurInferProvider.Id or PyroisProvider.Id or SandBaseProvider.Id
             or Streaik.Providers.MeshAPI.MeshAPIProvider.Id or Streaik.Providers.Hanzo.HanzoProvider.Id
@@ -398,7 +399,7 @@ internal static partial class VercelAdapter
             var googleInteractions = call.ProviderId == "google" || openCodeApi == "generate-content";
             // These native text tasks use only the last user turn; the Messages adapter can coalesce consecutive turns.
             if ((chat is Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider
-                    or Streaik.Providers.Lara.LaraProvider or DjeliaProvider
+                    or Streaik.Providers.Lara.LaraProvider or DjeliaProvider or NamuProvider
                     || chat is SarashinaProvider && SarashinaProvider.IsTranslationModel(call.NativeModel)
                     || ChatAttachments.IsDocumentOnlyOcr(call) || ChatAttachments.IsJinaReader(call))
                 && request.Messages.LastOrDefault(message => message.Role == Role.user) is { } lastUser)

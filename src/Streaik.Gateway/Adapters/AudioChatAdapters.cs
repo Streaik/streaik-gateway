@@ -441,7 +441,7 @@ public static partial class StreaikGateway
         var cheaperLink = call.ProviderId == CheaperInferenceProvider.Id && ChatAttachments.IsLink(data);
         if (cheaperLink) (options ??= new()).TryAdd("file_url", JsonSerializer.SerializeToElement(data));
         var (bytes, mime) = cheaperLink ? (Array.Empty<byte>(), mediaType ?? "audio/wav")
-            : ReadAudio(data, mediaType, allowVideo: call.ProviderId is NLPCloudProvider.Id or "khayaai" or SperoProvider.Id or AirCapsAIProvider.Id or SuisseSpeechProvider.Id or MurmelProvider.Id or Streaik.Providers.AudioPodAI.AudioPodAIProvider.Id);
+            : ReadAudio(data, mediaType, allowVideo: call.ProviderId is AlphaEdgeProvider.Id or NLPCloudProvider.Id or "khayaai" or SperoProvider.Id or AirCapsAIProvider.Id or SuisseSpeechProvider.Id or MurmelProvider.Id or Streaik.Providers.AudioPodAI.AudioPodAIProvider.Id);
         using var audio = new MemoryStream(bytes, writable: false);
         var result = await call.Require<ITranscriptionProvider>().TranscribeAsync(call.NativeModel, audio, mime, filename ?? "audio",
             null, options, call.Headers, call.Ct);

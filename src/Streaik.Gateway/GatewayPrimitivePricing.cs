@@ -384,6 +384,8 @@ internal static partial class GatewayPricing
         }
         return (call.ProviderId, model) switch
         {
+            (LuxiaProvider.Id, "luxia-embedding") when result.Usage is { PromptTokens: > 0 } measured && measured.PromptTokens == measured.TotalTokens
+                => Scale(measured.PromptTokens, CatalogInput(call.ProviderId, model)),
             ("openai", "text-embedding-3-small" or "text-embedding-3-large") or
             ("upstage", "solar-embedding-2-query" or "solar-embedding-2-passage") => Scale(result.Usage.PromptTokens, CatalogInput(call.ProviderId, model)),
             _ => null
