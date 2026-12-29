@@ -36,7 +36,7 @@ public sealed class AkumiClarifaiBespokeLabsTests
         Assert.DoesNotContain("clarifai/https://clarifai.com/vendor/app/models/skip", models);
         Assert.Equal(4, models.Keys.Count(id => id.StartsWith("bespokelabs/", StringComparison.Ordinal)));
         Assert.Equal("decision", (string?)models["bespokelabs/nimble-v4-max"]!["type"]);
-        Assert.Equal(4, host.Requests.Count);
+        Assert.Equal(3, host.Requests.Count);
         Assert.Collection(host.Requests.Where(request => request.Host == "api.clarifai.com"),
             request => Check(request, "api.clarifai.com", "/v2/models?page=1", "Key clarifai-key"),
             request => Check(request, "api.clarifai.com", "/v2/models?page=2", "Key clarifai-key"),
