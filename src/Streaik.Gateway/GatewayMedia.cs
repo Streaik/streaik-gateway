@@ -526,6 +526,7 @@ public static partial class StreaikGateway
 
     private static TimeSpan? MediaPollDelay(IVideoProvider provider) => provider switch
     {
+        SoniloProvider => TimeSpan.FromSeconds(SoniloProvider.PollSeconds),
         FluenceProvider => TimeSpan.FromSeconds(11),
         RendergridProvider grid => TimeSpan.FromSeconds(grid.PollSeconds),
         CuddlerProvider cuddler => TimeSpan.FromSeconds(cuddler.PollSeconds),

@@ -84,7 +84,7 @@ internal static partial class VercelAdapter
             or NurionProvider.Id or Db60Provider.Id or NoirdocProvider.Id
             or TrustRouteProvider.Id or EldrimProvider.Id or ModelRushProvider.Id
             or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id
-            or NRouterProvider.Id or LowRouterProvider.Id or AuroraProvider.Id
+            or NRouterProvider.Id or LowRouterProvider.Id or AuroraProvider.Id or SoniloProvider.Id
             or LuxiaProvider.Id or NamuProvider.Id
             or "gebai" or "fotohub" or "mibyan"
             or FabrykaProvider.Id or FaurInferProvider.Id or PyroisProvider.Id or SandBaseProvider.Id
@@ -181,7 +181,7 @@ internal static partial class VercelAdapter
         try { hostedReplay = await hostedApproval.ResolveAsync(); }
         catch (ToolApprovalSignatureException error) { throw new ContractException(error.Message); }
 
-        var nativeApprovals = call.ProviderId is DustRegistration.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or AmpProvider.Id or EverrunsProvider.Id or LatentStackProvider.Id or PlungeAIProvider.Id or NaiveProvider.Id or MobilerunProvider.Id or M8tesProvider.Id
+        var nativeApprovals = call.ProviderId is DustRegistration.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id or AmpProvider.Id or EverrunsProvider.Id or LatentStackProvider.Id or PlungeAIProvider.Id or NaiveProvider.Id or MobilerunProvider.Id or SimularProvider.Id or M8tesProvider.Id
             || call.ProviderId == AudomeProvider.Id && call.NativeModel == AudomeProvider.Agent;
         Func<Streaik.Responses.ResponseMcpApprovalRequestItem, Task<IReadOnlyList<UIMessagePart>>>? ConvertReview(
             Streaik.Responses.ResponseRequest native) => nativeResponses && !signingUnavailable && (upstreamReviews || providerMcp is { Length: > 0 } || nativeApprovals)

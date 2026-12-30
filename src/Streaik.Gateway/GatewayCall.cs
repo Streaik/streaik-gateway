@@ -391,7 +391,7 @@ internal sealed class GatewayCall
             return;
         }
         if (ProviderId is ProtoProvider.Id or DeepScriptProvider.Id or VoicefinderProvider.Id or TarkaProvider.Id or AthanLabProvider.Id or AishaAIProvider.Id or ShihabProvider.Id or SmAIProvider.Id
-            or TranscrevoProvider.Id or LearnyaProvider.Id or NeuroBlockProvider.Id
+            or WaveTranscribeProvider.Id or TranscrevoProvider.Id or LearnyaProvider.Id or NeuroBlockProvider.Id
             or SonnaLabsProvider.Id or SuperAgentsLabsProvider.Id or VatisTechProvider.Id
             or SawtakArabiProvider.Id or MeetWaveProvider.Id
             or GrundenProvider.Id or HelmcodeProvider.Id or OpenAdapterProvider.Id or Streaik.Providers.Telnyx.TelnyxProvider.Id
