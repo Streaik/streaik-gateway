@@ -105,7 +105,8 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool baiduNagaAISambaNova = false, bool allternitAmntApertis = false, bool antbaseARKLabsApiAirforce = false, bool tierUpToAPIsVolink = false,
         bool creeksideComputeEuqaiLOVO = false, IEnumerable<string>? additionalHttpClients = null, bool blackboxElectronHubHostYourAI = false,
         bool botVerseByteITEvoLinkAI = false, bool airouterDocsRouterModelScope = false, bool evidenceMDEvrocEverypixelLabs = false,
-        bool fixtureProviderSettings = true, bool headerAuth = true, bool whissle = false, bool telenow = false)
+        bool fixtureProviderSettings = true, bool headerAuth = true, bool whissle = false, bool telenow = false,
+        bool vidModelOpenInferHetaf = false)
     {
         var requests = new ConcurrentQueue<UpstreamRequest>();
         var builder = WebApplication.CreateSlimBuilder();
@@ -178,6 +179,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (chainHubAkiAI302) builder.Services.AddChainHub().AddAKI().AddAI302();
         if (mammouthRespeecherLtx) builder.Services.AddMammouth().AddRespeecher().AddLTX();
         if (clodViduVoiceAI) builder.Services.AddClod().AddVidu().AddVoiceAI();
+        if (vidModelOpenInferHetaf) builder.Services.AddVidModel().AddOpenInfer().AddHetaf();
         if (apiPieCanRouterClaudible) builder.Services.AddAPIpie().AddCanRouter().AddClaudible();
         if (embyAIAIsaDepaza) builder.Services.AddEmbyAI().AddAIsa().AddDepaza();
         if (caRouterDatabricksDeepInfra) builder.Services.AddCARouter().AddDatabricks().AddDeepInfra();
@@ -268,6 +270,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (ambientAllTokenCirrascale) ids.AddRange(["ambient", "alltoken", "alltoken-assets", "cirrascale"]);
         if (mistral) ids.Add("mistral");
         if (waferSpeechactorsVanceAI) ids.AddRange(["wafer", "speechactors", "vanceai", "vanceai-transfer"]);
+        if (vidModelOpenInferHetaf) ids.AddRange(["vidmodel", "vidmodel-delivery", "openinfer", "hetaf"]);
         if (vakyamHasab) ids.AddRange(["vakyamai", "hasabai"]);
         if (tarkaAthanLabAishaAI) ids.AddRange(["tarka", "athanlab", "aishaai"]);
         if (dataVaultShihabSm) ids.AddRange(["datavault", "shihab", "sm"]);

@@ -374,6 +374,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddLLM7().AddJigsawStack().AddCodebase()
     .AddAskCodi().AddReplicate().AddYourVoic()
     .AddClod().AddVidu().AddVoiceAI()
+    .AddVidModel().AddOpenInfer().AddHetaf()
     .AddAPIpie().AddCanRouter().AddClaudible()
     .AddEmbyAI().AddAIsa().AddDepaza()
     .AddCARouter().AddDatabricks().AddDeepInfra()

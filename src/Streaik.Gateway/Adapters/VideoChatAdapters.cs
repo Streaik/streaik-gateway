@@ -43,6 +43,7 @@ public static partial class StreaikGateway
             || call.ProviderId == TogetherProvider.Id && call.Get<IVideoProvider>() is TogetherProvider together && together.IsVideoModel(call.NativeModel)
             || call.ProviderId == "vanceai" && VanceAIVideoModels.Value.Contains(call.Model)
             || call.ProviderId == "vidu" && ViduVideoModels.Value.Contains(call.Model)
+            || call.ProviderId == VidModelProvider.Id && VidModelProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "aicc" && AICCProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == ModelsLabProvider.Id && ModelsLabProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "ltx" && LTXProvider.IsVideoModel(call.NativeModel)

@@ -743,12 +743,18 @@ internal sealed class GatewayCall
             }
             if (part.AdditionalProperties?.TryGetValue("error", out var error) == true)
             {
-                if (ProviderId == Streaik.Providers.Aditya.AdityaProvider.Id)
+                if (ProviderId is Streaik.Providers.Aditya.AdityaProvider.Id or OpenInferProvider.Id)
                 {
-                    // The native API signals a failed turn in-band, followed by [DONE], without a success usage frame.
                     var message = SafeProviderMessage(Context, ProviderErrorText.Message(error)) ?? StreamErrorMessage;
                     var type = error.ValueKind == JsonValueKind.Object && error.TryGetProperty("type", out var nativeType)
                         && nativeType.ValueKind == JsonValueKind.String ? SafeProviderMessage(Context, nativeType.GetString()) : null;
+                    // OpenInfer ends on the error itself; only Aditya follows it with [DONE].
+                    if (ProviderId == OpenInferProvider.Id)
+                    {
+                        var code = SafeProviderMessage(Context, MediaHttp.String(error, "code"));
+                        await WriteFrameAsync(Context.Response, JsonSerializer.Serialize(new { error = new { message, type, code } }, JsonSerializerOptions.Web), null, Ct);
+                        return;
+                    }
                     await WriteFrameAsync(Context.Response, JsonSerializer.Serialize(new { error = new { message, type } }, JsonSerializerOptions.Web), null, Ct);
                     break;
                 }
