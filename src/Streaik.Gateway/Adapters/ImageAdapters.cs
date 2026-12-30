@@ -208,7 +208,7 @@ internal static class ImageAdapters
             });
         }
         if (provider is ApertisProvider apertis) await apertis.InlineImagesAsync(result, call.Ct);
-        if (provider is CuddlerProvider or RendergridProvider or NRouterProvider)
+        if (provider is CuddlerProvider or RendergridProvider or NRouterProvider or SuprsonicProvider)
             call.ObserveUsage(ImageProviderUsage.Get(result), GatewayPricing.ImageCost(call, result, files.Length > 0));
         else if (provider is CheaperInferenceProvider or TrueOpenProvider or HopscotchLabsProvider)
             call.ObserveUsage(result.Usage ?? (object)new { generated_images = result.Data?.Count },

@@ -207,7 +207,7 @@ public static partial class StreaikGateway
     private static async Task WriteImagesAsync(GatewayCall call, OpenAIImagesResponse result, bool stream, bool edit)
     {
         var cost = GatewayPricing.ImageCost(call, result, edit);
-        var nativeUsage = call.ProviderId is LinkeAIProvider.Id or RendergridProvider.Id or CuddlerProvider.Id or HopscotchLabsProvider.Id or NRouterProvider.Id or AltareProvider.Id or NodionProvider.Id or OpenCodeConsoleProvider.Id or CortecsProvider.Id or TrueOpenProvider.Id ? ImageProviderUsage.Get(result) : default;
+        var nativeUsage = call.ProviderId is SuprsonicProvider.Id or LinkeAIProvider.Id or RendergridProvider.Id or CuddlerProvider.Id or HopscotchLabsProvider.Id or NRouterProvider.Id or AltareProvider.Id or NodionProvider.Id or OpenCodeConsoleProvider.Id or CortecsProvider.Id or TrueOpenProvider.Id ? ImageProviderUsage.Get(result) : default;
         if (call.ProviderId == "fotohub") nativeUsage = Streaik.Providers.FOTOhub.FOTOhubProvider.MediaUsage(ImageAdapters.ProviderMetadata(result, call.ProviderId)) ?? default;
         if (call.ProviderId is AltareProvider.Id or NodionProvider.Id && ImageProviderUsage.Details(result).Headers is { } headers)
             ForwardMediaHeaders(call.Context, headers, includeDisposition: false);
@@ -301,7 +301,7 @@ public static partial class StreaikGateway
         // These providers' native aspect ratios take precedence over the Vercel convenience default.
         var clarifai = call.ProviderId == "clarifai";
         var aisa = call.ProviderId == "aisa";
-        var nativeImageAspect = call.ProviderId is "segmind" or MonicaProvider.Id || call.ProviderId == BlackForestLabsProvider.Id
+        var nativeImageAspect = call.ProviderId is "segmind" or MonicaProvider.Id or SuprsonicProvider.Id || call.ProviderId == BlackForestLabsProvider.Id
             && call.NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Image, StringComparison.OrdinalIgnoreCase);
         if (aisa && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("AIsa image editing requires at least one image.");
         if (!libertAI && !redPill && !impossibl && !clarifai && !aisa && !electronHub && !senseNova && !simplismart && !usesSizeOnly && !inferenceClub && !wai && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
@@ -417,7 +417,7 @@ public static partial class StreaikGateway
                     OutputTokens = GoogleCount("total_output_tokens"), TotalTokens = GoogleCount("total_tokens") } : null
         };
         await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
-        var nativeUsage = call.ProviderId is LinkeAIProvider.Id or RendergridProvider.Id or CuddlerProvider.Id or HopscotchLabsProvider.Id or NRouterProvider.Id or AltareProvider.Id or NodionProvider.Id or CortecsProvider.Id or TrueOpenProvider.Id ? ImageProviderUsage.Get(result) : default;
+        var nativeUsage = call.ProviderId is SuprsonicProvider.Id or LinkeAIProvider.Id or RendergridProvider.Id or CuddlerProvider.Id or HopscotchLabsProvider.Id or NRouterProvider.Id or AltareProvider.Id or NodionProvider.Id or CortecsProvider.Id or TrueOpenProvider.Id ? ImageProviderUsage.Get(result) : default;
         if (call.ProviderId == "fotohub") nativeUsage = Streaik.Providers.FOTOhub.FOTOhubProvider.MediaUsage(metadata) ?? default;
         call.ObserveUsage(nativeUsage.ValueKind == JsonValueKind.Object ? nativeUsage : outbound.Usage ?? (object?)(call.ProviderId is AlbastarProvider.Id or CheaperInferenceProvider.Id or AltareProvider.Id or NodionProvider.Id
             ? new { generated_images = outbound.Images?.Count() } : null), GatewayPricing.Cost(outbound.ProviderMetadata));
@@ -460,7 +460,7 @@ public static partial class StreaikGateway
         if (call.ProviderId == PerplexityProvider.Id)
             throw new ContractException("Perplexity video is available through streaming chat, not asynchronous video jobs.", 422);
         // Some workflows do not need a prompt, e.g. JSON2Video scenes/templates and LTX video editing.
-        if (call.ProviderId is not (RendergridProvider.Id or CuddlerProvider.Id or "aderra" or "atlascloud" or "bria" or "decart" or HopscotchLabsProvider.Id or "inferel" or "json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id) && (call.ProviderId != "blackforestlabs"
+        if (call.ProviderId is not (VoizumProvider.Id or RendergridProvider.Id or CuddlerProvider.Id or "aderra" or "atlascloud" or "bria" or "decart" or HopscotchLabsProvider.Id or "inferel" or "json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id) && (call.ProviderId != "blackforestlabs"
             || call.NativeModel.ToLowerInvariant() is not ("flux-3-video-draft-enhance" or "flux-tools/video-upscale-v1")))
             Need(request.Prompt, "prompt");
         var provider = call.Require<IVideoProvider>();
@@ -528,12 +528,13 @@ public static partial class StreaikGateway
     {
         RendergridProvider grid => TimeSpan.FromSeconds(grid.PollSeconds),
         CuddlerProvider cuddler => TimeSpan.FromSeconds(cuddler.PollSeconds),
+        VoizumProvider => TimeSpan.FromSeconds(2),
         _ => null
     };
 
     private static void ObserveVideoDuration(GatewayCall call, VideoOperationStatusResult result)
     {
-        if (call.ProviderId is CuddlerProvider.Id or RendergridProvider.Id or LinkeAIProvider.Id && result is VideoOperationCompletedResult
+        if (call.ProviderId is CuddlerProvider.Id or RendergridProvider.Id or LinkeAIProvider.Id or VoizumProvider.Id && result is VideoOperationCompletedResult
             && result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) is { } native)
             call.ObserveUsage(MediaHttp.Property(native, call.ProviderId == RendergridProvider.Id ? "video" : "usage"), GatewayPricing.Cost(result.ProviderMetadata));
         if (call.ProviderId == AlbastarProvider.Id && result is VideoOperationCompletedResult

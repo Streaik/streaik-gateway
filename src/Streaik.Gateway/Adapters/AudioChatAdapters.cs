@@ -138,7 +138,7 @@ public static partial class StreaikGateway
             }
             var result = await call.Require<ITranscriptionProvider>().TranscribeAsync(call.NativeModel, input, mediaType, $"audio.{audio.Format}",
                 null, options, call.Headers, call.Ct);
-            if (route is GPUtwProvider or FreedomSpeechProvider or ProtoProvider) ObserveBatchAudio(call, result);
+            if (NativeAudioUsage(call) || route is GPUtwProvider or FreedomSpeechProvider or ProtoProvider) ObserveBatchAudio(call, result);
             if (request.Stream == true) await call.WriteChatStreamAsync(BufferedStream(new() { Role = "assistant", Content = result.Text }, result.ProviderMetadata));
             else await Write(new() { Content = result.Text }, result.ProviderMetadata);
         }
@@ -265,7 +265,7 @@ public static partial class StreaikGateway
         else
         {
             if (user.Parts.OfType<FileUIPart>().ToArray() is not [{ } file] || (file.Url?.StartsWith("data:audio/", StringComparison.OrdinalIgnoreCase) != true
-                    && !(call.ProviderId is "khayaai" or MurmelProvider.Id or Streaik.Providers.AudioPodAI.AudioPodAIProvider.Id or FreedomSpeechProvider.Id && file.Url?.StartsWith("data:video/", StringComparison.OrdinalIgnoreCase) == true)
+                    && !(call.ProviderId is "khayaai" or MurmelProvider.Id or Streaik.Providers.AudioPodAI.AudioPodAIProvider.Id or FreedomSpeechProvider.Id or VoizumProvider.Id or TTSaiProvider.Id && file.Url?.StartsWith("data:video/", StringComparison.OrdinalIgnoreCase) == true)
                     && !(call.ProviderId == SperoProvider.Id && file.Url?.StartsWith("data:video/mp4;base64,", StringComparison.OrdinalIgnoreCase) == true)
                     && !(route is FOTOhubProvider && file.Url is not null && ChatAttachments.IsLink(file.Url))
                     && !(call.ProviderId is VoiceMakerProvider.Id or ShihabProvider.Id && file.MediaType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true && file.Url is { } url && ChatAttachments.IsLink(url)))
@@ -448,7 +448,7 @@ public static partial class StreaikGateway
         var cheaperLink = call.ProviderId == CheaperInferenceProvider.Id && ChatAttachments.IsLink(data);
         if (cheaperLink) (options ??= new()).TryAdd("file_url", JsonSerializer.SerializeToElement(data));
         var (bytes, mime) = cheaperLink ? (Array.Empty<byte>(), mediaType ?? "audio/wav")
-            : ReadAudio(data, mediaType, allowVideo: call.ProviderId is DeepScriptProvider.Id or AlphaEdgeProvider.Id or NLPCloudProvider.Id or "khayaai" or SperoProvider.Id or AirCapsAIProvider.Id or SuisseSpeechProvider.Id or MurmelProvider.Id or Streaik.Providers.AudioPodAI.AudioPodAIProvider.Id or FreedomSpeechProvider.Id);
+            : ReadAudio(data, mediaType, allowVideo: call.ProviderId is DeepScriptProvider.Id or AlphaEdgeProvider.Id or NLPCloudProvider.Id or "khayaai" or SperoProvider.Id or AirCapsAIProvider.Id or SuisseSpeechProvider.Id or MurmelProvider.Id or Streaik.Providers.AudioPodAI.AudioPodAIProvider.Id or FreedomSpeechProvider.Id or VoizumProvider.Id or TTSaiProvider.Id);
         using var audio = new MemoryStream(bytes, writable: false);
         var result = await call.Require<ITranscriptionProvider>().TranscribeAsync(call.NativeModel, audio, mime, filename ?? "audio",
             null, options, call.Headers, call.Ct);
@@ -547,7 +547,7 @@ public static partial class StreaikGateway
         if (call.ProviderId == "khayaai" && mediaType == "audio/mp3") mediaType = "audio/mpeg";
         var metadata = (upstream as SpeechProviderResponse)?.ProviderMetadata;
         if (call.ProviderId is ShihabProvider.Id or SmAIProvider.Id) call.ObserveUsage((upstream as SpeechProviderResponse)?.Usage, GatewayPricing.Cost(metadata));
-        else if (call.ProviderId is LinkeAIProvider.Id or AthanLabProvider.Id or AishaAIProvider.Id or AlbastarProvider.Id or VoicefinderProvider.Id or VoicesAzProvider.Id) call.ObserveUsage((upstream as SpeechProviderResponse)?.Usage);
+        else if (NativeAudioUsage(call) || call.ProviderId is LinkeAIProvider.Id or AthanLabProvider.Id or AishaAIProvider.Id or AlbastarProvider.Id or VoicefinderProvider.Id or VoicesAzProvider.Id) call.ObserveUsage((upstream as SpeechProviderResponse)?.Usage);
         else if (call.ProviderId == CheaperInferenceProvider.Id)
             call.ObserveUsage(new { input_characters = request.Input.Length, output_audio_bytes = buffer.Length }, GatewayPricing.Cost(metadata));
         else if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, upstream);

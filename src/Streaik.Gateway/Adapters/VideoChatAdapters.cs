@@ -51,6 +51,7 @@ public static partial class StreaikGateway
             || call.ProviderId == "azerion" && AzerionProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "alibaba" && Streaik.Providers.Alibaba.AlibabaProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == HeyGenProvider.Id && HeyGenProvider.IsVideoModel(call.NativeModel)
+            || call.ProviderId == VoizumProvider.Id && VoizumProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "aihubmix" && AIHubMixProvider.IsVideoModel(call.NativeModel)
             || call.ProviderId == "apiairforce" && ApiAirforceProvider.IsVideoModel(call.NativeModel)
             || call.Get<IVideoProvider>() is BlinkProvider blink && blink.IsVideoModel(call.NativeModel)

@@ -466,6 +466,7 @@ internal static class HeaderAuthProviders
             .AddSystemOne().AddSystemOneModels()
             .AddLayaAI().AddFreedomSpeech().AddHALX()
             .AddEevo().AddVoicesAz().AddGenZiAI()
+            .AddSuprsonic().AddTTSai().AddVoizum()
             .AddFiveDock().AddGlio().AddLiteRouter()
             .AddHicap().AddMixlayer().AddVogent()
             .AddLightcone().AddSenseNova().AddSecrypt()

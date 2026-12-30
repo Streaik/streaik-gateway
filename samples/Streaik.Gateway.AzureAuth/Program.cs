@@ -445,6 +445,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddSystemOne().AddSystemOneModels()
     .AddLayaAI().AddFreedomSpeech().AddHALX()
     .AddEevo().AddVoicesAz().AddGenZiAI()
+    .AddSuprsonic().AddTTSai().AddVoizum()
     .AddFiveDock().AddGlio().AddLiteRouter()
     .AddHicap().AddMixlayer().AddVogent()
     .AddAllternit().AddAmnt().AddApertis()
