@@ -526,6 +526,7 @@ public static partial class StreaikGateway
 
     private static TimeSpan? MediaPollDelay(IVideoProvider provider) => provider switch
     {
+        FluenceProvider => TimeSpan.FromSeconds(11),
         RendergridProvider grid => TimeSpan.FromSeconds(grid.PollSeconds),
         CuddlerProvider cuddler => TimeSpan.FromSeconds(cuddler.PollSeconds),
         VoizumProvider => TimeSpan.FromSeconds(2),
@@ -534,6 +535,8 @@ public static partial class StreaikGateway
 
     private static void ObserveVideoDuration(GatewayCall call, VideoOperationStatusResult result)
     {
+        if (call.ProviderId == FluenceProvider.Id && result is not VideoOperationPendingResult && GatewayPricing.Cost(result.ProviderMetadata) is { } cost)
+            call.ObserveUsage(null, cost);
         if (call.ProviderId is CuddlerProvider.Id or RendergridProvider.Id or LinkeAIProvider.Id or VoizumProvider.Id && result is VideoOperationCompletedResult
             && result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) is { } native)
             call.ObserveUsage(MediaHttp.Property(native, call.ProviderId == RendergridProvider.Id ? "video" : "usage"), GatewayPricing.Cost(result.ProviderMetadata));
@@ -561,7 +564,7 @@ public static partial class StreaikGateway
             ForwardMediaHeaders(context, headers.Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value!));
         }
         else if (provider is IEmbeddingMetadataProvider raw && provider is EndpointRouterProvider or HindsightProvider or GenZiAIProvider or LibertAIProvider or OpenAdapterProvider or CheaperInferenceProvider or AltareProvider or NodionProvider or OpenCodeInferenceProvider
-            or AudomeProvider or InferenceAPIsProvider or InferencePortAIProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider or SkytellsProvider
+            or AudomeProvider or FluenceProvider or InferenceAPIsProvider or InferencePortAIProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider or SkytellsProvider
             or Streaik.Providers.Telnyx.TelnyxProvider or Streaik.Providers.TrueFoundry.TrueFoundryProvider or CompatibleBatchGatewayAudio)
         {
             var (embedding, body, headers) = await raw.EmbedWithMetadataAsync(request, call.Headers, call.Ct);

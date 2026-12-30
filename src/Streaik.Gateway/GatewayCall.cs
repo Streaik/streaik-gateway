@@ -53,6 +53,8 @@ internal sealed class GatewayCall
         Ct = cancellationToken ?? context.RequestAborted;
         CatalogModelType = catalogModelType;
         if (activateProvider && ProviderId == "google") GatewayUsage.TrackGoogle(this);
+        if (activateProvider && ProviderId == SawtakArabiProvider.Id && Get<ISpeechProvider>() is SawtakArabiProvider sawtak)
+            sawtak.InterruptedCharge = cost => ObserveUsage(null, new GatewayPrice(cost));
         if (activateProvider && ProviderId is AlphaEdgeProvider.Id or LuxiaProvider.Id or NamuProvider.Id)
         {
             // These counters have no token equivalent. Observe them before any chat or audio projection.
@@ -262,6 +264,11 @@ internal sealed class GatewayCall
             if (CatalogModelType == "decision") throw new ContractException("Use the Decisions endpoint for this Inferway model.", 422);
             return;
         }
+        if (Get<IModelListingProvider>() is FluenceProvider fluence)
+        {
+            CatalogModelType = await fluence.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (Get<IModelListingProvider>() is InferenceAPIsProvider inferenceApis)
         {
             CatalogModelType = await inferenceApis.ResolveMediaTypeAsync(NativeModel, Ct);
@@ -386,6 +393,7 @@ internal sealed class GatewayCall
         if (ProviderId is ProtoProvider.Id or DeepScriptProvider.Id or VoicefinderProvider.Id or TarkaProvider.Id or AthanLabProvider.Id or AishaAIProvider.Id or ShihabProvider.Id or SmAIProvider.Id
             or TranscrevoProvider.Id or LearnyaProvider.Id or NeuroBlockProvider.Id
             or SonnaLabsProvider.Id or SuperAgentsLabsProvider.Id or VatisTechProvider.Id
+            or SawtakArabiProvider.Id or MeetWaveProvider.Id
             or GrundenProvider.Id or HelmcodeProvider.Id or OpenAdapterProvider.Id or Streaik.Providers.Telnyx.TelnyxProvider.Id
             && Get<IChatAudioRoutingProvider>() is { } audio)
         {

@@ -336,6 +336,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddArliAI().AddCartesia().AddCeleris().AddBaseten().AddCohere().AddBria().AddShunyaLabs().AddTrelis()
     .AddCencori().AddDecart().AddElevenLabs().AddEvomLabs().AddZeligate()
     .AddSonnaLabs().AddVatisTech().AddSuperAgentsLabs()
+    .AddFluence().AddMeetWave().AddSawtakArabi()
     .AddNebius().AddNomic().AddIdeogram().AddMistral()
     .AddTetrate().AddUpstage().AddTypecast()
     .AddLuxia().AddAlphaEdge().AddNamu()

@@ -28,6 +28,7 @@ internal static partial class VercelAdapter
 
     private static async Task<(bool Chat, bool Messages)> ChatDialectAsync(GatewayCall call, ChatRequest request)
     {
+        if (call.Get<IModelListingProvider>() is FluenceProvider fluence) return await fluence.DialectAsync(call.NativeModel, call.Ct);
         var openCodeApi = call.OpenCodeModel?.ChatApi;
         // API Chat keeps the same inference dialect for ordinary and gateway-hosted turns,
         // independently of which protocols the provider exposes on native ingress routes.
@@ -75,7 +76,7 @@ internal static partial class VercelAdapter
         if (openCode) call.UseOpenCodeChatSession(request.Id);
         var (useChatCompletions, useMessages) = await ChatDialectAsync(call, request);
         var opaqueReasoning = call.ProviderId == SarashinaProvider.Id;
-        var preserveNativeChatMetadata = call.ProviderId is LinkeAIProvider.Id or RendergridProvider.Id or GenZiAIProvider.Id or AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
+        var preserveNativeChatMetadata = call.ProviderId is FluenceProvider.Id or LinkeAIProvider.Id or RendergridProvider.Id or GenZiAIProvider.Id or AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
             or "kraftonai" or STTAIProvider.Id
             or InferencePortAIProvider.Id or S2SpeechProvider.Id
             or WaibeeProvider.Id or ShisaAIProvider.Id or WayMoreProvider.Id

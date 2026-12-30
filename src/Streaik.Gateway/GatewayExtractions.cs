@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
+using Streaik.Providers;
 using Streaik.Vercel.Models;
 
 namespace Streaik.Gateway;
@@ -36,6 +37,13 @@ public static partial class StreaikGateway
     private static async Task<ExtractionResponse> RunExtractionAsync(GatewayCall call, ExtractionRequest request)
     {
         call.ApplySdkHeaders(request.Headers);
+        if (call.ProviderId == FluenceProvider.Id && FluenceProvider.IsExtraction(call.NativeModel)
+            && call.Get<IModelListingProvider>() is FluenceProvider fluence)
+        {
+            var result = await fluence.ExtractAsync(call.NativeModel, request, call.Headers, call.Ct);
+            call.ObserveUsage(MediaHttp.Property(result.ProviderMetadata![call.ProviderId], "usage"), GatewayPricing.Cost(result.ProviderMetadata));
+            return result;
+        }
         var chat = VercelAdapter.ExtractionPrompt(call, request);
         await call.ResolveCatalogModelAsync(vercel: true);
         return await VercelAdapter.ExtractAsync(call, chat, request);

@@ -464,11 +464,11 @@ public static partial class StreaikGateway
             await FOTOhubAudioChatAsync(call, request);
             return;
         }
-        if (call.ProviderId == AudomeProvider.Id && call.CatalogModelType is "music" or "sfx")
+        if (call.ProviderId is AudomeProvider.Id or FluenceProvider.Id && call.CatalogModelType is "music" or "sfx")
         {
             RejectStructuredOutput(request);
-            if (tools.Any) throw new ContractException("Audome audio generation does not accept client tools.", 422);
-            await AudomeAudioChatAsync(call, request, call.CatalogModelType);
+            if (tools.Any || call.ProviderId == FluenceProvider.Id && request.Tools?.Any() == true) throw new ContractException("Audio generation does not accept client tools.", 422);
+            await GeneratedAudioChatAsync(call, request, call.CatalogModelType);
             return;
         }
         HostedMcpForms.ValidateTools(call, tools.Local);

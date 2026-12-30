@@ -156,6 +156,7 @@ internal static partial class GatewayPricing
     public static GatewayPrice? ImageCost(GatewayCall call, OpenAIImagesResponse result, bool hasImageInput)
         => call.ProviderId switch
         {
+            FluenceProvider.Id => Cost(ImageAdapters.ProviderMetadata(result, call.ProviderId)),
             CheaperInferenceProvider.Id => CheaperCost(Native(ImageAdapters.ProviderMetadata(result, call.ProviderId), call.ProviderId)),
             RendergridProvider.Id or CuddlerProvider.Id or AltareProvider.Id or "fotohub" or TrueOpenProvider.Id or HopscotchLabsProvider.Id or NRouterProvider.Id => Cost(ImageAdapters.ProviderMetadata(result, call.ProviderId)),
             "openrouter" or AudomeProvider.Id or OpenCodeConsoleProvider.Id or ExperientialLabsProvider.Id or CortecsProvider.Id or InferencePortAIProvider.Id
@@ -371,6 +372,8 @@ internal static partial class GatewayPricing
                 is { } charge ? new(charge) : null;
         if (call.ProviderId == AltareProvider.Id) return AltareProvider.Cost(body, headers) is { } amount ? new(amount) : null;
         if (call.ProviderId == PerplexityProvider.Id) return Reported(call.ProviderId, Property(body, "usage"));
+        if (call.ProviderId == FluenceProvider.Id)
+            return FluenceProvider.Cost(body, headers ?? new Dictionary<string, string?>()) is { } settledFluence ? new(settledFluence) : null;
         if (call.Get<IModelListingProvider>() is InferenceAPIsProvider inferenceApis)
         {
             var cost = InferenceAPIsProvider.Cost(body, headers)

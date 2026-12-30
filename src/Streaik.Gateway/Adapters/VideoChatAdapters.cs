@@ -250,7 +250,7 @@ public static partial class StreaikGateway
         [EnumeratorCancellation] CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromMinutes(10));
+        timeout.CancelAfter(TimeSpan.FromMinutes(provider is FluenceProvider ? 41 : 10));
         var sand = provider is Streaik.Providers.SandAI.SandAIProvider;
         var interval = TimeSpan.FromSeconds(provider switch
         {
