@@ -39,6 +39,7 @@ internal static partial class VercelAdapter
             || call.ProviderId == RendergridProvider.Id || call.ProviderId == LinkeAIProvider.Id && (call.PreferChatBridge || LinkeGemini(call, request))
             || genZiProtocol == "ChatCompletions"
             || call.ProviderId is ButlerComputeProvider.Id or GeluAIProvider.Id or GPUtwProvider.Id
+            || call.ProviderId is NurionProvider.Id or Db60Provider.Id or NoirdocProvider.Id
             || call.RouterModel is { Chat: true } or { LegacyOnly: true }
             || call.ProviderId == CheaperInferenceProvider.Id && cheaperEndpoint is null or "/v1/chat/completions"
             || call.OpenAIAudioChat || call.ProviderId is "groq" or "mistral" or "cerebras" or "deepseek" or "together" or "abacusai" or "cometapi" or "aihubmix" or CrazyrouterProvider.Id or OpenferenceProvider.Id
@@ -76,6 +77,7 @@ internal static partial class VercelAdapter
         var preserveNativeChatMetadata = call.ProviderId is LinkeAIProvider.Id or RendergridProvider.Id or GenZiAIProvider.Id or AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
             or WaibeeProvider.Id or ShisaAIProvider.Id or WayMoreProvider.Id
             or ButlerComputeProvider.Id or GeluAIProvider.Id or GPUtwProvider.Id
+            or NurionProvider.Id or Db60Provider.Id or NoirdocProvider.Id
             or TrustRouteProvider.Id or EldrimProvider.Id or ModelRushProvider.Id
             or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id
             or NRouterProvider.Id or LowRouterProvider.Id or AuroraProvider.Id
@@ -247,7 +249,7 @@ internal static partial class VercelAdapter
                         preserveDocuments: ChatAttachments.PreserveDocuments(call), openAIAudio: call.OpenAIAudioChat,
                         thauraMedia: provider is Streaik.Providers.Thaura.ThauraProvider);
                     if (request.Reasoning is { } effort) native.ReasoningEffort = new(effort);
-                    if (call.RouterModel is { LegacyOnly: false } || call.ProviderId is RendergridProvider.Id or LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id or ButlerComputeProvider.Id)
+                    if (call.RouterModel is { LegacyOnly: false } || call.ProviderId is NoirdocProvider.Id or Db60Provider.Id or RendergridProvider.Id or LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id or ButlerComputeProvider.Id)
                         native.StreamOptions = new() { IncludeUsage = true };
                     if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web, hostedChat: true);
                     if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
@@ -435,6 +437,7 @@ internal static partial class VercelAdapter
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
             if (call.RouterModel is { LegacyOnly: false } || call.ProviderId is LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id
                 or EldrimProvider.Id or ModelRushProvider.Id or ButlerComputeProvider.Id or RendergridProvider.Id or LinkeAIProvider.Id
+                or NoirdocProvider.Id or Db60Provider.Id
                 || chat is Streaik.Providers.Jina.JinaProvider && Streaik.Providers.Jina.JinaProvider.IsOcr(call.NativeModel))
                 native.StreamOptions = new() { IncludeUsage = true };
             if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);

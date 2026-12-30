@@ -666,6 +666,7 @@ internal static class ChatCompletionsBridge
 
     private static bool PreservesRouterMetadata(string provider)
         => provider is TrustRouteProvider.Id or EldrimProvider.Id or ModelRushProvider.Id
+            or NurionProvider.Id or Db60Provider.Id or NoirdocProvider.Id
             or WaibeeProvider.Id or WayMoreProvider.Id or ShisaAIProvider.Id
             or Streaik.Providers.GateRouter.GateRouterProvider.Id or Streaik.Providers.IonRouter.IonRouterProvider.Id or Streaik.Providers.LuminoAI.LuminoAIProvider.Id;
 

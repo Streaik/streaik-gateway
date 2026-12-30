@@ -87,6 +87,9 @@ public static partial class StreaikGateway
             return;
         }
         object? usage = result.Usage;
+        if (call.ProviderId is NurionProvider.Id or Db60Provider.Id or NoirdocProvider.Id
+            && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } meta
+            && MediaHttp.NativeUsage(MediaHttp.Property(meta, call.ProviderId)) is { } counters) usage = counters;
         var cost = GatewayPricing.NativeDecisionCost(call, result.Model, result.Usage?.InputTokens);
         GatewayPricing.RemoveNativeCost(result.AdditionalProperties);
         if (provider is CortecsProvider && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } cortecs)
@@ -146,6 +149,7 @@ public static partial class StreaikGateway
             result.ProviderMetadata = GatewayPricing.Attach(result.ProviderMetadata,
                 await GatewayPricing.CheaperInputEstimateAsync(call, null, "decision", result.Usage?.InputTokens));
         call.ObserveUsage(call.ProviderId is HindsightProvider.Id or NodionProvider.Id or OlaverseLabProvider.Id or TarkaProvider.Id or NRouterProvider.Id
+            or NurionProvider.Id or Db60Provider.Id or NoirdocProvider.Id
             ? MediaHttp.Property(result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) ?? default, "usage")
             : (object?)result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
         await context.Response.WriteAsJsonAsync(result, JsonSerializerOptions.Web, call.Ct);

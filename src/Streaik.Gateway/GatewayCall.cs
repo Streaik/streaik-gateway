@@ -106,6 +106,8 @@ internal sealed class GatewayCall
     // These providers publish model modalities; their slugs are not a routing convention.
     internal async Task ResolveCatalogModelAsync(bool vercel = false, bool translatedResponses = false)
     {
+        if (ProviderId == Db60Provider.Id && NativeModel.StartsWith("agents/", StringComparison.Ordinal))
+            throw new ContractException("Use the realtime broker for 60dB agents.", 422);
         if (Get<IModelListingProvider>() is LinkeAIProvider linke)
         {
             linkeModel = await linke.ResolveAsync(NativeModel, Ct);
@@ -447,6 +449,7 @@ internal sealed class GatewayCall
         }
         if (ProviderId is Streaik.Providers.MumeAI.MumeAIProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or LogfareProvider.Id
             or TheRouterAIProvider.Id or VeniceProvider.Id or VultrProvider.Id or SudoRouterProvider.Id
+            or Db60Provider.Id or NoirdocProvider.Id or NurionProvider.Id
             && Get<IModelListingProvider>() is { } listing)
         {
             try
@@ -455,6 +458,9 @@ internal sealed class GatewayCall
                 {
                     if (model.Id != NativeModel) continue;
                     GatewayModelMetadata.Normalize(model, ProviderId);
+                    if (ProviderId is Db60Provider.Id or NoirdocProvider.Id or NurionProvider.Id
+                        && model.Type is "decision" or "embedding" or "reranking" or "audio")
+                        throw new ContractException("Use the dedicated endpoint for this model.", 422);
                     CatalogModelType = model.Type;
                     return;
                 }
@@ -463,7 +469,8 @@ internal sealed class GatewayCall
             {
                 // Discovery is best effort; a catalog failure must not block an explicitly selected model.
             }
-            if (ProviderId is NexosAIProvider.Id or TheRouterAIProvider.Id or VeniceProvider.Id or VultrProvider.Id) return;
+            if (ProviderId is NexosAIProvider.Id or TheRouterAIProvider.Id or VeniceProvider.Id or VultrProvider.Id
+                or Db60Provider.Id or NoirdocProvider.Id or NurionProvider.Id) return;
             if (ProviderId == SudoRouterProvider.Id)
             {
                 CatalogModelType = SudoRouterProvider.GuessType(NativeModel);
@@ -538,7 +545,7 @@ internal sealed class GatewayCall
 
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
     public bool PreferChatBridge => linkeModel is { PreferChat: true } || OpenAIAudioChat || ProviderId == TarkaProvider.Id && TarkaProvider.IsDocument(NativeModel)
-        || ProviderId is WaibeeProvider.Id or WayMoreProvider.Id
+        || ProviderId is WaibeeProvider.Id or WayMoreProvider.Id or NurionProvider.Id or Db60Provider.Id
         || ProviderId == AxForgeProvider.Id && NativeModel is (AxForgeProvider.Ocr or AxForgeProvider.VisionOcr)
         || ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id or OpenAdapterProvider.Id or InferwayProvider.Id
         or KimrelProvider.Id or NavyAIProvider.Id or NanoGPTProvider.Id

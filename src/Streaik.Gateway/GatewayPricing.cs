@@ -32,6 +32,8 @@ internal static partial class GatewayPricing
 
     private static JsonObject? RateCard(string provider, string model, string? variant = null)
     {
+        // Noirdoc publishes EUR per managed route, not a USD rate per public ID.
+        if (provider is NoirdocProvider.Id or NurionProvider.Id) return null;
         // Aditya publishes INR prices. A stale catalog must not interpret them as USD.
         if (provider is Streaik.Providers.Aditya.AdityaProvider.Id or EldrimProvider.Id or ModelRushProvider.Id or TrustRouteProvider.Id) return null;
         var data = Catalog.GetOrAdd(variant is null ? provider : $"{provider}/{variant}", id => ProviderCatalog.ReadPricing(id) ?? new());
@@ -88,7 +90,7 @@ internal static partial class GatewayPricing
             _ => default
         };
         if (counts.Input is not { } input || counts.Output is not { } output) return ToolCostOnly();
-        if (call.ProviderId is "ezolabs" or TrueOpenProvider.Id)
+        if (call.ProviderId is "ezolabs" or TrueOpenProvider.Id or Db60Provider.Id)
         {
             // Both services cache automatically. A missing cached subset is not a confirmed zero.
             if (input > 0 && counts.Read is null || usage is ChatCompletionUsage turn && (long)input + output != turn.TotalTokens)
@@ -109,6 +111,13 @@ internal static partial class GatewayPricing
         var write = counts.Write ?? 0;
         var uncached = input - (counts.IncludesCache ? (long)read + write : 0);
         if (uncached < 0 || output < 0 || read < 0 || write < 0 || uncached + output + read + write == 0) return ToolCostOnly();
+        if (call.ProviderId == Db60Provider.Id)
+        {
+            // Never substitute a different model's rate or treat wallet credits as USD.
+            if (write != 0 || usage is not (ChatCompletionUsage or MessagesUsage)) return null;
+            if (resolved == "vyas" && read == 0 && usage is ChatCompletionUsage) return new((uncached + output) * 0.0000005m);
+            if (Rates(call.ProviderId, resolved) is null) return null;
+        }
 
         var rates = call.ProviderId == TogetherProvider.Id
             ? call.Get<IModelListingProvider>() is TogetherProvider together

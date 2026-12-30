@@ -437,6 +437,7 @@ internal static class HeaderAuthProviders
             .AddEasyAgent().AddIncord()
             .AddAmp().AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse().AddStorkAI().AddPlori().AddEverruns().AddAuthoric().AddRush().AddT0().AddLatentStack().AddCloudeCodes().AddSciSpace().AddIntron().AddNaive()
             .AddInferway().AddXpander()
+            .AddNurion().AddDb60().AddNoirdoc()
             .AddLinkeAI().AddProto().AddHindsight()
             .AddOlaverseLab().AddAvernic()
             .AddFabryka().AddFaurInfer()

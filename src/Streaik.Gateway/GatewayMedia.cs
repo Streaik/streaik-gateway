@@ -680,6 +680,7 @@ public static partial class StreaikGateway
         var model = isTranscription ? routeModel ?? inputModel : sessionModel ?? routeModel;
         var call = new GatewayCall(context, model);
         context.Response.Headers.CacheControl = "no-store";
+        if (call.ProviderId == Db60Provider.Id) throw new ContractException("Use the realtime token broker for 60dB agents.", 422);
         if (call.ProviderId == RetellAIProvider.Id) throw new ContractException("Use the realtime token broker for Retell AI Web calls.", 422);
         if (isTranscription && (call.ProviderId is not ("openai" or "morph") || transcription is null || sessionModel is not null ||
             string.IsNullOrWhiteSpace(inputModel) || (inputModel != call.NativeModel && inputModel != call.Model)))
