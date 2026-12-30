@@ -75,6 +75,7 @@ internal static partial class VercelAdapter
         var (useChatCompletions, useMessages) = await ChatDialectAsync(call, request);
         var opaqueReasoning = call.ProviderId == SarashinaProvider.Id;
         var preserveNativeChatMetadata = call.ProviderId is LinkeAIProvider.Id or RendergridProvider.Id or GenZiAIProvider.Id or AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
+            or InferencePortAIProvider.Id or S2SpeechProvider.Id
             or WaibeeProvider.Id or ShisaAIProvider.Id or WayMoreProvider.Id
             or ButlerComputeProvider.Id or GeluAIProvider.Id or GPUtwProvider.Id
             or NurionProvider.Id or Db60Provider.Id or NoirdocProvider.Id

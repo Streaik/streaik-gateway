@@ -24,12 +24,15 @@ public static partial class StreaikGateway
         => (Streaik.Catalog.ProviderCatalog.ReadModels(provider)?.Deserialize<Streaik.OpenAI.Models.ModelResponse>(Web)?.Data ?? [])
             .Where(model => model.Type == "video").Select(model => model.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    private sealed record VideoBackend(IVideoProvider? Async, PerplexityProvider? Inline = null);
+    private delegate Task<(string Id, VideoOperationCompletedResult Result)> InlineVideo(VideoRequest request,
+        IReadOnlyDictionary<string, string> headers, CancellationToken ct);
+    private sealed record VideoBackend(IVideoProvider? Async, InlineVideo? Inline = null);
     private sealed record VideoTurn(string Id, VideoOperationStartResult? Started, IAsyncEnumerable<VideoOperationStatusResult> Statuses);
 
     private static VideoBackend? VideoRoute(GatewayCall call)
         => call.ProviderId == PerplexityProvider.Id && !PerplexityProvider.IsAgent(call.NativeModel) && PerplexityProvider.VideoModel(call.NativeModel)
-            && call.Get<IModelListingProvider>() is PerplexityProvider perplexity ? new(null, perplexity)
+            && call.Get<IModelListingProvider>() is PerplexityProvider perplexity ? new(null, perplexity.GenerateVideoAsync)
+            : call.CatalogModelType == "video" && call.Get<IModelListingProvider>() is InferencePortAIProvider port ? new(null, port.GenerateVideoAsync)
             : AsyncVideoRoute(call) is { } provider ? new(provider) : null;
 
     private static IVideoProvider? AsyncVideoRoute(GatewayCall call)
@@ -209,7 +212,7 @@ public static partial class StreaikGateway
         var prompt = string.Join('\n', input.Select(item => item.Text).Prepend(text).Where(value => !string.IsNullOrWhiteSpace(value)));
         if (call.ProviderId is not (RendergridProvider.Id or CuddlerProvider.Id or "aderra" or "json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id)) Need(prompt, "prompt");
         // Native chat protocols can carry the same provider-scoped options inside an extension field.
-        if (call.ProviderId is RendergridProvider.Id or CuddlerProvider.Id or "aderra" or "qiniu" or "spacexsi" or "together" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id or FastInfraProvider.Id or PerplexityProvider.Id or NavyAIProvider.Id or TrueOpenProvider.Id && options?.GetValueOrDefault("providerOptions") is { ValueKind: JsonValueKind.Object } envelope
+        if (call.ProviderId is RendergridProvider.Id or CuddlerProvider.Id or "aderra" or "qiniu" or "spacexsi" or "together" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id or FastInfraProvider.Id or PerplexityProvider.Id or InferencePortAIProvider.Id or NavyAIProvider.Id or TrueOpenProvider.Id && options?.GetValueOrDefault("providerOptions") is { ValueKind: JsonValueKind.Object } envelope
             && envelope.TryGetProperty(call.ProviderId, out var scoped))
             options = new(options) { [call.ProviderId] = scoped };
         var files = input.Select(item => item.File).OfType<VideoFile>().ToArray();
@@ -289,9 +292,9 @@ public static partial class StreaikGateway
 
     private static async Task<VideoTurn> StartVideoTurnAsync(GatewayCall call, VideoRequest video, VideoBackend backend)
     {
-        if (backend.Inline is { } perplexity)
+        if (backend.Inline is { } generate)
         {
-            var (id, result) = await perplexity.GenerateVideoAsync(video, call.Headers, call.Ct);
+            var (id, result) = await generate(video, call.Headers, call.Ct);
             var usage = MediaHttp.Property(result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) ?? default, "usage");
             var cost = GatewayPricing.Reported(call.ProviderId, usage);
             result.ProviderMetadata = GatewayPricing.Attach(result.ProviderMetadata, cost);

@@ -388,6 +388,7 @@ internal static class HeaderAuthProviders
             .AddAllternit().AddAmnt().AddApertis()
             .AddSolheim().AddTrueOpen().AddEZOLabs()
             .AddAderra().AddSpeko().AddDitfa().AddAxForge().AddExperientialLabs()
+            .AddInferencePortAI().AddCantoGen().AddS2Speech()
             .AddFOTOhub().AddMibyan().AddGebAI()
             .AddDeProcess().AddMihuAI().AddBairLab().AddDjelia()
             .AddTarka().AddAthanLab().AddAishaAI()

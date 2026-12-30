@@ -69,7 +69,7 @@ internal static partial class GatewayPricing
         {
             DecisionNodeProvider.Id or DecisionsApiProvider.Id or TarkaProvider.Id => ReportedDecisionCost(call.ProviderId, native),
             FastRouterProvider.Id => ReportedDecisionCost(call.ProviderId, native),
-            "openrouter" or CortecsProvider.Id => Reported(call.ProviderId, Property(native, "usage")),
+            "openrouter" or CortecsProvider.Id or InferencePortAIProvider.Id => Reported(call.ProviderId, Property(native, "usage")),
             PerplexityProvider.Id when PerplexityProvider.DecisionCost(nativeModel ?? call.NativeModel, native) is { } amount => new(amount),
             "google" or "openai" or AxForgeProvider.Id => NativeDecisionCost(call, nativeModel, result.Usage?.InputTokens),
             _ => null
@@ -158,7 +158,7 @@ internal static partial class GatewayPricing
         {
             CheaperInferenceProvider.Id => CheaperCost(Native(ImageAdapters.ProviderMetadata(result, call.ProviderId), call.ProviderId)),
             RendergridProvider.Id or CuddlerProvider.Id or AltareProvider.Id or "fotohub" or TrueOpenProvider.Id or HopscotchLabsProvider.Id or NRouterProvider.Id => Cost(ImageAdapters.ProviderMetadata(result, call.ProviderId)),
-            "openrouter" or AudomeProvider.Id or OpenCodeConsoleProvider.Id or ExperientialLabsProvider.Id or CortecsProvider.Id
+            "openrouter" or AudomeProvider.Id or OpenCodeConsoleProvider.Id or ExperientialLabsProvider.Id or CortecsProvider.Id or InferencePortAIProvider.Id
                 => Reported(call.ProviderId, ImageProviderUsage.Get(result)),
             AxForgeProvider.Id when result.Data is { Count: > 0 } images => Scale(images.Count, CatalogInput(call.ProviderId, call.NativeModel)),
             PerplexityProvider.Id => PerplexityImage(call.NativeModel, result),
@@ -366,6 +366,9 @@ internal static partial class GatewayPricing
                 ? new(counts.PromptTokens * rates.Input) : null;
         }
         if (call.ProviderId is OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id or ExperientialLabsProvider.Id) return Reported(call.ProviderId, Property(body, "usage"));
+        if (call.ProviderId == InferencePortAIProvider.Id)
+            return (InferencePortAIProvider.ResponseCost(body) ?? InferencePortAIProvider.ReadCharge(headers?.GetValueOrDefault(InferencePortAIProvider.Charge)))
+                is { } charge ? new(charge) : null;
         if (call.ProviderId == AltareProvider.Id) return AltareProvider.Cost(body, headers) is { } amount ? new(amount) : null;
         if (call.ProviderId == PerplexityProvider.Id) return Reported(call.ProviderId, Property(body, "usage"));
         if (call.Get<IModelListingProvider>() is InferenceAPIsProvider inferenceApis)

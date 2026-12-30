@@ -224,6 +224,7 @@ internal static partial class GatewayPricing
                 ?? UsageAmount("cost_in_nano_usd") / 1_000_000_000m,
             "cortecs" => UsageAmount("cost") / 1_000_000m,
             RendergridProvider.Id => UsageAmount("cost"),
+            InferencePortAIProvider.Id => UsageAmount("payg_credits_charged"),
             CuddlerProvider.Id => UsageAmount("usd_micros") / 1_000_000m ?? UsageAmount("usd"),
             RetellAIProvider.Id => UsageAmount("combined_cost") / 100m,
             "openrouter" or "carouter" or "eurouter" or VeralensProvider.Id or AudomeProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id

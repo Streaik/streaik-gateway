@@ -193,6 +193,12 @@ internal sealed class GatewayCall
             CatalogModelType = await navy.ResolveMediaTypeAsync(NativeModel, Ct);
             return;
         }
+        if (Get<IModelListingProvider>() is InferencePortAIProvider port)
+        {
+            CatalogModelType = await port.ResolveTypeAsync(NativeModel, Ct);
+            if (CatalogModelType is "decision" or "embedding") throw new ContractException("The selected model does not offer a chat protocol.", 422);
+            return;
+        }
         if (Get<IModelListingProvider>() is ExperientialLabsProvider experiential)
         {
             CatalogModelType = await experiential.ResolveMediaTypeAsync(NativeModel, Ct);
