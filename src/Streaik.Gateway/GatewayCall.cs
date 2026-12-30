@@ -72,6 +72,19 @@ internal sealed class GatewayCall
     public string NativeModel { get; }
     public IReadOnlyDictionary<string, string> Headers { get; private set; }
 
+    // SDK header options obey the same provider allowlist as actual HTTP headers.
+    internal void ApplySdkHeaders(Dictionary<string, string?>? options)
+    {
+        if (options is not { Count: > 0 }) return;
+        var headers = new Dictionary<string, string>(Headers, StringComparer.OrdinalIgnoreCase);
+        var supplied = new HeaderDictionary();
+        foreach (var (name, value) in options)
+            if (value is not null && !value.Any(char.IsControl)) supplied[name] = value;
+        foreach (var (name, value) in GatewayHeaders.Select(supplied, Require<ProviderRegistration>()))
+            headers.TryAdd(name, value);
+        Headers = headers;
+    }
+
     internal void UseOpenCodeChatSession(string? id)
     {
         if (ProviderId is not (OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id)
@@ -930,7 +943,7 @@ internal sealed class GatewayCall
     private Task WriteResponseEventAsync(ResponseStreamPart part) =>
         WriteFrameAsync(Context.Response, JsonSerializer.Serialize(part, ResponseJson.Default), part.Type, Ct);
 
-    private void ObserveResponseUsage(ResponseResult response, GatewayPrice? cost)
+    internal void ObserveResponseUsage(ResponseResult response, GatewayPrice? cost)
     {
         var usage = EndpointResponseUsage(response);
         if (ProviderId == ZetaProvider.Id)

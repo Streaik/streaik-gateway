@@ -39,6 +39,8 @@ public static partial class StreaikGateway
         MapGatewayPost<ChatRequest>(endpoints, "/api/chat", VercelAsync, Protocol.Vercel)
             .Produces<string>(200, EventStreamMediaType);
         MapDecisions(endpoints);
+        MapGatewayPost<ExtractionRequest>(endpoints, "/api/extractions", ExtractionsAsync, Protocol.Vercel)
+            .Produces<ExtractionResponse>(200, JsonMediaType);
         MapMedia(endpoints);
         MapSkills(endpoints);
         return endpoints;

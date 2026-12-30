@@ -152,6 +152,9 @@ internal static class ChatCompletionsBridge
                     case { Type: "document", Source: { Type: "base64", MediaType: { } media, Data: { } data, AdditionalProperties: null } }
                         when !thauraMedia && message.Role == "user" && ChatAttachments.ChatAudioFormat(media) is { } format:
                         FlushText(); parts.Add(new ChatMessageInputAudioPart { InputAudio = new() { Data = data, Format = format } }); break;
+                    case { Type: "document" or "image", Source: { Type: "file", FileId: { } fileId, AdditionalProperties: null } }
+                        when preserveDocuments && message.Role == "user":
+                        FlushText(); parts.Add(new ChatMessageFilePart { File = new() { FileId = fileId } }); break;
                     case { Type: "document", Source: { Type: "base64", Data: { } data, AdditionalProperties: null } source }
                         when preserveDocuments && message.Role == "user":
                         FlushText(); parts.Add(new ChatMessageFilePart { File = new() { Filename = block.Title,

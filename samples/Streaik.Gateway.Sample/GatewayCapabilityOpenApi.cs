@@ -12,6 +12,7 @@ internal static class GatewayCapabilityOpenApi
     [
         ("Chat", ["/v1/chat/completions", "/v1/responses", "/v1/messages", "/api/chat"]),
         ("Decisions", ["/v1/decisions", "/api/decisions"]),
+        ("Extractions", ["/api/extractions"]),
         ("Images", ["/v1/images", "/api/images"]),
         ("Videos", ["/api/videos"]),
         ("Speech", ["/v1/audio/speech", "/api/speech"]),

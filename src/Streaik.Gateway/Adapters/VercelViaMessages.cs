@@ -24,7 +24,7 @@ internal static partial class VercelAdapter
 
     private static MessagesRequest MessagesRequestFrom(GatewayCall call, ChatRequest request, bool viaChat = false, HostedToolDefinition[]? hosted = null,
         IReadOnlyDictionary<string, HostedMcpChatApproval.Result>? hostedReplay = null, Action<AnthropicStep?>? captureProgramStep = null,
-        bool managedConnector = false)
+        bool managedConnector = false, bool extraction = false)
     {
         if (request.Verbosity is not null || request.MaxToolCalls is not null)
             throw new ContractException("This Vercel option has no Messages translation.");
@@ -36,7 +36,7 @@ internal static partial class VercelAdapter
             && request.Tools?.Any(tool => tool.Name == AnthropicProvider.CodeExecutionName) != true
             && Option(request, call.ProviderId, "tools") is { ValueKind: JsonValueKind.Array } requestedTools
             && requestedTools.EnumerateArray().Any(AnthropicProvider.IsCodeExecutionTool);
-        var preserveDocuments = viaChat && ChatAttachments.PreserveDocuments(call);
+        var preserveDocuments = extraction || viaChat && ChatAttachments.PreserveDocuments(call);
         var thauraMedia = viaChat && call.ProviderId == Streaik.Providers.Thaura.ThauraProvider.Id;
         var translation = viaChat && call.ProviderId == Streaik.Providers.LectoAI.LectoAIProvider.Id;
         var latestUser = stageAttachments || preserveDocuments || translation ? request.Messages.LastOrDefault(message => message.Role == Role.user) : null;
@@ -102,6 +102,10 @@ internal static partial class VercelAdapter
                             Citations = text.Citations.Select(citation => citation.Deserialize<MessageCitation>(MessagesJson.Default)!).ToList() });
                         break;
                     case TextUIPart text: history.Text(message.Role.ToString(), text.Text); break;
+                    case FileUIPart file when extraction && file.ProviderReference?.GetValueOrDefault(call.ProviderId) is { } fileId:
+                        history.Add("user", new() { Type = ChatAttachments.IsImage(file.MediaType) ? "image" : "document",
+                            Source = new() { Type = "file", FileId = fileId } });
+                        break;
                     case FileUIPart file when message.Role == Role.user && thauraMedia:
                         if (file.ProviderReference is { Count: > 0 }) throw ChatAttachments.Unsupported();
                         history.Add("user", ChatAttachments.ThauraAttachment(file.Url, file.MediaType, file.Filename));

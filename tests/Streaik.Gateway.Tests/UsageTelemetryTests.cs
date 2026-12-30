@@ -20,6 +20,22 @@ public sealed class UsageTelemetryTests
     private const string GoogleUsage = """{"total_input_tokens":100,"total_output_tokens":30,"total_cached_tokens":20,"total_tool_use_tokens":7,"total_thought_tokens":10,"total_tokens":147,"unknown":{"items":[{"count":3},null]}}""";
     private static readonly (string, string) GoogleKey = ("X-Google-Key", "fixture");
 
+    [Fact]
+    public async Task Extraction_records_usage_even_when_answers_are_invalid()
+    {
+        var writer = new TestWriter();
+        await using var host = await Start(writer, () => FixtureHost.Json(Result));
+        using var response = await host.PostAsync("/api/extractions", """
+            {"model":"openai/gpt-5","state":[{"type":"text","text":"private"}],"fields":{"x":{"type":"text"}}}
+            """, ("X-OpenAI-Key", "fixture"));
+        Assert.Equal(System.Net.HttpStatusCode.BadGateway, response.StatusCode);
+        var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("/api/extractions", row.Endpoint);
+        Assert.Equal(2L, row.InputTokens);
+        Assert.Equal(6L, row.OutputTokens);
+        Assert.DoesNotContain("private", JsonSerializer.Serialize(row));
+    }
+
     [Theory]
     [InlineData("indierouter", "/v1/chat/completions", false)]
     [InlineData("indierouter", "/v1/chat/completions", true)]

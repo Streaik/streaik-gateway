@@ -27,7 +27,7 @@ internal static partial class VercelAdapter
 
     private static async Task<ResponseRequest> ResponseRequestFromAsync(GatewayCall call, ChatRequest request,
         HostedToolDefinition[]? hosted = null, McpToolDefinition[]? providerMcp = null,
-        IReadOnlyDictionary<string, HostedMcpChatApproval.Result>? hostedReplay = null)
+        IReadOnlyDictionary<string, HostedMcpChatApproval.Result>? hostedReplay = null, bool extraction = false)
     {
         var nativeOptions = call.Get<INativeChatOptionsProvider>() is not null;
         var quiver = call.ProviderId == QuiverAIProvider.Id;
@@ -234,7 +234,13 @@ internal static partial class VercelAdapter
                         break;
                     case FileUIPart file when message.Role == Role.user:
                         ResponseContentPart attachment;
-                        if (call.ProviderId == "openai" && file.MediaType.StartsWith("video/", StringComparison.OrdinalIgnoreCase)
+                        if (extraction && file.ProviderReference?.GetValueOrDefault(call.ProviderId) is { } fileId)
+                        {
+                            attachment = ChatAttachments.IsImage(file.MediaType) ? new InputImagePart { FileId = fileId }
+                                : new InputFilePart { FileId = fileId };
+                            (nativeAttachments ??= new(ReferenceEqualityComparer.Instance)).Add(attachment);
+                        }
+                        else if (call.ProviderId == "openai" && file.MediaType.StartsWith("video/", StringComparison.OrdinalIgnoreCase)
                             && file.ProviderReference?.GetValueOrDefault("openai") is { Length: > 0 and <= 256 } videoReference)
                         {
                             attachment = videoReference.StartsWith("file-", StringComparison.Ordinal)

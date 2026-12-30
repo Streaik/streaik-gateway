@@ -129,18 +129,8 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         request.Model = call.NativeModel;
 
-        // SDK header options obey the same provider allowlist as actual HTTP headers.
-        var headers = new Dictionary<string, string>(call.Headers, StringComparer.OrdinalIgnoreCase);
-        if (request.Headers is { Count: > 0 })
-        {
-            var supplied = new HeaderDictionary();
-            foreach (var (name, value) in request.Headers)
-                if (value is not null && !value.Any(char.IsControl)) supplied[name] = value;
-            foreach (var (name, value) in GatewayHeaders.Select(supplied, call.Require<ProviderRegistration>()))
-                headers.TryAdd(name, value);
-        }
-
-        var result = await call.Require<IDecisionsProvider>().DecideAsync(request, headers, call.Ct);
+        call.ApplySdkHeaders(request.Headers);
+        var result = await call.Require<IDecisionsProvider>().DecideAsync(request, call.Headers, call.Ct);
         result.ProviderMetadata = GatewayPricing.Decision(call, result);
         if (call.ProviderId == FastRouterProvider.Id && GatewayPricing.Cost(result.ProviderMetadata) is null)
             result.ProviderMetadata = GatewayPricing.Attach(result.ProviderMetadata, await GatewayPricing.FastRouterDecisionCostAsync(call,

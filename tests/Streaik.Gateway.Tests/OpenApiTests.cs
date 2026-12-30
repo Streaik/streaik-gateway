@@ -21,7 +21,7 @@ public sealed class OpenApiTests
         (string Path, string? JsonProperty)[] posts =
         [
             ("/v1/chat/completions", "messages"), ("/v1/responses", "input"), ("/v1/messages", "max_tokens"), ("/api/chat", "messages"),
-            ("/v1/decisions", "input"), ("/api/decisions", "state"),
+            ("/v1/decisions", "input"), ("/api/decisions", "state"), ("/api/extractions", "fields"),
             ("/v1/images/generations", "prompt"), ("/v1/images/edits", "images"), ("/api/images", "prompt"), ("/api/videos", "prompt"),
             ("/v1/audio/speech", "input"), ("/api/speech", "text"), ("/api/speech/stream", "text"), ("/v1/audio/transcriptions", null),
             ("/api/transcriptions", "audio"), ("/api/transcriptions/stream", "audio"), ("/api/realtime/token/{model}", null),
@@ -90,7 +90,7 @@ public sealed class OpenApiTests
         Assert.True(ResponseContent("/v1/chat/completions").TryGetProperty("application/json", out _));
         Assert.Equal("string", ResponseContent("/v1/chat/completions").GetProperty("text/event-stream").GetProperty("schema").GetProperty("type").GetString());
         Assert.True(ResponseContent("/api/chat").TryGetProperty("text/event-stream", out _));
-        foreach (var path in new[] { "/v1/decisions", "/api/decisions" })
+        foreach (var path in new[] { "/v1/decisions", "/api/decisions", "/api/extractions" })
             Assert.Equal("application/json", Assert.Single(ResponseContent(path).EnumerateObject()).Name);
         Assert.Equal("binary", ResponseContent("/v1/audio/speech").GetProperty("audio/mpeg").GetProperty("schema").GetProperty("format").GetString());
         Assert.True(ResponseContent("/v1/live/sessions", "201").TryGetProperty("application/json", out _));
@@ -166,6 +166,7 @@ public sealed class OpenApiTests
         [
             ("Chat", ["/v1/chat/completions", "/v1/responses", "/v1/messages", "/api/chat"]),
             ("Decisions", ["/v1/decisions", "/api/decisions"]),
+            ("Extractions", ["/api/extractions"]),
             ("Images", ["/v1/images/generations", "/v1/images/edits", "/api/images"]),
             ("Videos", ["/api/videos", "/api/videos/{providerId}/{operation}"]),
             ("Speech", ["/v1/audio/speech", "/api/speech", "/api/speech/stream"]),

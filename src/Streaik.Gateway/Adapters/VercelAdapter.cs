@@ -26,21 +26,9 @@ internal static partial class VercelAdapter
         "authorization", "api_key", "apiKey", "x-api-key", "headers"
     };
 
-    public static async Task RunAsync(GatewayCall call, ChatRequest request, HostedToolDefinition[]? hosted = null, McpToolDefinition[]? providerMcp = null)
+    private static async Task<(bool Chat, bool Messages)> ChatDialectAsync(GatewayCall call, ChatRequest request)
     {
-        if (call.ProviderId == Streaik.Providers.Anymize.AnymizeProvider.Id && Streaik.Providers.Anymize.AnymizeProvider.IsAgent(call.NativeModel)
-            && (hosted is { Length: > 0 } || providerMcp is { Length: > 0 }))
-            throw new ContractException("anymize Ready Agents orchestrate their own tools; select the allowed assets instead.", 422);
-        var services = call.Context.RequestServices;
-        var signer = services.GetService<ToolApprovalSigner>();
-        var converted = request.Messages.SelectMany(m => m.Parts).OfType<ToolInvocationPart>().Any(UpstreamMcpReview.IsReview);
-        var upstreamReviews = services.GetService<HostedToolsEnabled>() is not null;
-        await using var hostedApproval = new HostedMcpChatApproval(call, request, hosted, providerMcp, Option(request, call.ProviderId, "tools"), signer, upstreamReviews);
-        var mistralChat = call.ProviderId == "mistral";
-        var openCode = call.OpenCodeModel is not null;
         var openCodeApi = call.OpenCodeModel?.ChatApi;
-        var openCodeMessages = openCodeApi == "messages";
-        if (openCode) call.UseOpenCodeChatSession(request.Id);
         // API Chat keeps the same inference dialect for ordinary and gateway-hosted turns,
         // independently of which protocols the provider exposes on native ingress routes.
         var cheaperEndpoint = call.Get<IModelListingProvider>() is CheaperInferenceProvider cheaperInference
@@ -66,6 +54,24 @@ internal static partial class VercelAdapter
                 && !await haimaker.UsesResponsesForChatAsync(call.NativeModel, call.Ct)
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
+        return (useChatCompletions, openCodeApi == "messages" || cheaperEndpoint == "/v1/messages" || genZiProtocol == "Anthropic");
+    }
+
+    public static async Task RunAsync(GatewayCall call, ChatRequest request, HostedToolDefinition[]? hosted = null, McpToolDefinition[]? providerMcp = null)
+    {
+        if (call.ProviderId == Streaik.Providers.Anymize.AnymizeProvider.Id && Streaik.Providers.Anymize.AnymizeProvider.IsAgent(call.NativeModel)
+            && (hosted is { Length: > 0 } || providerMcp is { Length: > 0 }))
+            throw new ContractException("anymize Ready Agents orchestrate their own tools; select the allowed assets instead.", 422);
+        var services = call.Context.RequestServices;
+        var signer = services.GetService<ToolApprovalSigner>();
+        var converted = request.Messages.SelectMany(m => m.Parts).OfType<ToolInvocationPart>().Any(UpstreamMcpReview.IsReview);
+        var upstreamReviews = services.GetService<HostedToolsEnabled>() is not null;
+        await using var hostedApproval = new HostedMcpChatApproval(call, request, hosted, providerMcp, Option(request, call.ProviderId, "tools"), signer, upstreamReviews);
+        var mistralChat = call.ProviderId == "mistral";
+        var openCode = call.OpenCodeModel is not null;
+        var openCodeApi = call.OpenCodeModel?.ChatApi;
+        if (openCode) call.UseOpenCodeChatSession(request.Id);
+        var (useChatCompletions, useMessages) = await ChatDialectAsync(call, request);
         var opaqueReasoning = call.ProviderId == SarashinaProvider.Id;
         var preserveNativeChatMetadata = call.ProviderId is LinkeAIProvider.Id or RendergridProvider.Id or GenZiAIProvider.Id or AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
             or WaibeeProvider.Id or ShisaAIProvider.Id or WayMoreProvider.Id
@@ -107,7 +113,7 @@ internal static partial class VercelAdapter
         var replayChatReasoning = preserveNativeChatMetadata || call.ProviderId is "deepseek" or "together" or "alibaba" or LogitsProvider.Id
             or Streaik.Providers.ZeroG.ZeroGProvider.Id or VoraComputeProvider.Id or Streaik.Providers.Nextbit.NextbitProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id;
         var preserveRouterMetadata = call.ProviderId is Streaik.Providers.Fal.FalProvider.Id or Streaik.Providers.Runware.RunwareProvider.Id or "ditfa" or "speko" or DeProcessProvider.Id;
-        var nativeResponses = !useChatCompletions && !openCodeMessages && cheaperEndpoint != "/v1/messages" && genZiProtocol != "Anthropic"
+        var nativeResponses = !useChatCompletions && !useMessages
             && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
         var openAIHistory = nativeResponses && call.ProviderId == "openai";
         var multiAgent = openAIHistory && OpenAIMultiAgent(call, request);
