@@ -74,6 +74,64 @@ public sealed class HostedExtractionTests
         Assert.Equal(3, inference.Split("Alice").Length);
     }
 
+    private static JsonObject ReadTurn(string path, bool combined)
+    {
+        var turn = JsonNode.Parse(Turn(path).ToJsonString().Replace("image/png", "text/plain").Replace("invoice.png", "invoice.txt")
+            .Replace("AQID", "cHJpdmF0ZQ=="))!.AsObject();
+        var tools = turn["tools"]!.AsArray();
+        var read = JsonNode.Parse(tools[0]!.ToJsonString().Replace("extraction", "file_read"))!;
+        var settings = path switch
+        {
+            "/api/chat" => read["inputSchema"]!["file_read"]!,
+            "/v1/responses" => read,
+            "/v1/messages" => read["input_schema"]!["file_read"]!,
+            _ => read["function"]!["parameters"]!["file_read"]!
+        };
+        foreach (var key in new[] { "model", "referenceDate", "reasoning", "maxOutputTokens", "fields" }) settings.AsObject().Remove(key);
+        settings["execution"] = "client";
+        if (!combined) tools.Clear();
+        tools.Add(read);
+        return turn;
+    }
+
+    [Theory]
+    [InlineData("/api/chat", false)]
+    [InlineData("/v1/responses", false)]
+    [InlineData("/v1/messages", false)]
+    [InlineData("/v1/chat/completions", false)]
+    [InlineData("/api/chat", true)]
+    [InlineData("/v1/responses", true)]
+    [InlineData("/v1/messages", true)]
+    [InlineData("/v1/chat/completions", true)]
+    public async Task File_read_is_consumed_before_extraction_regardless_of_descriptor_order_or_execution(string path, bool combined)
+    {
+        await using var host = await FixtureHost.StartAsync(request => request.Body?["model"]?.ToString() == "gpt-5"
+            ? FixtureHost.Json(Result) : FixtureHost.Reply(request), services => services.AddStreaikHostedTools());
+        using var response = await host.PostAsync(path, ReadTurn(path, combined).ToJsonString(), ("X-OpenAI-Key", "test"),
+            ("X-Anthropic-Key", "test"), ("anthropic-version", "2023-06-01"));
+        await GatewayTests.Success(response);
+        var calls = host.Requests.Where(r => r.Body is not null).Select(r => r.Body!.ToJsonString()).ToArray();
+        Assert.Equal(combined ? 2 : 1, calls.Length);
+        Assert.Contains("private", calls[0]);
+        Assert.All(calls, body => { Assert.DoesNotContain("cHJpdmF0ZQ", body); Assert.DoesNotContain("file_read", body); });
+        Assert.Equal(3, calls[^1].Split("invoice.txt").Length);
+        if (combined) { Assert.DoesNotContain("private", calls[^1]); Assert.Contains("Alice", calls[^1]); }
+    }
+
+    [Fact]
+    public async Task File_read_rejects_duplicate_and_unreadable_input_without_dispatch()
+    {
+        await using var host = await FixtureHost.StartAsync(FixtureHost.Reply, services => services.AddStreaikHostedTools());
+        const string path = "/v1/responses";
+        var turn = ReadTurn(path, false);
+        using var failed = await host.PostAsync(path, turn.ToJsonString().Replace("text/plain", "application/pdf"), ("X-OpenAI-Key", "test"));
+        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, failed.StatusCode);
+        turn["tools"]!.AsArray().Add(turn["tools"]![0]!.DeepClone());
+        using var duplicate = await host.PostAsync(path, turn.ToJsonString(), ("X-OpenAI-Key", "test"));
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, duplicate.StatusCode);
+        Assert.DoesNotContain(host.Requests, r => r.Body is not null);
+    }
+
     [Fact]
     public async Task Invalid_output_never_falls_back_and_duplicates_are_rejected_before_dispatch()
     {
