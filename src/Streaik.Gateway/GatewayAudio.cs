@@ -246,7 +246,7 @@ public static partial class StreaikGateway
             if (upstream.Headers.CacheControl is { } cache) context.Response.Headers.CacheControl = cache.ToString();
         }
         context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-        if (voicelyBinaryStream || call.ProviderId == SarashinaProvider.Id && request.StreamFormat == "audio"
+        if (voicelyBinaryStream || call.ProviderId is (SarashinaProvider.Id or ShisaAIProvider.Id) && request.StreamFormat == "audio"
             || call.ProviderId == FastInfraProvider.Id && upstream is SpeechProviderResponse { ResponseHeaders: { } fastHeaders }
             && fastHeaders.GetValueOrDefault("X-Speech-Stream") == "1")
         {
@@ -609,12 +609,13 @@ public static partial class StreaikGateway
     private static bool FileOnlySpeech(GatewayCall call) => call.ProviderId is FreedomSpeechProvider.Id or VoicesAzProvider.Id or TegeurinAIProvider.Id or EverlitProvider.Id or TabblyProvider.Id or OpenSpeechProvider.Id or AltareProvider.Id or Streaik.Providers.Nodion.NodionProvider.Id
         or LuxiaProvider.Id or NamuProvider.Id or AthanLabProvider.Id or AishaAIProvider.Id or SmAIProvider.Id;
     private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is VoicefinderProvider.Id or AlbastarProvider.Id
+        or ShisaAIProvider.Id
         or HetafProvider.Id
         or CastReaderProvider.Id or KhayaAIProvider.Id or NavanaProvider.Id or MayaResearchProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or OpenAdapterProvider.Id or VakyamProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id or BotnoiProvider.Id or SperoProvider.Id or VoicelyProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id
         or TarkaProvider.Id or Streaik.Providers.PyAI.PyAIProvider.Id or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or LyravoxProvider.Id or InferenceAPIsProvider.Id or LynxTtsProvider.Id
         or Streaik.Providers.IonRouter.IonRouterProvider.Id or Streaik.Providers.JassieAI.JassieAIProvider.Id or BairLabProvider.Id or DjeliaProvider.Id or OlaverseLabProvider.Id or ShihabProvider.Id;
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is FOTOhubProvider.Id or TegeurinAIProvider.Id or KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
-        or DeepScriptProvider.Id or AlbastarProvider.Id or AlphaEdgeProvider.Id or NamuProvider.Id or AishaAIProvider.Id or TarkaProvider.Id or SmAIProvider.Id or ShihabProvider.Id
+        or DeepScriptProvider.Id or AlbastarProvider.Id or AlphaEdgeProvider.Id or NamuProvider.Id or AishaAIProvider.Id or TarkaProvider.Id or SmAIProvider.Id or ShihabProvider.Id or ShisaAIProvider.Id
         or Streaik.Providers.Thaura.ThauraProvider.Id or BotnoiProvider.Id or SperoProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id or AirCapsAIProvider.Id
         or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or ModulateProvider.Id or InferenceAPIsProvider.Id or SpeechallProvider.Id or AltareProvider.Id
         or Streaik.Providers.Nodion.NodionProvider.Id or BairLabProvider.Id or DjeliaProvider.Id or VoicesAzProvider.Id or FreedomSpeechProvider.Id;

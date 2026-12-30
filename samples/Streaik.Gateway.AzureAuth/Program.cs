@@ -379,6 +379,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddEmbyAI().AddAIsa().AddDepaza()
     .AddCARouter().AddDatabricks().AddDeepInfra()
     .AddModelRush().AddEldrim().AddTrustRoute()
+    .AddWaibee().AddShisaAI().AddWayMore()
     .AddButlerCompute().AddGeluAI().AddGPUtw()
     .AddPowerspring().AddHopscotchLabs().AddHackrouter()
     .AddAPIyi().AddChainGPT().AddAbacusAI()

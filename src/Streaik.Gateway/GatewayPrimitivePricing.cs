@@ -351,6 +351,8 @@ internal static partial class GatewayPricing
     public static async ValueTask<GatewayPrice?> EmbeddingCostAsync(GatewayCall call, OpenAIEmbeddingResponse result, JsonElement body = default,
         IReadOnlyDictionary<string, string?>? headers = null)
     {
+        if (call.Get<IModelListingProvider>() is WaibeeProvider waibee)
+            return await waibee.EstimateAsync(result.Model, Property(body, "usage"), "embedding", call.Ct) is { } amountWaibee ? new(amountWaibee) : null;
         if (call.Get<IModelListingProvider>() is EldrimProvider eldrim)
         {
             var entry = await eldrim.ResolveAsync(call.NativeModel, call.Ct);

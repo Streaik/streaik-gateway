@@ -517,6 +517,7 @@ internal sealed class GatewayCall
 
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
     public bool PreferChatBridge => OpenAIAudioChat || ProviderId == TarkaProvider.Id && TarkaProvider.IsDocument(NativeModel)
+        || ProviderId is WaibeeProvider.Id or WayMoreProvider.Id
         || ProviderId == AxForgeProvider.Id && NativeModel is (AxForgeProvider.Ocr or AxForgeProvider.VisionOcr)
         || ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id or OpenAdapterProvider.Id or InferwayProvider.Id
         or KimrelProvider.Id or NavyAIProvider.Id or NanoGPTProvider.Id
@@ -564,6 +565,8 @@ internal sealed class GatewayCall
         || ProviderId == SandBaseProvider.Id && SandBaseProvider.IsAgent(NativeModel);
     public T? Get<T>() where T : class
     {
+        if (typeof(T) == typeof(IMessagesProvider) && ProviderId == WayMoreProvider.Id
+            && NativeModel is WayMoreProvider.Research or WayMoreProvider.Ocr) return null;
         if (RouterModel is { } offer && (typeof(T) == typeof(IResponsesProvider) && !offer.Responses
             || typeof(T) == typeof(IMessagesProvider) && !offer.Messages
             || typeof(T) == typeof(IChatCompletionsProvider) && !offer.Chat && !offer.LegacyOnly)) return null;
@@ -677,7 +680,9 @@ internal sealed class GatewayCall
     }
 
     internal string ResponseModel(string? upstreamModel)
-        => ProviderId == PerplexityProvider.Id && !PerplexityProvider.IsOperation(NativeModel) && upstreamModel?.Contains('/') == true
+        => ProviderId == WaibeeProvider.Id && !string.IsNullOrWhiteSpace(upstreamModel) && upstreamModel != Model
+            ? $"{ProviderId}/{upstreamModel}"
+            : ProviderId == PerplexityProvider.Id && !PerplexityProvider.IsOperation(NativeModel) && upstreamModel?.Contains('/') == true
             ? $"{ProviderId}/{(PerplexityProvider.IsAgent(NativeModel) ? PerplexityProvider.Agent : PerplexityProvider.Orchestrator)}{upstreamModel}"
             : (ProviderId is AltareProvider.Id or LahjaProvider.Id || ProviderId == StellarBaseProvider.Id && StellarBaseProvider.IsPolicy(NativeModel)) && !string.IsNullOrWhiteSpace(upstreamModel)
             ? upstreamModel.StartsWith(ProviderId + "/", StringComparison.Ordinal) ? upstreamModel : $"{ProviderId}/{upstreamModel}"
@@ -736,6 +741,12 @@ internal sealed class GatewayCall
         JsonElement? djeliaMetadata = null;
         await foreach (var part in source.WithCancellation(Ct))
         {
+            if (ProviderId == WayMoreProvider.Id && part.Id is null && part.Choices?.Any() != true && part.Usage is null
+                && part.AdditionalProperties is { Count: 1 } fields && fields.TryGetValue("reasoning_effort", out var effort))
+            {
+                await WriteFrameAsync(Context.Response, JsonSerializer.Serialize(effort), "reasoning_effort", Ct);
+                continue;
+            }
             var metadata = GatewayPricing.ChatMetadata(part.AdditionalProperties);
             var cost = GatewayPricing.Cost(metadata);
             if (ProviderId == DjeliaProvider.Id && metadata?.TryGetValue(DjeliaProvider.Id, out var djelia) == true) djeliaMetadata = djelia;

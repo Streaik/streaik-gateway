@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Streaik.ChatCompletions.Models;
 using Streaik.Messages;
 using Streaik.Providers;
 using Streaik.Providers.Anthropic;
@@ -108,8 +109,12 @@ internal static partial class VercelAdapter
                     case FileUIPart file when message.Role == Role.user:
                         var rekaVideo = viaChat && call.ProviderId == Streaik.Providers.RekaAI.RekaAIProvider.Id
                             && file.MediaType.StartsWith("video/", StringComparison.OrdinalIgnoreCase);
-                        if (preserveDocuments && !rekaVideo && !ReferenceEquals(message, latestUser)) break;
+                        var multimodalChat = viaChat && (call.ProviderId == WaibeeProvider.Id
+                            || call.ProviderId == WayMoreProvider.Id && call.NativeModel != WayMoreProvider.Ocr);
+                        if (preserveDocuments && !multimodalChat && !rekaVideo && !ReferenceEquals(message, latestUser)) break;
                         var attachment = ChatAttachments.ToMessages(file, viaChat, viaChat && call.ProviderId == "mistral", stageAttachments, preserveDocuments);
+                        if (multimodalChat && attachment.Source?.Type == "url" && file.MediaType.StartsWith("video/", StringComparison.OrdinalIgnoreCase))
+                            attachment.Type = "video";
                         if (rekaVideo && attachment.Source?.Type == "url")
                             attachment.Title = Streaik.Providers.RekaAI.RekaAIProvider.VideoFilenamePrefix + file.Filename;
                         // Filter by the original chat turn before MessagesHistory coalesces adjacent user messages.
@@ -608,6 +613,7 @@ internal static partial class VercelAdapter
                     }
                     if (listings.Count != 0) yield return new MessageMetadataUIPart { MessageMetadata = new() { [McpListingsMetadata] = listings } };
                     if ((call.ProviderId is FabrykaProvider.Id or FaurInferProvider.Id
+                        or WaibeeProvider.Id or WayMoreProvider.Id or ShisaAIProvider.Id
                         or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id
                         or LuxiaProvider.Id or NamuProvider.Id
                         or ZetaProvider.Id or DjeliaProvider.Id or "paxalabs" or "perceptron" or "plamo" or NeuralwattProvider.Id or Streaik.Providers.Interfaze.InterfazeProvider.Id
@@ -640,15 +646,23 @@ internal static partial class VercelAdapter
                             yield return new FileUIPart { MediaType = "audio/wav", Url = $"data:audio/wav;base64,{wav}" };
                     }
                     var reportedCost = call.ProviderId is NeuralwattProvider.Id or CheaperInferenceProvider.Id or Streaik.Providers.Veralens.VeralensProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id
+                        or WaibeeProvider.Id or WayMoreProvider.Id
                         or HackrouterProvider.Id or HopscotchLabsProvider.Id
                         or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id or RendergridProvider.Id
                         || ChatAttachments.IsCohereParse(call) || call.ProviderId == "evalmatch" || call.UsesProviderAudioPricing
                         ? GatewayPricing.Cost(part.Metadata) : null;
                     if (reportedCost is not null) metadata.Remove("gateway");
+                    // Chat totals include cache reads and writes. Price the original counters, not the Messages projection.
+                    object? billingUsage = usage;
+                    if (call.ProviderId is WaibeeProvider.Id or WayMoreProvider.Id)
+                    {
+                        var nativeUsage = MediaHttp.Property(part.Metadata?.GetValueOrDefault(call.ProviderId) ?? default, "usage");
+                        billingUsage = nativeUsage.ValueKind == JsonValueKind.Object ? nativeUsage.Deserialize<ChatCompletionUsage>(Web) : null;
+                    }
                     yield return Finish(call, stop switch { "tool_use" => "tool-calls", "max_tokens" or "model_context_window_exceeded" => "length",
                         "refusal" => "content-filter", "pause_turn" or "server_timeout" => "other", "schema_enforcement_failed" => "error", _ => "stop" }, MessagesHistory.TotalInput(usage), usage.OutputTokens,
                         call.ProviderId, JsonSerializer.SerializeToElement(usage, MessagesJson.Default), metadata,
-                        cost: reportedCost ?? await GatewayPricing.EstimateAsync(call, upstreamModel, usage), upstreamModel: upstreamModel);
+                        cost: reportedCost ?? await GatewayPricing.EstimateAsync(call, upstreamModel, billingUsage), upstreamModel: upstreamModel);
                     yield break;
                 case { Type: "error" }: throw new UpstreamStreamException(part.Error?.Message);
             }

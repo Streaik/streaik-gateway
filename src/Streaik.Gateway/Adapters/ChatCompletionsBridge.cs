@@ -18,6 +18,7 @@ internal static class ChatCompletionsBridge
         => fields?.GetValueOrDefault("reasoning") is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
 
     internal static bool ReplaysToolMetadata(string provider) => provider is SkypoolTokenProvider.Id or StreamLakeProvider.Id or SudoRouterProvider.Id
+        or WaibeeProvider.Id or WayMoreProvider.Id or ShisaAIProvider.Id
         or ButlerComputeProvider.Id or GeluAIProvider.Id or GPUtwProvider.Id or GenZiAIProvider.Id
         or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id;
 
@@ -155,6 +156,10 @@ internal static class ChatCompletionsBridge
                         when preserveDocuments && message.Role == "user":
                         FlushText(); parts.Add(new ChatMessageFilePart { File = new() { Filename = block.Title,
                             FileData = source.MediaType is { } mime ? $"data:{mime};base64,{data}" : data } }); break;
+                    case { Type: "video", Source: { Type: "url", Url: { } video, AdditionalProperties: null } }
+                        when preserveDocuments && message.Role == "user" && ChatAttachments.IsLink(video):
+                        FlushText(); parts.Add(new ChatMessageUnknownContentPart { AdditionalProperties = new()
+                        { ["type"] = JsonSerializer.SerializeToElement("video_url"), ["video_url"] = JsonSerializer.SerializeToElement(new { url = video }) } }); break;
                     case { Type: "document", Source: { Type: "url", Url: { } url, AdditionalProperties: null } }
                         when preserveDocuments && message.Role == "user" && ChatAttachments.IsLink(url):
                         FlushText(); parts.Add(new ChatMessageFilePart { File = new() { Filename = block.Title, FileData = url } }); break;
@@ -657,6 +662,7 @@ internal static class ChatCompletionsBridge
 
     private static bool PreservesRouterMetadata(string provider)
         => provider is TrustRouteProvider.Id or EldrimProvider.Id or ModelRushProvider.Id
+            or WaibeeProvider.Id or WayMoreProvider.Id or ShisaAIProvider.Id
             or Streaik.Providers.GateRouter.GateRouterProvider.Id or Streaik.Providers.IonRouter.IonRouterProvider.Id or Streaik.Providers.LuminoAI.LuminoAIProvider.Id;
 
     private static MessageStreamPart Start(int index, MessageContentBlock block)

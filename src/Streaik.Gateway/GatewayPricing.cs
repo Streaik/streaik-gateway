@@ -47,6 +47,15 @@ internal static partial class GatewayPricing
     public static async ValueTask<GatewayPrice?> EstimateAsync(GatewayCall call, string? upstreamModel, object? usage, string? serviceTier = null)
     {
         if (Reported(call.ProviderId, usage) is { } reported) return reported;
+        var resolved = string.IsNullOrWhiteSpace(upstreamModel) || upstreamModel == call.Model ? call.NativeModel : upstreamModel;
+        if (call.ProviderId == WaibeeProvider.Id && call.Get<IModelListingProvider>() is WaibeeProvider waibee && usage is not null)
+        {
+            var protocol = usage switch { ChatCompletionUsage => "chat", MessagesUsage => "messages", _ => "responses" };
+            var counters = usage is JsonElement raw ? raw : JsonSerializer.SerializeToElement(usage, MediaHttp.Json);
+            return await waibee.EstimateAsync(resolved, counters, protocol, call.Ct) is { } estimate ? new(estimate) : null;
+        }
+        if (call.ProviderId == WayMoreProvider.Id && usage is MessagesUsage messageUsage && call.Get<IModelListingProvider>() is WayMoreProvider wayMore)
+            return await wayMore.MessageCostAsync(resolved, messageUsage, call.Ct) is { } messageCost ? new(messageCost) : null;
         if (call.ProviderId is AltareProvider.Id or "gebai" or "fotohub" or "solheim" or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id) return null;
         // Native audio accounting requires the upstream modality and tier, not a projected chat token total.
         if (call.UsesProviderAudioPricing) return null;

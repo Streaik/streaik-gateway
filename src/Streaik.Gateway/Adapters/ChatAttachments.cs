@@ -19,6 +19,7 @@ namespace Streaik.Gateway;
 internal static class ChatAttachments
 {
     public static bool PreserveDocuments(GatewayCall call) => call.ProviderId == DocsRouterProvider.Id && DocsRouterProvider.IsOcrModel(call.NativeModel)
+        || call.ProviderId is WayMoreProvider.Id or WaibeeProvider.Id
         || call.ProviderId == RendergridProvider.Id
         || call.OpenCodeModel?.ChatApi == "generate-content"
         || call.ProviderId == CloudFerroProvider.Id && CloudFerroProvider.IsOcrModel(call.NativeModel)
