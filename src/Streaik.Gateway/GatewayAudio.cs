@@ -609,7 +609,7 @@ public static partial class StreaikGateway
         ("fotohub", "grok") or (FreedomSpeechProvider.Id, FreedomSpeechProvider.Id);
 
     private static bool NativeAudioUsage(GatewayCall call) => call.ProviderId is SuprsonicProvider.Id or TTSaiProvider.Id or VoizumProvider.Id or PindoProvider.Id
-        or CantoGenProvider.Id or S2SpeechProvider.Id;
+        or CantoGenProvider.Id or S2SpeechProvider.Id or LearnyaProvider.Id or NeuroBlockProvider.Id;
 
     private static bool FileOnlySpeech(GatewayCall call) => NativeAudioUsage(call) || call.ProviderId is FreedomSpeechProvider.Id or VoicesAzProvider.Id or TegeurinAIProvider.Id or EverlitProvider.Id or TabblyProvider.Id or OpenSpeechProvider.Id or AltareProvider.Id or Streaik.Providers.Nodion.NodionProvider.Id
         or LuxiaProvider.Id or NamuProvider.Id or AthanLabProvider.Id or AishaAIProvider.Id or SmAIProvider.Id;
@@ -622,7 +622,7 @@ public static partial class StreaikGateway
         or TarkaProvider.Id or Streaik.Providers.PyAI.PyAIProvider.Id or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or LyravoxProvider.Id or InferenceAPIsProvider.Id or LynxTtsProvider.Id
         or Streaik.Providers.IonRouter.IonRouterProvider.Id or Streaik.Providers.JassieAI.JassieAIProvider.Id or BairLabProvider.Id or DjeliaProvider.Id or OlaverseLabProvider.Id or ShihabProvider.Id;
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is FOTOhubProvider.Id or TegeurinAIProvider.Id or KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
-        or MsingiAIProvider.Id or STTAIProvider.Id
+        or MsingiAIProvider.Id or STTAIProvider.Id or TranscrevoProvider.Id
         or Db60Provider.Id or NoirdocProvider.Id
         or DeepScriptProvider.Id or AlbastarProvider.Id or AlphaEdgeProvider.Id or NamuProvider.Id or AishaAIProvider.Id or TarkaProvider.Id or SmAIProvider.Id or ShihabProvider.Id or ShisaAIProvider.Id
         or Streaik.Providers.Thaura.ThauraProvider.Id or BotnoiProvider.Id or SperoProvider.Id or MosesProvider.Id or ReadAloudAIProvider.Id or SuisseSpeechProvider.Id or AirCapsAIProvider.Id
@@ -680,7 +680,7 @@ public static partial class StreaikGateway
         or Db60Provider.Id
         or ProtoProvider.Id or DeepScriptProvider.Id or AlbastarProvider.Id or VoicesAzProvider.Id or FreedomSpeechProvider.Id
         or AishaAIProvider.Id or TarkaProvider.Id or TegeurinAIProvider.Id or AltareProvider.Id or Streaik.Providers.Nodion.NodionProvider.Id
-        or ShihabProvider.Id or SmAIProvider.Id;
+        or ShihabProvider.Id or SmAIProvider.Id or TranscrevoProvider.Id;
 
     private static void ObserveBatchAudio(GatewayCall call, TranscriptionResponse result)
     {
@@ -696,7 +696,7 @@ public static partial class StreaikGateway
             call.ObserveUsage(result.Usage);
             return;
         }
-        if (call.ProviderId is ShihabProvider.Id or SmAIProvider.Id)
+        if (call.ProviderId is ShihabProvider.Id or SmAIProvider.Id or TranscrevoProvider.Id)
         {
             call.ObserveUsage(result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
             return;
@@ -978,7 +978,8 @@ public static partial class StreaikGateway
             if (native is SperoProvider spero) ForwardMediaHeaders(context, spero.Headers(upstream), includeDisposition: false);
             if (native is ReadAloudAIProvider && upstream.Headers.TryGetValues("x-compat-ignored", out var ignored))
                 context.Response.Headers["x-compat-ignored"] = string.Join(", ", ignored);
-            if (native is TegeurinAIProvider or AltareProvider or InferencePortAIProvider or Streaik.Providers.Nodion.NodionProvider)
+            if (native is TegeurinAIProvider or AltareProvider or InferencePortAIProvider or Streaik.Providers.Nodion.NodionProvider
+                or LearnyaProvider or NeuroBlockProvider)
             {
                 if (native is InferencePortAIProvider) ForwardMediaHeaders(context, InferencePortAIProvider.BillingHeaders(upstream), includeDisposition: false);
                 var headerCost = native is AltareProvider ? AltareProvider.HeaderCost(upstream) : null;
@@ -1056,6 +1057,8 @@ public static partial class StreaikGateway
                     && !(call.ProviderId == "speko" && key is "intent" or "constraints" or "sttOptions")
                     && !(call.ProviderId == XiaomiMIMOProvider.Id && key is "asr_options" or "providerMetadata")
                     && !(call.ProviderId == HamsaProvider.Id && key is "isEosEnabled" or "eosThreshold")
+                    && !(call.ProviderId == TranscrevoProvider.Id && (key is "glossary" or "metadata" or "priority" or "retentionDays" or "providerMetadata"
+                        || key == "speakers" && !form[key].ToString().Contains('-')))
                     && !((call.ProviderId == RewindAIProvider.Id || nexos || greenPT) && key == "providerMetadata")
                     && !(call.ProviderId == "synexa" && key is "temperature" or "translate") && (call.ProviderId != "soniox"
                     || key is not ("context" or "language_hints" or "language_hints_strict" or "enable_speaker_diarization" or "enable_language_identification"))) continue;
@@ -1266,7 +1269,7 @@ public static partial class StreaikGateway
         var granularities = request.TimestampGranularities?.Distinct(StringComparer.Ordinal).ToArray() ?? [];
         if (call.ProviderId == TTSaiProvider.Id && granularities.Contains("word"))
             (options ??= new()).TryAdd("timestamps", JsonSerializer.SerializeToElement(true));
-        if (call.ProviderId is SmAIProvider.Id or ShihabProvider.Id && granularities.Length > 0)
+        if (call.ProviderId is SmAIProvider.Id or ShihabProvider.Id or LearnyaProvider.Id && granularities.Length > 0)
         {
             (options ??= new())["timestamp_granularities"] = JsonSerializer.SerializeToElement(granularities);
             if (call.ProviderId == SmAIProvider.Id) options.TryAdd("response_format", JsonSerializer.SerializeToElement("verbose_json"));

@@ -458,6 +458,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddBroadRouter().AddAudioPodAI(builder.Configuration.GetValue<bool>("Providers:audiopodai:AllowPrivateClones"))
     .AddDeProcess().AddMihuAI().AddBairLab().AddDjelia()
     .AddTarka().AddAthanLab().AddAishaAI()
+    .AddTranscrevo().AddLearnya().AddNeuroBlock()
     .AddDeepScript().AddAlbastar().AddVoicefinder()
     .AddDataVault().AddShihab().AddSmAI()
     .AddConway().AddCoze().AddEliza()

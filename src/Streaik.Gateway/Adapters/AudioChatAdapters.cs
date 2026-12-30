@@ -138,7 +138,7 @@ public static partial class StreaikGateway
             }
             var result = await call.Require<ITranscriptionProvider>().TranscribeAsync(call.NativeModel, input, mediaType, $"audio.{audio.Format}",
                 null, options, call.Headers, call.Ct);
-            if (NativeAudioUsage(call) || route is GPUtwProvider or FreedomSpeechProvider or ProtoProvider) ObserveBatchAudio(call, result);
+            if (NativeAudioUsage(call) || route is GPUtwProvider or FreedomSpeechProvider or ProtoProvider or TranscrevoProvider) ObserveBatchAudio(call, result);
             if (request.Stream == true) await call.WriteChatStreamAsync(BufferedStream(new() { Role = "assistant", Content = result.Text }, result.ProviderMetadata));
             else await Write(new() { Content = result.Text }, result.ProviderMetadata);
         }
