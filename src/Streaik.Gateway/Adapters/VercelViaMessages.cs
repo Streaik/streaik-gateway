@@ -619,6 +619,7 @@ internal static partial class VercelAdapter
                     if ((call.ProviderId is LinkeAIProvider.Id or FabrykaProvider.Id or FaurInferProvider.Id
                         or WaibeeProvider.Id or WayMoreProvider.Id or ShisaAIProvider.Id
                         or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id
+                        or NRouterProvider.Id or LowRouterProvider.Id or AuroraProvider.Id
                         or LuxiaProvider.Id or NamuProvider.Id
                         or ZetaProvider.Id or DjeliaProvider.Id or "paxalabs" or "perceptron" or "plamo" or NeuralwattProvider.Id or Streaik.Providers.Interfaze.InterfazeProvider.Id
                         or Streaik.Providers.Jina.JinaProvider.Id
@@ -652,6 +653,7 @@ internal static partial class VercelAdapter
                     var reportedCost = call.ProviderId is NeuralwattProvider.Id or CheaperInferenceProvider.Id or Streaik.Providers.Veralens.VeralensProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id
                         or WaibeeProvider.Id or WayMoreProvider.Id
                         or HackrouterProvider.Id or HopscotchLabsProvider.Id
+                        or NRouterProvider.Id or LowRouterProvider.Id or AuroraProvider.Id
                         or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id or RendergridProvider.Id
                         || ChatAttachments.IsCohereParse(call) || call.ProviderId == "evalmatch" || call.UsesProviderAudioPricing
                         ? GatewayPricing.Cost(part.Metadata) : null;

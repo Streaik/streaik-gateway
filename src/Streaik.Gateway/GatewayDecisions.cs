@@ -59,6 +59,13 @@ public static partial class StreaikGateway
         }
 
         var result = await provider.DecideAsync(request, call.Headers, call.Ct);
+        if (provider is NRouterProvider && result.AdditionalProperties is { } nrFields)
+        {
+            var fields = nrFields["providerMetadata"].Deserialize<Dictionary<string, JsonElement>>()!;
+            call.ObserveUsage(MediaHttp.Property(fields[call.ProviderId], "usage"), GatewayPricing.Cost(fields));
+            await context.Response.WriteAsJsonAsync(result, JsonSerializerOptions.Web, call.Ct);
+            return;
+        }
         if (provider is HopscotchLabsProvider && result.AdditionalProperties is { } hopFields)
         {
             var fields = hopFields["providerMetadata"].Deserialize<Dictionary<string, JsonElement>>()!;
@@ -138,7 +145,7 @@ public static partial class StreaikGateway
         if (call.ProviderId == CheaperInferenceProvider.Id && GatewayPricing.Cost(result.ProviderMetadata) is null)
             result.ProviderMetadata = GatewayPricing.Attach(result.ProviderMetadata,
                 await GatewayPricing.CheaperInputEstimateAsync(call, null, "decision", result.Usage?.InputTokens));
-        call.ObserveUsage(call.ProviderId is HindsightProvider.Id or NodionProvider.Id or OlaverseLabProvider.Id or TarkaProvider.Id
+        call.ObserveUsage(call.ProviderId is HindsightProvider.Id or NodionProvider.Id or OlaverseLabProvider.Id or TarkaProvider.Id or NRouterProvider.Id
             ? MediaHttp.Property(result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) ?? default, "usage")
             : (object?)result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
         await context.Response.WriteAsJsonAsync(result, JsonSerializerOptions.Web, call.Ct);

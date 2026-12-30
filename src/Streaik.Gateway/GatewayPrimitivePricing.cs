@@ -157,7 +157,7 @@ internal static partial class GatewayPricing
         => call.ProviderId switch
         {
             CheaperInferenceProvider.Id => CheaperCost(Native(ImageAdapters.ProviderMetadata(result, call.ProviderId), call.ProviderId)),
-            RendergridProvider.Id or CuddlerProvider.Id or AltareProvider.Id or "fotohub" or TrueOpenProvider.Id or HopscotchLabsProvider.Id => Cost(ImageAdapters.ProviderMetadata(result, call.ProviderId)),
+            RendergridProvider.Id or CuddlerProvider.Id or AltareProvider.Id or "fotohub" or TrueOpenProvider.Id or HopscotchLabsProvider.Id or NRouterProvider.Id => Cost(ImageAdapters.ProviderMetadata(result, call.ProviderId)),
             "openrouter" or AudomeProvider.Id or OpenCodeConsoleProvider.Id or ExperientialLabsProvider.Id or CortecsProvider.Id
                 => Reported(call.ProviderId, ImageProviderUsage.Get(result)),
             AxForgeProvider.Id when result.Data is { Count: > 0 } images => Scale(images.Count, CatalogInput(call.ProviderId, call.NativeModel)),
@@ -351,6 +351,9 @@ internal static partial class GatewayPricing
     public static async ValueTask<GatewayPrice?> EmbeddingCostAsync(GatewayCall call, OpenAIEmbeddingResponse result, JsonElement body = default,
         IReadOnlyDictionary<string, string?>? headers = null)
     {
+        if (call.ProviderId == NRouterProvider.Id) return NRouterProvider.ExactCost(headers) is { } exact ? new(exact) : null;
+        if (call.ProviderId == LowRouterProvider.Id)
+            return LowRouterProvider.Meter(Property(body, "usage"), headers?.GetValueOrDefault("x-litellm-response-cost")) is { } meter ? new(meter) : null;
         if (call.Get<IModelListingProvider>() is HindsightProvider hindsight)
             return await hindsight.CostAsync(result.Model, "embedding", Property(Property(body, "usage"), "prompt_tokens"), call.Ct)
                 is { } billed ? new(billed) : null;

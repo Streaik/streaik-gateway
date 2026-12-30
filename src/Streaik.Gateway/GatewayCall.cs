@@ -116,7 +116,7 @@ internal sealed class GatewayCall
         {
             RouterModel = await textRouter.ResolveAsync(NativeModel, Ct);
             CatalogModelType ??= RouterModel.Types().FirstOrDefault();
-            if (CatalogModelType is null or "decision") throw new ContractException("The selected model does not offer a chat protocol.", 422);
+            if (CatalogModelType is null or "decision" or "embedding") throw new ContractException("The selected model does not offer a chat protocol.", 422);
             return;
         }
         if (Get<IModelListingProvider>() is EldrimProvider eldrim)
@@ -704,7 +704,7 @@ internal sealed class GatewayCall
     }
 
     internal string ResponseModel(string? upstreamModel)
-        => ProviderId == WaibeeProvider.Id && !string.IsNullOrWhiteSpace(upstreamModel) && upstreamModel != Model
+        => ProviderId is WaibeeProvider.Id or LowRouterProvider.Id or NRouterProvider.Id && !string.IsNullOrWhiteSpace(upstreamModel) && upstreamModel != Model
             ? $"{ProviderId}/{upstreamModel}"
             : ProviderId == PerplexityProvider.Id && !PerplexityProvider.IsOperation(NativeModel) && upstreamModel?.Contains('/') == true
             ? $"{ProviderId}/{(PerplexityProvider.IsAgent(NativeModel) ? PerplexityProvider.Agent : PerplexityProvider.Orchestrator)}{upstreamModel}"

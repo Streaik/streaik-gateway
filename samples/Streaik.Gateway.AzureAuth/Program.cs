@@ -292,6 +292,7 @@ using Streaik.Vercel.Security;
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration["Providers:evalmatch:AllowKeylessModelListing"] ??= "false";
 builder.Configuration["Providers:olaverselab:AllowKeylessModelListing"] ??= "false";
+builder.Configuration["Providers:aurora:AllowKeylessModelListing"] ??= "false";
 
 builder.WebHost.ConfigureKestrel(o =>
 {
@@ -382,6 +383,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddWaibee().AddShisaAI().AddWayMore()
     .AddButlerCompute().AddGeluAI().AddGPUtw()
     .AddPowerspring().AddHopscotchLabs().AddHackrouter()
+    .AddNRouter().AddLowRouter().AddAurora()
     .AddAPIyi().AddChainGPT().AddAbacusAI()
     .AddCailos().AddNvidia().AddJSON2Video()
     .AddBrave().AddHumeAI().AddAICC()

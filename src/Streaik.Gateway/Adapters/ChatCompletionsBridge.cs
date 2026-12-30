@@ -20,7 +20,7 @@ internal static class ChatCompletionsBridge
     internal static bool ReplaysToolMetadata(string provider) => provider is SkypoolTokenProvider.Id or StreamLakeProvider.Id or SudoRouterProvider.Id
         or WaibeeProvider.Id or WayMoreProvider.Id or ShisaAIProvider.Id
         or ButlerComputeProvider.Id or GeluAIProvider.Id or GPUtwProvider.Id or GenZiAIProvider.Id
-        or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id;
+        or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id or NRouterProvider.Id or LowRouterProvider.Id or AuroraProvider.Id;
 
     public static ChatCompletionOptions Request(MessagesRequest request, int? maxTokens, bool translatePresentation = false,
         bool documentUrls = false, bool googleInteractions = false, bool replayReasoning = false, bool preserveDocuments = false,
@@ -632,6 +632,7 @@ internal static class ChatCompletionsBridge
             foreach (var property in supplied.EnumerateObject()) metadata.TryAdd(property.Name, property.Value);
         }
         if (provider is ZetaProvider.Id or DjeliaProvider.Id or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id
+            or NRouterProvider.Id or LowRouterProvider.Id or AuroraProvider.Id
             && GatewayPricing.ChatMetadata(raw) is { } nativeMetadata)
         {
             metadata = metadata is null ? new() : new(metadata);

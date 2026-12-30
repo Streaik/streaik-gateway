@@ -890,6 +890,7 @@ internal static partial class VercelAdapter
                      or Streaik.Providers.Haimaker.HaimakerProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.SailResearch.SailResearchProvider.Id
                       or Streaik.Providers.ParallelAI.ParallelProvider.Id or HatzAIProvider.Id or VultrProvider.Id or ViktorProvider.Id or AltareProvider.Id
                       or HackrouterProvider.Id or HopscotchLabsProvider.Id
+                      or NRouterProvider.Id or LowRouterProvider.Id or AuroraProvider.Id
                        or SpawnlabsProvider.Id or SandBaseProvider.Id
                      && result.Metadata?.Count > 0 ? result.Metadata : null,
                 total: usage?.TotalTokens, upstreamModel: result.Model);

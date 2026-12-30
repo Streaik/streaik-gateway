@@ -105,7 +105,7 @@ public static partial class StreaikGateway
                 await WriteRawAudioResponseAsync(context, response, call.Ct, captured);
                 if (nativeSpeech is FOTOhubProvider && response is SpeechProviderResponse fotoSpeech)
                     call.ObserveUsage(fotoSpeech.Usage, GatewayPricing.Cost(fotoSpeech.ProviderMetadata));
-                if (call.ProviderId is CheaperInferenceProvider.Id or AudomeProvider.Id or HopscotchLabsProvider.Id)
+                if (call.ProviderId is CheaperInferenceProvider.Id or AudomeProvider.Id or HopscotchLabsProvider.Id or NRouterProvider.Id)
                     call.ObserveUsage(new { input_characters = request.Input.Length }, GatewayPricing.Cost((response as SpeechProviderResponse)?.ProviderMetadata));
                 if (nativeSpeech is SperoProvider) ObserveSperoSpeech(call, response);
                 if (nativeSpeech is GPUtwProvider) ObserveProviderSpeech(call, (response as SpeechProviderResponse)?.ProviderMetadata);
@@ -673,6 +673,13 @@ public static partial class StreaikGateway
 
     private static void ObserveBatchAudio(GatewayCall call, TranscriptionResponse result)
     {
+        if (call.ProviderId == NRouterProvider.Id)
+        {
+            var raw = MediaHttp.Property(result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) ?? default, "raw");
+            var nativeUsage = MediaHttp.Property(raw, "usage");
+            call.ObserveUsage(nativeUsage.ValueKind == JsonValueKind.Object ? nativeUsage : result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
+            return;
+        }
         if (call.ProviderId is ProtoProvider.Id or DeepScriptProvider.Id or AlbastarProvider.Id or VoicesAzProvider.Id)
         {
             call.ObserveUsage(result.Usage);
@@ -864,11 +871,17 @@ public static partial class StreaikGateway
         if (call.Get<IRawAudioTranscriptionProvider>() is { } rawTranscription)
         {
             using var response = await rawTranscription.TranscribeNativeAsync(call.NativeModel, form, call.Headers, call.Ct);
-            if (rawTranscription is GPUtwProvider or TarkaProvider or FreedomSpeechProvider && response.Content.Headers.ContentType?.MediaType == "application/json")
+            if (rawTranscription is GPUtwProvider or TarkaProvider or FreedomSpeechProvider or NRouterProvider && response.Content.Headers.ContentType?.MediaType == "application/json")
             {
                 await response.Content.LoadIntoBufferAsync(25 * 1024 * 1024, call.Ct);
                 var transcript = await response.Content.ReadFromJsonAsync<JsonElement>(Web, call.Ct);
-                if (rawTranscription is TarkaProvider && MediaHttp.NativeUsage(transcript) is { } reported) call.ObserveUsage(reported);
+                if (rawTranscription is NRouterProvider)
+                {
+                    var usage = MediaHttp.Property(transcript, "usage");
+                    call.ObserveUsage(usage.ValueKind == JsonValueKind.Object ? usage : new { input_audio_bytes = form.Files.GetFile("file")?.Length },
+                        NRouterProvider.MediaCost(response) is { } amountNr ? new(amountNr) : null);
+                }
+                else if (rawTranscription is TarkaProvider && MediaHttp.NativeUsage(transcript) is { } reported) call.ObserveUsage(reported);
                 else if (MediaHttp.Property(transcript, "duration") is { ValueKind: JsonValueKind.Number } duration && duration.GetDouble() >= 0)
                     call.ObserveUsage(new { audio_seconds = duration });
             }
@@ -897,6 +910,9 @@ public static partial class StreaikGateway
                 rawTranscription is Streaik.Providers.NeuronAI.NeuronAIProvider neuron ? neuron.NativeMediaHeaders(response)
                 : rawTranscription is SarashinaProvider ? SarashinaProvider.TranscriptionHeaders(response)
                 : call.ProviderId == CheaperInferenceProvider.Id ? CheaperInferenceProvider.AudioHeaders(response) : null);
+            if (rawTranscription is NRouterProvider && response.Content.Headers.ContentType?.MediaType != "application/json")
+                call.ObserveUsage(new { input_audio_bytes = form.Files.GetFile("file")?.Length },
+                    NRouterProvider.MediaCost(response) is { } settled ? new(settled) : null);
             if (rawTranscription is HopscotchLabsProvider hopscotch)
                 call.ObserveUsage(new { input_audio_bytes = form.Files.GetFile("file")?.Length },
                     await hopscotch.TranscriptionCostAsync(response, call.Ct) is { } amount ? new(amount) : null);
