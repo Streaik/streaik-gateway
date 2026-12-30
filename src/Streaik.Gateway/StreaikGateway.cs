@@ -251,7 +251,7 @@ public static partial class StreaikGateway
         if (googleMcp is not null) { await ProtocolAdapters.ResponsesViaChatAsync(call, request, googleMcp, googleInteractions: true); return; }
         if (tools.Provider.Length == 0)
         {
-            if (call.ProviderId == "fotohub" && call.NativeModel == "grok" && HasTranscriptionFile(request))
+            if (SharedAudioModel(call) && HasTranscriptionFile(request))
             { await TranscriptionViaResponsesAsync(call, request); return; }
             if (call.ProviderId != Streaik.Providers.KalpaLabs.KalpaLabsProvider.Id && UseSpeechFileAdapter(call)) { await SpeechViaResponsesAsync(call, request); return; }
             if (UseTranscriptionFileAdapter(call)) { await TranscriptionViaResponsesAsync(call, request); return; }
@@ -317,7 +317,7 @@ public static partial class StreaikGateway
             await ProtocolAdapters.HostedNativeMessagesAsync(call, request, tools);
             return;
         }
-        if (call.ProviderId == "fotohub" && call.NativeModel == "grok" && request.Messages?.LastOrDefault(x => x.Role == "user")?.Content.Blocks?.Any(x => x.Type == "document") == true)
+        if (SharedAudioModel(call) && request.Messages?.LastOrDefault(x => x.Role == "user")?.Content.Blocks?.Any(x => x.Type == "document") == true)
         { await TranscriptionViaMessagesAsync(call, request); return; }
         if (call.ProviderId != Streaik.Providers.KalpaLabs.KalpaLabsProvider.Id && UseSpeechFileAdapter(call)) { await SpeechViaMessagesAsync(call, request); return; }
         if (UseTranscriptionFileAdapter(call)) { await TranscriptionViaMessagesAsync(call, request); return; }
