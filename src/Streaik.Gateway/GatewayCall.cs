@@ -106,6 +106,8 @@ internal sealed class GatewayCall
     // These providers publish model modalities; their slugs are not a routing convention.
     internal async Task ResolveCatalogModelAsync(bool vercel = false, bool translatedResponses = false)
     {
+        if (ProviderId == SuperAgentsLabsProvider.Id && NativeModel.StartsWith("agents/", StringComparison.Ordinal))
+            throw new ContractException("Use the realtime broker for Super Agents Labs agents.", 422);
         if (ProviderId == Db60Provider.Id && NativeModel.StartsWith("agents/", StringComparison.Ordinal))
             throw new ContractException("Use the realtime broker for 60dB agents.", 422);
         if (Get<IModelListingProvider>() is LinkeAIProvider linke)
@@ -383,6 +385,7 @@ internal sealed class GatewayCall
         }
         if (ProviderId is ProtoProvider.Id or DeepScriptProvider.Id or VoicefinderProvider.Id or TarkaProvider.Id or AthanLabProvider.Id or AishaAIProvider.Id or ShihabProvider.Id or SmAIProvider.Id
             or TranscrevoProvider.Id or LearnyaProvider.Id or NeuroBlockProvider.Id
+            or SonnaLabsProvider.Id or SuperAgentsLabsProvider.Id or VatisTechProvider.Id
             or GrundenProvider.Id or HelmcodeProvider.Id or OpenAdapterProvider.Id or Streaik.Providers.Telnyx.TelnyxProvider.Id
             && Get<IChatAudioRoutingProvider>() is { } audio)
         {
