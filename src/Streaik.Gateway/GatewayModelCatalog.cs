@@ -32,7 +32,7 @@ internal static class GatewayModelCatalog
         model.Name = (model.Name ?? model.Id).Replace(" · ", " ", StringComparison.Ordinal);
         // Inferway's credential-scoped rate card can be non-USD or tiered. Do not substitute unrelated USD rates.
         if (provider is not (InferwayProvider.Id or Streaik.Providers.VidmanAI.VidmanAIProvider.Id or Streaik.Providers.PDFluent.PDFluentProvider.Id
-            or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id))
+            or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id or LinkeAIProvider.Id or ProtoProvider.Id or HindsightProvider.Id))
             model.Pricing ??= GatewayPricing.Rates(provider, model.Id, model.Type);
         return model;
     }

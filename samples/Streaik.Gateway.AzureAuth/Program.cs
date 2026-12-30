@@ -420,6 +420,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddEasyAgent().AddIncord()
     .AddAmp().AddAmpersand().AddAgentSky().AddPreAPI().AddBrowserUse().AddStorkAI().AddPlori().AddEverruns().AddAuthoric().AddRush().AddT0().AddLatentStack().AddCloudeCodes().AddSciSpace().AddIntron().AddNaive()
     .AddInferway().AddXpander()
+    .AddLinkeAI().AddProto().AddHindsight()
     .AddOlaverseLab().AddAlemPlus().AddAvernic()
     .AddFabryka().AddFaurInfer()
     .AddAgentDiscuss().AddCamelAI().AddBlink()

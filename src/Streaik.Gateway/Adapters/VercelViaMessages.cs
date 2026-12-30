@@ -47,7 +47,7 @@ internal static partial class VercelAdapter
             && marker.ProviderMetadata?.GetValueOrDefault(AnthropicProvider.Id) is JsonElement { ValueKind: JsonValueKind.Object } providerMetadata
             && providerMetadata.TryGetProperty(ResumptionContent, out var content) && content.ValueKind == JsonValueKind.Array
             ? (Message: tail, Content: content) : default;
-        var googleInteractions = viaChat && (call.ProviderId == "google" || call.OpenCodeModel?.ChatApi == "generate-content" || RendergridGoogle(call, request));
+        var googleInteractions = viaChat && (call.ProviderId == "google" || call.OpenCodeModel?.ChatApi == "generate-content" || RendergridGoogle(call, request) || LinkeGemini(call, request));
         var deferred = !viaChat && call.ProviderId == "anthropic" && request.Tools?.Any(tool => tool.Name == ClientToolSearch) == true
             ? request.Tools.Where(tool => tool.DeferLoading == true && tool.Name != ClientToolSearch).Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal)
             : [];
@@ -602,7 +602,7 @@ internal static partial class VercelAdapter
                             foreach (var downloadPart in artifact.ToVercel()) yield return downloadPart;
                     var googleReplay = part.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionReplayKey)
                         ?? MediaHttp.Property(MediaHttp.Property(part.Metadata?.GetValueOrDefault(call.ProviderId) ?? default, "raw"), GoogleGeminiProvider.InteractionReplayKey);
-                    if ((call.ProviderId is "google" or RendergridProvider.Id || call.OpenCodeModel?.ChatApi == "generate-content")
+                    if ((call.ProviderId is "google" or RendergridProvider.Id or LinkeAIProvider.Id || call.OpenCodeModel?.ChatApi == "generate-content")
                         && googleReplay is { ValueKind: JsonValueKind.Object } snapshot)
                     {
                         // A metadata-only reasoning part survives browser round-trips without displaying the signature.
@@ -612,7 +612,7 @@ internal static partial class VercelAdapter
                             { [call.ProviderId] = new() { [GoogleGeminiProvider.InteractionReplayKey] = snapshot } } };
                     }
                     if (listings.Count != 0) yield return new MessageMetadataUIPart { MessageMetadata = new() { [McpListingsMetadata] = listings } };
-                    if ((call.ProviderId is FabrykaProvider.Id or FaurInferProvider.Id
+                    if ((call.ProviderId is LinkeAIProvider.Id or FabrykaProvider.Id or FaurInferProvider.Id
                         or WaibeeProvider.Id or WayMoreProvider.Id or ShisaAIProvider.Id
                         or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id
                         or LuxiaProvider.Id or NamuProvider.Id

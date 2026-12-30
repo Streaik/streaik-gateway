@@ -85,12 +85,20 @@ internal sealed class GatewayCall
     internal OpenCodeInferenceProvider.OpenCodeModel? OpenCodeModel { get; private set; }
     internal EldrimProvider.Entry? EldrimModel { get; private set; }
     internal TextRouterProvider.Offering? RouterModel { get; private set; }
+    private LinkeAIProvider.Offering? linkeModel;
+    internal bool LinkeGeminiDefault => linkeModel?.GeminiDefault == true;
     internal bool NodionOcr { get; private set; }
     private bool musherMessagesOnly;
 
     // These providers publish model modalities; their slugs are not a routing convention.
     internal async Task ResolveCatalogModelAsync(bool vercel = false, bool translatedResponses = false)
     {
+        if (Get<IModelListingProvider>() is LinkeAIProvider linke)
+        {
+            linkeModel = await linke.ResolveAsync(NativeModel, Ct);
+            CatalogModelType = linkeModel.Type;
+            return;
+        }
         if (Get<IModelListingProvider>() is TextRouterProvider textRouter)
         {
             RouterModel = await textRouter.ResolveAsync(NativeModel, Ct);
@@ -347,7 +355,7 @@ internal sealed class GatewayCall
             CatalogModelType = albastar.MediaType(NativeModel);
             return;
         }
-        if (ProviderId is DeepScriptProvider.Id or VoicefinderProvider.Id or TarkaProvider.Id or AthanLabProvider.Id or AishaAIProvider.Id or ShihabProvider.Id or SmAIProvider.Id
+        if (ProviderId is ProtoProvider.Id or DeepScriptProvider.Id or VoicefinderProvider.Id or TarkaProvider.Id or AthanLabProvider.Id or AishaAIProvider.Id or ShihabProvider.Id or SmAIProvider.Id
             or GrundenProvider.Id or HelmcodeProvider.Id or OpenAdapterProvider.Id or Streaik.Providers.Telnyx.TelnyxProvider.Id
             && Get<IChatAudioRoutingProvider>() is { } audio)
         {
@@ -516,7 +524,7 @@ internal sealed class GatewayCall
     internal bool OpenAIAudioChat => ProviderId == OpenAIProvider.Id && OpenAIProvider.IsAudioChatModel(NativeModel);
 
     // These providers use Chat Completions for translated turns, even when they have other native endpoints.
-    public bool PreferChatBridge => OpenAIAudioChat || ProviderId == TarkaProvider.Id && TarkaProvider.IsDocument(NativeModel)
+    public bool PreferChatBridge => linkeModel is { PreferChat: true } || OpenAIAudioChat || ProviderId == TarkaProvider.Id && TarkaProvider.IsDocument(NativeModel)
         || ProviderId is WaibeeProvider.Id or WayMoreProvider.Id
         || ProviderId == AxForgeProvider.Id && NativeModel is (AxForgeProvider.Ocr or AxForgeProvider.VisionOcr)
         || ProviderId is GrundenProvider.Id or FlexAIProvider.Id or VerdaProvider.Id or OpenAdapterProvider.Id or InferwayProvider.Id
@@ -565,6 +573,9 @@ internal sealed class GatewayCall
         || ProviderId == SandBaseProvider.Id && SandBaseProvider.IsAgent(NativeModel);
     public T? Get<T>() where T : class
     {
+        if (linkeModel is { } linke && (typeof(T) == typeof(IResponsesProvider) && !linke.Responses
+            || typeof(T) == typeof(IMessagesProvider) && !linke.Messages
+            || typeof(T) == typeof(IChatCompletionsProvider) && !linke.Chat && !linke.Gemini)) return null;
         if (typeof(T) == typeof(IMessagesProvider) && ProviderId == WayMoreProvider.Id
             && NativeModel is WayMoreProvider.Research or WayMoreProvider.Ocr) return null;
         if (RouterModel is { } offer && (typeof(T) == typeof(IResponsesProvider) && !offer.Responses

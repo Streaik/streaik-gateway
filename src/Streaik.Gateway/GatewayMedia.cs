@@ -207,7 +207,7 @@ public static partial class StreaikGateway
     private static async Task WriteImagesAsync(GatewayCall call, OpenAIImagesResponse result, bool stream, bool edit)
     {
         var cost = GatewayPricing.ImageCost(call, result, edit);
-        var nativeUsage = call.ProviderId is RendergridProvider.Id or CuddlerProvider.Id or HopscotchLabsProvider.Id or AltareProvider.Id or NodionProvider.Id or OpenCodeConsoleProvider.Id or CortecsProvider.Id or TrueOpenProvider.Id ? ImageProviderUsage.Get(result) : default;
+        var nativeUsage = call.ProviderId is LinkeAIProvider.Id or RendergridProvider.Id or CuddlerProvider.Id or HopscotchLabsProvider.Id or AltareProvider.Id or NodionProvider.Id or OpenCodeConsoleProvider.Id or CortecsProvider.Id or TrueOpenProvider.Id ? ImageProviderUsage.Get(result) : default;
         if (call.ProviderId == "fotohub") nativeUsage = Streaik.Providers.FOTOhub.FOTOhubProvider.MediaUsage(ImageAdapters.ProviderMetadata(result, call.ProviderId)) ?? default;
         if (call.ProviderId is AltareProvider.Id or NodionProvider.Id && ImageProviderUsage.Details(result).Headers is { } headers)
             ForwardMediaHeaders(call.Context, headers, includeDisposition: false);
@@ -417,7 +417,7 @@ public static partial class StreaikGateway
                     OutputTokens = GoogleCount("total_output_tokens"), TotalTokens = GoogleCount("total_tokens") } : null
         };
         await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
-        var nativeUsage = call.ProviderId is RendergridProvider.Id or CuddlerProvider.Id or HopscotchLabsProvider.Id or AltareProvider.Id or NodionProvider.Id or CortecsProvider.Id or TrueOpenProvider.Id ? ImageProviderUsage.Get(result) : default;
+        var nativeUsage = call.ProviderId is LinkeAIProvider.Id or RendergridProvider.Id or CuddlerProvider.Id or HopscotchLabsProvider.Id or AltareProvider.Id or NodionProvider.Id or CortecsProvider.Id or TrueOpenProvider.Id ? ImageProviderUsage.Get(result) : default;
         if (call.ProviderId == "fotohub") nativeUsage = Streaik.Providers.FOTOhub.FOTOhubProvider.MediaUsage(metadata) ?? default;
         call.ObserveUsage(nativeUsage.ValueKind == JsonValueKind.Object ? nativeUsage : outbound.Usage ?? (object?)(call.ProviderId is AlbastarProvider.Id or CheaperInferenceProvider.Id or AltareProvider.Id or NodionProvider.Id
             ? new { generated_images = outbound.Images?.Count() } : null), GatewayPricing.Cost(outbound.ProviderMetadata));
@@ -528,9 +528,9 @@ public static partial class StreaikGateway
 
     private static void ObserveVideoDuration(GatewayCall call, VideoOperationStatusResult result)
     {
-        if (call.ProviderId is CuddlerProvider.Id or RendergridProvider.Id && result is VideoOperationCompletedResult
+        if (call.ProviderId is CuddlerProvider.Id or RendergridProvider.Id or LinkeAIProvider.Id && result is VideoOperationCompletedResult
             && result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) is { } native)
-            call.ObserveUsage(MediaHttp.Property(native, call.ProviderId == CuddlerProvider.Id ? "usage" : "video"), GatewayPricing.Cost(result.ProviderMetadata));
+            call.ObserveUsage(MediaHttp.Property(native, call.ProviderId == RendergridProvider.Id ? "video" : "usage"), GatewayPricing.Cost(result.ProviderMetadata));
         if (call.ProviderId == AlbastarProvider.Id && result is VideoOperationCompletedResult
             && result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) is { } job)
             call.ObserveUsage(MediaHttp.UsageCounts(MediaHttp.Array(MediaHttp.Property(job, "results")).FirstOrDefault(), "duration_s"));
@@ -554,7 +554,7 @@ public static partial class StreaikGateway
             result = embedding;
             ForwardMediaHeaders(context, headers.Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value!));
         }
-        else if (provider is IEmbeddingMetadataProvider raw && provider is GenZiAIProvider or LibertAIProvider or OpenAdapterProvider or CheaperInferenceProvider or AltareProvider or NodionProvider or OpenCodeInferenceProvider
+        else if (provider is IEmbeddingMetadataProvider raw && provider is HindsightProvider or GenZiAIProvider or LibertAIProvider or OpenAdapterProvider or CheaperInferenceProvider or AltareProvider or NodionProvider or OpenCodeInferenceProvider
             or AudomeProvider or InferenceAPIsProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider or SkytellsProvider
             or Streaik.Providers.Telnyx.TelnyxProvider or Streaik.Providers.TrueFoundry.TrueFoundryProvider or CompatibleBatchGatewayAudio)
         {
@@ -565,7 +565,7 @@ public static partial class StreaikGateway
                 context.Response.Headers[AltareProvider.CostHeader] = amount.ToString(System.Globalization.CultureInfo.InvariantCulture);
             if (provider is NodionProvider) ForwardMediaHeaders(context, NativeHttp.SafeResponseMetadataHeaderValues(headers));
             await context.Response.WriteAsJsonAsync(wire, Web, call.Ct);
-            call.ObserveUsage(provider is GenZiAIProvider or InferenceAPIsProvider or AltareProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider or SkytellsProvider or NodionProvider or OpenCodeInferenceProvider ? MediaHttp.Property(body, "usage") : embedding.Usage,
+            call.ObserveUsage(provider is HindsightProvider or GenZiAIProvider or InferenceAPIsProvider or AltareProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider or SkytellsProvider or NodionProvider or OpenCodeInferenceProvider ? MediaHttp.Property(body, "usage") : embedding.Usage,
                 await GatewayPricing.EmbeddingCostAsync(call, embedding, body, headers));
             return;
         }
@@ -608,7 +608,7 @@ public static partial class StreaikGateway
             Usage = result.Usage is { } usage ? new() { Tokens = usage.TotalTokens } : null, Response = metadata
         };
         await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
-        call.ObserveUsage(call.ProviderId is GenZiAIProvider.Id or TarkaProvider.Id or LuxiaProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id or Streaik.Providers.VidmanAI.VidmanAIProvider.Id or OptidataProvider.Id or SkytellsProvider.Id or NodionProvider.Id && metadata?.Body is JsonElement wire
+        call.ObserveUsage(call.ProviderId is HindsightProvider.Id or GenZiAIProvider.Id or TarkaProvider.Id or LuxiaProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id or Streaik.Providers.VidmanAI.VidmanAIProvider.Id or OptidataProvider.Id or SkytellsProvider.Id or NodionProvider.Id && metadata?.Body is JsonElement wire
             ? MediaHttp.Property(wire, "usage") : outbound.Usage, GatewayPricing.Cost(outbound.ProviderMetadata));
     }
 
@@ -623,7 +623,7 @@ public static partial class StreaikGateway
         var result = await call.Require<IRerankingProvider>().RerankAsync(request, call.Headers, call.Ct);
         result.Response.ModelId = call.ResponseModel(result.Response.ModelId);
         result.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, result.ProviderMetadata);
-        if (call.ProviderId == CheaperInferenceProvider.Id && result.Response.Body is JsonElement body)
+        if (call.ProviderId is HindsightProvider.Id or CheaperInferenceProvider.Id && result.Response.Body is JsonElement body)
             call.ObserveUsage(MediaHttp.Property(MediaHttp.Property(body, "meta"), "billed_units"), GatewayPricing.Cost(result.ProviderMetadata));
         else if (call.ProviderId is TarkaProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id or NodionProvider.Id or SarashinaProvider.Id or CortecsProvider.Id && result.Response.Body is JsonElement native)
             call.ObserveUsage(MediaHttp.Property(native, "usage"), GatewayPricing.Cost(result.ProviderMetadata));
