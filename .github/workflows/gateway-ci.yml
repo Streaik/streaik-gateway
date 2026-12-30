@@ -75,6 +75,12 @@ jobs:
           repository: Streaik/streaik-interactions
           path: streaik-interactions
 
+      - name: Checkout Decoders
+        uses: actions/checkout@v4
+        with:
+          repository: Streaik/streaik-decoders
+          path: streaik-decoders
+
       - name: Checkout Tools
         uses: actions/checkout@v4
         with:
