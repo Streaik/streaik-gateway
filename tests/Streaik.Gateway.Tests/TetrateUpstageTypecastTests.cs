@@ -53,7 +53,7 @@ public sealed class TetrateUpstageTypecastTests
         Assert.Equal("/v1/models", tetrateCall.Path);
         Assert.Equal("Bearer tetrate-fixture", tetrateCall.Headers["Authorization"]);
         var typecastCall = Assert.Single(host.Requests, request => request.Host == "api.typecast.ai");
-        Assert.Equal("/v2/voices", typecastCall.Path);
+        Assert.Equal("/v3/voices", typecastCall.Path);
         Assert.Equal("typecast-fixture", typecastCall.Headers["X-Api-Key"]);
         Assert.False(typecastCall.Headers.ContainsKey("Authorization"));
     }
