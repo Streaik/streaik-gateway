@@ -119,6 +119,28 @@ public sealed class HostedExtractionTests
     }
 
     [Fact]
+    public async Task Standalone_preserves_links_and_unsupported_files_but_combined_requires_complete_text()
+    {
+        const string path = "/v1/responses";
+        const string url = "https://example.test/remote.pdf";
+        await using var host = await FixtureHost.StartAsync(FixtureHost.Reply, services => services.AddStreaikHostedTools());
+        foreach (var combined in new[] { false, true })
+        {
+            var turn = ReadTurn(path, combined);
+            var parts = turn["input"]![0]!["content"]!.AsArray();
+            parts[0] = new JsonObject { ["type"] = "input_file", ["file_url"] = url, ["filename"] = "remote.pdf" };
+            parts.Add(new JsonObject { ["type"] = "input_file", ["filename"] = "image.png", ["file_data"] = "data:image/png;base64,AQID" });
+            using var response = await host.PostAsync(path, turn.ToJsonString(), ("X-OpenAI-Key", "test"));
+            if (combined) Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            else await GatewayTests.Success(response);
+        }
+        var wire = Assert.Single(host.Requests, r => r.Body is not null).Body!.ToJsonString();
+        Assert.Contains(url, wire);
+        Assert.Contains("AQID", wire);
+        Assert.DoesNotContain("file_read", wire);
+    }
+
+    [Fact]
     public async Task File_read_rejects_duplicate_and_unreadable_input_without_dispatch()
     {
         await using var host = await FixtureHost.StartAsync(FixtureHost.Reply, services => services.AddStreaikHostedTools());
