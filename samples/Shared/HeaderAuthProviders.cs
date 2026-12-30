@@ -471,6 +471,7 @@ internal static class HeaderAuthProviders
             .AddSuprsonic().AddTTSai().AddVoizum()
             .AddFiveDock().AddGlio().AddLiteRouter()
             .AddHicap().AddMixlayer().AddVogent()
+            .AddKraftonAI().AddMsingiAI().AddSTTAI()
             .AddLightcone().AddSenseNova().AddSecrypt()
             .AddMeshAPI().AddHanzo().AddM8tes()
             .AddGoogleTranslate().AddReGraph().AddRuntype()

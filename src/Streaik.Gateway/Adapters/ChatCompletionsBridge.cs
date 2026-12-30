@@ -18,6 +18,7 @@ internal static class ChatCompletionsBridge
         => fields?.GetValueOrDefault("reasoning") is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
 
     internal static bool ReplaysToolMetadata(string provider) => provider is SkypoolTokenProvider.Id or StreamLakeProvider.Id or SudoRouterProvider.Id
+        or "kraftonai"
         or WaibeeProvider.Id or WayMoreProvider.Id or ShisaAIProvider.Id
         or ButlerComputeProvider.Id or GeluAIProvider.Id or GPUtwProvider.Id or GenZiAIProvider.Id
         or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id or NRouterProvider.Id or LowRouterProvider.Id or AuroraProvider.Id;
@@ -259,7 +260,7 @@ internal static class ChatCompletionsBridge
         if (message.Content is { Length: > 0 } text)
         {
             if (tasks is null) blocks.Add(new() { Type = "text", Text = text,
-                Citations = metadataProvider is Streaik.Providers.ParallelAI.ParallelProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id or Streaik.Providers.VeniceProvider.Id or Streaik.Providers.Linkup.LinkupProvider.Id
+                Citations = metadataProvider is "kraftonai" or Streaik.Providers.ParallelAI.ParallelProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id or Streaik.Providers.VeniceProvider.Id or Streaik.Providers.Linkup.LinkupProvider.Id
                     ? message.Annotations?.OfType<ChatCompletionAnnotation>().Select(annotation => new MessageCitation
                     {
                         Type = "web_search_result_location", Url = annotation.UrlCitation.Url, Title = annotation.UrlCitation.Title,
@@ -471,7 +472,7 @@ internal static class ChatCompletionsBridge
             // Only the Vercel adapter consumes this in-process frame. Native chat keeps the same data in extension fields.
             if (includeBraveActivity && delta.AdditionalProperties?.GetValueOrDefault(BraveProvider.EventsKey) is { ValueKind: JsonValueKind.Array } brave)
                 yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new() { [BraveProvider.EventsKey] = brave } };
-            if ((translatePresentation || metadataProvider is Streaik.Providers.ParallelAI.ParallelProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id or Streaik.Providers.VeniceProvider.Id or Streaik.Providers.Linkup.LinkupProvider.Id)
+            if ((translatePresentation || metadataProvider is "kraftonai" or Streaik.Providers.ParallelAI.ParallelProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id or Streaik.Providers.VeniceProvider.Id or Streaik.Providers.Linkup.LinkupProvider.Id)
                 && delta.AdditionalProperties?.GetValueOrDefault("annotations") is { ValueKind: JsonValueKind.Array } annotations)
             {
                 foreach (var annotation in annotations.EnumerateArray())

@@ -449,6 +449,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddSuprsonic().AddTTSai().AddVoizum()
     .AddFiveDock().AddGlio().AddLiteRouter()
     .AddHicap().AddMixlayer().AddVogent()
+    .AddKraftonAI().AddMsingiAI().AddSTTAI()
     .AddAllternit().AddAmnt().AddApertis()
     .AddSolheim().AddTrueOpen().AddEZOLabs()
     .AddAderra().AddSpeko().AddDitfa().AddAxForge().AddExperientialLabs()

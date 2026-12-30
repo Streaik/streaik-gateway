@@ -36,6 +36,7 @@ internal static partial class VercelAdapter
         var genZiProtocol = call.Get<IModelListingProvider>() is GenZiAIProvider genZi
             ? await genZi.ChatProtocolAsync(call.NativeModel, call.Ct) : null;
         var useChatCompletions = call.EldrimModel?.Has("chat/completions") == true
+            || call.ProviderId == "kraftonai"
             || call.ProviderId == RendergridProvider.Id || call.ProviderId == LinkeAIProvider.Id && (call.PreferChatBridge || LinkeGemini(call, request))
             || genZiProtocol == "ChatCompletions"
             || call.ProviderId is ButlerComputeProvider.Id or GeluAIProvider.Id or GPUtwProvider.Id
@@ -75,6 +76,7 @@ internal static partial class VercelAdapter
         var (useChatCompletions, useMessages) = await ChatDialectAsync(call, request);
         var opaqueReasoning = call.ProviderId == SarashinaProvider.Id;
         var preserveNativeChatMetadata = call.ProviderId is LinkeAIProvider.Id or RendergridProvider.Id or GenZiAIProvider.Id or AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
+            or "kraftonai" or STTAIProvider.Id
             or InferencePortAIProvider.Id or S2SpeechProvider.Id
             or WaibeeProvider.Id or ShisaAIProvider.Id or WayMoreProvider.Id
             or ButlerComputeProvider.Id or GeluAIProvider.Id or GPUtwProvider.Id
@@ -434,7 +436,7 @@ internal static partial class VercelAdapter
                  openAIAudio: call.OpenAIAudioChat,
                  thauraMedia: chat is Streaik.Providers.Thaura.ThauraProvider,
                  replayToolMetadata: ChatCompletionsBridge.ReplaysToolMetadata(call.ProviderId),
-                 preserveTextParts: chat is Streaik.Providers.LectoAI.LectoAIProvider or PaxaLabsProvider or Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider
+                 preserveTextParts: chat is STTAIProvider or Streaik.Providers.LectoAI.LectoAIProvider or PaxaLabsProvider or Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider
                      or Streaik.Providers.KhayaAI.KhayaAIProvider or Streaik.Providers.Lara.LaraProvider or Streaik.Providers.Linkup.LinkupProvider);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
             if (call.RouterModel is { LegacyOnly: false } || call.ProviderId is LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id

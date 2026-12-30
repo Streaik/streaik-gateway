@@ -373,7 +373,7 @@ internal static partial class VercelAdapter
         listings ??= [];
         var parallel = call.ProviderId == Streaik.Providers.ParallelAI.ParallelProvider.Id;
         var linkup = call.ProviderId == Streaik.Providers.Linkup.LinkupProvider.Id;
-        HashSet<string>? sourceUrls = parallel || linkup || call.ProviderId is "cohere" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id
+        HashSet<string>? sourceUrls = parallel || linkup || call.ProviderId is "kraftonai" or "cohere" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id
             or Streaik.Providers.GreenPT.GreenPTProvider.Id or Streaik.Providers.VeniceProvider.Id ? new(StringComparer.Ordinal) : null;
         var braveActivity = call.ProviderId == "brave" ? new BraveActivity(call) : null;
         var googleActivity = call.ProviderId == "google" ? new GoogleHostedActivity() : null;

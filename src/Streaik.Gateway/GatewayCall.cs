@@ -146,6 +146,11 @@ internal sealed class GatewayCall
             CatalogModelType = OpenCodeModel.Model.Type;
             return;
         }
+        if (Get<IModelListingProvider>() is MsingiAIProvider msingi)
+        {
+            CatalogModelType = await msingi.ResolveModelTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (Get<IModelListingProvider>() is Streaik.Providers.Kataleptic.KatalepticProvider kataleptic)
         {
             CatalogModelType = await kataleptic.ResolveModelTypeAsync(NativeModel, Ct);
