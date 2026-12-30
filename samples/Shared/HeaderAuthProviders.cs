@@ -458,6 +458,7 @@ internal static class HeaderAuthProviders
             .AddVikasit().AddPuter().AddPiAPI()
             .AddKeln().AddNolgia().AddSurplusIntelligence().AddDecisionNode().AddDecisionsApi()
             .AddSystemOne().AddSystemOneModels()
+            .AddEevo().AddVoicesAz().AddGenZiAI()
             .AddFiveDock().AddGlio().AddLiteRouter()
             .AddHicap().AddMixlayer().AddVogent()
             .AddLightcone().AddSenseNova().AddSecrypt()

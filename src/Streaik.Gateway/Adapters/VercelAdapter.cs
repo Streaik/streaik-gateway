@@ -45,7 +45,10 @@ internal static partial class VercelAdapter
         // independently of which protocols the provider exposes on native ingress routes.
         var cheaperEndpoint = call.Get<IModelListingProvider>() is CheaperInferenceProvider cheaperInference
             ? await cheaperInference.ResolveChatEndpointAsync(call.NativeModel, call.Ct) : null;
+        var genZiProtocol = call.Get<IModelListingProvider>() is GenZiAIProvider genZi
+            ? await genZi.ChatProtocolAsync(call.NativeModel, call.Ct) : null;
         var useChatCompletions = call.EldrimModel?.Has("chat/completions") == true
+            || genZiProtocol == "ChatCompletions"
             || call.ProviderId is ButlerComputeProvider.Id or GeluAIProvider.Id or GPUtwProvider.Id
             || call.RouterModel is { Chat: true } or { LegacyOnly: true }
             || call.ProviderId == CheaperInferenceProvider.Id && cheaperEndpoint is null or "/v1/chat/completions"
@@ -63,7 +66,7 @@ internal static partial class VercelAdapter
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
         var opaqueReasoning = call.ProviderId == SarashinaProvider.Id;
-        var preserveNativeChatMetadata = call.ProviderId is AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
+        var preserveNativeChatMetadata = call.ProviderId is GenZiAIProvider.Id or AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
             or ButlerComputeProvider.Id or GeluAIProvider.Id or GPUtwProvider.Id
             or TrustRouteProvider.Id or EldrimProvider.Id or ModelRushProvider.Id
             or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id
@@ -102,7 +105,7 @@ internal static partial class VercelAdapter
         var replayChatReasoning = preserveNativeChatMetadata || call.ProviderId is "deepseek" or "together" or "alibaba" or LogitsProvider.Id
             or Streaik.Providers.ZeroG.ZeroGProvider.Id or VoraComputeProvider.Id or Streaik.Providers.Nextbit.NextbitProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id;
         var preserveRouterMetadata = call.ProviderId is Streaik.Providers.Fal.FalProvider.Id or Streaik.Providers.Runware.RunwareProvider.Id or "ditfa" or "speko" or DeProcessProvider.Id;
-        var nativeResponses = !useChatCompletions && !openCodeMessages && cheaperEndpoint != "/v1/messages"
+        var nativeResponses = !useChatCompletions && !openCodeMessages && cheaperEndpoint != "/v1/messages" && genZiProtocol != "Anthropic"
             && (!call.PreferChatBridge || providerMcp is { Length: > 0 }) && call.Get<IResponsesProvider>() is not null;
         var openAIHistory = nativeResponses && call.ProviderId == "openai";
         var multiAgent = openAIHistory && OpenAIMultiAgent(call, request);
@@ -366,7 +369,7 @@ internal static partial class VercelAdapter
         {
             var opusCode = call.ProviderId == Streaik.Providers.OpusCode.OpusCodeProvider.Id;
             var native = MessagesRequestFrom(call, request, managedConnector: messagesMcp);
-            if (openCode || opusCode || call.ProviderId is CondenseChatProvider.Id or Streaik.Providers.Octen.OctenProvider.Id)
+            if (openCode || opusCode || call.ProviderId is GenZiAIProvider.Id or CondenseChatProvider.Id or Streaik.Providers.Octen.OctenProvider.Id)
                 native.AdditionalProperties = ApplyNativeOptions(call, request, native, MessagesJson.Default);
             if (StructuredFormat(request.ResponseFormat) is { } format) ApplyStructuredMessages(native, format, request.Reasoning);
             var headers = MessagesHeaders(call, request);
@@ -380,7 +383,7 @@ internal static partial class VercelAdapter
                 };
             }
             var upstream = messages.StreamMessageAsync(native, headers, call.Ct);
-            if (opusCode || call.ProviderId == CondenseChatProvider.Id)
+            if (opusCode || call.ProviderId is GenZiAIProvider.Id or CondenseChatProvider.Id)
                 upstream = ProtocolAdapters.PreserveProxyMessageExtensions(upstream, call.Ct, call.ProviderId);
             stream = MessageParts(call, upstream, artifacts: new(call), observeArtifacts: true, clientAsync: clientWait,
                 resumable: native.Resumption?.Type == "enabled");
