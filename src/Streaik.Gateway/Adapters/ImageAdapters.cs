@@ -146,7 +146,7 @@ internal static class ImageAdapters
             if (provider is FlexAIProvider or HelmcodeProvider or LibertAIProvider or Streaik.Providers.MumeAI.MumeAIProvider or MonicaProvider or Streaik.Providers.Occludra.OccludraProvider
                 or Streaik.Providers.Routeway.RoutewayProvider or Streaik.Providers.Requesty.RequestyProvider or SovereignEGProvider or CheaperInferenceProvider
                 or HopscotchLabsProvider
-                or Streaik.Providers.IonRouter.IonRouterProvider or SudoRouterProvider or TrueOpenProvider)
+                or Streaik.Providers.IonRouter.IonRouterProvider or SudoRouterProvider or TrueOpenProvider or CuddlerProvider or RendergridProvider)
             {
                 var generate = provider is Streaik.Providers.MumeAI.MumeAIProvider
                     || files.Length == 0 && !(provider is MonicaProvider && MonicaProvider.IsImageTool(call.NativeModel));
@@ -171,7 +171,7 @@ internal static class ImageAdapters
     private static async Task<OpenAIImagesResponse> RunAsync(GatewayCall call, IImageProvider provider, string prompt, OpenAIImageReference[] files, JsonObject options)
     {
         var monicaTool = provider is MonicaProvider && MonicaProvider.IsImageTool(call.NativeModel);
-        if (call.ProviderId is not ("ideogram" or "vanceai" or QuiverAIProvider.Id) && string.IsNullOrWhiteSpace(prompt)
+        if (call.ProviderId is not ("ideogram" or "vanceai" or QuiverAIProvider.Id or CuddlerProvider.Id or RendergridProvider.Id) && string.IsNullOrWhiteSpace(prompt)
             && !monicaTool && !(provider is DeepInfraProvider && DeepInfraProvider.AllowsEmptyImagePrompt(call.NativeModel))) throw MissingPrompt();
         if (provider is BlackForestLabsProvider && call.NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Image, StringComparison.OrdinalIgnoreCase)
             && options["mask"] is { } mask)
@@ -208,7 +208,9 @@ internal static class ImageAdapters
             });
         }
         if (provider is ApertisProvider apertis) await apertis.InlineImagesAsync(result, call.Ct);
-        if (provider is CheaperInferenceProvider or TrueOpenProvider or HopscotchLabsProvider)
+        if (provider is CuddlerProvider or RendergridProvider)
+            call.ObserveUsage(ImageProviderUsage.Get(result), GatewayPricing.ImageCost(call, result, files.Length > 0));
+        else if (provider is CheaperInferenceProvider or TrueOpenProvider or HopscotchLabsProvider)
             call.ObserveUsage(result.Usage ?? (object)new { generated_images = result.Data?.Count },
                 GatewayPricing.ImageCost(call, result, files.Length > 0));
         return result;

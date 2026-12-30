@@ -62,7 +62,7 @@ public static partial class StreaikGateway
         var request = await ReadAsync<OpenAIImageGenerationRequest>(context, Web);
         var call = new GatewayCall(context, request.Model);
         // Ideogram V4 can use a structured prompt instead of text.
-        if (call.ProviderId is not ("ideogram" or QuiverAIProvider.Id) && !IsMonicaImageTool(call)) Need(request.Prompt, "prompt");
+        if (call.ProviderId is not ("ideogram" or QuiverAIProvider.Id or CuddlerProvider.Id or RendergridProvider.Id) && !IsMonicaImageTool(call)) Need(request.Prompt, "prompt");
         request.Model = call.NativeModel;
         if (request.Stream == true && call.Get<IStreamingImagesProvider>() is { } native)
         { await WriteImageStreamAsync(call, native.StreamImagesAsync(request, call.Headers, call.Ct)); return; }
@@ -144,7 +144,7 @@ public static partial class StreaikGateway
         var orqVariation = call.ProviderId == Streaik.Providers.OrqRouter.OrqRouterProvider.Id
             && Streaik.Providers.OrqRouter.OrqRouterProvider.IsVariation(request.Prompt,
                 (request.ImageFiles?.Length ?? 0) + (request.Images?.Length ?? 0), request.Mask is not null || request.MaskFile is not null);
-        if (call.ProviderId is not ("ideogram" or "vanceai" or QuiverAIProvider.Id) && !monicaTool && !orqVariation) Need(request.Prompt, "prompt");
+        if (call.ProviderId is not ("ideogram" or "vanceai" or QuiverAIProvider.Id or CuddlerProvider.Id or RendergridProvider.Id) && !monicaTool && !orqVariation) Need(request.Prompt, "prompt");
         request.Model = call.NativeModel;
         if (request.Stream == true && call.Get<IStreamingImagesProvider>() is { } native)
         { await WriteImageStreamAsync(call, native.StreamImagesAsync(request, call.Headers, call.Ct)); return; }
@@ -190,7 +190,7 @@ public static partial class StreaikGateway
                             ? new { generated_images = CheaperMediaCount(MediaHttp.Property(MediaHttp.Property(outbound, "providerMetadata"), call.ProviderId), "data") } : null, cost);
                 }
                 if (call.ProviderId is not ("aicredits" or "aisa" or "quiverai" or "alphaneural" or "ionos" or "clauddy" or "azerion" or "ecoia" or "cheaperinference" or "callmissed" or EuqaiProvider.Id or "electronhub" or "modelscope" or AppNZProvider.Id
-                    or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id or "porten" or "synexa"
+                    or RendergridProvider.Id or CuddlerProvider.Id or Streaik.Providers.Renderful.RenderfulProvider.Id or Streaik.Providers.Runtimo.RuntimoProvider.Id or "porten" or "synexa"
                     or Streaik.Providers.ZyloAPI.ZyloAPIProvider.Id or PiAPIProvider.Id or GlioProvider.Id or Streaik.Providers.Simplismart.SimplismartProvider.Id or LumenfallProvider.Id
                      or Streaik.Providers.RewindAI.RewindAIProvider.Id or Streaik.Providers.NetMind.NetMindProvider.Id or TokenLabProvider.Id or Streaik.Providers.InferenceClub.InferenceClubProvider.Id
                      or Streaik.Providers.JouleCloud.JouleCloudProvider.Id or NexosAIProvider.Id or Streaik.Providers.Radient.RadientProvider.Id
@@ -207,14 +207,14 @@ public static partial class StreaikGateway
     private static async Task WriteImagesAsync(GatewayCall call, OpenAIImagesResponse result, bool stream, bool edit)
     {
         var cost = GatewayPricing.ImageCost(call, result, edit);
-        var nativeUsage = call.ProviderId is HopscotchLabsProvider.Id or AltareProvider.Id or NodionProvider.Id or OpenCodeConsoleProvider.Id or CortecsProvider.Id or TrueOpenProvider.Id ? ImageProviderUsage.Get(result) : default;
+        var nativeUsage = call.ProviderId is RendergridProvider.Id or CuddlerProvider.Id or HopscotchLabsProvider.Id or AltareProvider.Id or NodionProvider.Id or OpenCodeConsoleProvider.Id or CortecsProvider.Id or TrueOpenProvider.Id ? ImageProviderUsage.Get(result) : default;
         if (call.ProviderId == "fotohub") nativeUsage = Streaik.Providers.FOTOhub.FOTOhubProvider.MediaUsage(ImageAdapters.ProviderMetadata(result, call.ProviderId)) ?? default;
         if (call.ProviderId is AltareProvider.Id or NodionProvider.Id && ImageProviderUsage.Details(result).Headers is { } headers)
             ForwardMediaHeaders(call.Context, headers, includeDisposition: false);
         if (!stream)
         {
             GatewayPricing.RemoveNativeCost(result.AdditionalProperties);
-            if (call.ProviderId is OpenCodeConsoleProvider.Id or HopscotchLabsProvider.Id && nativeUsage.ValueKind == JsonValueKind.Object)
+            if (call.ProviderId is RendergridProvider.Id or CuddlerProvider.Id or OpenCodeConsoleProvider.Id or HopscotchLabsProvider.Id && nativeUsage.ValueKind == JsonValueKind.Object)
             {
                 var wire = MediaHttp.ToObject(JsonSerializer.SerializeToElement(result, Web));
                 var raw = ImageProviderUsage.Details(result).Body;
@@ -253,7 +253,7 @@ public static partial class StreaikGateway
         var trueFoundryVariation = call.ProviderId == Streaik.Providers.TrueFoundry.TrueFoundryProvider.Id && request.Files?.Count() == 1;
         var orqVariation = call.ProviderId == Streaik.Providers.OrqRouter.OrqRouterProvider.Id
             && Streaik.Providers.OrqRouter.OrqRouterProvider.IsVariation(request.Prompt, request.Files?.Count() ?? 0, request.Mask is not null);
-        if (!quiver && !IsMonicaImageTool(call) && call.ProviderId is not ("ideogram" or "segmind" or "vanceai")
+        if (!quiver && !IsMonicaImageTool(call) && call.ProviderId is not ("ideogram" or "segmind" or "vanceai" or CuddlerProvider.Id or RendergridProvider.Id)
             && !trueFoundryVariation && !orqVariation
             && !(call.ProviderId == "deepinfra" && DeepInfraProvider.AllowsEmptyImagePrompt(call.NativeModel))
             && !(call.ProviderId == "picsart" && call.NativeModel.StartsWith("logo/", StringComparison.Ordinal))) Need(request.Prompt, "prompt");
@@ -417,7 +417,7 @@ public static partial class StreaikGateway
                     OutputTokens = GoogleCount("total_output_tokens"), TotalTokens = GoogleCount("total_tokens") } : null
         };
         await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
-        var nativeUsage = call.ProviderId is HopscotchLabsProvider.Id or AltareProvider.Id or NodionProvider.Id or CortecsProvider.Id or TrueOpenProvider.Id ? ImageProviderUsage.Get(result) : default;
+        var nativeUsage = call.ProviderId is RendergridProvider.Id or CuddlerProvider.Id or HopscotchLabsProvider.Id or AltareProvider.Id or NodionProvider.Id or CortecsProvider.Id or TrueOpenProvider.Id ? ImageProviderUsage.Get(result) : default;
         if (call.ProviderId == "fotohub") nativeUsage = Streaik.Providers.FOTOhub.FOTOhubProvider.MediaUsage(metadata) ?? default;
         call.ObserveUsage(nativeUsage.ValueKind == JsonValueKind.Object ? nativeUsage : outbound.Usage ?? (object?)(call.ProviderId is AlbastarProvider.Id or CheaperInferenceProvider.Id or AltareProvider.Id or NodionProvider.Id
             ? new { generated_images = outbound.Images?.Count() } : null), GatewayPricing.Cost(outbound.ProviderMetadata));
@@ -460,7 +460,7 @@ public static partial class StreaikGateway
         if (call.ProviderId == PerplexityProvider.Id)
             throw new ContractException("Perplexity video is available through streaming chat, not asynchronous video jobs.", 422);
         // Some workflows do not need a prompt, e.g. JSON2Video scenes/templates and LTX video editing.
-        if (call.ProviderId is not ("aderra" or "atlascloud" or "bria" or "decart" or HopscotchLabsProvider.Id or "inferel" or "json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id) && (call.ProviderId != "blackforestlabs"
+        if (call.ProviderId is not (RendergridProvider.Id or CuddlerProvider.Id or "aderra" or "atlascloud" or "bria" or "decart" or HopscotchLabsProvider.Id or "inferel" or "json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or Streaik.Providers.OnlyPixAI.OnlyPixAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id) && (call.ProviderId != "blackforestlabs"
             || call.NativeModel.ToLowerInvariant() is not ("flux-3-video-draft-enhance" or "flux-tools/video-upscale-v1")))
             Need(request.Prompt, "prompt");
         var provider = call.Require<IVideoProvider>();
@@ -469,6 +469,7 @@ public static partial class StreaikGateway
         var result = await provider.StartVideoAsync(request, call.Headers, call.Ct);
         result.Operation = ProtectVideo(call, references, result.Operation);
         result.Response.ModelId = call.Model;
+        if (MediaPollDelay(provider) is { } delay) context.Response.Headers.RetryAfter = delay.TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (provider is Streaik.Providers.SandAI.SandAIProvider)
             context.Response.Headers.RetryAfter = Streaik.Providers.SandAI.SandAIProvider.PollSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         else if (provider is StorkAIProvider)
@@ -502,6 +503,8 @@ public static partial class StreaikGateway
         var result = await provider.GetVideoAsync(reference.Operation, call.Headers, call.Ct);
         result.Response.ModelId = reference.Model;
         ObserveVideoDuration(call, result);
+        if (result is VideoOperationPendingResult && MediaPollDelay(provider) is { } delay)
+            context.Response.Headers.RetryAfter = delay.TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (provider is Streaik.Providers.SandAI.SandAIProvider && result is VideoOperationPendingResult)
             context.Response.Headers.RetryAfter = Streaik.Providers.SandAI.SandAIProvider.PollSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         else if (provider is StorkAIProvider && result is VideoOperationPendingResult)
@@ -516,8 +519,18 @@ public static partial class StreaikGateway
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
     }
 
+    private static TimeSpan? MediaPollDelay(IVideoProvider provider) => provider switch
+    {
+        RendergridProvider grid => TimeSpan.FromSeconds(grid.PollSeconds),
+        CuddlerProvider cuddler => TimeSpan.FromSeconds(cuddler.PollSeconds),
+        _ => null
+    };
+
     private static void ObserveVideoDuration(GatewayCall call, VideoOperationStatusResult result)
     {
+        if (call.ProviderId is CuddlerProvider.Id or RendergridProvider.Id && result is VideoOperationCompletedResult
+            && result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) is { } native)
+            call.ObserveUsage(MediaHttp.Property(native, call.ProviderId == CuddlerProvider.Id ? "usage" : "video"), GatewayPricing.Cost(result.ProviderMetadata));
         if (call.ProviderId == AlbastarProvider.Id && result is VideoOperationCompletedResult
             && result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) is { } job)
             call.ObserveUsage(MediaHttp.UsageCounts(MediaHttp.Array(MediaHttp.Property(job, "results")).FirstOrDefault(), "duration_s"));
@@ -638,6 +651,13 @@ public static partial class StreaikGateway
                 throw new ContractException("PyAI Omni requires an approved browser origin.", 403);
             headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Origin"] = exact };
         }
+        if (provider is RetellAIProvider retell)
+        {
+            var (credential, details) = await retell.CreateWebCallAsync(call.NativeModel, request, headers, call.Ct);
+            await context.Response.WriteAsJsonAsync(new { credential.Token, credential.Url, credential.ExpiresAt,
+                providerMetadata = new { retellai = details } }, Web, call.Ct);
+            return;
+        }
         var result = await provider.CreateRealtimeTokenAsync(call.NativeModel, request, headers, call.Ct);
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
     }
@@ -654,6 +674,7 @@ public static partial class StreaikGateway
         var model = isTranscription ? routeModel ?? inputModel : sessionModel ?? routeModel;
         var call = new GatewayCall(context, model);
         context.Response.Headers.CacheControl = "no-store";
+        if (call.ProviderId == RetellAIProvider.Id) throw new ContractException("Use the realtime token broker for Retell AI Web calls.", 422);
         if (isTranscription && (call.ProviderId is not ("openai" or "morph") || transcription is null || sessionModel is not null ||
             string.IsNullOrWhiteSpace(inputModel) || (inputModel != call.NativeModel && inputModel != call.Model)))
             throw new ContractException("Use an OpenAI or Morph model in session.audio.input.transcription.model for a transcription session.");

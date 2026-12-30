@@ -150,6 +150,16 @@ internal sealed class GatewayCall
             return;
         }
         if (CatalogModelType is not null) return;
+        if (Get<IModelListingProvider>() is CuddlerProvider cuddler)
+        {
+            CatalogModelType = await cuddler.ResolveTypeAsync(NativeModel, Ct);
+            return;
+        }
+        if (Get<IModelListingProvider>() is RendergridProvider rendergrid)
+        {
+            CatalogModelType = await rendergrid.ResolveTypeAsync(NativeModel, Ct);
+            return;
+        }
         if (Get<IModelListingProvider>() is TrueOpenProvider trueOpen)
         {
             CatalogModelType = await trueOpen.ResolveTypeAsync(NativeModel, Ct);

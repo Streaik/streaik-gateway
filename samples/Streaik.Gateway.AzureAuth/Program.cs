@@ -428,6 +428,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddZeroG().AddSandAI()
     .AddJenova().AddModelSync().AddOnlyPixAI()
     .AddHaimaker().AddInfermatic().AddVapi()
+    .AddRetellAI().AddRendergrid().AddCuddler()
     .AddFinora().AddInceptron().AddILMU()
     .AddOpenCodeGo().AddStepFun().AddHeyGen()
     .AddTextSynth().AddYouCom().AddYutori().AddHyperresearch().AddSproutsData().AddFlyMyAI().AddPyAI()

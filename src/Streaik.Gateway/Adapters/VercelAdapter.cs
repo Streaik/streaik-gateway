@@ -48,6 +48,7 @@ internal static partial class VercelAdapter
         var genZiProtocol = call.Get<IModelListingProvider>() is GenZiAIProvider genZi
             ? await genZi.ChatProtocolAsync(call.NativeModel, call.Ct) : null;
         var useChatCompletions = call.EldrimModel?.Has("chat/completions") == true
+            || call.ProviderId == RendergridProvider.Id
             || genZiProtocol == "ChatCompletions"
             || call.ProviderId is ButlerComputeProvider.Id or GeluAIProvider.Id or GPUtwProvider.Id
             || call.RouterModel is { Chat: true } or { LegacyOnly: true }
@@ -66,7 +67,7 @@ internal static partial class VercelAdapter
             || call.ProviderId == EUrouterProvider.Id && call.Get<IResponsesProvider>() is EUrouterProvider eu
                 && !await eu.SupportsResponsesAsync(call.NativeModel, call.Ct);
         var opaqueReasoning = call.ProviderId == SarashinaProvider.Id;
-        var preserveNativeChatMetadata = call.ProviderId is GenZiAIProvider.Id or AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
+        var preserveNativeChatMetadata = call.ProviderId is RendergridProvider.Id or GenZiAIProvider.Id or AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
             or ButlerComputeProvider.Id or GeluAIProvider.Id or GPUtwProvider.Id
             or TrustRouteProvider.Id or EldrimProvider.Id or ModelRushProvider.Id
             or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id
@@ -201,7 +202,7 @@ internal static partial class VercelAdapter
         if (hosted is { Length: > 0 } && (useChatCompletions || googleBridge is not null))
         {
             var provider = googleBridge ?? call.GetChatBridge() ?? throw new ContractException("This provider does not support hosted tools on this route.", 422);
-            var googleInteractions = googleBridge is not null;
+            var googleInteractions = googleBridge is not null || RendergridGoogle(call, request);
             var nativeOptions = call.Get<INativeChatOptionsProvider>() is not null;
             if (!nativeOptions && !googleInteractions && request.ProviderMetadata?.ContainsKey(call.ProviderId) == true)
                 throw new ContractException("Provider-specific Vercel options require a native adapter.");
@@ -238,7 +239,7 @@ internal static partial class VercelAdapter
                         preserveDocuments: ChatAttachments.PreserveDocuments(call), openAIAudio: call.OpenAIAudioChat,
                         thauraMedia: provider is Streaik.Providers.Thaura.ThauraProvider);
                     if (request.Reasoning is { } effort) native.ReasoningEffort = new(effort);
-                    if (call.RouterModel is { LegacyOnly: false } || call.ProviderId is LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id or ButlerComputeProvider.Id)
+                    if (call.RouterModel is { LegacyOnly: false } || call.ProviderId is RendergridProvider.Id or LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id or ButlerComputeProvider.Id)
                         native.StreamOptions = new() { IncludeUsage = true };
                     if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web, hostedChat: true);
                     if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
@@ -406,7 +407,7 @@ internal static partial class VercelAdapter
                         && !IsOcrReceipt(call, tool)))
                 throw new ContractException("Provider-specific Vercel options require a native adapter.");
             var translatePresentation = call.ProviderId is "cohere" or "mistral" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id;
-            var googleInteractions = call.ProviderId == "google" || openCodeApi == "generate-content";
+            var googleInteractions = call.ProviderId == "google" || openCodeApi == "generate-content" || RendergridGoogle(call, request);
             // These native text tasks use only the last user turn; the Messages adapter can coalesce consecutive turns.
             if ((chat is Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider
                     or Streaik.Providers.Lara.LaraProvider or DjeliaProvider or NamuProvider
@@ -425,7 +426,7 @@ internal static partial class VercelAdapter
                      or Streaik.Providers.KhayaAI.KhayaAIProvider or Streaik.Providers.Lara.LaraProvider or Streaik.Providers.Linkup.LinkupProvider);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
             if (call.RouterModel is { LegacyOnly: false } || call.ProviderId is LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id
-                or EldrimProvider.Id or ModelRushProvider.Id or ButlerComputeProvider.Id
+                or EldrimProvider.Id or ModelRushProvider.Id or ButlerComputeProvider.Id or RendergridProvider.Id
                 || chat is Streaik.Providers.Jina.JinaProvider && Streaik.Providers.Jina.JinaProvider.IsOcr(call.NativeModel))
                 native.StreamOptions = new() { IncludeUsage = true };
             if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web);
@@ -556,6 +557,9 @@ internal static partial class VercelAdapter
         where T : class
         => metadata?.TryGetValue(provider, out var value) == true && value is JsonElement { ValueKind: JsonValueKind.Object } element
             && element.TryGetProperty(key, out var native) && native.ValueKind == JsonValueKind.Object ? native.Deserialize<T>(json) : null;
+
+    private static bool RendergridGoogle(GatewayCall call, ChatRequest request) => call.ProviderId == RendergridProvider.Id
+        && Option(request, call.ProviderId, "protocol") is { ValueKind: JsonValueKind.String } format && format.GetString() is "gemini" or "interactions";
 
     private static JsonElement? Option(ChatRequest request, string provider, string key, bool ignoreCase = false)
     {

@@ -204,6 +204,9 @@ internal static partial class GatewayPricing
             SpaceXSIProvider.Id => UsageAmount("cost_in_usd_ticks") / 10_000_000_000m
                 ?? UsageAmount("cost_in_nano_usd") / 1_000_000_000m,
             "cortecs" => UsageAmount("cost") / 1_000_000m,
+            RendergridProvider.Id => UsageAmount("cost"),
+            CuddlerProvider.Id => UsageAmount("usd_micros") / 1_000_000m ?? UsageAmount("usd"),
+            RetellAIProvider.Id => UsageAmount("combined_cost") / 100m,
             "openrouter" or "carouter" or "eurouter" or VeralensProvider.Id or AudomeProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id
                 or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id or ExperientialLabsProvider.Id or RunaiiProvider.Id => UsageAmount("cost"),
             Streaik.Providers.Kataleptic.KatalepticProvider.Id => UsageAmount("cost"),

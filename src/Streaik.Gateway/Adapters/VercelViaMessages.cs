@@ -46,7 +46,7 @@ internal static partial class VercelAdapter
             && marker.ProviderMetadata?.GetValueOrDefault(AnthropicProvider.Id) is JsonElement { ValueKind: JsonValueKind.Object } providerMetadata
             && providerMetadata.TryGetProperty(ResumptionContent, out var content) && content.ValueKind == JsonValueKind.Array
             ? (Message: tail, Content: content) : default;
-        var googleInteractions = viaChat && (call.ProviderId == "google" || call.OpenCodeModel?.ChatApi == "generate-content");
+        var googleInteractions = viaChat && (call.ProviderId == "google" || call.OpenCodeModel?.ChatApi == "generate-content" || RendergridGoogle(call, request));
         var deferred = !viaChat && call.ProviderId == "anthropic" && request.Tools?.Any(tool => tool.Name == ClientToolSearch) == true
             ? request.Tools.Where(tool => tool.DeferLoading == true && tool.Name != ClientToolSearch).Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal)
             : [];
@@ -597,7 +597,7 @@ internal static partial class VercelAdapter
                             foreach (var downloadPart in artifact.ToVercel()) yield return downloadPart;
                     var googleReplay = part.AdditionalProperties?.GetValueOrDefault(GoogleGeminiProvider.InteractionReplayKey)
                         ?? MediaHttp.Property(MediaHttp.Property(part.Metadata?.GetValueOrDefault(call.ProviderId) ?? default, "raw"), GoogleGeminiProvider.InteractionReplayKey);
-                    if ((call.ProviderId == "google" || call.OpenCodeModel?.ChatApi == "generate-content")
+                    if ((call.ProviderId is "google" or RendergridProvider.Id || call.OpenCodeModel?.ChatApi == "generate-content")
                         && googleReplay is { ValueKind: JsonValueKind.Object } snapshot)
                     {
                         // A metadata-only reasoning part survives browser round-trips without displaying the signature.
@@ -612,7 +612,7 @@ internal static partial class VercelAdapter
                         or LuxiaProvider.Id or NamuProvider.Id
                         or ZetaProvider.Id or DjeliaProvider.Id or "paxalabs" or "perceptron" or "plamo" or NeuralwattProvider.Id or Streaik.Providers.Interfaze.InterfazeProvider.Id
                         or Streaik.Providers.Jina.JinaProvider.Id
-                        or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id
+                        or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id or RendergridProvider.Id
                         or Streaik.Providers.Loynd.LoyndProvider.Id or Streaik.Providers.OpusCode.OpusCodeProvider.Id
                         || ChatAttachments.IsMunitoOcr(call) || ChatAttachments.IsDocumentOnlyOcr(call))
                         && part.Metadata?.ContainsKey(call.ProviderId) == true)
@@ -641,7 +641,7 @@ internal static partial class VercelAdapter
                     }
                     var reportedCost = call.ProviderId is NeuralwattProvider.Id or CheaperInferenceProvider.Id or Streaik.Providers.Veralens.VeralensProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id
                         or HackrouterProvider.Id or HopscotchLabsProvider.Id
-                        or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id
+                        or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id or RendergridProvider.Id
                         || ChatAttachments.IsCohereParse(call) || call.ProviderId == "evalmatch" || call.UsesProviderAudioPricing
                         ? GatewayPricing.Cost(part.Metadata) : null;
                     if (reportedCost is not null) metadata.Remove("gateway");

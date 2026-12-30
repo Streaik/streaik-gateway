@@ -416,7 +416,7 @@ internal static partial class VercelAdapter
         else if (call.ProviderId is QuiverAIProvider.Id or Agent37Provider.Id or AgDevProvider.Id or AthenaProvider.Id or Connect0Provider.Id or AgencyOSXProvider.Id or EphoProvider.Id or AgenProvider.Id or FoundenProvider.Id or Streaik.Providers.AI21.AI21Provider.Id
             or Streaik.Providers.Runtype.RuntypeProvider.Id or SundayPyjamasProvider.Id or PloriProvider.Id
             or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or AmpProvider.Id or EverrunsProvider.Id or T0Provider.Id or PlungeAIProvider.Id or AudomeProvider.Id or M8tesProvider.Id
-             or AuthoricProvider.Id or RushProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id or NaiveProvider.Id or MobilerunProvider.Id
+             or RetellAIProvider.Id or AuthoricProvider.Id or RushProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id or NaiveProvider.Id or MobilerunProvider.Id
              or TwiggProvider.Id or ClicheFactoryProvider.Id
             or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
             or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
@@ -902,7 +902,7 @@ internal static partial class VercelAdapter
          or SpawnlabsProvider.Id or SandBaseProvider.Id
         or Streaik.Providers.SippulseAI.SippulseAIProvider.Id or Streaik.Providers.Softref.SoftrefProvider.Id or Streaik.Providers.WrenAI.WrenAIProvider.Id
         or Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or Streaik.Providers.Exa.ExaProvider.Id
-         or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NaiveProvider.Id or MobilerunProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id
+         or RetellAIProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NaiveProvider.Id or MobilerunProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id
           or Streaik.Providers.Tavily.TavilyProvider.Id or VibeKitProvider.Id or TinyFishProvider.Id;
 
     private static object ApplyPatchInput(ResponseApplyPatchCallItem item) => new

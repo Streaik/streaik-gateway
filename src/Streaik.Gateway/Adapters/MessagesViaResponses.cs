@@ -90,7 +90,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id or PloriProvider.Id
         or Streaik.Providers.EasyAgent.EasyAgentProvider.Id
         or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or AmpProvider.Id or EverrunsProvider.Id or T0Provider.Id or PlungeAIProvider.Id
-        or AuthoricProvider.Id or RushProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id or NaiveProvider.Id or MobilerunProvider.Id or TwiggProvider.Id
+        or RetellAIProvider.Id or AuthoricProvider.Id or RushProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id or NaiveProvider.Id or MobilerunProvider.Id or TwiggProvider.Id
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
         or ExaProvider.Id or MireyeProvider.Id
@@ -147,6 +147,7 @@ internal static partial class ProtocolAdapters
         T0Provider.Id => T0Provider.ReceiptPrefix,
         LatentStackProvider.Id => LatentStackProvider.ReceiptPrefix,
         CloudeCodesProvider.Id => CloudeCodesProvider.ReceiptPrefix,
+        RetellAIProvider.Id => RetellAIProvider.ReceiptPrefix,
         SciSpaceProvider.Id => SciSpaceProvider.ReceiptPrefix,
         NaiveProvider.Id => NaiveProvider.ReceiptPrefix,
         MobilerunProvider.Id => MobilerunProvider.ReceiptPrefix,
@@ -177,6 +178,7 @@ internal static partial class ProtocolAdapters
             T0Provider.Id => name == T0Provider.SessionTool && id.StartsWith(T0Provider.ReceiptPrefix, StringComparison.Ordinal),
             LatentStackProvider.Id => name == LatentStackProvider.SessionTool && id.StartsWith(LatentStackProvider.ReceiptPrefix, StringComparison.Ordinal),
             CloudeCodesProvider.Id => name == CloudeCodesProvider.SessionTool && id.StartsWith(CloudeCodesProvider.ReceiptPrefix, StringComparison.Ordinal),
+            RetellAIProvider.Id => name == RetellAIProvider.SessionTool && id.StartsWith(RetellAIProvider.ReceiptPrefix, StringComparison.Ordinal),
             SciSpaceProvider.Id => name == SciSpaceProvider.SessionTool && id.StartsWith(SciSpaceProvider.ReceiptPrefix, StringComparison.Ordinal),
             NaiveProvider.Id => name == NaiveProvider.SessionTool && id.StartsWith(NaiveProvider.ReceiptPrefix, StringComparison.Ordinal),
             MobilerunProvider.Id => name == MobilerunProvider.SessionTool && id.StartsWith(MobilerunProvider.ReceiptPrefix, StringComparison.Ordinal),
@@ -246,6 +248,7 @@ internal static partial class ProtocolAdapters
         T0Provider.ReceiptPrefix => (T0Provider.Id, T0Provider.SessionTool),
         LatentStackProvider.ReceiptPrefix => (LatentStackProvider.Id, LatentStackProvider.SessionTool),
         CloudeCodesProvider.ReceiptPrefix => (CloudeCodesProvider.Id, CloudeCodesProvider.SessionTool),
+        RetellAIProvider.ReceiptPrefix => (RetellAIProvider.Id, RetellAIProvider.SessionTool),
         SciSpaceProvider.ReceiptPrefix => (SciSpaceProvider.Id, SciSpaceProvider.SessionTool),
         NaiveProvider.ReceiptPrefix => (NaiveProvider.Id, NaiveProvider.SessionTool),
         MobilerunProvider.ReceiptPrefix => (MobilerunProvider.Id, MobilerunProvider.SessionTool),
@@ -339,7 +342,7 @@ internal static partial class ProtocolAdapters
                     or Streaik.Providers.Softref.SoftrefProvider.ReceiptPrefix or UpiviaProvider.ReceiptPrefix or HyperresearchProvider.ReceiptPrefix
                     or SpawnlabsProvider.ReceiptPrefix or SandBaseProvider.ReceiptPrefix
                     or SproutsDataProvider.ReceiptPrefix or PloriProvider.ReceiptPrefix or Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix or AmpProvider.ReceiptPrefix or EverrunsProvider.ReceiptPrefix or T0Provider.ReceiptPrefix
-                    or AuthoricProvider.ReceiptPrefix or LatentStackProvider.ReceiptPrefix or CloudeCodesProvider.ReceiptPrefix or NimblesiteProvider.ReceiptPrefix)) && role == ResponseRole.User
+                    or AuthoricProvider.ReceiptPrefix or LatentStackProvider.ReceiptPrefix or CloudeCodesProvider.ReceiptPrefix or RetellAIProvider.ReceiptPrefix or NimblesiteProvider.ReceiptPrefix)) && role == ResponseRole.User
                     && blocks.Count > 0 && blocks.All(b => b is { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } }))
                 {
                     input.Add(ResponseTextMessage(role, string.Join('\n', blocks.Select(b => b.Text))));

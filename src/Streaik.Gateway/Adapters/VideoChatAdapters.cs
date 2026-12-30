@@ -206,12 +206,14 @@ public static partial class StreaikGateway
     {
         var input = parts.ToArray();
         var prompt = string.Join('\n', input.Select(item => item.Text).Prepend(text).Where(value => !string.IsNullOrWhiteSpace(value)));
-        if (call.ProviderId is not ("aderra" or "json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id)) Need(prompt, "prompt");
+        if (call.ProviderId is not (RendergridProvider.Id or CuddlerProvider.Id or "aderra" or "json2video" or "ltx" or "runway" or "spacexsi" or "together" or "vanceai" or "vidu" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id or VoiceMakerProvider.Id)) Need(prompt, "prompt");
         // Native chat protocols can carry the same provider-scoped options inside an extension field.
-        if (call.ProviderId is "aderra" or "qiniu" or "spacexsi" or "together" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id or FastInfraProvider.Id or PerplexityProvider.Id or NavyAIProvider.Id or TrueOpenProvider.Id && options?.GetValueOrDefault("providerOptions") is { ValueKind: JsonValueKind.Object } envelope
+        if (call.ProviderId is RendergridProvider.Id or CuddlerProvider.Id or "aderra" or "qiniu" or "spacexsi" or "together" or Streaik.Providers.SandAI.SandAIProvider.Id or StorkAIProvider.Id or FastInfraProvider.Id or PerplexityProvider.Id or NavyAIProvider.Id or TrueOpenProvider.Id && options?.GetValueOrDefault("providerOptions") is { ValueKind: JsonValueKind.Object } envelope
             && envelope.TryGetProperty(call.ProviderId, out var scoped))
             options = new(options) { [call.ProviderId] = scoped };
         var files = input.Select(item => item.File).OfType<VideoFile>().ToArray();
+        if (call.ProviderId is CuddlerProvider.Id or RendergridProvider.Id && files.Length > 1)
+            return new() { Model = call.NativeModel, Prompt = prompt, InputReferences = files, ProviderOptions = options };
         if (call.ProviderId == Streaik.Providers.SandAI.SandAIProvider.Id || files.Length > 1 && (call.ProviderId == "vidu" || call.ProviderId == "spacexsi" && files.All(file =>
             file.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true || file.MediaType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true)))
             return new() { Model = call.NativeModel, Prompt = prompt, InputReferences = files, ProviderOptions = options };
@@ -262,7 +264,8 @@ public static partial class StreaikGateway
                 Warnings = ZebracatProvider.VideoPauseWarnings(started.ProviderMetadata) };
             yield break;
         }
-        if (sand || provider is FastInfraProvider) await Task.Delay(interval, timeout.Token);
+        if (MediaPollDelay(provider) is { } firstDelay) await Task.Delay(firstDelay, timeout.Token);
+        else if (sand || provider is FastInfraProvider) await Task.Delay(interval, timeout.Token);
         else if (provider is ZebracatProvider && ZebracatProvider.VideoPollDelay(started.ProviderMetadata) is { } initialDelay)
             await Task.Delay(initialDelay, timeout.Token);
         while (true)
@@ -277,7 +280,7 @@ public static partial class StreaikGateway
             {
                 InferwayProvider => InferwayProvider.VideoPollDelay(status),
                 ZebracatProvider => ZebracatProvider.VideoPollDelay(status.ProviderMetadata),
-                _ => null
+                _ => MediaPollDelay(provider)
             };
             await Task.Delay(delay ?? interval, timeout.Token);
         }

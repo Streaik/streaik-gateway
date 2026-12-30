@@ -201,7 +201,7 @@ public static partial class StreaikGateway
             while (await source.ReadAsync(chunk, call.Ct) is > 0 and var length)
                 await GatewayCall.WriteFrameAsync(context.Response, JsonSerializer.Serialize(new AudioSpeechStreamDelta
                     { Audio = Convert.ToBase64String(chunk, 0, length) }, Web), null, call.Ct);
-            var terminal = (HttpSpeechProvider(call) || call.ProviderId is LLM4AgentsProvider.Id or FastRouterProvider.Id or SudoRouterProvider.Id or TrueOpenProvider.Id)
+            var terminal = (HttpSpeechProvider(call) || call.ProviderId is LLM4AgentsProvider.Id or FastRouterProvider.Id or SudoRouterProvider.Id or CuddlerProvider.Id or TrueOpenProvider.Id)
                 && binary is SpeechProviderResponse { ProviderMetadata: { } metadata }
                 ? JsonSerializer.Serialize(new { type = "speech.audio.done", providerMetadata = call.ProviderId == FastRouterProvider.Id
                     ? GatewayPricing.Speech(call, metadata, null) : metadata }, Web)
@@ -211,7 +211,7 @@ public static partial class StreaikGateway
                 call.ObserveUsage(null, cost);
             if (call.ProviderId == SperoProvider.Id) ObserveSperoSpeech(call, binary);
             if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, binary);
-            if (call.ProviderId is FastRouterProvider.Id or TrueOpenProvider.Id or GPUtwProvider.Id) ObserveProviderSpeech(call, (binary as SpeechProviderResponse)?.ProviderMetadata);
+            if (call.ProviderId is FastRouterProvider.Id or CuddlerProvider.Id or TrueOpenProvider.Id or GPUtwProvider.Id) ObserveProviderSpeech(call, (binary as SpeechProviderResponse)?.ProviderMetadata);
             return;
         }
         if (request.StreamFormat == "sse" && call.ProviderId == MurmelProvider.Id)
@@ -265,7 +265,7 @@ public static partial class StreaikGateway
         if (call.ProviderId is AthanLabProvider.Id or AishaAIProvider.Id or AlbastarProvider.Id or VoicefinderProvider.Id or VoicesAzProvider.Id) call.ObserveUsage((upstream as SpeechProviderResponse)?.Usage);
         if (call.ProviderId is ShihabProvider.Id or SmAIProvider.Id && upstream is SpeechProviderResponse spoken)
             call.ObserveUsage(spoken.Usage, GatewayPricing.Cost(spoken.ProviderMetadata));
-        if (call.ProviderId is FastRouterProvider.Id or MiniMaxProvider.Id or OlaverseLabProvider.Id or TrueOpenProvider.Id)
+        if (call.ProviderId is FastRouterProvider.Id or MiniMaxProvider.Id or OlaverseLabProvider.Id or CuddlerProvider.Id or TrueOpenProvider.Id)
             ObserveProviderSpeech(call, (upstream as SpeechProviderResponse)?.ProviderMetadata);
         if (SynchronousSpeechMeter(call)) ObserveSynchronousSpeech(call, (upstream as SpeechProviderResponse)?.ProviderMetadata, upstream.Content.Headers.ContentLength);
         else if (call.ProviderId == LynxTtsProvider.Id) call.ObserveUsage(LynxTtsProvider.UsageForTelemetry((upstream as SpeechProviderResponse)?.ProviderMetadata));
@@ -461,7 +461,7 @@ public static partial class StreaikGateway
         else if (call.ProviderId == CastReaderProvider.Id) ObserveCastReaderSpeech(call, metadata);
         else if (SynchronousSpeechMeter(call)) ObserveSynchronousSpeech(call, metadata, buffer.Length);
         else if (call.ProviderId == LynxTtsProvider.Id) call.ObserveUsage(LynxTtsProvider.UsageForTelemetry(metadata));
-        else if (call.ProviderId is FastRouterProvider.Id or MiniMaxProvider.Id or OlaverseLabProvider.Id or TrueOpenProvider.Id or GPUtwProvider.Id) ObserveProviderSpeech(call, metadata);
+        else if (call.ProviderId is FastRouterProvider.Id or MiniMaxProvider.Id or OlaverseLabProvider.Id or CuddlerProvider.Id or TrueOpenProvider.Id or GPUtwProvider.Id) ObserveProviderSpeech(call, metadata);
         else if (GatewayPricing.Cost(metadata) is { } cost)
             call.ObserveUsage(call.ProviderId == CheaperInferenceProvider.Id ? new { input_characters = request.Text?.Length } : null, cost);
     }
@@ -571,7 +571,7 @@ public static partial class StreaikGateway
         if (nativeUsage.HasValue) call.ObserveUsage(nativeUsage, GatewayPricing.Cost(metadata));
         else if (call.ProviderId == SperoProvider.Id) ObserveSperoSpeech(call, upstream);
         else if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, upstream);
-        else if (call.ProviderId is FastRouterProvider.Id or TrueOpenProvider.Id or GPUtwProvider.Id) ObserveProviderSpeech(call, metadata);
+        else if (call.ProviderId is FastRouterProvider.Id or CuddlerProvider.Id or TrueOpenProvider.Id or GPUtwProvider.Id) ObserveProviderSpeech(call, metadata);
         else if (GatewayPricing.Cost(metadata) is { } cost)
             call.ObserveUsage(call.ProviderId == CheaperInferenceProvider.Id ? new { input_characters = text.Length } : null, cost);
 
@@ -631,7 +631,7 @@ public static partial class StreaikGateway
     {
         var native = metadata?.GetValueOrDefault(call.ProviderId) ?? default;
         var cost = GatewayPricing.Cost(GatewayPricing.Speech(call, metadata, null));
-        if (call.ProviderId is FastRouterProvider.Id or OlaverseLabProvider.Id or TrueOpenProvider.Id or GPUtwProvider.Id)
+        if (call.ProviderId is FastRouterProvider.Id or OlaverseLabProvider.Id or CuddlerProvider.Id or TrueOpenProvider.Id or GPUtwProvider.Id)
         {
             var usage = MediaHttp.Property(native, "usage");
             if (usage.ValueKind == JsonValueKind.Object || cost is not null)
@@ -708,7 +708,7 @@ public static partial class StreaikGateway
     private static Dictionary<string, JsonElement>? SpeechOptions(GatewayCall call, Dictionary<string, JsonElement>? options)
         // PiAPI's native "input" is the task parameter object, not the public speech text field.
         => call.ProviderId == PiAPIProvider.Id ? SelectedOptions(call, options, "model", "response_format", "stream_format", "stream")
-            : SynchronousSpeechMeter(call) || call.ProviderId is OlaverseLabProvider.Id or TrueOpenProvider.Id or AlbastarProvider.Id or VoicefinderProvider.Id ? SelectedOptions(call, options, "model", "input", "stream_format", "stream")
+            : SynchronousSpeechMeter(call) || call.ProviderId is OlaverseLabProvider.Id or CuddlerProvider.Id or TrueOpenProvider.Id or AlbastarProvider.Id or VoicefinderProvider.Id ? SelectedOptions(call, options, "model", "input", "stream_format", "stream")
             : FileOnlySpeech(call) ? SelectedOptions(call, options, "model", "input", "stream_format")
             : call.ProviderId == GlioProvider.Id ? options is not null && options.TryGetValue(GlioProvider.Id, out var native) ? new() { [GlioProvider.Id] = native } : null
             : call.ProviderId == XVoiceProvider.Id ? SelectedOptions(call, options, "model", "input")
@@ -757,7 +757,7 @@ public static partial class StreaikGateway
     private static Task<HttpResponseMessage> SpeakAsync(GatewayCall call, AudioSpeechRequest request, bool stream = false)
     {
         // These providers can use provider-native inputs instead.
-        if (call.ProviderId is not ("edgespeak" or MenaVoiceProvider.Id or BotnoiProvider.Id)
+        if (call.ProviderId is not ("edgespeak" or MenaVoiceProvider.Id or BotnoiProvider.Id or CuddlerProvider.Id)
             && !(call.ProviderId == CrazyrouterProvider.Id && CrazyrouterProvider.IsSuno(call.NativeModel))) Need(request.Input, "input");
         if (stream && call.ProviderId == HasabProvider.Id) throw new ContractException("Hasab streaming speech uses a realtime ticket.", 422);
         if (stream && call.ProviderId == SuisseSpeechProvider.Id) throw new ContractException("SuisseSpeech synthesis is batch-only.", 422);
