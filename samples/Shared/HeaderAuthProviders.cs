@@ -306,6 +306,7 @@ internal static class HeaderAuthProviders
             .AddCencori().AddDecart().AddElevenLabs().AddEvomLabs().AddZeligate()
             .AddSonnaLabs().AddVatisTech().AddSuperAgentsLabs()
             .AddFluence().AddMeetWave().AddSawtakArabi()
+            .AddTsubasa().AddLunaRoute().AddRucherio()
             .AddNebius().AddNomic().AddIdeogram().AddMistral()
             .AddTetrate().AddUpstage().AddTypecast()
             .AddLuxia().AddAlphaEdge().AddNamu()

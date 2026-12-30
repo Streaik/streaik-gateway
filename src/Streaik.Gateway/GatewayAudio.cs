@@ -681,6 +681,7 @@ public static partial class StreaikGateway
     }
 
     private static bool UsesBatchAudioMeter(GatewayCall call) => NativeAudioUsage(call) || call.ProviderId is GPUtwProvider.Id or GiggyProvider.Id or ModulateProvider.Id or InferenceAPIsProvider.Id or InferencePortAIProvider.Id or ZetaProvider.Id
+        or RucherioProvider.Id or LunaRouteProvider.Id
         or MsingiAIProvider.Id or STTAIProvider.Id
         or Db60Provider.Id or VatisTechProvider.Id or SuperAgentsLabsProvider.Id or MeetWaveProvider.Id or FluenceProvider.Id
         or ProtoProvider.Id or DeepScriptProvider.Id or AlbastarProvider.Id or VoicesAzProvider.Id or FreedomSpeechProvider.Id
@@ -689,6 +690,11 @@ public static partial class StreaikGateway
 
     private static void ObserveBatchAudio(GatewayCall call, TranscriptionResponse result)
     {
+        if (call.ProviderId is RucherioProvider.Id or LunaRouteProvider.Id)
+        {
+            call.ObserveUsage(result.Usage, call.ProviderId == RucherioProvider.Id ? GatewayPricing.Cost(result.ProviderMetadata) : null);
+            return;
+        }
         if (call.ProviderId == NRouterProvider.Id)
         {
             var raw = MediaHttp.Property(result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) ?? default, "raw");
@@ -1290,6 +1296,8 @@ public static partial class StreaikGateway
             (options ??= new())["timestamp_granularities"] = JsonSerializer.SerializeToElement(granularities);
             if (call.ProviderId == SmAIProvider.Id) options.TryAdd("response_format", JsonSerializer.SerializeToElement("verbose_json"));
         }
+        if (call.ProviderId == LunaRouteProvider.Id && granularities.Length > 0 && options?.ContainsKey("timestamp_granularities[]") != true)
+            (options ??= new()).TryAdd("timestamp_granularities", JsonSerializer.SerializeToElement(granularities));
         var cohere = call.ProviderId == CohereProvider.Id;
         if (cohere && CohereProvider.SupportsModernTranscription(call.NativeModel) && granularities.Contains("word", StringComparer.Ordinal)
             && (options?.GetValueOrDefault("response_format") is not { ValueKind: JsonValueKind.String } format || format.ValueEquals("verbose_json"))
@@ -1302,13 +1310,17 @@ public static partial class StreaikGateway
             && fileUrl.ValueKind != JsonValueKind.Null;
         var input = request.Audio is JsonElement { ValueKind: JsonValueKind.String } text ? text : default;
         var value = input.ValueKind == JsonValueKind.String ? input.GetString() : null;
-        if (call.ProviderId == MeetWaveProvider.Id && value is not null && ChatAttachments.IsLink(value))
+        if (call.ProviderId is MeetWaveProvider.Id or RucherioProvider.Id && value is not null && ChatAttachments.IsLink(value))
         {
-            if (!(options ??= new()).TryAdd("audio_url", input)) throw new ContractException("Send a single MeetWave source.");
+            if (!(options ??= new()).TryAdd("audio_url", input)) throw new ContractException("Send a single audio source.");
             value = null;
         }
-        var meetWaveRemote = call.ProviderId == MeetWaveProvider.Id && string.IsNullOrEmpty(value)
-            && (options?.ContainsKey("audio_url") == true || options?.ContainsKey("transcript_id") == true);
+        var hostedAudio = string.IsNullOrEmpty(value) && (call.ProviderId switch
+        {
+            MeetWaveProvider.Id => options?.ContainsKey("audio_url") == true || options?.ContainsKey("transcript_id") == true,
+            RucherioProvider.Id => options?.ContainsKey("audio_url") == true || options?.ContainsKey("upload_id") == true,
+            _ => false
+        });
         var botnoiUrl = call.ProviderId == BotnoiProvider.Id && options?.GetValueOrDefault("audio_url").ValueKind == JsonValueKind.String;
         var cheaperInputLink = call.ProviderId == CheaperInferenceProvider.Id && value is not null && ChatAttachments.IsLink(value);
         if (cheaperInputLink) (options ??= new()).TryAdd("file_url", input);
@@ -1316,7 +1328,7 @@ public static partial class StreaikGateway
         var giggyUrl = call.ProviderId == GiggyProvider.Id && (options?.GetValueOrDefault("source_url").ValueKind == JsonValueKind.String
             || value is not null && ChatAttachments.IsLink(value));
         if (giggyUrl && value is not null && ChatAttachments.IsLink(value)) (options ??= new()).TryAdd("source_url", input);
-        if (call.ProviderId != FOTOhubProvider.Id && !meetWaveRemote && !token360Url && !cheaperUrl && !botnoiUrl && !giggyUrl && input.ValueKind == JsonValueKind.Undefined) throw new ContractException("'audio' must be a base64 string.");
+        if (call.ProviderId != FOTOhubProvider.Id && !hostedAudio && !token360Url && !cheaperUrl && !botnoiUrl && !giggyUrl && input.ValueKind == JsonValueKind.Undefined) throw new ContractException("'audio' must be a base64 string.");
         var deapiUrl = call.ProviderId == "deapi" && (options?.ContainsKey("source_url") == true
             || Uri.TryCreate(value, UriKind.Absolute, out var url) && url.Scheme is "https" or "http");
         if (deapiUrl) (options ??= new()).TryAdd("source_url", input);
@@ -1338,7 +1350,7 @@ public static partial class StreaikGateway
         }
         else
         {
-            var (bytes, mediaType) = meetWaveRemote || deapiUrl || token360Url || cheaperUrl || giggyUrl ? (System.Array.Empty<byte>(), "audio/wav")
+            var (bytes, mediaType) = hostedAudio || deapiUrl || token360Url || cheaperUrl || giggyUrl ? (System.Array.Empty<byte>(), "audio/wav")
                 : ReadAudio(value, request.MediaType, allowVideo: call.ProviderId is MeetWaveProvider.Id or FluenceProvider.Id or STTAIProvider.Id or VoizumProvider.Id or TTSaiProvider.Id or DeepScriptProvider.Id or "deapi" or AlphaEdgeProvider.Id or NLPCloudProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id or Streaik.Providers.Zoom.ZoomProvider.Id or EvomLabsRegistration.Id or KhayaAIProvider.Id or HasabProvider.Id or SperoProvider.Id or AirCapsAIProvider.Id or SuisseSpeechProvider.Id or MurmelProvider.Id or Streaik.Providers.AudioPodAI.AudioPodAIProvider.Id or GiggyProvider.Id or ModulateProvider.Id or FreedomSpeechProvider.Id);
             using var audio = new MemoryStream(bytes, writable: false);
             result = await provider.TranscribeAsync(call.NativeModel, audio, mediaType,

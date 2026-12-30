@@ -48,6 +48,7 @@ public static partial class StreaikGateway
         if ((provider as DirectSystemOneProvider ?? (provider as NodionProvider)?.DecisionAdapter
             ?? (provider as SiemaAIProvider)?.DecisionAdapter
             ?? (provider as FluenceProvider)?.DecisionAdapter
+            ?? (provider as LunaRouteProvider)?.DecisionAdapter
             ?? (provider as TensorXProvider)?.DecisionAdapter ?? (provider as OlaverseLabProvider)?.DecisionAdapter) is { } hosted)
         {
             var decision = await hosted.DecideWithMetadataAsync(request, call.Headers, call.Ct);

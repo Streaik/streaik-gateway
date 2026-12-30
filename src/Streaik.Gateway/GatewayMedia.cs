@@ -552,7 +552,7 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         var structuredInput = request.Input.ValueKind == JsonValueKind.Object && (call.ProviderId == Streaik.Providers.Octen.OctenProvider.Id
             && Streaik.Providers.Octen.OctenProvider.IsVlEmbedding(call.NativeModel)
-            || call.ProviderId == TarkaProvider.Id
+            || call.ProviderId is TarkaProvider.Id or LunaRouteProvider.Id
             || call.ProviderId == SarashinaProvider.Id && call.NativeModel == SarashinaProvider.VisionEmbeddingModel);
         if (!structuredInput && request.Input.ValueKind is not (JsonValueKind.Array or JsonValueKind.String)) throw new ContractException("'input' is required.");
         request.Model = call.NativeModel;
@@ -566,7 +566,7 @@ public static partial class StreaikGateway
         }
         else if (provider is IEmbeddingMetadataProvider raw && provider is EndpointRouterProvider or HindsightProvider or GenZiAIProvider or LibertAIProvider or OpenAdapterProvider or CheaperInferenceProvider or AltareProvider or NodionProvider or OpenCodeInferenceProvider
             or SiemaAIProvider or AudomeProvider or FluenceProvider or InferenceAPIsProvider or InferencePortAIProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider or SkytellsProvider
-            or Streaik.Providers.Telnyx.TelnyxProvider or Streaik.Providers.TrueFoundry.TrueFoundryProvider or CompatibleBatchGatewayAudio)
+            or Streaik.Providers.Telnyx.TelnyxProvider or Streaik.Providers.TrueFoundry.TrueFoundryProvider or CompatibleBatchGatewayAudio or LunaRouteProvider)
         {
             var (embedding, body, headers) = await raw.EmbedWithMetadataAsync(request, call.Headers, call.Ct);
             var wire = MediaHttp.ToObject(body);
@@ -633,7 +633,7 @@ public static partial class StreaikGateway
         var result = await call.Require<IRerankingProvider>().RerankAsync(request, call.Headers, call.Ct);
         result.Response.ModelId = call.ResponseModel(result.Response.ModelId);
         result.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, result.ProviderMetadata);
-        if (call.ProviderId is HindsightProvider.Id or CheaperInferenceProvider.Id && result.Response.Body is JsonElement body)
+        if (call.ProviderId is HindsightProvider.Id or CheaperInferenceProvider.Id or LunaRouteProvider.Id && result.Response.Body is JsonElement body)
             call.ObserveUsage(MediaHttp.Property(MediaHttp.Property(body, "meta"), "billed_units"), GatewayPricing.Cost(result.ProviderMetadata));
         else if (call.ProviderId is TarkaProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id or NodionProvider.Id or SarashinaProvider.Id or CortecsProvider.Id && result.Response.Body is JsonElement native)
             call.ObserveUsage(MediaHttp.Property(native, "usage"), GatewayPricing.Cost(result.ProviderMetadata));

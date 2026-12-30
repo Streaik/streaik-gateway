@@ -80,6 +80,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         bool arliAICartesiaCeleris = false, bool basetenCohereBria = false, bool cencoriDecartElevenLabs = false,
         bool sonnaVatisSuperAgents = false,
         bool fluenceMeetWaveSawtak = false,
+        bool tsubasaLunaRouteRucherio = false,
         bool nebiusNomicIdeogram = false, bool huggingFaceMixedbreadSegmind = false, bool tetrateUpstageTypecast = false,
         bool akashArceeAsync = false, bool nscaleDigitalOceanSpeechify = false, bool cloudRiftCoralBricksAudixa = false,
         bool crusoeAtlasCloudDeepdub = false, bool doublewordBananaPeelCreora = false, bool akumiClarifaiBespokeLabs = false,
@@ -134,6 +135,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (cencoriDecartElevenLabs) builder.Services.AddCencori().AddDecart().AddElevenLabs();
         if (sonnaVatisSuperAgents) builder.Services.AddSonnaLabs().AddVatisTech().AddSuperAgentsLabs();
         if (fluenceMeetWaveSawtak) builder.Services.AddFluence().AddMeetWave().AddSawtakArabi();
+        if (tsubasaLunaRouteRucherio) builder.Services.AddTsubasa().AddLunaRoute().AddRucherio();
         if (nebiusNomicIdeogram) builder.Services.AddNebius().AddNomic().AddIdeogram();
         if (huggingFaceMixedbreadSegmind) builder.Services.AddHuggingFace().AddMixedbread().AddSegmind();
         if (tetrateUpstageTypecast) builder.Services.AddTetrate().AddUpstage().AddTypecast();
@@ -243,6 +245,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (cencoriDecartElevenLabs) ids.AddRange(["cencori", "decart", "elevenlabs"]);
         if (sonnaVatisSuperAgents) ids.AddRange(["sonnalabs", "sonnalabs-delivery", "vatistech", "superagentslabs"]);
         if (fluenceMeetWaveSawtak) ids.AddRange(["fluence", "fluence-delivery", "meetwave", "sawtakarabi"]);
+        if (tsubasaLunaRouteRucherio) ids.AddRange(["tsubasa", "lunaroute", "rucherio", "rucherio-storage", "lunaroute-content"]);
         if (nebiusNomicIdeogram) ids.AddRange(["nebius", "nomic", "ideogram", "ideogram-assets"]);
         if (huggingFaceMixedbreadSegmind) ids.AddRange(["huggingface", "mixedbread", "segmind"]);
         if (tetrateUpstageTypecast) ids.AddRange(["tetrate", "upstage", "typecast"]);
