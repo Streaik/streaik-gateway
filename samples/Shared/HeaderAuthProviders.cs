@@ -491,6 +491,7 @@ internal static class HeaderAuthProviders
             .AddTiarina().AddMaxlayer().AddKiosapi()
             .AddTheOldAPI().AddSynthetic().AddTokenLab()
             .AddMonsterGaming().AddMelious().AddLyceum()
+            .AddOndeInference().AddOlgu().AddPindo()
             .AddTokenHub().AddUniAPI().AddToken360()
             .AddFounden().AddJouleCloud().AddGrooveDev()
             .AddLovelyRouter().AddLightOn().AddInferenceClub()

@@ -530,6 +530,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddSkypoolToken().AddStreamLake().AddSudoRouter()
     .AddSargalay().AddLogicosLLMHub().AddNanoGPT()
     .AddMonsterGaming().AddMelious().AddLyceum()
+    .AddOndeInference().AddOlgu().AddPindo()
     .AddTokenHub().AddUniAPI().AddToken360()
     .AddFounden().AddJouleCloud().AddGrooveDev()
     .AddLovelyRouter().AddLightOn().AddInferenceClub()

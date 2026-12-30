@@ -728,6 +728,7 @@ internal sealed class GatewayCall
         result.Model = ResponseModel(result.Model);
         await Context.Response.WriteAsJsonAsync(result, Ct);
         if (ProviderId == ZetaProvider.Id) ObserveUsage(ZetaProvider.UsageForTelemetry(result.Usage, result.MetadataExtensions));
+        else if (ProviderId == OlguProvider.Id) ObserveUsage(OlguProvider.UsageForTelemetry(result.Usage, result.AdditionalProperties?.GetValueOrDefault(ProviderId) ?? default));
         else if (!ObserveDjeliaCharacters(result.MetadataExtensions?.GetValueOrDefault(DjeliaProvider.Id)))
             ObserveUsage(result.Usage, GatewayPricing.Cost(result.MetadataExtensions) ?? cost);
     }
@@ -757,6 +758,7 @@ internal sealed class GatewayCall
         result.Model = ResponseModel(result.Model);
         await Context.Response.WriteAsJsonAsync(result, MessagesJson.Default, Ct);
         if (ProviderId == ZetaProvider.Id) ObserveUsage(ZetaProvider.UsageForTelemetry(result.Usage, result.Metadata));
+        else if (ProviderId == OlguProvider.Id) ObserveOlguBridge(result.Usage, result.Metadata?.GetValueOrDefault(ProviderId));
         else if (!ObserveDjeliaCharacters(result.Metadata?.GetValueOrDefault(DjeliaProvider.Id)))
             ObserveUsage(result.Usage, GatewayPricing.Cost(result.Metadata) ?? cost, MessagesJson.Default);
     }
@@ -833,6 +835,7 @@ internal sealed class GatewayCall
             {
                 authoritativeUsage = usage;
                 if (ProviderId == ZetaProvider.Id) ObserveUsage(ZetaProvider.UsageForTelemetry(usage, GatewayPricing.ChatMetadata(part.AdditionalProperties)));
+                else if (ProviderId == OlguProvider.Id) ObserveUsage(OlguProvider.UsageForTelemetry(usage, part.AdditionalProperties?.GetValueOrDefault(ProviderId) ?? default));
                 else ObserveUsage(usage, includeUsage.HasValue ? reportedCost : cost);
             }
         }
@@ -950,11 +953,21 @@ internal sealed class GatewayCall
     private Task WriteResponseEventAsync(ResponseStreamPart part) =>
         WriteFrameAsync(Context.Response, JsonSerializer.Serialize(part, ResponseJson.Default), part.Type, Ct);
 
+    private void ObserveOlguBridge(object? usage, JsonElement? scoped)
+    {
+        var nativeUsage = MediaHttp.Property(scoped ?? default, "usage");
+        var raw = MediaHttp.Property(scoped ?? default, "raw");
+        ObserveUsage(OlguProvider.UsageForTelemetry(nativeUsage.ValueKind == JsonValueKind.Object ? nativeUsage : usage,
+            MediaHttp.Property(raw, OlguProvider.Id)));
+    }
+
     internal void ObserveResponseUsage(ResponseResult response, GatewayPrice? cost)
     {
         var usage = EndpointResponseUsage(response);
         if (ProviderId == ZetaProvider.Id)
             ObserveUsage(ZetaProvider.UsageForTelemetry(usage, response.Metadata?.GetValueOrDefault(ZetaProvider.Id) is JsonElement zeta ? zeta : default));
+        else if (ProviderId == OlguProvider.Id)
+            ObserveOlguBridge(usage, response.Metadata?.GetValueOrDefault(ProviderId) is JsonElement olgu ? olgu : null);
         else if (!ObserveDjeliaCharacters(response.Metadata?.GetValueOrDefault(DjeliaProvider.Id) is JsonElement djelia ? djelia : null))
             ObserveUsage(usage, cost, ResponseJson.Default);
     }
@@ -1016,6 +1029,7 @@ internal sealed class GatewayCall
             if (part.Type == "message_stop")
             {
                 if (ProviderId == ZetaProvider.Id) ObserveUsage(ZetaProvider.UsageForTelemetry(usage, part.Metadata));
+                else if (ProviderId == OlguProvider.Id) ObserveOlguBridge(usage, part.Metadata?.GetValueOrDefault(ProviderId));
                 else if (!ObserveDjeliaCharacters(part.Metadata?.GetValueOrDefault(DjeliaProvider.Id)))
                     ObserveUsage(usage, GatewayPricing.Cost(part.Metadata) ?? reportedCost, MessagesJson.Default);
             }
@@ -1057,6 +1071,7 @@ internal sealed class GatewayCall
             if (outbound is FinishUIPart { MessageMetadata: { } metadata })
             {
                 if (ProviderId == ZetaProvider.Id) ObserveUsage(ZetaProvider.UsageForTelemetry(metadata.Usage, metadata.ProviderMetadata));
+                else if (ProviderId == OlguProvider.Id) ObserveOlguBridge(metadata.Usage, metadata.ProviderMetadata?.GetValueOrDefault(ProviderId));
                 else if (ProviderId == "fotohub" && Streaik.Providers.FOTOhub.FOTOhubProvider.MediaUsage(metadata.ProviderMetadata) is { } media)
                     ObserveUsage(media, GatewayPricing.Cost(metadata.ProviderMetadata));
                 else if (!ObserveDjeliaCharacters(metadata.ProviderMetadata?.GetValueOrDefault(DjeliaProvider.Id)))

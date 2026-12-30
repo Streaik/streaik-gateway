@@ -34,7 +34,7 @@ internal static partial class ProtocolAdapters
             or Streaik.Providers.Jina.JinaProvider or LLMStatsProvider or HanzoProvider or SarashinaProvider;
 
     private static bool TranslatesChatResponseFormat(IChatCompletionsProvider provider)
-        => provider is NodionProvider or OccludraProvider or OCRSkillProvider or ZetaProvider or Streaik.Providers.Veralens.VeralensProvider
+        => provider is NodionProvider or OccludraProvider or OCRSkillProvider or ZetaProvider or OlguProvider or Streaik.Providers.Veralens.VeralensProvider
             or Streaik.Providers.GateRouter.GateRouterProvider or Streaik.Providers.IonRouter.IonRouterProvider or AltareProvider or PyroisProvider
             or LinkupProvider or LuminoAIProvider or Streaik.Providers.Jina.JinaProvider or LLMStatsProvider or HanzoProvider or MeshAPIProvider or SarashinaProvider;
 
