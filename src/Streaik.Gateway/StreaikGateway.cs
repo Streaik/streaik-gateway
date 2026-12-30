@@ -122,7 +122,7 @@ public static partial class StreaikGateway
             HostedMcpForms.RejectReselection(context);
             call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
         }
-        var tools = hosted.Definitions;
+        var tools = await ExtractAttachmentsAsync(call, hosted.Definitions, request);
         if (call.ProviderId == Streaik.Providers.Anymize.AnymizeProvider.Id && Streaik.Providers.Anymize.AnymizeProvider.IsAgent(call.NativeModel))
             RejectManagedAgentHostedTools(tools);
         HostedMcpForms.ValidateTools(call, tools.Local);
@@ -187,9 +187,10 @@ public static partial class StreaikGateway
             HostedMcpForms.RejectReselection(context);
             call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
         }
+        var tools = await ExtractAttachmentsAsync(call, GatewayHostedTools.Extract(request), request);
         if (OpenAIManagedAgents.MatchesNative(call, request.AdditionalProperties))
         {
-            RejectManagedAgentHostedTools(GatewayHostedTools.Extract(request));
+            RejectManagedAgentHostedTools(tools);
             await OpenAIManagedAgents.RunAsync(call, Protocol.Responses, JsonSerializer.SerializeToElement(request, ResponseJson.Default), request.Stream == true);
             return;
         }
@@ -197,15 +198,14 @@ public static partial class StreaikGateway
         { await ManagedAgents.RunAsync(call, Protocol.Responses, JsonSerializer.SerializeToElement(request, ResponseJson.Default), request.Stream == true); return; }
         if (MoonshotAgents.Matches(call))
         {
-            if (GatewayHostedTools.Extract(request).Any) throw MoonshotAgentHostedToolsUnsupported();
+            if (tools.Any) throw MoonshotAgentHostedToolsUnsupported();
             await MoonshotAgents.RunAsync(call, Protocol.Responses, JsonSerializer.SerializeToElement(request, ResponseJson.Default), request.Stream == true);
             return;
         }
         request.Store = false;
         request.Model = call.NativeModel;
-        if (IsLyriaChat(call)) { await LyriaChatAsync(call, JsonSerializer.SerializeToElement(request, ResponseJson.Default), Protocol.Responses, request.Stream == true, GatewayHostedTools.Extract(request).Any); return; }
+        if (IsLyriaChat(call)) { await LyriaChatAsync(call, JsonSerializer.SerializeToElement(request, ResponseJson.Default), Protocol.Responses, request.Stream == true, tools.Any); return; }
         await call.ResolveCatalogModelAsync(translatedResponses: true);
-        var tools = GatewayHostedTools.Extract(request);
         var hosted = tools.Local;
         HostedMcpForms.ValidateTools(call, hosted);
         if (call.ProviderId == CopilotProvider.Id && tools.Any)
@@ -295,7 +295,9 @@ public static partial class StreaikGateway
             HostedMcpForms.RejectReselection(context);
             call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
         }
-        var tools = hosted.Definitions;
+        var definitions = hosted.Definitions;
+        var tools = await ExtractAttachmentsAsync(call, definitions, request);
+        if (tools != definitions) raw = JsonSerializer.SerializeToElement(request, MessagesJson.Default);
         HostedMcpForms.ValidateTools(call, tools.Local);
         if (tools.Any) ValidateHostedNativeRoute(call);
         if (OpenAIManagedAgents.MatchesNative(call, request.AdditionalProperties))
@@ -427,10 +429,11 @@ public static partial class StreaikGateway
             call = await GatewayHostedModelSelection.SelectAsync(call, selection, request);
             request.Model = call.Model;
         }
+        var tools = await ExtractAttachmentsAsync(call, GatewayHostedTools.Extract(request), request);
         if (OpenAIManagedAgents.MatchesVercel(call, request))
         {
             RejectStructuredOutput(request);
-            RejectManagedAgentHostedTools(GatewayHostedTools.Extract(request));
+            RejectManagedAgentHostedTools(tools);
             await OpenAIManagedAgents.RunVercelAsync(call, request);
             return;
         }
@@ -438,11 +441,10 @@ public static partial class StreaikGateway
         if (MoonshotAgents.Matches(call))
         {
             RejectStructuredOutput(request);
-            if (GatewayHostedTools.Extract(request).Any) throw MoonshotAgentHostedToolsUnsupported();
+            if (tools.Any) throw MoonshotAgentHostedToolsUnsupported();
             await MoonshotAgents.RunAsync(call, Protocol.Vercel, JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web), true);
             return;
         }
-        var tools = GatewayHostedTools.Extract(request);
         // Local descriptors require hosted tools to be enabled even if none are executable on this turn.
         if (IsLyriaChat(call)) { await LyriaChatAsync(call, JsonSerializer.SerializeToElement(request, Web), Protocol.Vercel, true, tools.Any); return; }
         if (call.ProviderId == "aderra" && Streaik.Providers.Aderra.AderraProvider.IsMusicModel(call.NativeModel))

@@ -115,6 +115,8 @@ internal static partial class GatewayHostedTools
         List<McpToolDefinition> provider = [];
         request.Tools?.RemoveAll(tool =>
         {
+            if (tool.Type == ExtractionDefinition.Kind && (tool.Extra?.GetValueOrDefault("name") is not { ValueKind: JsonValueKind.String } marker
+                || !marker.ValueEquals(tool.Type))) throw new ContractException("The extraction tool requires matching name and type.");
             if (!HostedToolsJson.IsHostedKind(tool.Type) || tool.Extra?.GetValueOrDefault("name") is not { ValueKind: JsonValueKind.String } name
                 || !name.ValueEquals(tool.Type)) return false;
             Add(ParseNamed(JsonSerializer.SerializeToElement(tool, ResponseJson.Default), tool.Type), hosted, provider);
@@ -153,6 +155,8 @@ internal static partial class GatewayHostedTools
 
     private static void Add(HostedToolDefinition tool, List<HostedToolDefinition> hosted, List<McpToolDefinition> provider)
     {
+        if (tool is ExtractionDefinition && hosted.Any(item => item is ExtractionDefinition))
+            throw new ContractException("Use a single extraction descriptor per request.");
         if (tool is ResourceReadDefinition read)
         {
             if (read.Execution == "server") throw new ContractException("resource_read does not support provider execution. Omit execution or use 'client'.");

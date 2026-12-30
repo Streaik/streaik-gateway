@@ -29,10 +29,15 @@ public static partial class StreaikGateway
         catch (JsonException) { throw new ContractException("InvalidArgumentError: invalid V4 extraction request."); }
 
         var call = new GatewayCall(context, request.Model);
+        var result = await RunExtractionAsync(call, request);
+        await context.Response.WriteAsJsonAsync(result, ExtractionJson, call.Ct);
+    }
+
+    private static async Task<ExtractionResponse> RunExtractionAsync(GatewayCall call, ExtractionRequest request)
+    {
         call.ApplySdkHeaders(request.Headers);
         var chat = VercelAdapter.ExtractionPrompt(call, request);
         await call.ResolveCatalogModelAsync(vercel: true);
-        var result = await VercelAdapter.ExtractAsync(call, chat, request);
-        await context.Response.WriteAsJsonAsync(result, ExtractionJson, call.Ct);
+        return await VercelAdapter.ExtractAsync(call, chat, request);
     }
 }
