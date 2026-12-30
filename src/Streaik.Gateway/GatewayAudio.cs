@@ -176,7 +176,7 @@ public static partial class StreaikGateway
         }
         if (request.StreamFormat == "sse" && call.Get<IStreamingSpeechProvider>() is { } streaming)
         {
-            if (call.ProviderId != SuperAgentsLabsProvider.Id) Need(request.Input, "input");
+            if (call.ProviderId is not (VoiceLabProvider.Id or SuperAgentsLabsProvider.Id)) Need(request.Input, "input");
             using var binary = await streaming.SpeakStreamingAsync(request, call.Headers, call.Ct);
             if (binary.Content.Headers.ContentType?.MediaType == "text/event-stream")
             {
@@ -626,7 +626,7 @@ public static partial class StreaikGateway
         or TarkaProvider.Id or Streaik.Providers.PyAI.PyAIProvider.Id or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or LyravoxProvider.Id or InferenceAPIsProvider.Id or LynxTtsProvider.Id
         or Streaik.Providers.IonRouter.IonRouterProvider.Id or Streaik.Providers.JassieAI.JassieAIProvider.Id or BairLabProvider.Id or DjeliaProvider.Id or OlaverseLabProvider.Id or ShihabProvider.Id;
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is FOTOhubProvider.Id or TegeurinAIProvider.Id or KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
-        or MsingiAIProvider.Id or STTAIProvider.Id or WaveTranscribeProvider.Id or TranscrevoProvider.Id
+        or DuudlagaProvider.Id or VoiceLabProvider.Id or MsingiAIProvider.Id or STTAIProvider.Id or WaveTranscribeProvider.Id or TranscrevoProvider.Id
         or VatisTechProvider.Id or SuperAgentsLabsProvider.Id or MeetWaveProvider.Id or FluenceProvider.Id
         or Db60Provider.Id or NoirdocProvider.Id
         or DeepScriptProvider.Id or AlbastarProvider.Id or AlphaEdgeProvider.Id or NamuProvider.Id or AishaAIProvider.Id or TarkaProvider.Id or SmAIProvider.Id or ShihabProvider.Id or ShisaAIProvider.Id
@@ -685,7 +685,7 @@ public static partial class StreaikGateway
         or Db60Provider.Id or VatisTechProvider.Id or SuperAgentsLabsProvider.Id or MeetWaveProvider.Id or FluenceProvider.Id
         or ProtoProvider.Id or DeepScriptProvider.Id or AlbastarProvider.Id or VoicesAzProvider.Id or FreedomSpeechProvider.Id
         or AishaAIProvider.Id or TarkaProvider.Id or TegeurinAIProvider.Id or AltareProvider.Id or Streaik.Providers.Nodion.NodionProvider.Id
-        or ShihabProvider.Id or SmAIProvider.Id or WaveTranscribeProvider.Id or TranscrevoProvider.Id;
+        or DuudlagaProvider.Id or VoiceLabProvider.Id or ShihabProvider.Id or SmAIProvider.Id or WaveTranscribeProvider.Id or TranscrevoProvider.Id;
 
     private static void ObserveBatchAudio(GatewayCall call, TranscriptionResponse result)
     {
@@ -701,7 +701,7 @@ public static partial class StreaikGateway
             call.ObserveUsage(result.Usage);
             return;
         }
-        if (call.ProviderId is ShihabProvider.Id or SmAIProvider.Id or WaveTranscribeProvider.Id or TranscrevoProvider.Id or VatisTechProvider.Id or SuperAgentsLabsProvider.Id or MeetWaveProvider.Id or FluenceProvider.Id)
+        if (call.ProviderId is DuudlagaProvider.Id or VoiceLabProvider.Id or ShihabProvider.Id or SmAIProvider.Id or WaveTranscribeProvider.Id or TranscrevoProvider.Id or VatisTechProvider.Id or SuperAgentsLabsProvider.Id or MeetWaveProvider.Id or FluenceProvider.Id)
         {
             call.ObserveUsage(result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
             return;
@@ -785,7 +785,7 @@ public static partial class StreaikGateway
     private static Task<HttpResponseMessage> SpeakAsync(GatewayCall call, AudioSpeechRequest request, bool stream = false)
     {
         // These providers can use provider-native inputs instead.
-        if (call.ProviderId is not ("edgespeak" or MenaVoiceProvider.Id or BotnoiProvider.Id or CuddlerProvider.Id or SonnaLabsProvider.Id or SuperAgentsLabsProvider.Id)
+        if (call.ProviderId is not ("edgespeak" or VoiceLabProvider.Id or MenaVoiceProvider.Id or BotnoiProvider.Id or CuddlerProvider.Id or SonnaLabsProvider.Id or SuperAgentsLabsProvider.Id)
             && !(call.ProviderId == CrazyrouterProvider.Id && CrazyrouterProvider.IsSuno(call.NativeModel))) Need(request.Input, "input");
         if (stream && call.ProviderId == HasabProvider.Id) throw new ContractException("Hasab streaming speech uses a realtime ticket.", 422);
         if (stream && call.ProviderId == SuisseSpeechProvider.Id) throw new ContractException("SuisseSpeech synthesis is batch-only.", 422);
@@ -1025,7 +1025,7 @@ public static partial class StreaikGateway
             await WriteRawAudioResponseAsync(context, response, call.Ct, NativeHttp.SafeResponseMetadataHeaders(response));
             return;
         }
-        if (call.ProviderId == WaveTranscribeProvider.Id && format == "diarized_json") format = "verbose_json";
+        if (call.ProviderId is WaveTranscribeProvider.Id or VoiceLabProvider.Id && format == "diarized_json") format = "verbose_json";
         if (call.ProviderId is STTAIProvider.Id or MeetWaveProvider.Id && format == "txt") format = "text";
         if (format is not ("" or "json" or "text" or "verbose_json") && !(call.ProviderId is SmAIProvider.Id or STTAIProvider.Id or MeetWaveProvider.Id && format is "srt" or "vtt"))
             throw new ContractException("Unsupported transcription response format.");
@@ -1138,12 +1138,12 @@ public static partial class StreaikGateway
                 await context.Response.WriteAsync(result.Text, call.Ct);
                 return;
             }
-            if ((NativeAudioUsage(call) || call.ProviderId is WaveTranscribeProvider.Id or Db60Provider.Id or ShihabProvider.Id or SmAIProvider.Id or AlbastarProvider.Id or DeepScriptProvider.Id
+            if ((NativeAudioUsage(call) || call.ProviderId is DuudlagaProvider.Id or VoiceLabProvider.Id or WaveTranscribeProvider.Id or Db60Provider.Id or ShihabProvider.Id or SmAIProvider.Id or AlbastarProvider.Id or DeepScriptProvider.Id
                 || format == "verbose_json" && call.ProviderId is VatisTechProvider.Id or SuperAgentsLabsProvider.Id or MeetWaveProvider.Id) && format is "" or "json" or "verbose_json" && result.Response?.Body is JsonElement original)
             {
                 var transcript = call.ProviderId == DeepScriptProvider.Id ? new JsonObject() : JsonObject.Create(original)!;
                 transcript["text"] = result.Text;
-                if (call.ProviderId is VatisTechProvider.Id or SuperAgentsLabsProvider.Id)
+                if (call.ProviderId is DuudlagaProvider.Id or VatisTechProvider.Id or SuperAgentsLabsProvider.Id)
                 {
                     transcript["language"] = result.Language;
                     transcript["duration"] = result.DurationInSeconds;

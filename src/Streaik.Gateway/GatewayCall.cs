@@ -391,7 +391,7 @@ internal sealed class GatewayCall
             return;
         }
         if (ProviderId is ProtoProvider.Id or DeepScriptProvider.Id or VoicefinderProvider.Id or TarkaProvider.Id or AthanLabProvider.Id or AishaAIProvider.Id or ShihabProvider.Id or SmAIProvider.Id
-            or WaveTranscribeProvider.Id or TranscrevoProvider.Id or LearnyaProvider.Id or NeuroBlockProvider.Id
+            or DuudlagaProvider.Id or VoiceLabProvider.Id or WaveTranscribeProvider.Id or TranscrevoProvider.Id or LearnyaProvider.Id or NeuroBlockProvider.Id
             or SonnaLabsProvider.Id or SuperAgentsLabsProvider.Id or VatisTechProvider.Id
             or SawtakArabiProvider.Id or MeetWaveProvider.Id
             or GrundenProvider.Id or HelmcodeProvider.Id or OpenAdapterProvider.Id or Streaik.Providers.Telnyx.TelnyxProvider.Id
@@ -820,13 +820,13 @@ internal sealed class GatewayCall
             }
             if (part.AdditionalProperties?.TryGetValue("error", out var error) == true)
             {
-                if (ProviderId is Streaik.Providers.Aditya.AdityaProvider.Id or OpenInferProvider.Id)
+                if (ProviderId is Streaik.Providers.Aditya.AdityaProvider.Id or OpenInferProvider.Id or SiemaAIProvider.Id)
                 {
                     var message = SafeProviderMessage(Context, ProviderErrorText.Message(error)) ?? StreamErrorMessage;
                     var type = error.ValueKind == JsonValueKind.Object && error.TryGetProperty("type", out var nativeType)
                         && nativeType.ValueKind == JsonValueKind.String ? SafeProviderMessage(Context, nativeType.GetString()) : null;
-                    // OpenInfer ends on the error itself; only Aditya follows it with [DONE].
-                    if (ProviderId == OpenInferProvider.Id)
+                    // OpenInfer and siema_ai end on the error itself; only Aditya follows it with [DONE].
+                    if (ProviderId is OpenInferProvider.Id or SiemaAIProvider.Id)
                     {
                         var code = SafeProviderMessage(Context, MediaHttp.String(error, "code"));
                         await WriteFrameAsync(Context.Response, JsonSerializer.Serialize(new { error = new { message, type, code } }, JsonSerializerOptions.Web), null, Ct);

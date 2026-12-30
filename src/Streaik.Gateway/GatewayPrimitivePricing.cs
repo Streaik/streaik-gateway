@@ -366,7 +366,7 @@ internal static partial class GatewayPricing
             return entry.Rates is { } rates && result.Usage is { PromptTokens: > 0 } counts && counts.PromptTokens == counts.TotalTokens
                 ? new(counts.PromptTokens * rates.Input) : null;
         }
-        if (call.ProviderId is OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id or ExperientialLabsProvider.Id) return Reported(call.ProviderId, Property(body, "usage"));
+        if (call.ProviderId is SiemaAIProvider.Id or OpenCodeConsoleProvider.Id or OpenCodeGoProvider.Id or ExperientialLabsProvider.Id) return Reported(call.ProviderId, Property(body, "usage"));
         if (call.ProviderId == InferencePortAIProvider.Id)
             return (InferencePortAIProvider.ResponseCost(body) ?? InferencePortAIProvider.ReadCharge(headers?.GetValueOrDefault(InferencePortAIProvider.Charge)))
                 is { } charge ? new(charge) : null;

@@ -50,6 +50,7 @@ internal static partial class GatewayPricing
     {
         if (call.ProviderId is FluenceProvider.Id or MeetWaveProvider.Id or SawtakArabiProvider.Id) return null;
         if (Reported(call.ProviderId, usage) is { } reported) return reported;
+        if (call.ProviderId == SiemaAIProvider.Id) return null; // Only the request's reported amount is authoritative.
         var resolved = string.IsNullOrWhiteSpace(upstreamModel) || upstreamModel == call.Model ? call.NativeModel : upstreamModel;
         if (call.ProviderId == WaibeeProvider.Id && call.Get<IModelListingProvider>() is WaibeeProvider waibee && usage is not null)
         {
@@ -224,6 +225,7 @@ internal static partial class GatewayPricing
             SpaceXSIProvider.Id => UsageAmount("cost_in_usd_ticks") / 10_000_000_000m
                 ?? UsageAmount("cost_in_nano_usd") / 1_000_000_000m,
             "cortecs" => UsageAmount("cost") / 1_000_000m,
+            SiemaAIProvider.Id => SiemaAIProvider.Cost(UsageField("cost_micro_pln")),
             RendergridProvider.Id => UsageAmount("cost"),
             InferencePortAIProvider.Id => UsageAmount("payg_credits_charged"),
             CuddlerProvider.Id => UsageAmount("usd_micros") / 1_000_000m ?? UsageAmount("usd"),

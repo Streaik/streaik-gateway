@@ -415,6 +415,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddOCRRouter().AddTheParserCompany().AddSimplyParse().AddEvalMatch()
     .AddPDFluent().AddVidmanAI()
     .AddNodion().AddOCRSkill().AddOccludra()
+    .AddDuudlaga().AddSiemaAI().AddVoiceLab()
     .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
     .AddFal().AddRunware().AddTerminalSkills()
     .AddFoureverland().AddGetGoAPI().AddFreedomGPT()
