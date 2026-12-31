@@ -419,6 +419,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddNeevCloud().AddVOXO().AddSoynade()
     .AddNodion().AddOCRSkill().AddOccludra()
     .AddDuudlaga().AddSiemaAI().AddVoiceLab()
+    .AddSference().AddLLMKiwi().AddHostinUz()
     .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
     .AddFal().AddRunware().AddTerminalSkills()
     .AddFoureverland().AddGetGoAPI().AddFreedomGPT()

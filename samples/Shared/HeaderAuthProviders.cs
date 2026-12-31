@@ -387,6 +387,7 @@ internal static class HeaderAuthProviders
             .AddNeevCloud().AddVOXO().AddSoynade()
             .AddNodion().AddOCRSkill().AddOccludra()
             .AddDuudlaga().AddSiemaAI().AddVoiceLab()
+            .AddSference().AddLLMKiwi().AddHostinUz()
             .AddEvidenceMD().AddEvroc().AddEverypixelLabs()
             .AddFal().AddRunware().AddTerminalSkills()
             .AddFoureverland().AddGetGoAPI().AddFreedomGPT()

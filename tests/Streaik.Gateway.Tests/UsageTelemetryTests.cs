@@ -792,6 +792,47 @@ public sealed class UsageTelemetryTests
     private static JsonElement ReadLastFrame(string stream) => stream.Split('\n')
         .Where(line => line.StartsWith("data: {")).Select(line => JsonSerializer.Deserialize<JsonElement>(line[6..])).Last();
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sference_uses_final_delta_and_Hostin_keeps_voice_tokens_out_of_monetary_cost(bool messages)
+    {
+        var writer = new TestWriter();
+        await using var host = await FixtureHost.StartAsync(r => r.Path switch
+        {
+            "/v1/messages" => FixtureHost.Sse(FixtureHost.MessageStart,
+                """{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":42,"cache_read_input_tokens":12,"output_tokens":5}}""",
+                FixtureHost.MessageStop),
+            "/v1/stt" => FixtureHost.Json("""{"id":"j","status":"done","cost":3070,"duration":184.2,"text":"hello"}"""),
+            _ => throw new InvalidOperationException(r.Path)
+        }, services =>
+        {
+            services.AddSference().AddHostinUz();
+            services.AddSingleton<IUsageWriter>(writer);
+            services.AddSingleton<IUsageUserIdResolver, EntraUsageUserIdResolver>();
+            services.AddSingleton<UsageRecorder>();
+        }, configureApp: app => app.Use((context, next) =>
+        {
+            context.User = new(new ClaimsIdentity([new("tid", Tenant), new("oid", ObjectId)], "test"));
+            return next(context);
+        }), additionalHttpClients: ["sference", "hostinuz"]);
+        using var response = messages
+            ? await host.PostAsync("/v1/messages", GatewayTests.Request("/v1/messages", "sference/org/test", true).ToJsonString(), ("X-Sference-Key", "fixture"))
+            : await host.PostAsync("/api/transcriptions", """{"model":"hostinuz/stt","audio":"YWJj","mediaType":"audio/wav"}""", ("X-HostinUz-Key", "fixture"));
+        await GatewayTests.Success(response);
+        var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Single(writer.Rows);
+        Assert.Null(row.Cost);
+        if (messages)
+        {
+            Assert.Equal(42, row.Usage.GetProperty("input_tokens").GetInt32());
+            Assert.Equal(12, row.Usage.GetProperty("cache_read_input_tokens").GetInt32());
+            Assert.Equal(5, row.Usage.GetProperty("output_tokens").GetInt32());
+        }
+        else Assert.Equal(3070, row.Usage.GetProperty("cost").GetInt32());
+        Assert.Single(host.Requests);
+    }
+
     private sealed class TestWriter(bool fail = false) : IUsageWriter
     {
         public ConcurrentQueue<UsageRecord> Rows { get; } = new();

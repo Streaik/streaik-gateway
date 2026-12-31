@@ -47,6 +47,7 @@ public static partial class StreaikGateway
 
         if ((provider as DirectSystemOneProvider ?? (provider as NodionProvider)?.DecisionAdapter
             ?? (provider as CommandCodeProvider)?.DecisionAdapter
+            ?? (provider as SferenceProvider)?.DecisionAdapter
             ?? (provider as SiemaAIProvider)?.DecisionAdapter
             ?? (provider as FluenceProvider)?.DecisionAdapter
             ?? (provider as CicoraProvider)?.DecisionAdapter(request.AdditionalProperties, call.Headers)
