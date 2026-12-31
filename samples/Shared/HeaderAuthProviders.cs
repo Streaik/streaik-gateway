@@ -294,6 +294,7 @@ internal static class HeaderAuthProviders
         configuration["Providers:launchables:AllowKeylessModelListing"] ??= "true";
         services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
             .AddQualquerModelo().AddOmnara().AddFourHz()
+            .AddOrbitali().AddVUILabs().AddAquaVoice(callerOwnedKeys: true)
             .AddAIAND().AddQevron().AddKittenML()
             .AddCloudRaker().AddTessera().AddASRGE().AddReson8().AddReturnZero().AddPhonic(callerOwnedKeys: true)
             .AddDeepSeek().AddGroq().AddTogether().AddCerebras().AddLogits().AddGoogle().AddSpaceXSI().AddAssemblyAI()

@@ -326,6 +326,7 @@ if (builder.Configuration["Gateway:ApprovalSigningKey"] is { } secret && !string
 }
 builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
     .AddQualquerModelo().AddOmnara().AddFourHz()
+    .AddOrbitali().AddVUILabs().AddAquaVoice()
     .AddAIAND().AddQevron().AddKittenML()
     .AddCloudRaker().AddTessera().AddASRGE().AddReson8().AddReturnZero().AddPhonic()
     .AddDeepSeek().AddGroq().AddTogether().AddCerebras().AddLogits().AddGoogle().AddSpaceXSI().AddAssemblyAI()

@@ -215,6 +215,8 @@ public static partial class StreaikGateway
                     { Audio = Convert.ToBase64String(chunk, 0, length) }, Web), null, call.Ct);
             }
             if (call.ProviderId == PlotWeaverProvider.Id) PlotWeaverProvider.CompletePcm(binary, delivered);
+            if (call.ProviderId == VUILabsProvider.Id && binary is SpeechProviderResponse completedLuna)
+                call.ObserveUsage(completedLuna.Usage, GatewayPricing.Cost(completedLuna.ProviderMetadata));
             var terminal = (HttpSpeechProvider(call) || call.ProviderId is LLM4AgentsProvider.Id or FastRouterProvider.Id or SudoRouterProvider.Id or CuddlerProvider.Id or TrueOpenProvider.Id)
                 && binary is SpeechProviderResponse { ProviderMetadata: { } metadata }
                 ? JsonSerializer.Serialize(new { type = "speech.audio.done", providerMetadata = call.ProviderId == FastRouterProvider.Id
@@ -236,6 +238,7 @@ public static partial class StreaikGateway
         {
             PlotWeaverProvider plot when request.StreamFormat == "audio" => await plot.SpeakStreamingAsync(request, call.Headers, call.Ct),
             SoynadeProvider soynade when request.StreamFormat == "audio" => await soynade.SpeakStreamingAsync(request, call.Headers, call.Ct),
+            VUILabsProvider luna when request.StreamFormat == "audio" => await luna.SpeakStreamingAsync(request, call.Headers, call.Ct),
             SawtakArabiProvider sawtak when request.StreamFormat == "audio" => await sawtak.SpeakStreamingAsync(request, call.Headers, call.Ct),
             VoicelyProvider voicely when voicelyBinaryStream => await voicely.SpeakStreamingAsync(request, call.Headers, call.Ct),
             VakyamProvider vakyam when request.StreamFormat == "audio" => await vakyam.SpeakStreamingAsync(request, call.Headers, call.Ct),
@@ -268,7 +271,7 @@ public static partial class StreaikGateway
             if (upstream.Headers.CacheControl is { } cache) context.Response.Headers.CacheControl = cache.ToString();
         }
         context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-        if (voicelyBinaryStream || call.ProviderId is PlotWeaverProvider.Id or CicoraProvider.Id or SoynadeProvider.Id or VOXOProvider.Id || call.ProviderId is (SarashinaProvider.Id or ShisaAIProvider.Id or SawtakArabiProvider.Id or FluenceProvider.Id) && request.StreamFormat == "audio"
+        if (voicelyBinaryStream || call.ProviderId is PlotWeaverProvider.Id or CicoraProvider.Id or SoynadeProvider.Id or VOXOProvider.Id || call.ProviderId is (SarashinaProvider.Id or ShisaAIProvider.Id or SawtakArabiProvider.Id or VUILabsProvider.Id or FluenceProvider.Id) && request.StreamFormat == "audio"
             || call.ProviderId == FastInfraProvider.Id && upstream is SpeechProviderResponse { ResponseHeaders: { } fastHeaders }
             && fastHeaders.GetValueOrDefault("X-Speech-Stream") == "1")
         {
@@ -285,6 +288,8 @@ public static partial class StreaikGateway
             if (call.ProviderId == PlotWeaverProvider.Id) PlotWeaverProvider.CompletePcm(upstream, delivered);
         }
         else await upstream.Content.CopyToAsync(context.Response.Body, call.Ct);
+        if (call.ProviderId == VUILabsProvider.Id && upstream is SpeechProviderResponse lunaSpeech)
+            call.ObserveUsage(lunaSpeech.Usage, GatewayPricing.Cost(lunaSpeech.ProviderMetadata));
         if (call.ProviderId == LLM4AgentsProvider.Id && GatewayPricing.Cost((upstream as SpeechProviderResponse)?.ProviderMetadata) is { } speechCost)
             call.ObserveUsage(null, speechCost);
         if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, upstream);
@@ -482,7 +487,7 @@ public static partial class StreaikGateway
             Warnings = warnings, Usage = captured?.Usage,
             ProviderMetadata = metadata, Request = requestBody is null ? null : new() { Body = requestBody },
             Response = SpeechDetails(call, upstream) }, Web, call.Ct);
-        if (NativeAudioUsage(call) || call.ProviderId is InferencePortAIProvider.Id or Db60Provider.Id or LinkeAIProvider.Id or FOTOhubProvider.Id or AthanLabProvider.Id or AishaAIProvider.Id or ShihabProvider.Id or SmAIProvider.Id or AlbastarProvider.Id or VoicefinderProvider.Id or VoicesAzProvider.Id)
+        if (NativeAudioUsage(call) || call.ProviderId is VUILabsProvider.Id or InferencePortAIProvider.Id or Db60Provider.Id or LinkeAIProvider.Id or FOTOhubProvider.Id or AthanLabProvider.Id or AishaAIProvider.Id or ShihabProvider.Id or SmAIProvider.Id or AlbastarProvider.Id or VoicefinderProvider.Id or VoicesAzProvider.Id)
             call.ObserveUsage(captured?.Usage, GatewayPricing.Cost(metadata));
         else if (call.ProviderId == SperoProvider.Id) ObserveSperoSpeech(call, upstream);
         else if (call.ProviderId == GiggyProvider.Id) ObserveGiggySpeech(call, upstream);
@@ -601,11 +606,11 @@ public static partial class StreaikGateway
         }
         if (call.ProviderId == PlotWeaverProvider.Id) PlotWeaverProvider.CompletePcm(upstream, delivered);
         var metadata = GatewayPricing.Speech(call, (upstream as SpeechProviderResponse)?.ProviderMetadata, call.ProviderId == SoynadeProvider.Id ? null : text.Length);
-        var nativeUsage = call.ProviderId is PlotWeaverProvider.Id or ShihabProvider.Id or SmAIProvider.Id ? (upstream as SpeechProviderResponse)?.Usage : null;
+        var nativeUsage = call.ProviderId is VUILabsProvider.Id or PlotWeaverProvider.Id or ShihabProvider.Id or SmAIProvider.Id ? (upstream as SpeechProviderResponse)?.Usage : null;
         var usage = nativeUsage is { ValueKind: JsonValueKind.Object } counters ? new StreamingSpeechUsage
         {
             Raw = counters.Deserialize<Dictionary<string, JsonElement>>(),
-            InputCharacters = MediaHttp.Property(counters, call.ProviderId is ShihabProvider.Id or PlotWeaverProvider.Id ? "characters" : "input_characters")
+            InputCharacters = MediaHttp.Property(counters, call.ProviderId == VUILabsProvider.Id ? "billable_characters" : call.ProviderId is ShihabProvider.Id or PlotWeaverProvider.Id ? "characters" : "input_characters")
                 is { ValueKind: JsonValueKind.Number } value && value.TryGetInt64(out var count) ? count : null
         } : null;
         await Part(new SpeechFinishPart { ProviderMetadata = metadata, Usage = usage });
@@ -665,7 +670,7 @@ public static partial class StreaikGateway
         call.ObserveUsage(new { input_characters = characters }, GatewayPricing.Cost(metadata));
     }
 
-    private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is VoicefinderProvider.Id or AlbastarProvider.Id
+    private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is VUILabsProvider.Id or VoicefinderProvider.Id or AlbastarProvider.Id
         or SoynadeProvider.Id or NeevCloudProvider.Id
         or KittenMLProvider.Id or QevronProvider.Id
         or SonnaLabsProvider.Id or SuperAgentsLabsProvider.Id
@@ -677,7 +682,7 @@ public static partial class StreaikGateway
         or TarkaProvider.Id or Streaik.Providers.PyAI.PyAIProvider.Id or FastInfraProvider.Id or MurmelProvider.Id or GiggyProvider.Id or LyravoxProvider.Id or InferenceAPIsProvider.Id or LynxTtsProvider.Id
         or Streaik.Providers.IonRouter.IonRouterProvider.Id or Streaik.Providers.JassieAI.JassieAIProvider.Id or BairLabProvider.Id or DjeliaProvider.Id or OlaverseLabProvider.Id or ShihabProvider.Id;
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is FOTOhubProvider.Id or TegeurinAIProvider.Id or KhayaAIProvider.Id or PlotWeaverProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
-        or KittenMLProvider.Id or QevronProvider.Id or AIANDProvider.Id or SoynadeProvider.Id
+        or AquaVoiceProvider.Id or KittenMLProvider.Id or QevronProvider.Id or AIANDProvider.Id or SoynadeProvider.Id
         or ASRGEProvider.Id or CloudRakerProvider.Id or TesseraProvider.Id or Reson8Provider.Id or ReturnZeroProvider.Id
         or FourHzProvider.Id or DuudlagaProvider.Id or VoiceLabProvider.Id or MsingiAIProvider.Id or STTAIProvider.Id or WaveTranscribeProvider.Id or TranscrevoProvider.Id
         or VatisTechProvider.Id or SuperAgentsLabsProvider.Id or MeetWaveProvider.Id or FluenceProvider.Id or OyuProvider.Id or BodhanAIProvider.Id or CicoraProvider.Id
@@ -977,6 +982,13 @@ public static partial class StreaikGateway
         if (call.Get<IRawAudioTranscriptionProvider>() is { } rawTranscription)
         {
             using var response = await rawTranscription.TranscribeNativeAsync(call.NativeModel, form, call.Headers, call.Ct);
+            if (rawTranscription is AquaVoiceProvider && response.IsSuccessStatusCode && response.Content.Headers.ContentType?.MediaType == "application/json")
+            {
+                await response.Content.LoadIntoBufferAsync(call.Ct);
+                var body = await response.Content.ReadFromJsonAsync<JsonElement>(Web, call.Ct);
+                var nativeUsage = MediaHttp.NativeUsage(body);
+                call.ObserveUsage(nativeUsage, AquaVoiceProvider.Cost(nativeUsage ?? default) is { } charge ? new(charge) : null);
+            }
             if (rawTranscription is GPUtwProvider or TarkaProvider or FreedomSpeechProvider or NRouterProvider && response.Content.Headers.ContentType?.MediaType == "application/json")
             {
                 await response.Content.LoadIntoBufferAsync(25 * 1024 * 1024, call.Ct);
@@ -1013,7 +1025,8 @@ public static partial class StreaikGateway
                 return;
             }
             await WriteRawAudioResponseAsync(context, response, call.Ct,
-                rawTranscription is Streaik.Providers.NeuronAI.NeuronAIProvider neuron ? neuron.NativeMediaHeaders(response)
+                rawTranscription is AquaVoiceProvider ? AquaVoiceProvider.ResponseHeaders(response)
+                : rawTranscription is Streaik.Providers.NeuronAI.NeuronAIProvider neuron ? neuron.NativeMediaHeaders(response)
                 : rawTranscription is SarashinaProvider ? SarashinaProvider.TranscriptionHeaders(response)
                 : call.ProviderId == CheaperInferenceProvider.Id ? CheaperInferenceProvider.AudioHeaders(response) : null);
             if (rawTranscription is NRouterProvider && response.Content.Headers.ContentType?.MediaType != "application/json")
@@ -1419,6 +1432,11 @@ public static partial class StreaikGateway
         var options = call.ProviderId == CloudRakerProvider.Id ? SelectedOptions(call, request.ProviderOptions, "model")
             : SelectedOptions(call, request.ProviderOptions, "model", "file");
         var granularities = request.TimestampGranularities?.Distinct(StringComparer.Ordinal).ToArray() ?? [];
+        if (call.ProviderId == AquaVoiceProvider.Id && granularities.Contains("segment") && options?.GetValueOrDefault("diarize").ValueKind != JsonValueKind.True)
+        {
+            (options ??= new()).TryAdd("response_format", JsonSerializer.SerializeToElement("verbose_json"));
+            if (options["response_format"].ToString() == "verbose_json") options.TryAdd("timestamp_granularities[]", JsonSerializer.SerializeToElement("segment"));
+        }
         if (call.ProviderId is Reson8Provider.Id or ReturnZeroProvider.Id && granularities.Contains("word"))
             (options ??= new()).TryAdd(call.ProviderId == Reson8Provider.Id ? "include_words" : "use_word_timestamp", JsonSerializer.SerializeToElement(true));
         if (call.ProviderId == TTSaiProvider.Id && granularities.Contains("word"))
@@ -1516,7 +1534,7 @@ public static partial class StreaikGateway
             result.Warnings = result.Warnings.Concat(missing);
         }
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
-        if (provider is FOTOhubProvider) call.ObserveUsage(result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
+        if (provider is FOTOhubProvider or AquaVoiceProvider) call.ObserveUsage(result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
         else if (UsesBatchAudioMeter(call)) ObserveBatchAudio(call, result);
         else if (GatewayPricing.Cost(result.ProviderMetadata) is { } cost)
             call.ObserveUsage(call.ProviderId is CheaperInferenceProvider.Id or SperoProvider.Id

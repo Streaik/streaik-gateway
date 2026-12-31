@@ -138,7 +138,8 @@ public static partial class StreaikGateway
             }
             var result = await call.Require<ITranscriptionProvider>().TranscribeAsync(call.NativeModel, input, mediaType, $"audio.{audio.Format}",
                 null, options, call.Headers, call.Ct);
-            if (NativeAudioUsage(call) || route is GPUtwProvider or FreedomSpeechProvider or ProtoProvider or TranscrevoProvider or WaveTranscribeProvider) ObserveBatchAudio(call, result);
+            if (route is AquaVoiceProvider) call.ObserveUsage(result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
+            else if (NativeAudioUsage(call) || route is GPUtwProvider or FreedomSpeechProvider or ProtoProvider or TranscrevoProvider or WaveTranscribeProvider) ObserveBatchAudio(call, result);
             if (request.Stream == true) await call.WriteChatStreamAsync(BufferedStream(new() { Role = "assistant", Content = result.Text }, result.ProviderMetadata));
             else await Write(new() { Content = result.Text }, result.ProviderMetadata);
         }
@@ -462,6 +463,7 @@ public static partial class StreaikGateway
         if (call.ProviderId == CheaperInferenceProvider.Id)
             call.ObserveUsage(new { input_audio_bytes = cheaperLink ? (int?)null : bytes.Length, audio_seconds = result.DurationInSeconds,
                 output_characters = result.Text.Length }, GatewayPricing.Cost(result.ProviderMetadata));
+        else if (call.ProviderId == AquaVoiceProvider.Id) call.ObserveUsage(result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
         else if (UsesBatchAudioMeter(call)) ObserveBatchAudio(call, result);
         return result;
     }
@@ -554,7 +556,7 @@ public static partial class StreaikGateway
         ObserveDeliveredSpeech(call, upstream, request.Input);
         if (call.ProviderId == "khayaai" && mediaType == "audio/mp3") mediaType = "audio/mpeg";
         var metadata = (upstream as SpeechProviderResponse)?.ProviderMetadata;
-        if (call.ProviderId is ShihabProvider.Id or SmAIProvider.Id or InferencePortAIProvider.Id or SawtakArabiProvider.Id or FluenceProvider.Id)
+        if (call.ProviderId is VUILabsProvider.Id or ShihabProvider.Id or SmAIProvider.Id or InferencePortAIProvider.Id or SawtakArabiProvider.Id or FluenceProvider.Id)
             call.ObserveUsage((upstream as SpeechProviderResponse)?.Usage, GatewayPricing.Cost(metadata));
         else if (NativeAudioUsage(call) || call.ProviderId is LinkeAIProvider.Id or AthanLabProvider.Id or AishaAIProvider.Id or AlbastarProvider.Id or VoicefinderProvider.Id or VoicesAzProvider.Id) call.ObserveUsage((upstream as SpeechProviderResponse)?.Usage);
         else if (call.ProviderId == CheaperInferenceProvider.Id)
