@@ -265,7 +265,7 @@ public static partial class StreaikGateway
         else
         {
             if (user.Parts.OfType<FileUIPart>().ToArray() is not [{ } file] || (file.Url?.StartsWith("data:audio/", StringComparison.OrdinalIgnoreCase) != true
-                    && !(call.ProviderId is MeetWaveProvider.Id or FluenceProvider.Id or STTAIProvider.Id or "khayaai" or MurmelProvider.Id or Streaik.Providers.AudioPodAI.AudioPodAIProvider.Id or FreedomSpeechProvider.Id or VoizumProvider.Id or TTSaiProvider.Id && file.Url?.StartsWith("data:video/", StringComparison.OrdinalIgnoreCase) == true)
+                    && !(call.ProviderId is MeetWaveProvider.Id or FluenceProvider.Id or CicoraProvider.Id or STTAIProvider.Id or "khayaai" or MurmelProvider.Id or Streaik.Providers.AudioPodAI.AudioPodAIProvider.Id or FreedomSpeechProvider.Id or VoizumProvider.Id or TTSaiProvider.Id && file.Url?.StartsWith("data:video/", StringComparison.OrdinalIgnoreCase) == true)
                     && !(call.ProviderId == SperoProvider.Id && file.Url?.StartsWith("data:video/mp4;base64,", StringComparison.OrdinalIgnoreCase) == true)
                     && !(route is FOTOhubProvider or MeetWaveProvider or RucherioProvider && file.Url is not null && ChatAttachments.IsLink(file.Url))
                     && !(call.ProviderId is VoiceMakerProvider.Id or ShihabProvider.Id && file.MediaType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true && file.Url is { } url && ChatAttachments.IsLink(url)))
@@ -450,7 +450,7 @@ public static partial class StreaikGateway
         if (hostedLink) (options ??= new())["audio_url"] = JsonSerializer.SerializeToElement(data);
         if (cheaperLink) (options ??= new()).TryAdd("file_url", JsonSerializer.SerializeToElement(data));
         var (bytes, mime) = cheaperLink || hostedLink ? (Array.Empty<byte>(), mediaType ?? "audio/wav")
-            : ReadAudio(data, mediaType, allowVideo: call.ProviderId is MeetWaveProvider.Id or FluenceProvider.Id or STTAIProvider.Id or DeepScriptProvider.Id or AlphaEdgeProvider.Id or NLPCloudProvider.Id or "khayaai" or SperoProvider.Id or AirCapsAIProvider.Id or SuisseSpeechProvider.Id or MurmelProvider.Id or Streaik.Providers.AudioPodAI.AudioPodAIProvider.Id or FreedomSpeechProvider.Id or VoizumProvider.Id or TTSaiProvider.Id);
+            : ReadAudio(data, mediaType, allowVideo: call.ProviderId is MeetWaveProvider.Id or FluenceProvider.Id or CicoraProvider.Id or STTAIProvider.Id or DeepScriptProvider.Id or AlphaEdgeProvider.Id or NLPCloudProvider.Id or "khayaai" or SperoProvider.Id or AirCapsAIProvider.Id or SuisseSpeechProvider.Id or MurmelProvider.Id or Streaik.Providers.AudioPodAI.AudioPodAIProvider.Id or FreedomSpeechProvider.Id or VoizumProvider.Id or TTSaiProvider.Id);
         using var audio = new MemoryStream(bytes, writable: false);
         var result = await call.Require<ITranscriptionProvider>().TranscribeAsync(call.NativeModel, audio, mime, filename ?? "audio",
             null, options, call.Headers, call.Ct);

@@ -277,6 +277,19 @@ internal sealed class GatewayCall
             if (CatalogModelType == "decision") throw new ContractException("Use the Decisions endpoint for this Inferway model.", 422);
             return;
         }
+        if (Get<IModelListingProvider>() is CicoraProvider cicora)
+        {
+            CatalogModelType = await cicora.ResolveModelTypeAsync(NativeModel, Ct);
+            if (CatalogModelType is "decision" or "embedding" || !vercel && CatalogModelType == "music")
+                throw new ContractException("Select the corresponding Cicora inference route.", 422);
+            return;
+        }
+        if (Get<IModelListingProvider>() is TranslationSpeechProvider task)
+        {
+            CatalogModelType = task.IsSpeechModel(NativeModel) ? "speech" : task.IsTranscriptionModel(NativeModel) ? "transcription"
+                : ProviderId == OyuProvider.Id && NativeModel == "shidten" ? "image" : "language";
+            return;
+        }
         if (Get<IModelListingProvider>() is FluenceProvider fluence)
         {
             CatalogModelType = await fluence.ResolveModelTypeAsync(NativeModel, Ct);
@@ -629,6 +642,7 @@ internal sealed class GatewayCall
         || ProviderId == SandBaseProvider.Id && SandBaseProvider.IsAgent(NativeModel);
     public T? Get<T>() where T : class
     {
+        if (ProviderId == OyuProvider.Id && typeof(T) == typeof(IResponsesProvider) && !NativeModel.Equals("oyuLLM", StringComparison.OrdinalIgnoreCase)) return null;
         if (QevronMode is 12 or 16 && typeof(T) == typeof(IChatCompletionsProvider)
             || QevronMode is 11 or 12 && typeof(T) == typeof(IResponsesProvider)
             || QevronMode is 11 or 16 && typeof(T) == typeof(IMessagesProvider)) return null;

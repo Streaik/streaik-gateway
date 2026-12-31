@@ -504,6 +504,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddFriendli().AddFeatherless().AddGetimg()
     .AddCommandCode().AddCortex().AddDecisionModels()
     .AddWriter().AddSarvam().AddNLPCloud()
+    .AddOyu().AddCicora().AddBodhanAI()
     .AddAgent37().AddSEALION()
     .AddAlibaba().AddDevicAI().AddCursor()
     .AddPerceptron().AddPaxaLabs().AddMunito()

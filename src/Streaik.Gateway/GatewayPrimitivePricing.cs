@@ -156,7 +156,7 @@ internal static partial class GatewayPricing
     public static GatewayPrice? ImageCost(GatewayCall call, OpenAIImagesResponse result, bool hasImageInput)
         => call.ProviderId switch
         {
-            FluenceProvider.Id => Cost(ImageAdapters.ProviderMetadata(result, call.ProviderId)),
+            FluenceProvider.Id or CicoraProvider.Id => Cost(ImageAdapters.ProviderMetadata(result, call.ProviderId)),
             CheaperInferenceProvider.Id => CheaperCost(Native(ImageAdapters.ProviderMetadata(result, call.ProviderId), call.ProviderId)),
             RendergridProvider.Id or CuddlerProvider.Id or AltareProvider.Id or "fotohub" or TrueOpenProvider.Id or HopscotchLabsProvider.Id or NRouterProvider.Id => Cost(ImageAdapters.ProviderMetadata(result, call.ProviderId)),
             "openrouter" or AudomeProvider.Id or OpenCodeConsoleProvider.Id or ExperientialLabsProvider.Id or CortecsProvider.Id or InferencePortAIProvider.Id

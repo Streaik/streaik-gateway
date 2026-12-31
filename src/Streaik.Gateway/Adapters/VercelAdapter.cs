@@ -28,6 +28,7 @@ internal static partial class VercelAdapter
 
     private static async Task<(bool Chat, bool Messages)> ChatDialectAsync(GatewayCall call, ChatRequest request)
     {
+        if (call.ProviderId is OyuProvider.Id or BodhanAIProvider.Id or CicoraProvider.Id) return (true, false);
         if (call.Get<IModelListingProvider>() is FluenceProvider fluence) return await fluence.DialectAsync(call.NativeModel, call.Ct);
         if (call.ProviderId == QevronProvider.Id) return (call.QevronMode is not (12 or 16), call.QevronMode == 12);
         if (call.ProviderId == AIANDProvider.Id) return (true, false);
@@ -78,7 +79,7 @@ internal static partial class VercelAdapter
         if (openCode) call.UseOpenCodeChatSession(request.Id);
         var (useChatCompletions, useMessages) = await ChatDialectAsync(call, request);
         var opaqueReasoning = call.ProviderId == SarashinaProvider.Id;
-        var preserveNativeChatMetadata = call.ProviderId is AIANDProvider.Id or QevronProvider.Id or FluenceProvider.Id or LinkeAIProvider.Id or RendergridProvider.Id or GenZiAIProvider.Id or AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
+        var preserveNativeChatMetadata = call.ProviderId is CicoraProvider.Id or OyuProvider.Id or BodhanAIProvider.Id or AIANDProvider.Id or QevronProvider.Id or FluenceProvider.Id or LinkeAIProvider.Id or RendergridProvider.Id or GenZiAIProvider.Id or AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
             or LunaRouteProvider.Id or TsubasaProvider.Id
             or "kraftonai" or STTAIProvider.Id or SiemaAIProvider.Id
             or InferencePortAIProvider.Id or S2SpeechProvider.Id

@@ -49,6 +49,7 @@ internal static partial class GatewayPricing
 
     public static async ValueTask<GatewayPrice?> EstimateAsync(GatewayCall call, string? upstreamModel, object? usage, string? serviceTier = null)
     {
+        if (call.ProviderId is OyuProvider.Id or BodhanAIProvider.Id or CicoraProvider.Id) return null;
         if (call.ProviderId is AIANDProvider.Id or QevronProvider.Id or KittenMLProvider.Id) return null;
         if (call.ProviderId is FluenceProvider.Id or MeetWaveProvider.Id or SawtakArabiProvider.Id or LunaRouteProvider.Id or RucherioProvider.Id) return null;
         if (Reported(call.ProviderId, usage) is { } reported) return reported;

@@ -13,14 +13,19 @@ public static partial class StreaikGateway
         if (user is null || user.Parts.Any(part => part is not TextUIPart))
             throw new ContractException("Audio generation requires a text prompt. Set generation options in the provider configuration.", 422);
         var prompt = string.Join('\n', user.Parts.OfType<TextUIPart>().Select(part => part.Text));
-        if (string.IsNullOrWhiteSpace(prompt)) throw new ContractException("Audio generation requires a nonempty prompt.", 422);
+        if (string.IsNullOrWhiteSpace(prompt) && provider is not CicoraProvider) throw new ContractException("Audio generation requires a nonempty prompt.", 422);
         return call.WriteVercelStreamAsync(Parts());
 
         async IAsyncEnumerable<UIMessagePart> Parts()
         {
             IEnumerable<object> audio;
             Dictionary<string, JsonElement>? metadata;
-            if (provider is FluenceProvider fluence)
+            if (provider is CicoraProvider cicora)
+            {
+                (audio, metadata) = await cicora.MusicAsync(call.NativeModel, prompt, request.ProviderMetadata, call.Headers, call.Ct);
+                call.ObserveUsage(MediaHttp.NativeUsage(metadata[CicoraProvider.Id]), GatewayPricing.Cost(metadata));
+            }
+            else if (provider is FluenceProvider fluence)
             {
                 (audio, metadata) = await fluence.MusicAsync(call.NativeModel, prompt, request.ProviderMetadata, call.Headers, call.Ct);
                 call.ObserveUsage(null, GatewayPricing.Cost(metadata));

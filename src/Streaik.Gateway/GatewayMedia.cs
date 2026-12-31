@@ -139,12 +139,12 @@ public static partial class StreaikGateway
         }
         var call = new GatewayCall(context, request.Model);
         var monicaTool = IsMonicaImageTool(call);
-        if (call.ProviderId is not (QuiverAIProvider.Id or CheaperInferenceProvider.Id) && !monicaTool && request.Images is not { Length: > 0 } && request.ImageFiles is not { Length: > 0 })
+        if (call.ProviderId is not (QuiverAIProvider.Id or CheaperInferenceProvider.Id or CicoraProvider.Id) && !monicaTool && request.Images is not { Length: > 0 } && request.ImageFiles is not { Length: > 0 })
             throw new ContractException("An edit requires at least one image.");
         var orqVariation = call.ProviderId == Streaik.Providers.OrqRouter.OrqRouterProvider.Id
             && Streaik.Providers.OrqRouter.OrqRouterProvider.IsVariation(request.Prompt,
                 (request.ImageFiles?.Length ?? 0) + (request.Images?.Length ?? 0), request.Mask is not null || request.MaskFile is not null);
-        if (call.ProviderId is not ("ideogram" or "vanceai" or QuiverAIProvider.Id or CuddlerProvider.Id or RendergridProvider.Id or QevronProvider.Id) && !monicaTool && !orqVariation) Need(request.Prompt, "prompt");
+        if (call.ProviderId is not ("ideogram" or "vanceai" or QuiverAIProvider.Id or CuddlerProvider.Id or RendergridProvider.Id or QevronProvider.Id or OyuProvider.Id) && !monicaTool && !orqVariation) Need(request.Prompt, "prompt");
         request.Model = call.NativeModel;
         if (request.Stream == true && call.Get<IStreamingImagesProvider>() is { } native)
         { await WriteImageStreamAsync(call, native.StreamImagesAsync(request, call.Headers, call.Ct)); return; }
@@ -194,7 +194,7 @@ public static partial class StreaikGateway
                     or Streaik.Providers.ZyloAPI.ZyloAPIProvider.Id or PiAPIProvider.Id or GlioProvider.Id or Streaik.Providers.Simplismart.SimplismartProvider.Id or LumenfallProvider.Id
                      or Streaik.Providers.RewindAI.RewindAIProvider.Id or Streaik.Providers.NetMind.NetMindProvider.Id or TokenLabProvider.Id or Streaik.Providers.InferenceClub.InferenceClubProvider.Id
                      or Streaik.Providers.JouleCloud.JouleCloudProvider.Id or NexosAIProvider.Id or Streaik.Providers.Radient.RadientProvider.Id
-                     or Streaik.Providers.ModelMax.ModelMaxProvider.Id or Streaik.Providers.OrqRouter.OrqRouterProvider.Id)) return;
+                     or CicoraProvider.Id or Streaik.Providers.ModelMax.ModelMaxProvider.Id or Streaik.Providers.OrqRouter.OrqRouterProvider.Id)) return;
                 // These providers wrap a batch result as one completion event per image. Usage is for the batch.
                 completed = true;
             }
@@ -253,7 +253,7 @@ public static partial class StreaikGateway
         var trueFoundryVariation = call.ProviderId == Streaik.Providers.TrueFoundry.TrueFoundryProvider.Id && request.Files?.Count() == 1;
         var orqVariation = call.ProviderId == Streaik.Providers.OrqRouter.OrqRouterProvider.Id
             && Streaik.Providers.OrqRouter.OrqRouterProvider.IsVariation(request.Prompt, request.Files?.Count() ?? 0, request.Mask is not null);
-        if (!quiver && !IsMonicaImageTool(call) && call.ProviderId is not ("ideogram" or "segmind" or "vanceai" or CuddlerProvider.Id or RendergridProvider.Id)
+        if (!quiver && !IsMonicaImageTool(call) && call.ProviderId is not ("ideogram" or "segmind" or "vanceai" or CuddlerProvider.Id or RendergridProvider.Id or OyuProvider.Id)
             && !trueFoundryVariation && !orqVariation && !(call.ProviderId == QevronProvider.Id && request.Files?.Any() == true)
             && !(call.ProviderId == "deepinfra" && DeepInfraProvider.AllowsEmptyImagePrompt(call.NativeModel))
             && !(call.ProviderId == "picsart" && call.NativeModel.StartsWith("logo/", StringComparison.Ordinal))) Need(request.Prompt, "prompt");
@@ -537,7 +537,7 @@ public static partial class StreaikGateway
 
     private static void ObserveVideoDuration(GatewayCall call, VideoOperationStatusResult result)
     {
-        if (call.ProviderId == AIANDProvider.Id && result is VideoOperationCompletedResult)
+        if (call.ProviderId is AIANDProvider.Id or CicoraProvider.Id && result is VideoOperationCompletedResult)
             call.ObserveUsage(MediaHttp.NativeUsage(result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) ?? default), GatewayPricing.Cost(result.ProviderMetadata));
         if (call.ProviderId == FluenceProvider.Id && result is not VideoOperationPendingResult && GatewayPricing.Cost(result.ProviderMetadata) is { } cost)
             call.ObserveUsage(null, cost);
@@ -568,7 +568,7 @@ public static partial class StreaikGateway
             ForwardMediaHeaders(context, headers.Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value!));
         }
         else if (provider is IEmbeddingMetadataProvider raw && provider is EndpointRouterProvider or HindsightProvider or GenZiAIProvider or LibertAIProvider or OpenAdapterProvider or CheaperInferenceProvider or AltareProvider or NodionProvider or OpenCodeInferenceProvider
-            or SiemaAIProvider or AudomeProvider or FluenceProvider or InferenceAPIsProvider or InferencePortAIProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider or SkytellsProvider
+            or SiemaAIProvider or AudomeProvider or FluenceProvider or CicoraProvider or InferenceAPIsProvider or InferencePortAIProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider or SkytellsProvider
             or Streaik.Providers.Telnyx.TelnyxProvider or Streaik.Providers.TrueFoundry.TrueFoundryProvider or CompatibleBatchGatewayAudio or LunaRouteProvider)
         {
             var (embedding, body, headers) = await raw.EmbedWithMetadataAsync(request, call.Headers, call.Ct);
