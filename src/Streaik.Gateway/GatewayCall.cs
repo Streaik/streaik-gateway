@@ -131,6 +131,15 @@ internal sealed class GatewayCall
             CatalogModelType = linkeModel.Type;
             return;
         }
+        if (Get<IModelListingProvider>() is NeevCloudProvider neev)
+        {
+            RouterModel = await neev.ResolveAsync(NativeModel, Headers, Ct);
+            var types = RouterModel.Types().ToArray();
+            CatalogModelType ??= types.FirstOrDefault();
+            if (CatalogModelType is null || !types.Contains(CatalogModelType))
+                throw new ContractException("The selected NeevCloud model does not offer this capability.", 422);
+            return;
+        }
         if (Get<IModelListingProvider>() is TextRouterProvider textRouter)
         {
             RouterModel = await textRouter.ResolveAsync(NativeModel, Ct);

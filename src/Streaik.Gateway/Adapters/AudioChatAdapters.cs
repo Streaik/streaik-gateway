@@ -546,6 +546,7 @@ public static partial class StreaikGateway
             buffer.Write(chunk, 0, size);
         }
         if (buffer.Length == 0) throw new IOException("The upstream returned no audio.");
+        ObserveDeliveredSpeech(call, upstream, request.Input);
         if (call.ProviderId == "khayaai" && mediaType == "audio/mp3") mediaType = "audio/mpeg";
         var metadata = (upstream as SpeechProviderResponse)?.ProviderMetadata;
         if (call.ProviderId is ShihabProvider.Id or SmAIProvider.Id or InferencePortAIProvider.Id or SawtakArabiProvider.Id or FluenceProvider.Id)

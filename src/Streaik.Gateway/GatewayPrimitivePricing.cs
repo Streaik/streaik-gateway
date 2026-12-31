@@ -288,6 +288,7 @@ internal static partial class GatewayPricing
         {
             "openai" when call.NativeModel is "tts-1" or "tts-1-hd" or "tts-1-1106" or "tts-1-hd-1106"
                 => Scale(characters, CatalogInput(call.ProviderId, call.NativeModel)),
+            SoynadeProvider.Id => Scale(characters, CatalogInput(call.ProviderId, SoynadeProvider.Voices)),
             "google" => GoogleSpeechCost(call, native),
             FastInfraProvider.Id => Scale(characters, CatalogInput(call.ProviderId, FastInfraProvider.SpeechModel(call.NativeModel))),
             "mistral" => MistralSpeechCost(call.NativeModel, native),

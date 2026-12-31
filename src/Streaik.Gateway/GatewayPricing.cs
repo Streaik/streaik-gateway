@@ -23,6 +23,8 @@ internal static partial class GatewayPricing
 
     public static ModelPricing? Rates(string provider, string model, string? modelType = null)
     {
+        // The ASR entry shares the language model ID but is billed by audio duration, not tokens.
+        if (provider == SoynadeProvider.Id && modelType == "transcription") return null;
         if (RateCard(provider, model) is not { } price || price["input"] is null || price["output"] is null) return null;
         var rates = price.Deserialize<ModelPricing>(Json);
         // The catalog's Luna rates are for chat. Decisions charge only for input.
@@ -53,6 +55,8 @@ internal static partial class GatewayPricing
         if (call.ProviderId is AIANDProvider.Id or QevronProvider.Id or KittenMLProvider.Id) return null;
         if (call.ProviderId is FluenceProvider.Id or MeetWaveProvider.Id or SawtakArabiProvider.Id or LunaRouteProvider.Id or RucherioProvider.Id) return null;
         if (Reported(call.ProviderId, usage) is { } reported) return reported;
+        // Soynade checks original counter presence and audio inputs before protocol projections.
+        if (call.ProviderId is SoynadeProvider.Id or VOXOProvider.Id or NeevCloudProvider.Id) return null;
         if (call.ProviderId == SiemaAIProvider.Id) return null; // Only the request's reported amount is authoritative.
         var resolved = string.IsNullOrWhiteSpace(upstreamModel) || upstreamModel == call.Model ? call.NativeModel : upstreamModel;
         if (call.ProviderId == WaibeeProvider.Id && call.Get<IModelListingProvider>() is WaibeeProvider waibee && usage is not null)

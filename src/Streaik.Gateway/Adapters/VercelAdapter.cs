@@ -120,6 +120,7 @@ internal static partial class VercelAdapter
             or OndeInferenceProvider.Id or OlguProvider.Id
             or Streaik.Providers.Nextbit.NextbitProvider.Id or Streaik.Providers.Lingvanex.LingvanexProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id
             or Streaik.Providers.Thaura.ThauraProvider.Id or Streaik.Providers.VLMRun.VLMRunProvider.Id
+            or NeevCloudProvider.Id or SoynadeProvider.Id
             or Streaik.Providers.TencentHunyuan.TencentHunyuanProvider.Id or Streaik.Providers.Zoom.ZoomProvider.Id or "khayaai"
             or Streaik.Providers.ScalixWorld.ScalixWorldProvider.Id or Streaik.Providers.Radient.RadientProvider.Id or Streaik.Providers.SimpleLLM.SimpleLLMProvider.Id;
         var replayChatReasoning = preserveNativeChatMetadata || call.ProviderId is "deepseek" or "together" or "alibaba" or LogitsProvider.Id
@@ -441,7 +442,8 @@ internal static partial class VercelAdapter
                  openAIAudio: call.OpenAIAudioChat,
                  thauraMedia: chat is Streaik.Providers.Thaura.ThauraProvider,
                  replayToolMetadata: ChatCompletionsBridge.ReplaysToolMetadata(call.ProviderId),
-                 preserveTextParts: chat is STTAIProvider or Streaik.Providers.LectoAI.LectoAIProvider or PaxaLabsProvider or Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider
+                 audioUrls: chat is SoynadeProvider,
+                 preserveTextParts: chat is SoynadeProvider or STTAIProvider or Streaik.Providers.LectoAI.LectoAIProvider or PaxaLabsProvider or Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider
                      or Streaik.Providers.KhayaAI.KhayaAIProvider or Streaik.Providers.Lara.LaraProvider or Streaik.Providers.Linkup.LinkupProvider);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
             if (call.RouterModel is { LegacyOnly: false } || call.ProviderId is AIANDProvider.Id or QevronProvider.Id or LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id

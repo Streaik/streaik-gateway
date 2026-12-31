@@ -61,7 +61,7 @@ internal static partial class VercelAdapter
         foreach (var message in request.Messages.Where(message => !ReferenceEquals(message, prefix.Message) && (!translation || ReferenceEquals(message, latestUser))))
         foreach (var step in (anthropic || googleInteractions) && message.Role == Role.assistant ? MessageSteps(message.Parts) : [message.Parts])
         {
-            if (thauraMedia && message.Role == Role.user) history.StartTurn();
+            if ((thauraMedia || call.ProviderId == SoynadeProvider.Id) && message.Role == Role.user) history.StartTurn();
             if (asyncReplay?.TryAppend(message, history) == true) { lastAnthropicStep = null; continue; }
             if (anthropic && message.Role == Role.assistant)
             {
@@ -105,6 +105,10 @@ internal static partial class VercelAdapter
                     case FileUIPart file when extraction && file.ProviderReference?.GetValueOrDefault(call.ProviderId) is { } fileId:
                         history.Add("user", new() { Type = ChatAttachments.IsImage(file.MediaType) ? "image" : "document",
                             Source = new() { Type = "file", FileId = fileId } });
+                        break;
+                    case FileUIPart file when viaChat && call.ProviderId == SoynadeProvider.Id && message.Role == Role.user
+                        && ChatAttachments.IsAudio(file.MediaType) && ChatAttachments.IsLink(file.Url):
+                        history.Add("user", new() { Type = "document", Source = new() { Type = "url", Url = file.Url, MediaType = file.MediaType } });
                         break;
                     case FileUIPart file when message.Role == Role.user && thauraMedia:
                         if (file.ProviderReference is { Count: > 0 }) throw ChatAttachments.Unsupported();

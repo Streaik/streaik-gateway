@@ -26,7 +26,7 @@ internal static class ChatCompletionsBridge
     public static ChatCompletionOptions Request(MessagesRequest request, int? maxTokens, bool translatePresentation = false,
         bool documentUrls = false, bool googleInteractions = false, bool replayReasoning = false, bool preserveDocuments = false,
         bool preserveTextParts = false, bool openAIAudio = false, bool thauraMedia = false, bool replayToolMetadata = false,
-        bool opaqueReasoning = false, bool replayImages = false)
+        bool opaqueReasoning = false, bool replayImages = false, bool audioUrls = false)
     {
         if (request.CacheControl is not null || request.Container is not null || request.InferenceGeo is not null
             || request.Metadata is not null || request.ServiceTier is not null
@@ -164,6 +164,10 @@ internal static class ChatCompletionsBridge
                         when preserveDocuments && message.Role == "user" && ChatAttachments.IsLink(video):
                         FlushText(); parts.Add(new ChatMessageUnknownContentPart { AdditionalProperties = new()
                         { ["type"] = JsonSerializer.SerializeToElement("video_url"), ["video_url"] = JsonSerializer.SerializeToElement(new { url = video }) } }); break;
+                    case { Type: "document", Source: { Type: "url", Url: { } url, MediaType: { } audioMime, AdditionalProperties: null } }
+                        when audioUrls && message.Role == "user" && ChatAttachments.IsAudio(audioMime) && ChatAttachments.IsLink(url):
+                        FlushText(); parts.Add(new ChatMessageUnknownContentPart { AdditionalProperties = new()
+                        { ["type"] = JsonSerializer.SerializeToElement("audio_url"), ["audio_url"] = JsonSerializer.SerializeToElement(new { url }) } }); break;
                     case { Type: "document", Source: { Type: "url", Url: { } url, AdditionalProperties: null } }
                         when preserveDocuments && message.Role == "user" && ChatAttachments.IsLink(url):
                         FlushText(); parts.Add(new ChatMessageFilePart { File = new() { Filename = block.Title, FileData = url } }); break;

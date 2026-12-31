@@ -13,6 +13,7 @@ internal static class GatewayModelCatalog
             AnthropicProvider anthropic => anthropic.ListModelsAsync(headers, ct),
             OpenAIProvider openai => openai.ListModelsAsync(headers, ct),
             TrustRouteProvider trustRoute => trustRoute.ListModelsAsync(headers, ct),
+            NeevCloudProvider neev => neev.ListModelsAsync(headers, ct),
             _ => provider.ListModelsAsync(ct)
         };
 
