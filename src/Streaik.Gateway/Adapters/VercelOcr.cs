@@ -31,6 +31,7 @@ internal static partial class VercelAdapter
         EvalMatchProvider.Id => ("evalmatch_parse", "EvalMatch"),
         TheParserCompanyProvider.Id => ("theparsercompany_ocr", "The Parser Company"),
         SimplyParseProvider.Id => ("simplyparse_parse", "SimplyParse"),
+        CloudRakerProvider.Id => ("cloudraker_parse", "CloudRaker"),
         Streaik.Providers.PDFluent.PDFluentProvider.Id => ("pdfluent_extract", "PDFluent"),
         Streaik.Providers.VidmanAI.VidmanAIProvider.Id => ("vidman_extract", "Vidman"),
         _ => null

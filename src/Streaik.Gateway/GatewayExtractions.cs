@@ -37,6 +37,8 @@ public static partial class StreaikGateway
     private static async Task<ExtractionResponse> RunExtractionAsync(GatewayCall call, ExtractionRequest request)
     {
         call.ApplySdkHeaders(request.Headers);
+        if (call.NativeModel == "extract" && call.Get<IModelListingProvider>() is CloudRakerProvider cloudRaker)
+            return await cloudRaker.ExtractAsync(request, call.Headers, call.Ct);
         if (call.Get<IModelListingProvider>() is LunaRouteProvider luna)
         {
             var result = await luna.ExtractAsync(call.NativeModel, request, call.Headers, call.Ct);

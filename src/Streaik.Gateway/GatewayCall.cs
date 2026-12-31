@@ -53,6 +53,10 @@ internal sealed class GatewayCall
         Ct = cancellationToken ?? context.RequestAborted;
         CatalogModelType = catalogModelType;
         if (activateProvider && ProviderId == "google") GatewayUsage.TrackGoogle(this);
+        if (activateProvider && ProviderId == ASRGEProvider.Id && Get<ITranscriptionProvider>() is ASRGEProvider asr)
+            asr.TerminalUsageObserver = usage => ObserveUsage(usage);
+        if (activateProvider && ProviderId == CloudRakerProvider.Id && Get<IModelListingProvider>() is CloudRakerProvider cloud)
+            cloud.NativeUsageObserver = usage => ObserveUsage(usage);
         if (activateProvider && ProviderId == SawtakArabiProvider.Id && Get<ISpeechProvider>() is SawtakArabiProvider sawtak)
             sawtak.InterruptedCharge = cost => ObserveUsage(null, new GatewayPrice(cost));
         if (activateProvider && ProviderId is AlphaEdgeProvider.Id or LuxiaProvider.Id or NamuProvider.Id)

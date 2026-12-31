@@ -41,6 +41,7 @@ internal static class ChatAttachments
     public static bool IsDocumentOnlyOcr(GatewayCall call) => call.NodionOcr || call.ProviderId is OpenOCRProvider.Id or PennyOCRProvider.Id or OCRSkillProvider.Id
         or VeralensProvider.Id or OCRRouterProvider.Id or TheParserCompanyProvider.Id or SimplyParseProvider.Id or EvalMatchProvider.Id
         or Streaik.Providers.PDFluent.PDFluentProvider.Id
+        || call.ProviderId == CloudRakerProvider.Id && call.NativeModel == "parse"
         || call.ProviderId == AlphaEdgeProvider.Id && AlphaEdgeProvider.OcrSlug(call.NativeModel) is not null
         || call.ProviderId == LuxiaProvider.Id && call.NativeModel == LuxiaProvider.Parse
         || call.ProviderId == IonosProvider.Id && IonosProvider.IsOcrModel(call.NativeModel)

@@ -293,6 +293,7 @@ internal static class HeaderAuthProviders
         configuration["Providers:aurora:AllowKeylessModelListing"] ??= "false";
         services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
             .AddAIAND().AddQevron().AddKittenML()
+            .AddCloudRaker().AddTessera().AddASRGE()
             .AddDeepSeek().AddGroq().AddTogether().AddCerebras().AddLogits().AddGoogle().AddSpaceXSI().AddAssemblyAI()
             .AddPlamo().AddInterfaze().AddPrunaAI()
             .AddAgentPhone().AddDeepL().AddInworld().AddNapster().AddNiaVoice().AddOpperAI().AddPalabraAI().AddSpeakAI().AddXpectrum()

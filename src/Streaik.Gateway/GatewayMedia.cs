@@ -569,7 +569,7 @@ public static partial class StreaikGateway
         }
         else if (provider is IEmbeddingMetadataProvider raw && provider is EndpointRouterProvider or HindsightProvider or GenZiAIProvider or LibertAIProvider or OpenAdapterProvider or CheaperInferenceProvider or AltareProvider or NodionProvider or OpenCodeInferenceProvider
             or SiemaAIProvider or AudomeProvider or FluenceProvider or CicoraProvider or InferenceAPIsProvider or InferencePortAIProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider or SkytellsProvider
-            or Streaik.Providers.Telnyx.TelnyxProvider or Streaik.Providers.TrueFoundry.TrueFoundryProvider or CompatibleBatchGatewayAudio or LunaRouteProvider)
+            or Streaik.Providers.Telnyx.TelnyxProvider or Streaik.Providers.TrueFoundry.TrueFoundryProvider or CompatibleBatchGatewayAudio or LunaRouteProvider or TesseraProvider)
         {
             var (embedding, body, headers) = await raw.EmbedWithMetadataAsync(request, call.Headers, call.Ct);
             var wire = MediaHttp.ToObject(body);
@@ -634,6 +634,8 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         request.Model = call.NativeModel;
         var result = await call.Require<IRerankingProvider>().RerankAsync(request, call.Headers, call.Ct);
+        if (call.ProviderId == TesseraProvider.Id && result.Response.Body is JsonElement tessera)
+            call.ObserveUsage(MediaHttp.Property(tessera, "meta"));
         if (call.ProviderId == QevronProvider.Id && result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) is { } ranking)
             call.ObserveUsage(MediaHttp.Property(MediaHttp.Property(ranking, "meta"), "tokens"));
         result.Response.ModelId = call.ResponseModel(result.Response.ModelId);
