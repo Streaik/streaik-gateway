@@ -69,7 +69,7 @@ internal static partial class ProtocolAdapters
         // Messages has a mandatory max_tokens field; Zoom's native summarizer has no token limit option.
         var native = ChatCompletionsBridge.Request(request, provider is Streaik.Providers.Zoom.ZoomProvider ? null : request.MaxTokens,
             preserveDocuments: ChatAttachments.PreserveDocuments(call), thauraMedia: thauraMedia, opaqueReasoning: provider is SarashinaProvider,
-            preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider or LaraProvider or LinkupProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
+            preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider or LaraProvider or LinkupProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider or Streaik.Providers.PlotWeaverProvider);
         if (format is not null) native.ResponseFormat = format;
         native.AdditionalProperties = options;
         if (request.Stream == true)
@@ -110,7 +110,7 @@ internal static partial class ProtocolAdapters
                  thauraMedia: thauraMedia, opaqueChatReasoning: provider is SarashinaProvider), request.MaxOutputTokens,
             preserveDocuments: preserveDocuments, googleInteractions: googleInteractions, openAIAudio: call.OpenAIAudioChat, thauraMedia: thauraMedia,
             opaqueReasoning: provider is SarashinaProvider,
-            preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider or LaraProvider or LinkupProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider);
+            preserveTextParts: provider is LectoAIProvider or PaxaLabsProvider or LingvanexProvider or LaraProvider or LinkupProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider or Streaik.Providers.PlotWeaverProvider);
         if (call.ProviderId == "google" && request.ToolChoice is JsonElement { ValueKind: JsonValueKind.String } choice && choice.ValueEquals("none"))
             native.ToolChoice = "none";
         if (nativeFormat is not null) native.ResponseFormat = nativeFormat;

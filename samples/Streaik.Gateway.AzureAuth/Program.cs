@@ -293,6 +293,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Configuration["Providers:evalmatch:AllowKeylessModelListing"] ??= "false";
 builder.Configuration["Providers:olaverselab:AllowKeylessModelListing"] ??= "false";
 builder.Configuration["Providers:aurora:AllowKeylessModelListing"] ??= "false";
+builder.Configuration["Providers:launchables:AllowKeylessModelListing"] ??= "true";
 
 builder.WebHost.ConfigureKestrel(o =>
 {
@@ -453,7 +454,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddMaritacaAI().AddGnani().AddGMICloud()
     .AddVikasit().AddPuter().AddPiAPI()
     .AddKeln().AddNolgia().AddSurplusIntelligence().AddDecisionNode().AddDecisionsApi()
-    .AddSystemOne().AddSystemOneModels()
+    .AddSystemOne().AddSystemOneModels().AddLaunchables().AddPlotWeaver()
     .AddLayaAI().AddFreedomSpeech().AddHALX()
     .AddEevo().AddVoicesAz().AddGenZiAI()
     .AddSuprsonic().AddTTSai().AddVoizum()

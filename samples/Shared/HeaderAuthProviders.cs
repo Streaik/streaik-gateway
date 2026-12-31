@@ -291,6 +291,7 @@ internal static class HeaderAuthProviders
         configuration["Providers:evalmatch:AllowKeylessModelListing"] ??= "false";
         configuration["Providers:olaverselab:AllowKeylessModelListing"] ??= "false";
         configuration["Providers:aurora:AllowKeylessModelListing"] ??= "false";
+        configuration["Providers:launchables:AllowKeylessModelListing"] ??= "true";
         services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
             .AddQualquerModelo().AddOmnara().AddFourHz()
             .AddAIAND().AddQevron().AddKittenML()
@@ -477,7 +478,7 @@ internal static class HeaderAuthProviders
             .AddWiseRouter().AddXpersona().AddXiaomiMIMO()
             .AddVikasit().AddPuter().AddPiAPI()
             .AddKeln().AddNolgia().AddSurplusIntelligence().AddDecisionNode().AddDecisionsApi()
-            .AddSystemOne().AddSystemOneModels()
+            .AddSystemOne().AddSystemOneModels().AddLaunchables().AddPlotWeaver()
             .AddLayaAI().AddFreedomSpeech().AddHALX()
             .AddEevo().AddVoicesAz().AddGenZiAI()
             .AddSuprsonic().AddTTSai().AddVoizum()
