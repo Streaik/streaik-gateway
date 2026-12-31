@@ -295,7 +295,7 @@ internal static class HeaderAuthProviders
         services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
             .AddQualquerModelo().AddOmnara().AddFourHz()
             .AddAIAND().AddQevron().AddKittenML()
-            .AddCloudRaker().AddTessera().AddASRGE()
+            .AddCloudRaker().AddTessera().AddASRGE().AddReson8().AddReturnZero().AddPhonic(callerOwnedKeys: true)
             .AddDeepSeek().AddGroq().AddTogether().AddCerebras().AddLogits().AddGoogle().AddSpaceXSI().AddAssemblyAI()
             .AddPlamo().AddInterfaze().AddPrunaAI()
             .AddAgentPhone().AddDeepL().AddInworld().AddNapster().AddNiaVoice().AddOpperAI().AddPalabraAI().AddSpeakAI().AddXpectrum()

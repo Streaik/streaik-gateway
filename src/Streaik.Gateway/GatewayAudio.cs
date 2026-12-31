@@ -678,7 +678,7 @@ public static partial class StreaikGateway
         or Streaik.Providers.IonRouter.IonRouterProvider.Id or Streaik.Providers.JassieAI.JassieAIProvider.Id or BairLabProvider.Id or DjeliaProvider.Id or OlaverseLabProvider.Id or ShihabProvider.Id;
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is FOTOhubProvider.Id or TegeurinAIProvider.Id or KhayaAIProvider.Id or PlotWeaverProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
         or KittenMLProvider.Id or QevronProvider.Id or AIANDProvider.Id or SoynadeProvider.Id
-        or ASRGEProvider.Id or CloudRakerProvider.Id or TesseraProvider.Id
+        or ASRGEProvider.Id or CloudRakerProvider.Id or TesseraProvider.Id or Reson8Provider.Id or ReturnZeroProvider.Id
         or FourHzProvider.Id or DuudlagaProvider.Id or VoiceLabProvider.Id or MsingiAIProvider.Id or STTAIProvider.Id or WaveTranscribeProvider.Id or TranscrevoProvider.Id
         or VatisTechProvider.Id or SuperAgentsLabsProvider.Id or MeetWaveProvider.Id or FluenceProvider.Id or OyuProvider.Id or BodhanAIProvider.Id or CicoraProvider.Id
         or Db60Provider.Id or NoirdocProvider.Id
@@ -1149,6 +1149,12 @@ public static partial class StreaikGateway
         if (call.ProviderId is HostinUzProvider.Id or STTAIProvider.Id or SmAIProvider.Id or AlbastarProvider.Id or CantoGenProvider.Id or MeetWaveProvider.Id && format.Length > 0) options["response_format"] = JsonSerializer.SerializeToElement(format);
         if (call.ProviderId == TTSaiProvider.Id && (form["timestamp_granularities[]"].Contains("word") || form["timestamp_granularities"].Contains("word")))
             options.TryAdd("timestamps", JsonSerializer.SerializeToElement(true));
+        if (call.ProviderId is Reson8Provider.Id or ReturnZeroProvider.Id && (form["timestamp_granularities[]"].Contains("word") || form["timestamp_granularities"].Contains("word")))
+            options.TryAdd(call.ProviderId == Reson8Provider.Id ? "include_words" : "use_word_timestamp", JsonSerializer.SerializeToElement(true));
+        if (call.ProviderId == ReturnZeroProvider.Id)
+            foreach (var name in new[] { "keywords", "language_candidates" })
+                if (form.TryGetValue(name, out var values) && (values.Count > 1 || !values.ToString().TrimStart().StartsWith('[')))
+                    options[name] = JsonSerializer.SerializeToElement(values.ToArray());
         if (call.ProviderId == ShihabProvider.Id && form.TryGetValue("tag", out var tags)) options["tag"] = JsonSerializer.SerializeToElement(tags.ToArray());
         if (call.ProviderId is "apiairforce" or SmAIProvider.Id or ShihabProvider.Id or AlbastarProvider.Id || nexos)
             foreach (var name in new[] { "timestamp_granularities", "timestamp_granularities[]" })
@@ -1170,6 +1176,8 @@ public static partial class StreaikGateway
             foreach (var key in options.Keys.ToArray())
             {
                 if (key != "providerOptions" && key != call.ProviderId && !(call.ProviderId == GiggyProvider.Id && key == "privacy")
+                    && !(call.ProviderId == ReturnZeroProvider.Id && options[key].ValueKind == JsonValueKind.String &&
+                        (key.StartsWith("use_", StringComparison.Ordinal) || key is "keywords" or "language_candidates" or "diarization" or "paragraph_splitter"))
                     && !(call.ProviderId == FourHzProvider.Id && key is "config" or "providerMetadata" or "speaker_vad" or "reject_background_speech"
                         or "cleanup_text_emotion" or "text_emotion" or "translate_mode" or "fourhz_translate_mode" or "fourhz_text_emotion")
                     && !(call.ProviderId == MeetWaveProvider.Id && key is "speakers" or "speaker_names" or "speakers_expected")
@@ -1289,6 +1297,15 @@ public static partial class StreaikGateway
             await context.Response.WriteAsJsonAsync(body, Web, call.Ct);
             return;
         }
+        if (call.ProviderId is Reson8Provider.Id or ReturnZeroProvider.Id && format is "" or "json" or "verbose_json")
+        {
+            var verbose = format == "verbose_json";
+            await context.Response.WriteAsJsonAsync(new { text = result.Text, providerMetadata = result.ProviderMetadata,
+                language = verbose ? result.Language : null, duration = verbose ? result.DurationInSeconds : null,
+                segments = verbose ? result.Segments.Select((s, id) => new { id, start = s.StartSecond, end = s.EndSecond, text = s.Text }) : null,
+                words = verbose ? result.Words?.Select(w => new { word = w.Text, start = w.StartSecond, end = w.EndSecond }) : null }, Web, call.Ct);
+            return;
+        }
         if (call.ProviderId is ASRGEProvider.Id or CloudRakerProvider.Id && format is "" or "json" or "verbose_json")
         {
             var verbose = format == "verbose_json";
@@ -1402,6 +1419,8 @@ public static partial class StreaikGateway
         var options = call.ProviderId == CloudRakerProvider.Id ? SelectedOptions(call, request.ProviderOptions, "model")
             : SelectedOptions(call, request.ProviderOptions, "model", "file");
         var granularities = request.TimestampGranularities?.Distinct(StringComparer.Ordinal).ToArray() ?? [];
+        if (call.ProviderId is Reson8Provider.Id or ReturnZeroProvider.Id && granularities.Contains("word"))
+            (options ??= new()).TryAdd(call.ProviderId == Reson8Provider.Id ? "include_words" : "use_word_timestamp", JsonSerializer.SerializeToElement(true));
         if (call.ProviderId == TTSaiProvider.Id && granularities.Contains("word"))
             (options ??= new()).TryAdd("timestamps", JsonSerializer.SerializeToElement(true));
         if (call.ProviderId is SmAIProvider.Id or ShihabProvider.Id or LearnyaProvider.Id or SuperAgentsLabsProvider.Id or FluenceProvider.Id or CicoraProvider.Id && granularities.Length > 0)
