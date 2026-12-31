@@ -634,7 +634,8 @@ internal static class ChatCompletionsBridge
         if (raw.Remove("providerMetadata", out var supplied) && supplied.ValueKind == JsonValueKind.Object)
         {
             metadata = metadata is null ? new() : new(metadata);
-            foreach (var property in supplied.EnumerateObject()) metadata.TryAdd(property.Name, property.Value);
+            foreach (var property in supplied.EnumerateObject())
+                if (provider != NeuralwattProvider.Id || property.Name != "gateway") metadata.TryAdd(property.Name, property.Value);
         }
         if (provider is ZetaProvider.Id or DjeliaProvider.Id or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id
             or NRouterProvider.Id or LowRouterProvider.Id or AuroraProvider.Id or SoniloProvider.Id
@@ -653,7 +654,7 @@ internal static class ChatCompletionsBridge
                 if (native.Count > 0) AddRaw(raw, "metadata", native);
             }
         }
-        else if (upstream.ValueKind != JsonValueKind.Undefined && (provider is Streaik.Providers.Fal.FalProvider.Id or Streaik.Providers.Runware.RunwareProvider.Id
+        else if (upstream.ValueKind != JsonValueKind.Undefined && (provider is NeuralwattProvider.Id or Streaik.Providers.Fal.FalProvider.Id or Streaik.Providers.Runware.RunwareProvider.Id
             || PreservesRouterMetadata(provider)))
             raw["metadata"] = upstream;
         if (raw.Count == 0 && usage is null) return metadata;

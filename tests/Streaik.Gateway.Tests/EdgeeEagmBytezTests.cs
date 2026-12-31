@@ -39,7 +39,11 @@ public sealed class EdgeeEagmBytezTests
         Assert.Equal("image", (string?)models[$"bytez/{ImageModel}"]!["type"]);
         Assert.Equal("speech", (string?)models[$"bytez/{SpeechModel}"]!["type"]);
         Assert.Equal("video", (string?)models[$"bytez/{VideoModel}"]!["type"]);
-        Assert.Equal(2, host.Requests.Count);
+        Assert.Equal("transcription", (string?)models["bytez/lab/asr"]!["type"]);
+        Assert.Equal("music", (string?)models["bytez/lab/music"]!["type"]);
+        Assert.Equal("embedding", (string?)models["bytez/lab/vector"]!["type"]);
+        Assert.Equal("translate", (string?)models["bytez/lab/nl"]!["tags"]![0]);
+        Assert.Equal(2 + Tasks.Count + 1, host.Requests.Count);
     }
 
     [Theory]
@@ -100,7 +104,7 @@ public sealed class EdgeeEagmBytezTests
         var body = await GatewayTests.Success(response);
         Assert.Contains("hello", body);
         Assert.Contains($"\"trace\":{Raw}", body);
-        var sent = Assert.Single(host.Requests);
+        var sent = Assert.Single(host.Requests, r => r.Method == "POST");
         Assert.Equal(provider switch { "bytez" => "api.bytez.com", "eagm" => "api.eagmgroup.com", _ => "api.edgee.ai" }, sent.Host);
         Assert.Equal(provider == "bytez" ? Inference + "openai" + Chat : Chat, sent.Path);
         Assert.Equal($"{(provider == "bytez" ? "Key" : "Bearer")} fixture-{provider}", sent.Headers["Authorization"]);
@@ -200,7 +204,60 @@ public sealed class EdgeeEagmBytezTests
         var body = await GatewayTests.Success(response);
         Assert.Contains(expected, body);
         Assert.Contains($"\"trace\":{Raw}", body);
-        Assert.Equal(2, host.Requests.Count);
+        Assert.Equal(2, host.Requests.Count(r => !r.Path.StartsWith(Inference + "list/")));
+    }
+
+    [Theory]
+    [InlineData("https://cdn.example.test/input.wav", "url")]
+    [InlineData("data:audio/wav;base64,AQID", "base64")]
+    public async Task BytezTranscribesExactlyOneAudioSource(string audio, string field)
+    {
+        await using var host = await Start(_ => FixtureHost.Json("""{"output":"spoken","error":null,"trace":2}"""));
+        using var response = await host.PostAsync("/api/transcriptions", $$"""{"model":"bytez/lab/asr","audio":"{{audio}}","mediaType":"audio/wav"}""", Bytez);
+        var result = await Body(response);
+        Assert.Equal("spoken", (string?)result["text"]);
+        Assert.Equal(2, (int?)result["providerMetadata"]!["bytez"]!["trace"]);
+        var sent = Assert.Single(host.Requests);
+        Assert.Equal(Inference + "lab/asr", sent.Path);
+        Assert.Equal("fixture-bytez", sent.Headers["Authorization"]);
+        Assert.Equal(audio, (string?)sent.Body![field]);
+        Assert.Single(sent.Body.AsObject());
+    }
+
+    [Fact]
+    public async Task BytezChatUsesTranscriptionToolAndNativeTranslationMetadata()
+    {
+        await using var host = await Start(_ => FixtureHost.Json("""{"output":"spoken","error":null,"trace":2}"""));
+        using var transcribed = await host.PostAsync(Vercel, """
+            {"model":"bytez/lab/asr","messages":[{"role":"user","id":"file","parts":[{"type":"file","mediaType":"audio/wav","url":"data:audio/wav;base64,AQID"}]}]}
+            """, Bytez);
+        var wire = await GatewayTests.Success(transcribed);
+        Assert.Contains("transcribe_audio", wire);
+        Assert.Contains("providerExecuted", wire);
+        Assert.Contains("spoken", wire);
+        using var translated = await host.PostAsync(Vercel, GatewayTests.Request(Vercel, "bytez/lab/nl", true).ToJsonString(), Bytez);
+        var translation = await GatewayTests.Success(translated);
+        Assert.Contains("spoken", translation);
+        Assert.Contains("\"trace\":2", translation);
+        Assert.DoesNotContain(host.Requests, r => r.Stream);
+    }
+
+    [Fact]
+    public async Task BytezTextTasksUseNativeOutputsAndIsolatedAssetDelivery()
+    {
+        await using var host = await Start(r => r.Path == Inference + "lab/nl" ? FixtureHost.Json("""{"error":null,"output":"hallo","trace":5}""")
+            : MediaReply(r, "lab/music", "tune.wav", "audio/wav"));
+        using var translated = await host.PostAsync(Chat, """{"model":"bytez/lab/nl","messages":[{"role":"user","content":"hello"}]}""", Bytez);
+        var result = await Body(translated);
+        Assert.Equal("hallo", (string?)result["choices"]![0]!["message"]!["content"]);
+        Assert.Equal(5, (int?)result["providerMetadata"]!["bytez"]!["trace"]);
+        Assert.Equal("hello", (string?)host.Requests.Last().Body!["text"]);
+        using var generated = await host.PostAsync(Vercel, GatewayTests.Request(Vercel, "bytez/lab/music", true).ToJsonString(), Bytez);
+        var wire = await GatewayTests.Success(generated);
+        Assert.Contains("audio_generation", wire);
+        Assert.Contains("audio/wav", wire);
+        Assert.Contains("AQID", wire);
+        Assert.Contains("providerExecuted", wire);
     }
 
     [Fact]
@@ -227,8 +284,27 @@ public sealed class EdgeeEagmBytezTests
         Assert.Equal("api.bytez.com", Assert.Single(host.Requests).Host);
     }
 
+    private static readonly Dictionary<string, string> Tasks = new()
+    {
+        ["chat"] = "upstream/Model", ["text-to-image"] = ImageModel, ["text-to-speech"] = SpeechModel,
+        ["text-to-video"] = VideoModel, ["text-to-audio"] = "lab/music", ["translation"] = "lab/nl",
+        ["automatic-speech-recognition"] = "lab/asr", ["feature-extraction"] = "lab/vector"
+    };
+
     private static Task<FixtureHost> Start(Func<FixtureHost.UpstreamRequest, HttpResponseMessage> reply)
-        => FixtureHost.StartAsync(reply, configure: services => services.AddStreaikReferences(), edgeeEagmBytez: true);
+        => FixtureHost.StartAsync(request =>
+        {
+            if (!request.Path.StartsWith(Inference + "list/")) return reply(request);
+            Assert.Equal("GET", request.Method);
+            Assert.Equal("fixture-bytez", request.Headers["Authorization"]);
+            if (request.Path == Inference + "list/tasks")
+                return FixtureHost.Json(System.Text.Json.JsonSerializer.Serialize(new { output = Tasks.Keys.Append("unsupported") }));
+            const string prefix = Inference + "list/models?task=";
+            Assert.StartsWith(prefix, request.Path);
+            var task = request.Path[prefix.Length..];
+            var row = new { task, modelId = Tasks[task] };
+            return FixtureHost.Json(System.Text.Json.JsonSerializer.Serialize(new { output = new[] { row, row, new { task, modelId = "../invalid" } } }));
+        }, configure: services => services.AddStreaikReferences(), edgeeEagmBytez: true);
 
     private static HttpResponseMessage MediaReply(FixtureHost.UpstreamRequest request, string model, string asset, string mime)
     {
@@ -244,7 +320,7 @@ public sealed class EdgeeEagmBytezTests
         Assert.Equal("api.bytez.com", request.Host);
         Assert.Equal("POST", request.Method);
         Assert.Equal(Inference + model, request.Path);
-        Assert.Equal("Key fixture-bytez", request.Headers["Authorization"]);
+        Assert.Equal("fixture-bytez", request.Headers["Authorization"]);
         return FixtureHost.Json($$"""{"output":"https://{{AssetHost}}/{{asset}}","error":null,"trace":{{Raw}}}""");
     }
 

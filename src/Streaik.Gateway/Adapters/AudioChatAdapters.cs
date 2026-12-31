@@ -268,7 +268,7 @@ public static partial class StreaikGateway
                     && !(call.ProviderId is MeetWaveProvider.Id or FluenceProvider.Id or CicoraProvider.Id or STTAIProvider.Id or "khayaai" or MurmelProvider.Id or Streaik.Providers.AudioPodAI.AudioPodAIProvider.Id or FreedomSpeechProvider.Id or VoizumProvider.Id or TTSaiProvider.Id && file.Url?.StartsWith("data:video/", StringComparison.OrdinalIgnoreCase) == true)
                     && !(call.ProviderId == SperoProvider.Id && file.Url?.StartsWith("data:video/mp4;base64,", StringComparison.OrdinalIgnoreCase) == true)
                     && !(route is FOTOhubProvider or MeetWaveProvider or RucherioProvider && file.Url is not null && ChatAttachments.IsLink(file.Url))
-                    && !(call.ProviderId is VoiceMakerProvider.Id or ShihabProvider.Id && file.MediaType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true && file.Url is { } url && ChatAttachments.IsLink(url)))
+                    && !(call.ProviderId is VoiceMakerProvider.Id or ShihabProvider.Id or BytezProvider.Id && file.MediaType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true && file.Url is { } url && ChatAttachments.IsLink(url)))
                 || user.Parts.Any(part => part is not (FileUIPart or TextUIPart)))
                 throw new ContractException("Transcription turns require one inline audio file.", 422);
             if (edgeSpeak || call.ProviderId is "xvoice" or XiaomiMIMOProvider.Id)
@@ -326,7 +326,7 @@ public static partial class StreaikGateway
             const string id = "transcript";
             yield return new StartStepUIPart();
             if (HttpFileTranscriptionProvider(call) || route is CompatibleInferenceProvider or IRawAudioTranscriptionProvider or AddisAIProvider or ZetaProvider || call.ProviderId is SonexLabsRegistration.Id or PawaAIProvider.Id or VoiceMakerProvider.Id or Streaik.Providers.InferexAI.InferexAIProvider.Id
-                or Streaik.Providers.Requesty.RequestyProvider.Id or FastRouterProvider.Id or SudoRouterProvider.Id)
+                or Streaik.Providers.Requesty.RequestyProvider.Id or FastRouterProvider.Id or SudoRouterProvider.Id or BytezProvider.Id)
             {
                 foreach (var part in MediaResult("transcribe_audio", "Transcribe audio", new { model = call.NativeModel },
                     [new { type = "text", text = result.Text }], result.ProviderMetadata)) yield return part;
@@ -431,6 +431,8 @@ public static partial class StreaikGateway
         string? filename, Dictionary<string, JsonElement>? extensions)
     {
         var options = SelectedOptions(call, extensions, "model", "file", "stream");
+        if (call.Get<ITranscriptionProvider>() is BytezProvider bytez && ChatAttachments.IsLink(data))
+            return await bytez.TranscribeUrlAsync(call.NativeModel, data, options, call.Headers, call.Ct);
         if (call.Get<ITranscriptionProvider>() is ShihabProvider shihab && ChatAttachments.IsLink(data))
         {
             var linked = await shihab.TranscribeUrlAsync(call.NativeModel, data, null, options, call.Headers, call.Ct);

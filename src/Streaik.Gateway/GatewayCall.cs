@@ -98,6 +98,7 @@ internal sealed class GatewayCall
         && Get<IChatBridgeProvider>() is GoogleGeminiProvider { UsesNativeAudioPricing: true };
     internal string? CatalogModelType { get; private set; }
     internal OpenCodeInferenceProvider.OpenCodeModel? OpenCodeModel { get; private set; }
+    internal CommandCodeProvider.Endpoints? CommandCodeRoutes { get; private set; }
     internal EldrimProvider.Entry? EldrimModel { get; private set; }
     internal TextRouterProvider.Offering? RouterModel { get; private set; }
     internal int? QevronMode { get; private set; }
@@ -107,8 +108,29 @@ internal sealed class GatewayCall
     private bool musherMessagesOnly;
 
     // These providers publish model modalities; their slugs are not a routing convention.
-    internal async Task ResolveCatalogModelAsync(bool vercel = false, bool translatedResponses = false)
+    internal async Task ResolveCatalogModelAsync(bool vercel = false, bool translatedResponses = false, string? conversationId = null)
     {
+        if (Get<IModelListingProvider>() is CommandCodeProvider command)
+        {
+            var incoming = Context.Request.Headers;
+            var session = CommandCodeProvider.SessionHeaders.Select(name => incoming[name].FirstOrDefault()).FirstOrDefault(value => value != null)
+                ?? incoming["X-Streaik-Conversation-Id"].FirstOrDefault() ?? conversationId;
+            if (session is not null && !CommandCodeProvider.ValidSession(session))
+                throw new ContractException("Provide a printable ASCII conversation ID of at most 256 characters.");
+            // Stateless callers without an ID can carry the returned ID into subsequent turns.
+            if (session is null)
+            {
+                const string key = "X-Streaik-Conversation-Id";
+                session = (string)(Context.Items[key] ??= Guid.NewGuid().ToString());
+                Context.Response.Headers[key] = session;
+            }
+            Headers = new Dictionary<string, string>(Headers, StringComparer.OrdinalIgnoreCase) { [CommandCodeProvider.Session] = session };
+            CommandCodeRoutes = await command.ResolveAsync(NativeModel, Ct);
+            if (CommandCodeRoutes is { Chat: false, Messages: false, Responses: false })
+                throw new ContractException("This CommandCode model has no conversational endpoint.", 422);
+            CatalogModelType = "language";
+            return;
+        }
         if (Get<IModelListingProvider>() is QevronProvider qevron)
         {
             QevronMode = await qevron.ResolveModeAsync(NativeModel, Ct);
@@ -593,6 +615,8 @@ internal sealed class GatewayCall
             if (!string.Equals(model.Id, NativeModel, StringComparison.Ordinal)) continue;
             if (volinkMedia || ProviderId is LiteRouterProvider.Id or MintRouterProvider.Id or RewindAIProvider.Id) GatewayModelMetadata.Normalize(model, ProviderId);
             CatalogModelType = volinkMedia && model.Type is not ("image" or "speech") ? null : model.Type;
+            if (ProviderId == BytezProvider.Id && (CatalogModelType == "embedding" || !vercel && CatalogModelType == "music"))
+                throw new ContractException("Use embeddings for Bytez vectors or API Chat for generated audio.", 422);
             return;
         }
         if (ProviderId == "deapi") throw new ContractException("Unknown DeAPI model.", 404);
@@ -628,7 +652,8 @@ internal sealed class GatewayCall
         || ProviderId == OVHcloudProvider.Id
         || ProviderId == CloudflareProvider.Id
         || ProviderId == IonosProvider.Id
-        || ProviderId == CommandCodeProvider.Id
+        || CommandCodeRoutes is { Chat: true, Responses: false }
+        || ProviderId == NeuralwattProvider.Id
         || ProviderId == RampRouterProvider.Id
         || ProviderId == ParasailProvider.Id
         || ProviderId == Streaik.Providers.WaveSpeed.WaveSpeedProvider.Id
@@ -660,6 +685,9 @@ internal sealed class GatewayCall
             || typeof(T) == typeof(IChatCompletionsProvider) && !linke.Chat && !linke.Gemini)) return null;
         if (typeof(T) == typeof(IMessagesProvider) && ProviderId == WayMoreProvider.Id
             && NativeModel is WayMoreProvider.Research or WayMoreProvider.Ocr) return null;
+        if (CommandCodeRoutes is { } command && (typeof(T) == typeof(IResponsesProvider) && !command.Responses
+            || typeof(T) == typeof(IMessagesProvider) && !command.Messages
+            || typeof(T) == typeof(IChatCompletionsProvider) && !command.Chat)) return null;
         if (RouterModel is { } offer && (typeof(T) == typeof(IResponsesProvider) && !offer.Responses
             || typeof(T) == typeof(IMessagesProvider) && !offer.Messages
             || typeof(T) == typeof(IChatCompletionsProvider) && !offer.Chat && !offer.LegacyOnly)) return null;
@@ -726,6 +754,8 @@ internal sealed class GatewayCall
         return Context.RequestServices.GetKeyedService<T>(ProviderId);
     }
     public IChatCompletionsProvider? GetChatBridge() => Get<IChatBridgeProvider>()?.ChatBridge ?? Get<IChatCompletionsProvider>();
+    public IMessagesProvider? GetNativeMessages(bool stream)
+        => stream && ProviderId == DarkbloomProvider.Id ? null : Get<IMessagesProvider>();
     public IResponsesProvider? GetNativeResponses(bool stream)
         => OpenAIAudioChat || ProviderId == CloudflareProvider.Id && (stream || !CloudflareProvider.SupportsResponses(NativeModel))
             || ProviderId == IonosProvider.Id && (stream || !IonosProvider.SupportsNativeResponses(NativeModel)

@@ -20,7 +20,9 @@ public static partial class StreaikGateway
         {
             IEnumerable<object> audio;
             Dictionary<string, JsonElement>? metadata;
-            if (provider is CicoraProvider cicora)
+            if (provider is BytezProvider bytez)
+                (audio, metadata) = await bytez.MusicAsync(call.NativeModel, prompt, request.ProviderMetadata, call.Headers, call.Ct);
+            else if (provider is CicoraProvider cicora)
             {
                 (audio, metadata) = await cicora.MusicAsync(call.NativeModel, prompt, request.ProviderMetadata, call.Headers, call.Ct);
                 call.ObserveUsage(MediaHttp.NativeUsage(metadata[CicoraProvider.Id]), GatewayPricing.Cost(metadata));

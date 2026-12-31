@@ -47,8 +47,10 @@ public sealed class NeuralwattPixserpOpenAdapterTests
 
     [Theory]
     [InlineData(Neuralwatt, Chat, false, Chat)]
-    [InlineData(Neuralwatt, Responses, true, Chat)]
-    [InlineData(Neuralwatt, Messages, false, Chat)]
+    [InlineData(Neuralwatt, Responses, true, Responses)]
+    [InlineData(Neuralwatt, Responses, false, Responses)]
+    [InlineData(Neuralwatt, Messages, false, Messages)]
+    [InlineData(Neuralwatt, Messages, true, Messages)]
     [InlineData(Neuralwatt, Vercel, true, Chat)]
     [InlineData(Pixserp, Chat, true, Chat)]
     [InlineData(Pixserp, Responses, false, Responses)]
@@ -76,6 +78,7 @@ public sealed class NeuralwattPixserpOpenAdapterTests
 
         var sent = Assert.Single(host.Requests);
         Assert.Equal(prefix + upstream, sent.Path);
+        if (provider == Neuralwatt && upstream == Responses) Assert.False((bool?)sent.Body!["store"]);
         Assert.Equal(stream, sent.Stream);
         Assert.Equal($"Bearer fixture-{provider}", sent.Headers["Authorization"]);
         if (provider == OpenAdapter && upstream == Messages) Assert.Equal("2023-06-01", sent.Headers["anthropic-version"]);
@@ -83,6 +86,83 @@ public sealed class NeuralwattPixserpOpenAdapterTests
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Native), sent.Body["native_option"]));
         Assert.Null(sent.Body["providerOptions"]);
         Assert.Null(sent.Body["authorization"]);
+    }
+
+    [Theory]
+    [InlineData(Chat)]
+    [InlineData(Responses)]
+    [InlineData(Messages)]
+    public async Task Neuralwatt_only_bills_reported_request_cost(string route)
+    {
+        var native = JsonNode.Parse("""{"id":"a","model":"vendor/Model","created":1,"created_at":1,"status":"completed","output":[],"content":[],"choices":[],"metadata":{"gateway":{"cost":19,"meter":"original"}},"energy":{"energy_joules":4},"cost":{"cache_savings_usd":5,"allowance_remaining_usd":6}}""")!;
+        await using var host = await Start(_ => FixtureHost.Json(native.ToJsonString()));
+        foreach (var amount in new decimal?[] { null, -1, 0, 0.0012m })
+        {
+            native["cost"]!["request_cost_usd"] = amount;
+            using var response = await host.PostAsync(route, GatewayTests.Request(route, "neuralwatt/vendor/Model", false).ToJsonString(), Key(Neuralwatt));
+            var result = JsonNode.Parse(await GatewayTests.Success(response))!;
+            Assert.Equal(amount >= 0 ? amount : null, (decimal?)result["metadata"]!["gateway"]!["cost"]);
+            Assert.Equal("original", (string?)result["metadata"]!["gateway"]!["meter"]);
+            Assert.Equal(4, (int?)result["energy"]!["energy_joules"]);
+            Assert.Equal(5, (int?)result["cost"]!["cache_savings_usd"]);
+        }
+    }
+
+    [Theory]
+    [InlineData(Messages)]
+    [InlineData(Responses)]
+    public async Task Neuralwatt_native_terminal_events_preserve_measurements(string route)
+    {
+        const string energy = """{"energy_joules":42,"attribution_method":"native"}""";
+        const string cost = """{"request_cost_usd":0.031,"cache_savings_usd":8}""";
+        await using var host = await Start(_ => route == Messages ? new(HttpStatusCode.OK)
+        {
+            Content = new StringContent($$$"""
+                data: {"type":"ping"}
+
+                data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}
+
+                : energy {{{energy}}}
+                : cost {{{cost}}}
+                data: {"type":"message_stop"}
+
+                """ + "\n", Encoding.UTF8, "text/event-stream")
+        } : FixtureHost.Sse($$$"""{"type":"response.completed","sequence_number":1,"response":{"id":"a","model":"vendor/Model","status":"completed","output":[],"energy":{{{energy}}},"cost":{{{cost}}}}}"""));
+        using var response = await host.PostAsync(route, GatewayTests.Request(route, "neuralwatt/vendor/Model", true).ToJsonString(), Key(Neuralwatt));
+        var last = GatewayTests.StreamParts(await GatewayTests.Success(response)).Last();
+        var result = route == Messages ? last : last["response"]!;
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(energy), result["energy"]));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(cost), result["cost"]));
+        Assert.Equal(0.031m, (decimal?)result["metadata"]!["gateway"]!["cost"]);
+    }
+
+    [Fact]
+    public async Task Neuralwatt_cancelled_responses_end_without_synthetic_completion()
+    {
+        await using var host = await Start(_ => FixtureHost.Sse("""{"type":"response.cancelled","sequence_number":1,"response":{"id":"a","status":"cancelled","metadata":{"gateway":{"cost":19}}}}"""));
+        using var response = await host.PostAsync(Responses, GatewayTests.Request(Responses, "neuralwatt/vendor/Model", true).ToJsonString(), Key(Neuralwatt));
+        var terminal = Assert.Single(GatewayTests.StreamParts(await GatewayTests.Success(response)));
+        Assert.Equal("response.cancelled", (string?)terminal["type"]);
+        Assert.Null(terminal["response"]!["metadata"]?["gateway"]?["cost"]);
+    }
+
+    [Fact]
+    public async Task Neuralwatt_does_not_promote_echoed_stream_metadata_or_cache_savings()
+    {
+        await using var host = await Start(_ => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""
+                data: {"id":"a","model":"vendor/Model","choices":[{"index":0,"delta":{"content":"hello"},"finish_reason":"stop"}],"metadata":{"gateway":{"cost":15}},"providerMetadata":{"gateway":{"cost":17}}}
+
+                : cost {"cache_savings_usd":42}
+                data: [DONE]
+
+                """ + "\n", Encoding.UTF8, "text/event-stream")
+        });
+        using var response = await host.PostAsync(Vercel, GatewayTests.Request(Vercel, "neuralwatt/vendor/Model", true).ToJsonString(), Key(Neuralwatt));
+        var metadata = GatewayTests.Part(await GatewayTests.Success(response), "finish")["messageMetadata"]!["providerMetadata"]!;
+        Assert.Null(metadata["gateway"]?["cost"]);
+        Assert.Equal(42, (int?)metadata[Neuralwatt]!["raw"]!["cost"]!["cache_savings_usd"]);
     }
 
     [Fact]
@@ -98,6 +178,7 @@ public sealed class NeuralwattPixserpOpenAdapterTests
                 data: {"id":"turn","model":"vendor/Model","created":1,"choices":[],"metadata":{"gateway":{"meter":"native"},"native":{"detail":7}},"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3,"energy_joules":42}}
 
                 : cost not-json
+                : energy {"energy_joules":42}
                 : cost {"request_cost_usd":"0.00042"}
 
                 data: [DONE]
@@ -108,6 +189,7 @@ public sealed class NeuralwattPixserpOpenAdapterTests
         var wire = await GatewayTests.Success(response);
         var usage = Assert.Single(GatewayTests.StreamParts(wire), part => part["usage"] is not null);
         Assert.Empty(usage["choices"]!.AsArray());
+        Assert.Equal(42, (int?)usage["energy"]!["energy_joules"]);
         Assert.Equal(42, (int?)usage["usage"]!["energy_joules"]);
         Assert.Equal(0.00042m, (decimal?)usage["metadata"]!["gateway"]!["cost"]);
         Assert.Equal("native", (string?)usage["metadata"]!["gateway"]!["meter"]);
@@ -116,6 +198,7 @@ public sealed class NeuralwattPixserpOpenAdapterTests
         using var vercel = await host.PostAsync(Vercel, GatewayTests.Request(Vercel, "neuralwatt/vendor/Model", true).ToJsonString(), Key(Neuralwatt));
         var finish = GatewayTests.Part(await GatewayTests.Success(vercel), "finish");
         Assert.Equal(0.00042m, (decimal?)finish["messageMetadata"]!["providerMetadata"]!["gateway"]!["cost"]);
+        Assert.Equal(42, (int?)finish["messageMetadata"]!["providerMetadata"]![Neuralwatt]!["raw"]!["energy"]!["energy_joules"]);
     }
 
     [Fact]

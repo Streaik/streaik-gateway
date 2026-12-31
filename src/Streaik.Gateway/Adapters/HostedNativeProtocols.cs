@@ -70,7 +70,7 @@ internal static partial class ProtocolAdapters
             .Where(block => block.Type == "tool_use").Select(block => block.Name));
         RejectHostedNames(MessagesMcp.WireTools(request).Select(tool => WireName(tool)));
         var thauraMedia = call.ProviderId == Streaik.Providers.Thaura.ThauraProvider.Id && ChatAttachments.NeedsThauraChatMedia(request);
-        if (!thauraMedia && call.Get<IMessagesProvider>() is { } messages && (tools.Provider.Length == 0 || call.ProviderId == "anthropic"))
+        if (!thauraMedia && call.GetNativeMessages(request.Stream == true) is { } messages && (tools.Provider.Length == 0 || call.ProviderId == "anthropic"))
         {
             var reportActivity = request.Stream == true && call.Context.Request.Headers[HostedToolActivity.ResponsesHeader] == "1";
             var (result, events) = await HostedMessageRoundsAsync(call, messages, request, tools,

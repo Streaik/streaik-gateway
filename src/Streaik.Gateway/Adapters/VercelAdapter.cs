@@ -32,6 +32,8 @@ internal static partial class VercelAdapter
         if (call.Get<IModelListingProvider>() is FluenceProvider fluence) return await fluence.DialectAsync(call.NativeModel, call.Ct);
         if (call.ProviderId == QevronProvider.Id) return (call.QevronMode is not (12 or 16), call.QevronMode == 12);
         if (call.ProviderId == AIANDProvider.Id) return (true, false);
+        if (call.CommandCodeRoutes is { } command) return (command.Chat, !command.Chat && !command.Responses);
+        if (call.ProviderId == NeuralwattProvider.Id) return (true, false);
         var openCodeApi = call.OpenCodeModel?.ChatApi;
         // API Chat keeps the same inference dialect for ordinary and gateway-hosted turns,
         // independently of which protocols the provider exposes on native ingress routes.
@@ -432,6 +434,7 @@ internal static partial class VercelAdapter
             if ((chat is Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider or Streaik.Providers.KhayaAI.KhayaAIProvider
                     or Streaik.Providers.Lara.LaraProvider or DjeliaProvider or NamuProvider
                     || chat is SarashinaProvider && SarashinaProvider.IsTranslationModel(call.NativeModel)
+                    || chat is BytezProvider bytez && bytez.IsTranslation(call.NativeModel)
                     || ChatAttachments.IsDocumentOnlyOcr(call) || ChatAttachments.IsJinaReader(call))
                 && request.Messages.LastOrDefault(message => message.Role == Role.user) is { } lastUser)
                 request.Messages.RemoveAll(message => message.Role == Role.user && !ReferenceEquals(message, lastUser));

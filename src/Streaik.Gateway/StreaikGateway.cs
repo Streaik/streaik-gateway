@@ -336,7 +336,7 @@ public static partial class StreaikGateway
         if (VideoRoute(call) is { } video) throw new ContractException(video.Inline is not null
             ? "Use streaming Chat Completions, Responses, or SDK chat for this video model."
             : "Use the video endpoint for video generation with Messages.", 422);
-        if (call.Get<IMessagesProvider>() is not { } native || IsAppNZAgent(call))
+        if (call.GetNativeMessages(request.Stream == true) is not { } native || IsAppNZAgent(call))
         {
             if (!call.PreferChatBridge && call.ProviderId is not (PixserpProvider.Id or Streaik.Providers.OrqAgentRuntime.OrqAgentRuntimeProvider.Id)
                 && call.Get<IResponsesProvider>() is { } responses
@@ -456,7 +456,7 @@ public static partial class StreaikGateway
         }
         if (tools.Local.Length != 0 && context.RequestServices.GetService<HostedToolsEnabled>() is null)
             throw new ContractException("Streaik hosted tools are not enabled on this gateway.", 422);
-        await call.ResolveCatalogModelAsync(vercel: true);
+        await call.ResolveCatalogModelAsync(vercel: true, conversationId: request.Id);
         if (call.ProviderId == "fotohub" && call.CatalogModelType == "music")
         {
             RejectStructuredOutput(request);
@@ -464,10 +464,10 @@ public static partial class StreaikGateway
             await FOTOhubAudioChatAsync(call, request);
             return;
         }
-        if (call.ProviderId is AudomeProvider.Id or FluenceProvider.Id or CicoraProvider.Id && call.CatalogModelType is "music" or "sfx")
+        if (call.ProviderId is AudomeProvider.Id or FluenceProvider.Id or CicoraProvider.Id or BytezProvider.Id && call.CatalogModelType is "music" or "sfx")
         {
             RejectStructuredOutput(request);
-            if (tools.Any || call.ProviderId is FluenceProvider.Id or CicoraProvider.Id && request.Tools?.Any() == true) throw new ContractException("Audio generation does not accept client tools.", 422);
+            if (tools.Any || call.ProviderId is FluenceProvider.Id or CicoraProvider.Id or BytezProvider.Id && request.Tools?.Any() == true) throw new ContractException("Audio generation does not accept client tools.", 422);
             await GeneratedAudioChatAsync(call, request, call.CatalogModelType);
             return;
         }

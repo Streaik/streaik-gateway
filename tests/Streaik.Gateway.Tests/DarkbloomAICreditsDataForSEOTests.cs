@@ -45,6 +45,15 @@ public sealed class DarkbloomAICreditsDataForSEOTests
         Assert.False(Assert.Single(host.Requests, r => r.Path == "/api/models").Headers.ContainsKey("Authorization"));
     }
 
+    [Fact]
+    public async Task Darkbloom_streaming_messages_keep_the_verified_chat_bridge()
+    {
+        await using var host = await Start(FixtureHost.Reply);
+        using var response = await host.PostAsync("/v1/messages", GatewayTests.Request("/v1/messages", "darkbloom/vendor/chat", true).ToJsonString(), Darkbloom);
+        Assert.Contains("message_stop", await GatewayTests.Success(response));
+        Assert.Equal("/v1/chat/completions", Assert.Single(host.Requests).Path);
+    }
+
     [Theory]
     [InlineData("darkbloom", "api.darkbloom.dev", "dark-fixture")]
     [InlineData("aicredits", "api.aicredits.in", "credit-fixture")]
@@ -72,7 +81,8 @@ public sealed class DarkbloomAICreditsDataForSEOTests
             """, auth);
         Assert.Contains("hello", await GatewayTests.Success(messages));
         var calls = host.Requests.Where(r => r.Method == "POST").ToArray();
-        Assert.Equal(new[] { "/v1/chat/completions", "/v1/responses", "/v1/chat/completions" }, calls.Select(r => r.Path));
+        Assert.Equal(new[] { "/v1/chat/completions", "/v1/responses", provider == "darkbloom" ? "/v1/messages" : "/v1/chat/completions" }, calls.Select(r => r.Path));
+        if (provider == "darkbloom") Assert.False(calls[2].Headers.ContainsKey("x-api-key"));
         Assert.All(calls, r =>
         {
             Assert.Equal(origin, r.Host);

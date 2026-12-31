@@ -1414,6 +1414,8 @@ public static partial class StreaikGateway
         }
         else if (provider is FOTOhubProvider foto)
             result = await foto.TranscribeUrlAsync(call.NativeModel, value, language, options, call.Headers, call.Ct);
+        else if (provider is BytezProvider bytez && value is not null && ChatAttachments.IsLink(value))
+            result = await bytez.TranscribeUrlAsync(call.NativeModel, value, options, call.Headers, call.Ct);
         else if (provider is ShihabProvider shihab && value is not null && ChatAttachments.IsLink(value))
             result = await shihab.TranscribeUrlAsync(call.NativeModel, value, language, options, call.Headers, call.Ct);
         else if (provider is NLPCloudProvider nlp && value is not null && ChatAttachments.IsLink(value))

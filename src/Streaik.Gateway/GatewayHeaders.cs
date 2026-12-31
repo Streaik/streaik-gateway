@@ -99,6 +99,20 @@ internal static class GatewayHeaders
         var prefix = registration.Id + "-";
         foreach (var (name, values) in headers)
         {
+            if (registration.Id == CommandCodeProvider.Id)
+            {
+                if (name.Equals(CommandCodeProvider.Zdr, StringComparison.OrdinalIgnoreCase)
+                    && (connection.Contains(name) || values.Count != 1 || values[0] != "1"))
+                    throw new ContractException("Provide a single x-cmd-zdr: 1 header or omit it.");
+                if (CommandCodeProvider.SessionHeaders.Contains(name, StringComparer.OrdinalIgnoreCase)
+                    || name.Equals("X-Streaik-Conversation-Id", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (connection.Contains(name) || values.Count != 1 || !CommandCodeProvider.ValidSession(values[0]))
+                        throw new ContractException($"Provide a single valid {name} header.");
+                    // Conversation identifiers are consumed only on text routes, never on decisions.
+                    continue;
+                }
+            }
             if (registration.Id == TrustRouteProvider.Id && name.Equals(TrustRouteProvider.Classification, StringComparison.OrdinalIgnoreCase)
                 && (connection.Contains(name) || values.Count != 1 || string.IsNullOrWhiteSpace(values[0])))
                 throw new ContractException("Provide a single non-empty X-Data-Classification header.");

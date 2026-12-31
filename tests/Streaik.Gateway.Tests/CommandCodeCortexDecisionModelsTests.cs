@@ -26,6 +26,7 @@ public sealed class CommandCodeCortexDecisionModelsTests
         var models = (await Json(response))["data"]!.AsArray().ToDictionary(model => (string)model!["id"]!);
         Assert.Equal(8192, (int?)models["commandcode/code"]!["context_window"]);
         Assert.Equal("language", (string?)models["commandcode/code"]!["type"]);
+        Assert.Equal("decision", (string?)models["commandcode/typesafe/jev"]!["type"]);
         Assert.Equal("decision", (string?)models["decisionmodels/s1-vision"]!["type"]);
         Assert.Equal(8000, (int?)models["decisionmodels/s1-vision"]!["context_window"]);
         foreach (var backend in new[] { "api", "claude", "codex" })
@@ -42,8 +43,9 @@ public sealed class CommandCodeCortexDecisionModelsTests
     [InlineData("commandcode/code", Chat, Chat, true, "api.commandcode.ai", "code")]
     [InlineData("commandcode/claude-model", Messages, Messages, false, "api.commandcode.ai", "claude-model")]
     [InlineData("commandcode/claude-model", Messages, Messages, true, "api.commandcode.ai", "claude-model")]
-    [InlineData("commandcode/code", Responses, Chat, false, "api.commandcode.ai", "code")]
-    [InlineData("commandcode/code", Responses, Chat, true, "api.commandcode.ai", "code")]
+    [InlineData("commandcode/code", Responses, Responses, false, "api.commandcode.ai", "code")]
+    [InlineData("commandcode/code", Responses, Responses, true, "api.commandcode.ai", "code")]
+    [InlineData("commandcode/chat-only", Responses, Chat, true, "api.commandcode.ai", "chat-only")]
     [InlineData("commandcode/code", Vercel, Chat, true, "api.commandcode.ai", "code")]
     [InlineData("cortex/vendor/Model", Chat, Chat, false, "api.claude.gg", "vendor/Model")]
     [InlineData("cortex/api/vendor/Model", Chat, Chat, true, "api.claude.gg", "vendor/Model")]
@@ -55,7 +57,7 @@ public sealed class CommandCodeCortexDecisionModelsTests
     public async Task Text_turns_use_native_endpoints_or_existing_bridges_and_keep_raw_metadata(string model, string ingress,
         string nativeProtocol, bool stream, string upstreamHost, string nativeModel)
     {
-        await using var host = await Start(sent => FixtureHost.Reply(sent with { Path = nativeProtocol }));
+        await using var host = await Start(sent => sent.Path == "/provider/v1/models" ? Catalog() : FixtureHost.Reply(sent with { Path = nativeProtocol }));
         var (provider, key) = model.StartsWith("commandcode/", StringComparison.Ordinal) ? ("commandcode", CommandCode) : ("cortex", Cortex);
         var options = JsonNode.Parse("""{"trace":{"values":[1,null,{"future":true}]},"authorization":"spoofed","model":"spoofed","stream":false}""");
         var turn = JsonNode.Parse(ingress switch
@@ -72,7 +74,12 @@ public sealed class CommandCodeCortexDecisionModelsTests
         var wire = await GatewayTests.Success(response);
         Assert.Contains("hello", wire);
         Assert.Contains(nativeProtocol == Messages && stream ? "future_content" : "future_response", wire);
-        var sent = Assert.Single(host.Requests);
+        var sent = Assert.Single(host.Requests, r => r.Method == "POST");
+        if (provider == "commandcode")
+        {
+            Assert.False(sent.Headers.ContainsKey("x-cmd-zdr"));
+            Assert.Equal(ingress == Vercel ? "test" : response.Headers.GetValues("X-Streaik-Conversation-Id").Single(), sent.Headers["CommandCode-Session-Id"]);
+        }
         Assert.Equal(upstreamHost, sent.Host);
         Assert.Equal((provider == "commandcode" ? "/provider" : "") + nativeProtocol, sent.Path);
         Assert.Equal("POST", sent.Method);
@@ -87,6 +94,55 @@ public sealed class CommandCodeCortexDecisionModelsTests
         Assert.Null(sent.Body["authorization"]);
         Assert.Null(sent.Body[provider]);
         if (nativeProtocol == Messages) Assert.Equal("2023-06-01", sent.Headers["anthropic-version"]);
+    }
+
+    private static HttpResponseMessage Catalog() => FixtureHost.Json("""
+        {"data":[{"id":"code","supported_endpoints":["/chat/completions","/responses"]},
+        {"id":"claude-model","supported_endpoints":["/messages"]},{"id":"chat-only","supported_endpoints":["/chat/completions"]}]}
+        """);
+
+    [Fact]
+    public async Task CommandCode_sessions_follow_conversation_across_native_and_bridged_turns()
+    {
+        await using var host = await Start(sent => sent.Method == "GET" ? Catalog() : FixtureHost.Reply(sent with { Path = sent.Path[9..] }));
+        foreach (var (surface, model, session) in new[] { (Chat, "code", "one"), (Responses, "code", "one"), (Chat, "claude-model", "two") })
+        {
+            using var response = await host.PostAsync(surface, GatewayTests.Request(surface, "commandcode/" + model, false).ToJsonString(),
+                CommandCode, ("X-Streaik-Conversation-Id", session), ("x-cmd-zdr", "1"));
+            await GatewayTests.Success(response);
+            var sent = host.Requests.Last();
+            Assert.Equal(session, sent.Headers["CommandCode-Session-Id"]);
+            Assert.Equal("1", sent.Headers["x-cmd-zdr"]);
+            Assert.False(sent.Headers.ContainsKey("X-Streaik-Conversation-Id"));
+            Assert.Equal("/provider" + (model == "claude-model" ? Messages : surface), sent.Path);
+        }
+        using var invalid = await host.PostAsync(Chat, GatewayTests.Request(Chat, "commandcode/code", false).ToJsonString(),
+            CommandCode, ("CommandCode-Session-Id", new string('a', 257)));
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Equal(3, host.Requests.Count(r => r.Method == "POST"));
+    }
+
+    [Fact]
+    public async Task CommandCode_SystemOne_uses_decision_shape_and_never_retries_without_ZDR()
+    {
+        await using var host = await Start(sent => sent.Headers.ContainsKey("x-cmd-zdr")
+            ? FixtureHost.Json("""{"error":{"code":"cmd_zdr_no_providers","message":"No ZDR providers"}}""", HttpStatusCode.UnprocessableEntity)
+            : FixtureHost.Json("""{"model":"typesafe/jev","answers":{"urgent":{"type":"noul","noul":0.9}},"usage":{"input_tokens":4,"output_tokens":1}}"""));
+        const string input = """{"model":"commandcode/typesafe/jev","input":"Evidence","questions":[{"name":"urgent","type":"predicate","instructions":"Urgent?"}]}""";
+        using var response = await host.PostAsync("/v1/decisions", input, CommandCode, ("CommandCode-Session-Id", "omit"));
+        var result = await Json(response);
+        Assert.Equal(0.9, (double?)result["answers"]![0]!["probability"]);
+        Assert.Equal(5, (int?)result["usage"]!["total_tokens"]);
+        var sent = Assert.Single(host.Requests);
+        Assert.Equal("/provider/v1/systemone", sent.Path);
+        Assert.Equal("Evidence", (string?)sent.Body!["state"]);
+        Assert.Equal("noul", (string?)sent.Body["questions"]!["urgent"]!["type"]);
+        Assert.Null(sent.Body["stream"]);
+        Assert.False(sent.Headers.ContainsKey("CommandCode-Session-Id"));
+        using var denied = await host.PostAsync("/v1/decisions", input, CommandCode, ("x-cmd-zdr", "1"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, denied.StatusCode);
+        Assert.Contains("cmd_zdr_no_providers", await denied.Content.ReadAsStringAsync());
+        Assert.Equal(2, host.Requests.Count);
     }
 
     [Fact]
