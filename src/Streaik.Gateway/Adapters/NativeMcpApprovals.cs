@@ -131,7 +131,7 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
 
     public ResponseResult Observe(ResponseResult result, McpExecutionApproval? local = null, string? function = null, ResponseFunctionCallItem? invocation = null)
     {
-        if (result.Status is not "completed" && !(call.ProviderId is AmpProvider.Id or EverrunsProvider.Id or LatentStackProvider.Id or PlungeAIProvider.Id or AudomeProvider.Id or M8tesProvider.Id
+        if (result.Status is not "completed" && !(call.ProviderId is OmnaraProvider.Id or AmpProvider.Id or EverrunsProvider.Id or LatentStackProvider.Id or PlungeAIProvider.Id or AudomeProvider.Id or M8tesProvider.Id
             && result.Status == "incomplete")) return result;
         Dictionary<string, string> proofs = new(StringComparer.Ordinal);
         foreach (var item in result.OutputItems.OfType<ResponseMcpApprovalRequestItem>())
@@ -223,7 +223,7 @@ internal sealed class NativeMcpApprovals(GatewayCall call, ResponseRequest reque
         await foreach (var part in stream.WithCancellation(ct))
         {
             if (part is ResponseCompleted completed) Observe(completed.Response);
-            else if (part is ResponseIncompleteEvent incomplete && call.ProviderId is AmpProvider.Id or EverrunsProvider.Id or LatentStackProvider.Id or PlungeAIProvider.Id or AudomeProvider.Id) Observe(incomplete.Response);
+            else if (part is ResponseIncompleteEvent incomplete && call.ProviderId is OmnaraProvider.Id or AmpProvider.Id or EverrunsProvider.Id or LatentStackProvider.Id or PlungeAIProvider.Id or AudomeProvider.Id) Observe(incomplete.Response);
             yield return part;
         }
     }

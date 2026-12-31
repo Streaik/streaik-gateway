@@ -292,6 +292,7 @@ internal static class HeaderAuthProviders
         configuration["Providers:olaverselab:AllowKeylessModelListing"] ??= "false";
         configuration["Providers:aurora:AllowKeylessModelListing"] ??= "false";
         services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
+            .AddQualquerModelo().AddOmnara().AddFourHz()
             .AddAIAND().AddQevron().AddKittenML()
             .AddCloudRaker().AddTessera().AddASRGE()
             .AddDeepSeek().AddGroq().AddTogether().AddCerebras().AddLogits().AddGoogle().AddSpaceXSI().AddAssemblyAI()

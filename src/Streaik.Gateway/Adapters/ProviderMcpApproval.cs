@@ -69,6 +69,7 @@ internal static class ProviderMcpApproval
     {
         DustRegistration.Id => id?.StartsWith(DustRegistration.ApprovalPrefix, StringComparison.Ordinal) == true,
         AmpProvider.Id => id?.StartsWith(AmpProvider.ApprovalPrefix, StringComparison.Ordinal) == true,
+        OmnaraProvider.Id => id?.StartsWith("omnara-action-int_", StringComparison.Ordinal) == true,
         EverrunsProvider.Id => id?.StartsWith(EverrunsProvider.ApprovalPrefix, StringComparison.Ordinal) == true,
         AudomeProvider.Id => call.NativeModel == AudomeProvider.Agent && id?.StartsWith(AudomeAgent.ApprovalPrefix, StringComparison.Ordinal) == true,
         PlungeAIProvider.Id => name == PlungeAIAgents.ApprovalTool && id?.StartsWith(PlungeAIAgents.ApprovalPrefix, StringComparison.Ordinal) == true,

@@ -13,7 +13,7 @@ internal static partial class GatewayModelMetadata
         var name = (provider == OpenAIProvider.Id && OpenAIVoiceModels.Alias(model.Id) is { } alias
             ? alias.Model : model.Id[(model.Id.LastIndexOf('/') + 1)..]).ToLowerInvariant();
         var type = model.Type?.Trim().ToLowerInvariant();
-        var managedAgent = provider is "openai" or "anthropic" or MoonshotProvider.Id && model.Id.StartsWith("agent/", StringComparison.Ordinal);
+        var managedAgent = provider is "openai" or "anthropic" or "omnara" or MoonshotProvider.Id && model.Id.StartsWith("agent/", StringComparison.Ordinal);
         // Providers assign tags locally. Enforce the public vocabulary on every listing.
         var tags = new HashSet<string>(StringComparer.Ordinal);
         foreach (var raw in model.Tags ?? [])

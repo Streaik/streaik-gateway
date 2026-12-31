@@ -17,12 +17,14 @@ internal static class ManagedAgentSteering
 
     internal static Task<bool> TryCancelSessionRunAsync(GatewayCall call, Dictionary<string, JsonElement>? scoped)
     {
-        if (call.ProviderId is not (LatentStackProvider.Id or SciSpaceProvider.Id or AuthoricProvider.Id or RushProvider.Id or XpanderProvider.Id) || scoped is null) return Task.FromResult(false);
+        if (call.ProviderId is not (OmnaraProvider.Id or LatentStackProvider.Id or SciSpaceProvider.Id or AuthoricProvider.Id or RushProvider.Id or XpanderProvider.Id) || scoped is null) return Task.FromResult(false);
         var options = NativeMediaOptions.Read(call.ProviderId, scoped.Where(pair => pair.Key == call.ProviderId || pair.Key == "providerOptions").ToDictionary(),
             new HashSet<string>(StringComparer.Ordinal));
         if (!options.ContainsKey("session_input")) return Task.FromResult(false);
-        return TrySubmitAsync(call, JsonSerializer.SerializeToElement(options, JsonSerializerOptions.Web), async (current, token, _, text) =>
+        return TrySubmitAsync(call, JsonSerializer.SerializeToElement(options, JsonSerializerOptions.Web), async (current, token, submission, text) =>
         {
+            if (current.ProviderId == OmnaraProvider.Id)
+                return await current.Context.RequestServices.GetRequiredService<OmnaraProvider>().SteerAsync(token, current.NativeModel, submission, text, current.Ct);
             if (text is not null) throw new ContractException($"Only run cancellation is supported by this {current.ProviderId} session control.", 422);
             var services = current.Context.RequestServices;
             return current.ProviderId switch

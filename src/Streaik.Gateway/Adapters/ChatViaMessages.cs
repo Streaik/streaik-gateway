@@ -117,7 +117,7 @@ internal static partial class ProtocolAdapters
         var sessionProvider = hostedSession || hcompany || metadataProvider is FoundenProvider.Id or UpiviaProvider.Id or Streaik.Providers.TeamDay.TeamDayProvider.Id or Streaik.Providers.WAYSCloud.WAYSCloudProvider.Id
             or Streaik.Providers.Hyperresearch.HyperresearchProvider.Id or SproutsDataProvider.Id or Streaik.Providers.Nolgia.NolgiaProvider.Id
             or SpawnlabsProvider.Id or SandBaseProvider.Id
-            or Streaik.Providers.Runtype.RuntypeProvider.Id or PloriProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id or EverrunsProvider.Id or T0Provider.Id
+            or Streaik.Providers.Runtype.RuntypeProvider.Id or PloriProvider.Id or Streaik.Providers.NaceAI.NaceAIProvider.Id or KiosapiProvider.Id or OmnaraProvider.Id or EverrunsProvider.Id or T0Provider.Id
             ? metadataProvider : null;
         int? receiptBoundary = null;
         if (hostedSession)

@@ -89,7 +89,7 @@ internal static partial class ProtocolAdapters
         or Streaik.Providers.AI21.AI21Provider.Id or Streaik.Providers.Ainvented.AinventedProvider.Id or Streaik.Providers.BaguetteBot.BaguetteBotProvider.Id
         or Streaik.Providers.AgentCommons.AgentCommonsProvider.Id or AmpersandProvider.Id or AgentSkyProvider.Id or WriterProvider.Id or BrowserUseProvider.Id or PloriProvider.Id
         or Streaik.Providers.EasyAgent.EasyAgentProvider.Id
-        or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or AmpProvider.Id or EverrunsProvider.Id or T0Provider.Id or PlungeAIProvider.Id
+        or AgenticsRegistration.Id or AgenticWorkforceMERegistration.Id or DustRegistration.Id or AmpProvider.Id or OmnaraProvider.Id or EverrunsProvider.Id or T0Provider.Id or PlungeAIProvider.Id
         or RetellAIProvider.Id or AuthoricProvider.Id or RushProvider.Id or LatentStackProvider.Id or CloudeCodesProvider.Id or SciSpaceProvider.Id or NimblesiteProvider.Id or NaiveProvider.Id or MobilerunProvider.Id or SimularProvider.Id or TwiggProvider.Id
         or Streaik.Providers.Cursor.CursorProvider.Id or Streaik.Providers.DevicAI.DevicAIProvider.Id
         or Streaik.Providers.Buildprint.BuildprintProvider.Id or CodebaseProvider.Id or HeyGenProvider.Id or YouComProvider.Id or YutoriProvider.Id or "agentcontainer" or "ellipsis"
@@ -143,6 +143,7 @@ internal static partial class ProtocolAdapters
         EverrunsProvider.Id => EverrunsProvider.ReceiptPrefix,
         PlungeAIProvider.Id => PlungeAIAgents.ReceiptPrefix,
         AuthoricProvider.Id => AuthoricProvider.ReceiptPrefix,
+        OmnaraProvider.Id => OmnaraProvider.ReceiptPrefix,
         RushProvider.Id => RushProvider.ReceiptPrefix,
         T0Provider.Id => T0Provider.ReceiptPrefix,
         LatentStackProvider.Id => LatentStackProvider.ReceiptPrefix,
@@ -175,6 +176,7 @@ internal static partial class ProtocolAdapters
             AudomeProvider.Id => name == AudomeAgent.SessionTool && id.StartsWith(AudomeAgent.ReceiptPrefix, StringComparison.Ordinal),
             PlungeAIProvider.Id => name == PlungeAIAgents.SessionTool && id.StartsWith(PlungeAIAgents.ReceiptPrefix, StringComparison.Ordinal),
             AuthoricProvider.Id => name == AuthoricProvider.SessionTool && id.StartsWith(AuthoricProvider.ReceiptPrefix, StringComparison.Ordinal),
+            OmnaraProvider.Id => name == OmnaraProvider.SessionTool && id.StartsWith(OmnaraProvider.ReceiptPrefix, StringComparison.Ordinal),
             RushProvider.Id => name == RushProvider.SessionTool && id.StartsWith(RushProvider.ReceiptPrefix, StringComparison.Ordinal),
             T0Provider.Id => name == T0Provider.SessionTool && id.StartsWith(T0Provider.ReceiptPrefix, StringComparison.Ordinal),
             LatentStackProvider.Id => name == LatentStackProvider.SessionTool && id.StartsWith(LatentStackProvider.ReceiptPrefix, StringComparison.Ordinal),
@@ -246,6 +248,7 @@ internal static partial class ProtocolAdapters
         PlungeAIAgents.ReceiptPrefix => (PlungeAIProvider.Id, PlungeAIAgents.SessionTool),
         Streaik.Providers.EasyAgent.EasyAgentProvider.ReceiptPrefix => (Streaik.Providers.EasyAgent.EasyAgentProvider.Id, Streaik.Providers.EasyAgent.EasyAgentProvider.SessionTool),
         AuthoricProvider.ReceiptPrefix => (AuthoricProvider.Id, AuthoricProvider.SessionTool),
+        OmnaraProvider.ReceiptPrefix => (OmnaraProvider.Id, OmnaraProvider.SessionTool),
         RushProvider.ReceiptPrefix => (RushProvider.Id, RushProvider.SessionTool),
         T0Provider.ReceiptPrefix => (T0Provider.Id, T0Provider.SessionTool),
         LatentStackProvider.ReceiptPrefix => (LatentStackProvider.Id, LatentStackProvider.SessionTool),
@@ -264,6 +267,7 @@ internal static partial class ProtocolAdapters
     {
         AmpProvider.Id => AmpProvider.ApprovalNotice,
         EverrunsProvider.Id => EverrunsProvider.ApprovalNotice,
+        OmnaraProvider.Id => "Omnara is waiting for tool approval. Continue this session using /v1/responses or /api/chat.",
         PlungeAIProvider.Id => PlungeAIAgents.ApprovalNotice,
         LatentStackProvider.Id => LatentStackProvider.ApprovalNotice,
         NaiveProvider.Id => "Naive is waiting for tool approval. Use Responses or API Chat to decide the pending call.",
@@ -345,7 +349,7 @@ internal static partial class ProtocolAdapters
                 if ((groupUserText || receiptPrefix is (AgencyOSXProvider.ReceiptPrefix or FoundenProvider.ReceiptPrefix or EphoProvider.ReceiptPrefix or AgenProvider.ReceiptPrefix or ParelProvider.ReceiptPrefix
                     or Streaik.Providers.Softref.SoftrefProvider.ReceiptPrefix or UpiviaProvider.ReceiptPrefix or HyperresearchProvider.ReceiptPrefix
                     or SpawnlabsProvider.ReceiptPrefix or SandBaseProvider.ReceiptPrefix
-                    or SproutsDataProvider.ReceiptPrefix or PloriProvider.ReceiptPrefix or Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix or AmpProvider.ReceiptPrefix or EverrunsProvider.ReceiptPrefix or T0Provider.ReceiptPrefix
+                    or SproutsDataProvider.ReceiptPrefix or PloriProvider.ReceiptPrefix or Streaik.Providers.Nolgia.NolgiaProvider.ReceiptPrefix or AmpProvider.ReceiptPrefix or OmnaraProvider.ReceiptPrefix or EverrunsProvider.ReceiptPrefix or T0Provider.ReceiptPrefix
                     or AuthoricProvider.ReceiptPrefix or LatentStackProvider.ReceiptPrefix or CloudeCodesProvider.ReceiptPrefix or RetellAIProvider.ReceiptPrefix or NimblesiteProvider.ReceiptPrefix)) && role == ResponseRole.User
                     && blocks.Count > 0 && blocks.All(b => b is { Type: "text", CacheControl: null, AdditionalProperties: null, Citations: null or { Count: 0 } }))
                 {
@@ -529,6 +533,7 @@ internal static partial class ProtocolAdapters
             : SciSpaceOutput.Status(result) is "cancelled" or "failed" ? "pause_turn"
             : result.Status == "incomplete" && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } metadata
             && (metadata.TryGetProperty(AmpProvider.Id, out var amp) && MediaHttp.String(amp, "status") == "tool_approval"
+                || metadata.TryGetProperty(OmnaraProvider.Id, out var omnara) && MediaHttp.String(omnara, "status") is "tool_approval" or "user_input"
                 || metadata.TryGetProperty(EverrunsProvider.Id, out var everruns) && MediaHttp.String(everruns, "status") is "tool_approval" or "user_input" or "requires_action"
                 || metadata.TryGetProperty(LatentStackProvider.Id, out var latent) && MediaHttp.String(latent, "status") == "tool_approval"
                 || metadata.TryGetProperty(PlungeAIProvider.Id, out var plunge) && MediaHttp.String(plunge, "status") is "needs_approval" or "needs_input"

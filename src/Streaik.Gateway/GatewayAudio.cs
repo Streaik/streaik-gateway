@@ -669,7 +669,7 @@ public static partial class StreaikGateway
     private static bool HttpFileTranscriptionProvider(GatewayCall call) => call.ProviderId is FOTOhubProvider.Id or TegeurinAIProvider.Id or KhayaAIProvider.Id or NavanaProvider.Id or Streaik.Providers.Melious.MeliousProvider.Id or NexosAIProvider.Id or HasabProvider.Id or WhissleProvider.Id or IntronProvider.Id or HamsaProvider.Id
         or KittenMLProvider.Id or QevronProvider.Id or AIANDProvider.Id or SoynadeProvider.Id
         or ASRGEProvider.Id or CloudRakerProvider.Id or TesseraProvider.Id
-        or DuudlagaProvider.Id or VoiceLabProvider.Id or MsingiAIProvider.Id or STTAIProvider.Id or WaveTranscribeProvider.Id or TranscrevoProvider.Id
+        or FourHzProvider.Id or DuudlagaProvider.Id or VoiceLabProvider.Id or MsingiAIProvider.Id or STTAIProvider.Id or WaveTranscribeProvider.Id or TranscrevoProvider.Id
         or VatisTechProvider.Id or SuperAgentsLabsProvider.Id or MeetWaveProvider.Id or FluenceProvider.Id or OyuProvider.Id or BodhanAIProvider.Id or CicoraProvider.Id
         or Db60Provider.Id or NoirdocProvider.Id
         or DeepScriptProvider.Id or AlbastarProvider.Id or AlphaEdgeProvider.Id or NamuProvider.Id or AishaAIProvider.Id or TarkaProvider.Id or SmAIProvider.Id or ShihabProvider.Id or ShisaAIProvider.Id
@@ -732,7 +732,7 @@ public static partial class StreaikGateway
         or Db60Provider.Id or VatisTechProvider.Id or SuperAgentsLabsProvider.Id or MeetWaveProvider.Id or FluenceProvider.Id
         or ProtoProvider.Id or DeepScriptProvider.Id or AlbastarProvider.Id or VoicesAzProvider.Id or FreedomSpeechProvider.Id
         or AishaAIProvider.Id or TarkaProvider.Id or TegeurinAIProvider.Id or AltareProvider.Id or Streaik.Providers.Nodion.NodionProvider.Id
-        or DuudlagaProvider.Id or VoiceLabProvider.Id or ShihabProvider.Id or SmAIProvider.Id or WaveTranscribeProvider.Id or TranscrevoProvider.Id;
+        or FourHzProvider.Id or DuudlagaProvider.Id or VoiceLabProvider.Id or ShihabProvider.Id or SmAIProvider.Id or WaveTranscribeProvider.Id or TranscrevoProvider.Id;
 
     private static void ObserveBatchAudio(GatewayCall call, TranscriptionResponse result)
     {
@@ -765,7 +765,7 @@ public static partial class StreaikGateway
             call.ObserveUsage(result.Usage);
             return;
         }
-        if (call.ProviderId is DuudlagaProvider.Id or VoiceLabProvider.Id or ShihabProvider.Id or SmAIProvider.Id or WaveTranscribeProvider.Id or TranscrevoProvider.Id or VatisTechProvider.Id or SuperAgentsLabsProvider.Id or MeetWaveProvider.Id or FluenceProvider.Id)
+        if (call.ProviderId is FourHzProvider.Id or DuudlagaProvider.Id or VoiceLabProvider.Id or ShihabProvider.Id or SmAIProvider.Id or WaveTranscribeProvider.Id or TranscrevoProvider.Id or VatisTechProvider.Id or SuperAgentsLabsProvider.Id or MeetWaveProvider.Id or FluenceProvider.Id)
         {
             call.ObserveUsage(result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
             return;
@@ -1147,6 +1147,8 @@ public static partial class StreaikGateway
             foreach (var key in options.Keys.ToArray())
             {
                 if (key != "providerOptions" && key != call.ProviderId && !(call.ProviderId == GiggyProvider.Id && key == "privacy")
+                    && !(call.ProviderId == FourHzProvider.Id && key is "config" or "providerMetadata" or "speaker_vad" or "reject_background_speech"
+                        or "cleanup_text_emotion" or "text_emotion" or "translate_mode" or "fourhz_translate_mode" or "fourhz_text_emotion")
                     && !(call.ProviderId == MeetWaveProvider.Id && key is "speakers" or "speaker_names" or "speakers_expected")
                     && !(call.ProviderId == "speko" && key is "intent" or "constraints" or "sttOptions")
                     && !(call.ProviderId == XiaomiMIMOProvider.Id && key is "asr_options" or "providerMetadata")
@@ -1222,12 +1224,12 @@ public static partial class StreaikGateway
                 await context.Response.WriteAsync(result.Text, call.Ct);
                 return;
             }
-            if ((NativeAudioUsage(call) || call.ProviderId is DuudlagaProvider.Id or VoiceLabProvider.Id or WaveTranscribeProvider.Id or Db60Provider.Id or ShihabProvider.Id or SmAIProvider.Id or AlbastarProvider.Id or DeepScriptProvider.Id
+            if ((NativeAudioUsage(call) || call.ProviderId is FourHzProvider.Id or DuudlagaProvider.Id or VoiceLabProvider.Id or WaveTranscribeProvider.Id or Db60Provider.Id or ShihabProvider.Id or SmAIProvider.Id or AlbastarProvider.Id or DeepScriptProvider.Id
                 || format == "verbose_json" && call.ProviderId is VatisTechProvider.Id or SuperAgentsLabsProvider.Id or MeetWaveProvider.Id) && format is "" or "json" or "verbose_json" && result.Response?.Body is JsonElement original)
             {
                 var transcript = call.ProviderId == DeepScriptProvider.Id ? new JsonObject() : JsonObject.Create(original)!;
                 transcript["text"] = result.Text;
-                if (call.ProviderId is DuudlagaProvider.Id or VatisTechProvider.Id or SuperAgentsLabsProvider.Id)
+                if (call.ProviderId is FourHzProvider.Id or DuudlagaProvider.Id or VatisTechProvider.Id or SuperAgentsLabsProvider.Id)
                 {
                     transcript["language"] = result.Language;
                     transcript["duration"] = result.DurationInSeconds;
