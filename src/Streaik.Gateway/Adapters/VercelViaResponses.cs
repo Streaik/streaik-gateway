@@ -886,7 +886,7 @@ internal static partial class VercelAdapter
                 result.Usage, result.AdditionalProperties, result.CreatedAt,
                 GatewayPricing.Cost(result) ?? await GatewayPricing.EstimateAsync(call, result.Model, result.Usage, result.ServiceTier),
                 nativeMetadata: deadlineExceeded ? new() { ["incomplete_details"] = result.IncompleteDetails!.Value }
-                    : call.ProviderId is "carouter" or "edenai" or BazaarLinkProvider.Id or ClankieProvider.Id or TrustedRouterProvider.Id
+                    : call.ProviderId is "carouter" or "mixlayer" or "edenai" or BazaarLinkProvider.Id or ClankieProvider.Id or TrustedRouterProvider.Id
                      or Streaik.Providers.Haimaker.HaimakerProvider.Id or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.SailResearch.SailResearchProvider.Id
                       or Streaik.Providers.ParallelAI.ParallelProvider.Id or HatzAIProvider.Id or VultrProvider.Id or ViktorProvider.Id or AltareProvider.Id
                       or HackrouterProvider.Id or HopscotchLabsProvider.Id

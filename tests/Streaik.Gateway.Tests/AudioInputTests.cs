@@ -41,11 +41,11 @@ public sealed class AudioInputTests
 
     [Theory]
     [InlineData(Chat, "bananapeel", "banana-peel", "/api/v1/responses", """{"type":"input_audio","input_audio":{"data":"AQID","format":"wav"}}""", "audio/wav")]
-    [InlineData(Messages, "carouter", "lab/Model", Responses, """{"type":"document","source":{"type":"base64","data":"AQID","media_type":"audio/ogg"}}""", "audio/ogg")]
-    public async Task Native_audio_is_translated_on_existing_responses_bridges(string route, string provider, string model, string upstream,
+    [InlineData(Messages, "carouter", "lab/Model", Messages, """{"type":"document","source":{"type":"base64","data":"AQID","media_type":"audio/ogg"}}""", "audio/ogg")]
+    public async Task Native_audio_is_preserved_on_messages_or_translated_on_responses_bridges(string route, string provider, string model, string upstream,
         string audio, string mediaType)
     {
-        await using var host = await FixtureHost.StartAsync(sent => FixtureHost.Reply(sent with { Path = Responses }),
+        await using var host = await FixtureHost.StartAsync(sent => FixtureHost.Reply(sent with { Path = upstream == Messages ? Messages : Responses }),
             doublewordBananaPeelCreora: true, caRouterDatabricksDeepInfra: true);
         using var reply = await host.PostAsync(route, $$"""
             {"model":"{{provider}}/{{model}}","max_tokens":24,"messages":[{"role":"user","content":[
@@ -54,6 +54,11 @@ public sealed class AudioInputTests
         await GatewayTests.Success(reply);
         var sent = Assert.Single(host.Requests);
         Assert.Equal(upstream, sent.Path);
+        if (upstream == Messages)
+        {
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(audio), sent.Body!["messages"]![0]!["content"]![1]));
+            return;
+        }
         var parts = AssertParts(sent.Body!["input"]!, "input_text", "input_audio");
         Assert.Equal($"data:{mediaType};base64,AQID", (string?)parts[1]!["audio_url"]);
         Assert.Null(parts[1]!["file_data"]);

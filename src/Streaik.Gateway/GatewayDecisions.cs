@@ -29,6 +29,13 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         request.Model = call.NativeModel;
         var provider = call.Require<IDecisionsProvider>();
+        if (provider is MixlayerProvider mixlayer)
+        {
+            var native = await mixlayer.DecideNativeAsync(request, call.Headers, call.Ct);
+            call.ObserveUsage(MediaHttp.Property(native, "usage"));
+            await context.Response.WriteAsJsonAsync(native, JsonSerializerOptions.Web, call.Ct);
+            return;
+        }
         if (provider is ExperientialLabsProvider experiential)
         {
             var native = await experiential.DecideNativeAsync(request, call.Headers, call.Ct);
@@ -65,7 +72,7 @@ public static partial class StreaikGateway
         }
 
         var result = await provider.DecideAsync(request, call.Headers, call.Ct);
-        if (provider is NRouterProvider && result.AdditionalProperties is { } nrFields)
+        if (provider is NRouterProvider or Streaik.Providers.CARouter.CARouterProvider && result.AdditionalProperties is { } nrFields)
         {
             var fields = nrFields["providerMetadata"].Deserialize<Dictionary<string, JsonElement>>()!;
             call.ObserveUsage(MediaHttp.Property(fields[call.ProviderId], "usage"), GatewayPricing.Cost(fields));
@@ -157,7 +164,7 @@ public static partial class StreaikGateway
             result.ProviderMetadata = GatewayPricing.Attach(result.ProviderMetadata,
                 await GatewayPricing.CheaperInputEstimateAsync(call, null, "decision", result.Usage?.InputTokens));
         call.ObserveUsage(call.ProviderId is AIANDProvider.Id or HindsightProvider.Id or NodionProvider.Id or SiemaAIProvider.Id or OlaverseLabProvider.Id or TarkaProvider.Id or NRouterProvider.Id
-            or NurionProvider.Id or Db60Provider.Id or NoirdocProvider.Id
+            or NurionProvider.Id or Db60Provider.Id or NoirdocProvider.Id or "carouter" or "mixlayer"
             ? MediaHttp.Property(result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) ?? default, "usage")
             : (object?)result.Usage, GatewayPricing.Cost(result.ProviderMetadata));
         await context.Response.WriteAsJsonAsync(result, JsonSerializerOptions.Web, call.Ct);

@@ -18,7 +18,7 @@ public sealed class HicapMixlayerVogentTests
     {
         await using var host = await Start(request => (request.Host, request.Path) switch
         {
-            ("api.hicap.ai" or "models.mixlayer.ai", "/v1/models") => FixtureHost.Reply(request),
+            ("api.hicap.ai" or "mixlayer.ai", "/v1/models") => FixtureHost.Reply(request),
             ("api.vogent.ai", "/api/voices") => FixtureHost.Json("""{"voices":[{"id":"Voice-A","name":"Ava","description":"One"}],"cursor":"next / page"}"""),
             ("api.vogent.ai", "/api/voices?cursor=next%20%2F%20page") => FixtureHost.Json("""{"voices":[{"id":"voice-a"},{"id":"voice-b"}],"cursor":null}"""),
             _ => throw new InvalidOperationException(request.Path)
@@ -43,7 +43,7 @@ public sealed class HicapMixlayerVogentTests
             Assert.False(request.Headers.ContainsKey("Authorization"));
             Assert.False(request.Headers.ContainsKey("api-key"));
         });
-        Assert.Equal("Bearer " + Mixlayer.Item2, Assert.Single(host.Requests, request => request.Host == "models.mixlayer.ai").Headers["Authorization"]);
+        Assert.Equal("Bearer " + Mixlayer.Item2, Assert.Single(host.Requests, request => request.Host == "mixlayer.ai").Headers["Authorization"]);
         var voices = host.Requests.Where(request => request.Host == "api.vogent.ai").ToArray();
         Assert.Equal(2, voices.Length);
         Assert.All(voices, request => Assert.Equal("Bearer " + Vogent.Item2, request.Headers["Authorization"]));
@@ -58,9 +58,10 @@ public sealed class HicapMixlayerVogentTests
     [InlineData("hicap", Vercel, Chat, true)]
     [InlineData("mixlayer", Chat, Chat, false)]
     [InlineData("mixlayer", Chat, Chat, true)]
-    [InlineData("mixlayer", Responses, Chat, true)]
-    [InlineData("mixlayer", Messages, Chat, true)]
-    [InlineData("mixlayer", Vercel, Chat, true)]
+    [InlineData("mixlayer", Responses, Responses, false)]
+    [InlineData("mixlayer", Responses, Responses, true)]
+    [InlineData("mixlayer", Messages, Responses, true)]
+    [InlineData("mixlayer", Vercel, Responses, true)]
     public async Task Text_routes_keep_native_metadata_and_do_not_override_routing(string provider, string route, string upstream, bool stream)
     {
         await using var host = await Start(FixtureHost.Reply);
@@ -92,7 +93,7 @@ public sealed class HicapMixlayerVogentTests
         }
         else
         {
-            Assert.Equal("models.mixlayer.ai", call.Host);
+            Assert.Equal("mixlayer.ai", call.Host);
             Assert.Equal("Bearer " + Mixlayer.Item2, call.Headers["Authorization"]);
         }
     }

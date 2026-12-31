@@ -37,8 +37,8 @@ internal static partial class GatewayPricing
         if (provider is AIANDProvider.Id or QevronProvider.Id or KittenMLProvider.Id) return null;
         // Noirdoc publishes EUR per managed route, not a USD rate per public ID.
         if (provider is NoirdocProvider.Id or NurionProvider.Id) return null;
-        // Aditya publishes INR prices. A stale catalog must not interpret them as USD.
-        if (provider is Streaik.Providers.Aditya.AdityaProvider.Id or EldrimProvider.Id or ModelRushProvider.Id or TrustRouteProvider.Id) return null;
+        // Never interpret CARouter's CAD or Aditya's INR catalog prices as USD.
+        if (provider is "carouter" or Streaik.Providers.Aditya.AdityaProvider.Id or EldrimProvider.Id or ModelRushProvider.Id or TrustRouteProvider.Id) return null;
         var data = Catalog.GetOrAdd(variant is null ? provider : $"{provider}/{variant}", id => ProviderCatalog.ReadPricing(id) ?? new());
         var qualified = model.StartsWith(provider + "/", StringComparison.Ordinal) ? model : $"{provider}/{model}";
         if (provider == "openai" && Streaik.Providers.OpenAI.OpenAIVoiceModels.Alias(qualified[(provider.Length + 1)..]) is { } voice)
@@ -57,7 +57,7 @@ internal static partial class GatewayPricing
         if (Reported(call.ProviderId, usage) is { } reported) return reported;
         // Soynade checks original counter presence and audio inputs before protocol projections.
         if (call.ProviderId is SoynadeProvider.Id or VOXOProvider.Id or NeevCloudProvider.Id) return null;
-        if (call.ProviderId == SiemaAIProvider.Id) return null; // Only the request's reported amount is authoritative.
+        if (call.ProviderId is SiemaAIProvider.Id or "carouter") return null; // Only the request's reported amount is authoritative.
         var resolved = string.IsNullOrWhiteSpace(upstreamModel) || upstreamModel == call.Model ? call.NativeModel : upstreamModel;
         if (call.ProviderId == WaibeeProvider.Id && call.Get<IModelListingProvider>() is WaibeeProvider waibee && usage is not null)
         {

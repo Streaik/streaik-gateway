@@ -90,7 +90,7 @@ internal static partial class ProtocolAdapters
         if (google is null && (tools.Provider.Length != 0 || !call.PreferChatBridge && responses is not null))
         {
             ValidateHostedResponsesRoute(call, responses, tools);
-            var metadataProvider = call.ProviderId is "dataforseo" or "carouter" or SpaceXSIProvider.Id or EuGPTProvider.Id ? call.ProviderId : null;
+            var metadataProvider = call.ProviderId is "dataforseo" or "carouter" or "mixlayer" or SpaceXSIProvider.Id or EuGPTProvider.Id ? call.ProviderId : null;
             var extensions = TakeHostedBridgeOptions(request.AdditionalProperties, metadataProvider);
             var bridged = ToResponses(request);
             bridged.AdditionalProperties = extensions;

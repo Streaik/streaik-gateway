@@ -569,7 +569,8 @@ public static partial class StreaikGateway
         }
         else if (provider is IEmbeddingMetadataProvider raw && provider is EndpointRouterProvider or HindsightProvider or GenZiAIProvider or LibertAIProvider or OpenAdapterProvider or CheaperInferenceProvider or AltareProvider or NodionProvider or OpenCodeInferenceProvider
             or SiemaAIProvider or AudomeProvider or FluenceProvider or CicoraProvider or InferenceAPIsProvider or InferencePortAIProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider or SkytellsProvider
-            or Streaik.Providers.Telnyx.TelnyxProvider or Streaik.Providers.TrueFoundry.TrueFoundryProvider or CompatibleBatchGatewayAudio or LunaRouteProvider or TesseraProvider)
+            or Streaik.Providers.Telnyx.TelnyxProvider or Streaik.Providers.TrueFoundry.TrueFoundryProvider or CompatibleBatchGatewayAudio or LunaRouteProvider or TesseraProvider
+            or Streaik.Providers.CARouter.CARouterProvider or Streaik.Providers.CanRouter.CanRouterProvider or MixlayerProvider)
         {
             var (embedding, body, headers) = await raw.EmbedWithMetadataAsync(request, call.Headers, call.Ct);
             var wire = MediaHttp.ToObject(body);
@@ -578,7 +579,8 @@ public static partial class StreaikGateway
                 context.Response.Headers[AltareProvider.CostHeader] = amount.ToString(System.Globalization.CultureInfo.InvariantCulture);
             if (provider is NodionProvider or InferencePortAIProvider) ForwardMediaHeaders(context, NativeHttp.SafeResponseMetadataHeaderValues(headers));
             await context.Response.WriteAsJsonAsync(wire, Web, call.Ct);
-            call.ObserveUsage(provider is SiemaAIProvider or EndpointRouterProvider or HindsightProvider or GenZiAIProvider or InferenceAPIsProvider or InferencePortAIProvider or AltareProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider or SkytellsProvider or NodionProvider or OpenCodeInferenceProvider ? MediaHttp.Property(body, "usage") : embedding.Usage,
+            call.ObserveUsage(provider is SiemaAIProvider or EndpointRouterProvider or HindsightProvider or GenZiAIProvider or InferenceAPIsProvider or InferencePortAIProvider or AltareProvider or PerplexityProvider or Streaik.Providers.VidmanAI.VidmanAIProvider or OptidataProvider or SkytellsProvider or NodionProvider or OpenCodeInferenceProvider
+                or Streaik.Providers.CARouter.CARouterProvider or Streaik.Providers.CanRouter.CanRouterProvider or MixlayerProvider ? MediaHttp.Property(body, "usage") : embedding.Usage,
                 await GatewayPricing.EmbeddingCostAsync(call, embedding, body, headers));
             return;
         }
@@ -621,7 +623,8 @@ public static partial class StreaikGateway
             Usage = result.Usage is { } usage ? new() { Tokens = usage.TotalTokens } : null, Response = metadata
         };
         await context.Response.WriteAsJsonAsync(outbound, Web, call.Ct);
-        call.ObserveUsage(call.ProviderId is SiemaAIProvider.Id or LowRouterProvider.Id or NRouterProvider.Id or HindsightProvider.Id or GenZiAIProvider.Id or TarkaProvider.Id or LuxiaProvider.Id or InferenceAPIsProvider.Id or InferencePortAIProvider.Id or AltareProvider.Id or Streaik.Providers.VidmanAI.VidmanAIProvider.Id or OptidataProvider.Id or SkytellsProvider.Id or NodionProvider.Id && metadata?.Body is JsonElement wire
+        call.ObserveUsage(call.ProviderId is SiemaAIProvider.Id or LowRouterProvider.Id or NRouterProvider.Id or HindsightProvider.Id or GenZiAIProvider.Id or TarkaProvider.Id or LuxiaProvider.Id or InferenceAPIsProvider.Id or InferencePortAIProvider.Id or AltareProvider.Id or Streaik.Providers.VidmanAI.VidmanAIProvider.Id or OptidataProvider.Id or SkytellsProvider.Id or NodionProvider.Id
+            or "carouter" or "canrouter" or "mixlayer" && metadata?.Body is JsonElement wire
             ? MediaHttp.Property(wire, "usage") : outbound.Usage, GatewayPricing.Cost(outbound.ProviderMetadata));
     }
 
@@ -642,7 +645,8 @@ public static partial class StreaikGateway
         result.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, result.ProviderMetadata);
         if (call.ProviderId is HindsightProvider.Id or CheaperInferenceProvider.Id or LunaRouteProvider.Id && result.Response.Body is JsonElement body)
             call.ObserveUsage(MediaHttp.Property(MediaHttp.Property(body, "meta"), "billed_units"), GatewayPricing.Cost(result.ProviderMetadata));
-        else if (call.ProviderId is TarkaProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id or NodionProvider.Id or SarashinaProvider.Id or CortecsProvider.Id && result.Response.Body is JsonElement native)
+        else if (call.ProviderId is TarkaProvider.Id or InferenceAPIsProvider.Id or AltareProvider.Id or NodionProvider.Id or SarashinaProvider.Id or CortecsProvider.Id
+            or "carouter" or "canrouter" && result.Response.Body is JsonElement native)
             call.ObserveUsage(MediaHttp.Property(native, "usage"), GatewayPricing.Cost(result.ProviderMetadata));
         else if (call.ProviderId == ZetaProvider.Id)
             call.ObserveUsage(new { input_documents = request.Documents.Values.GetArrayLength() });

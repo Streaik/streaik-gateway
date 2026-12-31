@@ -31,7 +31,7 @@ internal static partial class ProtocolAdapters
     public static async Task MessagesViaResponsesAsync(GatewayCall call, MessagesRequest request, IResponsesProvider provider)
     {
         var vlmFiles = call.ProviderId == Streaik.Providers.VLMRun.VLMRunProvider.Id;
-        var providerId = call.ProviderId is "dataforseo" or "carouter" or "allternit" or "amnt" or SpaceXSIProvider.Id or EuGPTProvider.Id or SubQProvider.Id or ClankieProvider.Id
+        var providerId = call.ProviderId is "dataforseo" or "mixlayer" or "allternit" or "amnt" or SpaceXSIProvider.Id or EuGPTProvider.Id or SubQProvider.Id or ClankieProvider.Id
             or CondenseChatProvider.Id or AgDevProvider.Id or Streaik.Providers.Blade.BladeProvider.Id or JigsawStackProvider.Id
             or Streaik.Providers.Vapi.VapiProvider.Id or Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or PawaAIProvider.Id
              or Streaik.Providers.TigerCity.TigerCityProvider.Id or TrustedRouterProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id or ClicheFactoryProvider.Id
@@ -558,7 +558,7 @@ internal static partial class ProtocolAdapters
     private static Dictionary<string, JsonElement>? ResponseBridgeMetadata(ResponseResult response, string? provider, bool includeDownloads = false)
     {
         // Messages has no total_tokens field; keep the upstream total in the provider-scoped usage.
-        var includeUsage = provider is "carouter" or SpaceXSIProvider.Id or TrustedRouterProvider.Id or HatzAIProvider.Id;
+        var includeUsage = provider is "mixlayer" or SpaceXSIProvider.Id or TrustedRouterProvider.Id or HatzAIProvider.Id;
         var metadata = GatewayPricing.CostMetadata(GatewayPricing.Cost(response) ?? (includeUsage || provider == Streaik.Providers.Tako.TakoProvider.Id
             ? GatewayPricing.Reported(provider!, response.Usage) : null));
         if ((HostedAgentResponse(provider) || IsWebTaskProvider(provider) || provider is Streaik.Providers.Synexa.SynexaProvider.Id or OctagonProvider.Id or DowseProvider.Id or ClicheFactoryProvider.Id)

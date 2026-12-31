@@ -39,7 +39,8 @@ public sealed class CARouterDatabricksDeepInfraTests
 
     [Theory]
     [InlineData("carouter", Ca, Chat, Chat, Chat, false)]
-    [InlineData("carouter", Ca, Messages, Responses, Responses, true)]
+    [InlineData("carouter", Ca, Messages, Messages, Messages, false)]
+    [InlineData("carouter", Ca, Messages, Messages, Messages, true)]
     [InlineData("carouter", Ca, Vercel, Responses, Responses, true)]
     [InlineData("databricks", Db, Chat, "/ai-gateway/mlflow/v1/chat/completions", Chat, true)]
     [InlineData("databricks", Db, Responses, "/ai-gateway/mlflow/v1/responses", Responses, false)]
@@ -135,6 +136,11 @@ public sealed class CARouterDatabricksDeepInfraTests
         var body = await Body(response);
         Assert.Equal(1, (int?)Assert.Single(body["ranking"]!.AsArray())!["index"]);
         Assert.True((bool?)body["providerMetadata"]![provider]!["diagnostics"]!["debug"]);
+        if (provider == "carouter")
+        {
+            Assert.Equal(0.02m, (decimal?)body["providerMetadata"]!["gateway"]!["cost"]);
+            Assert.Null(body["providerMetadata"]!["gateway"]!["currency"]);
+        }
     }
 
     [Fact]

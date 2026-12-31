@@ -230,6 +230,11 @@ internal sealed class GatewayCall
             return;
         }
         if (CatalogModelType is not null) return;
+        if (ProviderId == Streaik.Providers.CanRouter.CanRouterProvider.Id)
+        {
+            CatalogModelType = Streaik.Providers.CanRouter.CanRouterProvider.GuessType(NativeModel);
+            if (!vercel || CatalogModelType != "language") return;
+        }
         if (Get<IModelListingProvider>() is CuddlerProvider cuddler)
         {
             CatalogModelType = await cuddler.ResolveTypeAsync(NativeModel, Ct);
@@ -532,7 +537,7 @@ internal sealed class GatewayCall
             return;
         }
         if (ProviderId is Streaik.Providers.MumeAI.MumeAIProvider.Id or LibertAIProvider.Id or NexosAIProvider.Id or LogfareProvider.Id
-            or TheRouterAIProvider.Id or VeniceProvider.Id or VultrProvider.Id or SudoRouterProvider.Id
+            or TheRouterAIProvider.Id or VeniceProvider.Id or VultrProvider.Id or SudoRouterProvider.Id or Streaik.Providers.CanRouter.CanRouterProvider.Id
             or Db60Provider.Id or NoirdocProvider.Id or NurionProvider.Id
             && Get<IModelListingProvider>() is { } listing)
         {
@@ -553,7 +558,7 @@ internal sealed class GatewayCall
             {
                 // Discovery is best effort; a catalog failure must not block an explicitly selected model.
             }
-            if (ProviderId is NexosAIProvider.Id or TheRouterAIProvider.Id or VeniceProvider.Id or VultrProvider.Id
+            if (ProviderId is NexosAIProvider.Id or TheRouterAIProvider.Id or VeniceProvider.Id or VultrProvider.Id or Streaik.Providers.CanRouter.CanRouterProvider.Id
                 or Db60Provider.Id or NoirdocProvider.Id or NurionProvider.Id) return;
             if (ProviderId == SudoRouterProvider.Id)
             {

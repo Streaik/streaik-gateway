@@ -353,6 +353,8 @@ internal static partial class GatewayPricing
     public static async ValueTask<GatewayPrice?> EmbeddingCostAsync(GatewayCall call, OpenAIEmbeddingResponse result, JsonElement body = default,
         IReadOnlyDictionary<string, string?>? headers = null)
     {
+        if (call.ProviderId == Streaik.Providers.CARouter.CARouterProvider.Id)
+            return Streaik.Providers.CARouter.CARouterProvider.BilledCost(body, headers) is { } billedCost ? new(billedCost) : null;
         if (call.ProviderId == NRouterProvider.Id) return NRouterProvider.ExactCost(headers) is { } exact ? new(exact) : null;
         if (call.ProviderId == LowRouterProvider.Id)
             return LowRouterProvider.Meter(Property(body, "usage"), headers?.GetValueOrDefault("x-litellm-response-cost")) is { } meter ? new(meter) : null;
