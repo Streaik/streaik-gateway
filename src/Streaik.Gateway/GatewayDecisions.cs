@@ -94,7 +94,9 @@ public static partial class StreaikGateway
             && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } meta
             && MediaHttp.NativeUsage(MediaHttp.Property(meta, call.ProviderId)) is { } counters) usage = counters;
         var cost = GatewayPricing.NativeDecisionCost(call, result.Model, result.Usage?.InputTokens);
-        GatewayPricing.RemoveNativeCost(result.AdditionalProperties);
+        if (provider is AIANDProvider && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } receipt)
+            cost = GatewayPricing.Cost(receipt.Deserialize<Dictionary<string, JsonElement>>());
+        else GatewayPricing.RemoveNativeCost(result.AdditionalProperties);
         if (provider is CortecsProvider && result.AdditionalProperties?.GetValueOrDefault("providerMetadata") is { ValueKind: JsonValueKind.Object } cortecs)
         {
             var fields = GatewayPricing.AttachReportedUsage(call.ProviderId, cortecs.Deserialize<Dictionary<string, JsonElement>>());
@@ -151,7 +153,7 @@ public static partial class StreaikGateway
         if (call.ProviderId == CheaperInferenceProvider.Id && GatewayPricing.Cost(result.ProviderMetadata) is null)
             result.ProviderMetadata = GatewayPricing.Attach(result.ProviderMetadata,
                 await GatewayPricing.CheaperInputEstimateAsync(call, null, "decision", result.Usage?.InputTokens));
-        call.ObserveUsage(call.ProviderId is HindsightProvider.Id or NodionProvider.Id or SiemaAIProvider.Id or OlaverseLabProvider.Id or TarkaProvider.Id or NRouterProvider.Id
+        call.ObserveUsage(call.ProviderId is AIANDProvider.Id or HindsightProvider.Id or NodionProvider.Id or SiemaAIProvider.Id or OlaverseLabProvider.Id or TarkaProvider.Id or NRouterProvider.Id
             or NurionProvider.Id or Db60Provider.Id or NoirdocProvider.Id
             ? MediaHttp.Property(result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) ?? default, "usage")
             : (object?)result.Usage, GatewayPricing.Cost(result.ProviderMetadata));

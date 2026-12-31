@@ -324,6 +324,7 @@ if (builder.Configuration["Gateway:ApprovalSigningKey"] is { } secret && !string
     });
 }
 builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
+    .AddAIAND().AddQevron().AddKittenML()
     .AddDeepSeek().AddGroq().AddTogether().AddCerebras().AddLogits().AddGoogle().AddSpaceXSI().AddAssemblyAI()
     .AddPlamo().AddInterfaze().AddPrunaAI()
     .AddAgentPhone().AddDeepL().AddInworld().AddNapster().AddNiaVoice().AddOpperAI().AddPalabraAI().AddSpeakAI().AddXpectrum()

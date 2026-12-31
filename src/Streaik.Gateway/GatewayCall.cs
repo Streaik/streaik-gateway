@@ -100,6 +100,7 @@ internal sealed class GatewayCall
     internal OpenCodeInferenceProvider.OpenCodeModel? OpenCodeModel { get; private set; }
     internal EldrimProvider.Entry? EldrimModel { get; private set; }
     internal TextRouterProvider.Offering? RouterModel { get; private set; }
+    internal int? QevronMode { get; private set; }
     private LinkeAIProvider.Offering? linkeModel;
     internal bool LinkeGeminiDefault => linkeModel?.GeminiDefault == true;
     internal bool NodionOcr { get; private set; }
@@ -108,6 +109,18 @@ internal sealed class GatewayCall
     // These providers publish model modalities; their slugs are not a routing convention.
     internal async Task ResolveCatalogModelAsync(bool vercel = false, bool translatedResponses = false)
     {
+        if (Get<IModelListingProvider>() is QevronProvider qevron)
+        {
+            QevronMode = await qevron.ResolveModeAsync(NativeModel, Ct);
+            CatalogModelType ??= QevronProvider.Kind(QevronMode);
+            return;
+        }
+        if (CatalogModelType is null && Get<IModelListingProvider>() is AIANDProvider aiand)
+        {
+            await foreach (var model in aiand.ListModelsAsync(Ct))
+                if (model.Id == NativeModel && model.Type != "decision") { CatalogModelType = model.Type; break; }
+            return;
+        }
         if (ProviderId == SuperAgentsLabsProvider.Id && NativeModel.StartsWith("agents/", StringComparison.Ordinal))
             throw new ContractException("Use the realtime broker for Super Agents Labs agents.", 422);
         if (ProviderId == Db60Provider.Id && NativeModel.StartsWith("agents/", StringComparison.Ordinal))
@@ -616,6 +629,9 @@ internal sealed class GatewayCall
         || ProviderId == SandBaseProvider.Id && SandBaseProvider.IsAgent(NativeModel);
     public T? Get<T>() where T : class
     {
+        if (QevronMode is 12 or 16 && typeof(T) == typeof(IChatCompletionsProvider)
+            || QevronMode is 11 or 12 && typeof(T) == typeof(IResponsesProvider)
+            || QevronMode is 11 or 16 && typeof(T) == typeof(IMessagesProvider)) return null;
         if (linkeModel is { } linke && (typeof(T) == typeof(IResponsesProvider) && !linke.Responses
             || typeof(T) == typeof(IMessagesProvider) && !linke.Messages
             || typeof(T) == typeof(IChatCompletionsProvider) && !linke.Chat && !linke.Gemini)) return null;
@@ -862,7 +878,7 @@ internal sealed class GatewayCall
                 else ObserveUsage(usage, includeUsage.HasValue ? reportedCost : cost);
             }
         }
-        if ((includeUsage.HasValue || ProviderId is "evalmatch" or Streaik.Providers.Tako.TakoProvider.Id)
+        if ((includeUsage.HasValue || ProviderId is AIANDProvider.Id or "evalmatch" or Streaik.Providers.Tako.TakoProvider.Id)
             && authoritativeUsage is null && reportedCost is not null) ObserveUsage(null, reportedCost);
         if (djeliaMetadata is not null) ObserveDjeliaCharacters(djeliaMetadata);
         await WriteFrameAsync(Context.Response, "[DONE]", null, Ct);

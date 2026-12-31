@@ -92,7 +92,7 @@ public static partial class StreaikGateway
             var quiver = form["model"].ToString().StartsWith(QuiverAIProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var monica = form["model"].ToString().StartsWith(MonicaProvider.Id + "/", StringComparison.OrdinalIgnoreCase);
             var router = form["model"].ToString().Split('/', 2)[0].ToLowerInvariant();
-            var scopedEdit = router is Streaik.Providers.Routeway.RoutewayProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id or TokenLabProvider.Id
+            var scopedEdit = router is QevronProvider.Id or Streaik.Providers.Routeway.RoutewayProvider.Id or Streaik.Providers.Requesty.RequestyProvider.Id or TokenLabProvider.Id
                 or Streaik.Providers.InferenceClub.InferenceClubProvider.Id or Streaik.Providers.Radient.RadientProvider.Id or LogfareProvider.Id or FastRouterProvider.Id
                 or Streaik.Providers.Lara.LaraProvider.Id or Streaik.Providers.TrueFoundry.TrueFoundryProvider.Id
                 or Streaik.Providers.OrqRouter.OrqRouterProvider.Id or SudoRouterProvider.Id;
@@ -144,7 +144,7 @@ public static partial class StreaikGateway
         var orqVariation = call.ProviderId == Streaik.Providers.OrqRouter.OrqRouterProvider.Id
             && Streaik.Providers.OrqRouter.OrqRouterProvider.IsVariation(request.Prompt,
                 (request.ImageFiles?.Length ?? 0) + (request.Images?.Length ?? 0), request.Mask is not null || request.MaskFile is not null);
-        if (call.ProviderId is not ("ideogram" or "vanceai" or QuiverAIProvider.Id or CuddlerProvider.Id or RendergridProvider.Id) && !monicaTool && !orqVariation) Need(request.Prompt, "prompt");
+        if (call.ProviderId is not ("ideogram" or "vanceai" or QuiverAIProvider.Id or CuddlerProvider.Id or RendergridProvider.Id or QevronProvider.Id) && !monicaTool && !orqVariation) Need(request.Prompt, "prompt");
         request.Model = call.NativeModel;
         if (request.Stream == true && call.Get<IStreamingImagesProvider>() is { } native)
         { await WriteImageStreamAsync(call, native.StreamImagesAsync(request, call.Headers, call.Ct)); return; }
@@ -254,7 +254,7 @@ public static partial class StreaikGateway
         var orqVariation = call.ProviderId == Streaik.Providers.OrqRouter.OrqRouterProvider.Id
             && Streaik.Providers.OrqRouter.OrqRouterProvider.IsVariation(request.Prompt, request.Files?.Count() ?? 0, request.Mask is not null);
         if (!quiver && !IsMonicaImageTool(call) && call.ProviderId is not ("ideogram" or "segmind" or "vanceai" or CuddlerProvider.Id or RendergridProvider.Id)
-            && !trueFoundryVariation && !orqVariation
+            && !trueFoundryVariation && !orqVariation && !(call.ProviderId == QevronProvider.Id && request.Files?.Any() == true)
             && !(call.ProviderId == "deepinfra" && DeepInfraProvider.AllowsEmptyImagePrompt(call.NativeModel))
             && !(call.ProviderId == "picsart" && call.NativeModel.StartsWith("logo/", StringComparison.Ordinal))) Need(request.Prompt, "prompt");
         var provider = call.Require<IImageProvider>();
@@ -526,6 +526,7 @@ public static partial class StreaikGateway
 
     private static TimeSpan? MediaPollDelay(IVideoProvider provider) => provider switch
     {
+        AIANDProvider => TimeSpan.FromSeconds(2),
         SoniloProvider => TimeSpan.FromSeconds(SoniloProvider.PollSeconds),
         FluenceProvider => TimeSpan.FromSeconds(11),
         RendergridProvider grid => TimeSpan.FromSeconds(grid.PollSeconds),
@@ -536,6 +537,8 @@ public static partial class StreaikGateway
 
     private static void ObserveVideoDuration(GatewayCall call, VideoOperationStatusResult result)
     {
+        if (call.ProviderId == AIANDProvider.Id && result is VideoOperationCompletedResult)
+            call.ObserveUsage(MediaHttp.NativeUsage(result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) ?? default), GatewayPricing.Cost(result.ProviderMetadata));
         if (call.ProviderId == FluenceProvider.Id && result is not VideoOperationPendingResult && GatewayPricing.Cost(result.ProviderMetadata) is { } cost)
             call.ObserveUsage(null, cost);
         if (call.ProviderId is CuddlerProvider.Id or RendergridProvider.Id or LinkeAIProvider.Id or VoizumProvider.Id && result is VideoOperationCompletedResult
@@ -631,6 +634,8 @@ public static partial class StreaikGateway
         var call = new GatewayCall(context, request.Model);
         request.Model = call.NativeModel;
         var result = await call.Require<IRerankingProvider>().RerankAsync(request, call.Headers, call.Ct);
+        if (call.ProviderId == QevronProvider.Id && result.ProviderMetadata?.GetValueOrDefault(call.ProviderId) is { } ranking)
+            call.ObserveUsage(MediaHttp.Property(MediaHttp.Property(ranking, "meta"), "tokens"));
         result.Response.ModelId = call.ResponseModel(result.Response.ModelId);
         result.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, result.ProviderMetadata);
         if (call.ProviderId is HindsightProvider.Id or CheaperInferenceProvider.Id or LunaRouteProvider.Id && result.Response.Body is JsonElement body)

@@ -29,6 +29,8 @@ internal static partial class VercelAdapter
     private static async Task<(bool Chat, bool Messages)> ChatDialectAsync(GatewayCall call, ChatRequest request)
     {
         if (call.Get<IModelListingProvider>() is FluenceProvider fluence) return await fluence.DialectAsync(call.NativeModel, call.Ct);
+        if (call.ProviderId == QevronProvider.Id) return (call.QevronMode is not (12 or 16), call.QevronMode == 12);
+        if (call.ProviderId == AIANDProvider.Id) return (true, false);
         var openCodeApi = call.OpenCodeModel?.ChatApi;
         // API Chat keeps the same inference dialect for ordinary and gateway-hosted turns,
         // independently of which protocols the provider exposes on native ingress routes.
@@ -76,7 +78,7 @@ internal static partial class VercelAdapter
         if (openCode) call.UseOpenCodeChatSession(request.Id);
         var (useChatCompletions, useMessages) = await ChatDialectAsync(call, request);
         var opaqueReasoning = call.ProviderId == SarashinaProvider.Id;
-        var preserveNativeChatMetadata = call.ProviderId is FluenceProvider.Id or LinkeAIProvider.Id or RendergridProvider.Id or GenZiAIProvider.Id or AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
+        var preserveNativeChatMetadata = call.ProviderId is AIANDProvider.Id or QevronProvider.Id or FluenceProvider.Id or LinkeAIProvider.Id or RendergridProvider.Id or GenZiAIProvider.Id or AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
             or LunaRouteProvider.Id or TsubasaProvider.Id
             or "kraftonai" or STTAIProvider.Id or SiemaAIProvider.Id
             or InferencePortAIProvider.Id or S2SpeechProvider.Id
@@ -255,7 +257,7 @@ internal static partial class VercelAdapter
                         preserveDocuments: ChatAttachments.PreserveDocuments(call), openAIAudio: call.OpenAIAudioChat,
                         thauraMedia: provider is Streaik.Providers.Thaura.ThauraProvider);
                     if (request.Reasoning is { } effort) native.ReasoningEffort = new(effort);
-                    if (call.RouterModel is { LegacyOnly: false } || call.ProviderId is NoirdocProvider.Id or Db60Provider.Id or RendergridProvider.Id or LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id or ButlerComputeProvider.Id)
+                    if (call.RouterModel is { LegacyOnly: false } || call.ProviderId is AIANDProvider.Id or QevronProvider.Id or NoirdocProvider.Id or Db60Provider.Id or RendergridProvider.Id or LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id or ButlerComputeProvider.Id)
                         native.StreamOptions = new() { IncludeUsage = true };
                     if (nativeOptions) native.AdditionalProperties = ApplyNativeOptions(call, request, native, Web, hostedChat: true);
                     if (StructuredChatFormat(request.ResponseFormat) is { } format) native.ResponseFormat = format;
@@ -441,7 +443,7 @@ internal static partial class VercelAdapter
                  preserveTextParts: chat is STTAIProvider or Streaik.Providers.LectoAI.LectoAIProvider or PaxaLabsProvider or Streaik.Providers.Lingvanex.LingvanexProvider or Streaik.Providers.Zoom.ZoomProvider
                      or Streaik.Providers.KhayaAI.KhayaAIProvider or Streaik.Providers.Lara.LaraProvider or Streaik.Providers.Linkup.LinkupProvider);
             if (request.Reasoning is { } effort) native.ReasoningEffort = new ChatCompletionReasoningEffort(effort);
-            if (call.RouterModel is { LegacyOnly: false } || call.ProviderId is LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id
+            if (call.RouterModel is { LegacyOnly: false } || call.ProviderId is AIANDProvider.Id or QevronProvider.Id or LahjaProvider.Id or ZetaProvider.Id or VoraComputeProvider.Id or CheaperInferenceProvider.Id or FaurInferProvider.Id
                 or EldrimProvider.Id or ModelRushProvider.Id or ButlerComputeProvider.Id or RendergridProvider.Id or LinkeAIProvider.Id
                 or NoirdocProvider.Id or Db60Provider.Id
                 || chat is Streaik.Providers.Jina.JinaProvider && Streaik.Providers.Jina.JinaProvider.IsOcr(call.NativeModel))

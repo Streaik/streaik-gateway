@@ -45,6 +45,7 @@ internal static class GatewayUsage
 
     internal static void Observe(GatewayCall call, object? usage, GatewayPrice? cost, JsonSerializerOptions? options)
     {
+        if (call.ProviderId is "qevron" or "kittenml") cost = null;
         if (call.Context.Features.Get<Capture>() is { NativeGoogle: true } native &&
             native.Provider == call.ProviderId && native.Model == call.NativeModel)
         {

@@ -32,6 +32,7 @@ internal static partial class GatewayPricing
 
     private static JsonObject? RateCard(string provider, string model, string? variant = null)
     {
+        if (provider is AIANDProvider.Id or QevronProvider.Id or KittenMLProvider.Id) return null;
         // Noirdoc publishes EUR per managed route, not a USD rate per public ID.
         if (provider is NoirdocProvider.Id or NurionProvider.Id) return null;
         // Aditya publishes INR prices. A stale catalog must not interpret them as USD.
@@ -48,6 +49,7 @@ internal static partial class GatewayPricing
 
     public static async ValueTask<GatewayPrice?> EstimateAsync(GatewayCall call, string? upstreamModel, object? usage, string? serviceTier = null)
     {
+        if (call.ProviderId is AIANDProvider.Id or QevronProvider.Id or KittenMLProvider.Id) return null;
         if (call.ProviderId is FluenceProvider.Id or MeetWaveProvider.Id or SawtakArabiProvider.Id or LunaRouteProvider.Id or RucherioProvider.Id) return null;
         if (Reported(call.ProviderId, usage) is { } reported) return reported;
         if (call.ProviderId == SiemaAIProvider.Id) return null; // Only the request's reported amount is authoritative.

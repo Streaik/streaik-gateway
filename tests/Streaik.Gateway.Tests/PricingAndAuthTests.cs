@@ -97,11 +97,17 @@ public sealed class PricingAndAuthTests
         var signing = new RsaSecurityKey(rsa) { KeyId = "fixture-signing-key" };
         var publicKey = new RsaSecurityKey(rsa.ExportParameters(false)) { KeyId = signing.KeyId };
         var jwks = JsonSerializer.Serialize(new JsonWebKeySet { Keys = { JsonWebKeyConverter.ConvertFromRSASecurityKey(publicKey) } });
-        await using var host = await FixtureHost.StartAsync(configureHost: builder =>
+        await using var host = await FixtureHost.StartAsync(upstream: r => r.Path == "/v1/realtime/client_secrets" && r.Host == "api.kittenml.com"
+            ? FixtureHost.Json("""{"value":"ek_fixture","expires_at":1900000000}""") : FixtureHost.Reply(r),
+            additionalHttpClients: ["aiand", "qevron", "kittenml"], configureHost: builder =>
         {
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["AzureAd:TenantId"] = tenant,
                 ["AzureAd:Audience"] = "streaik-fixture",
+                ["Providers:aiand:ApiKey"] = "host-owned-fixture-key",
+                ["Providers:qevron:ApiKey"] = "host-owned-fixture-key",
+                ["Providers:kittenml:ApiKey"] = "host-owned-fixture-key",
                 ["Providers:openai:ApiKey"] = "host-owned-fixture-key" });
+            builder.Services.AddAIAND().AddQevron().AddKittenML();
             EntraGatewayAuth.Add(builder.Services, builder.Configuration.GetSection("AzureAd"));
             builder.Services.AddStreaikSqlUsageTelemetry<EntraUsageUserIdResolver>(telemetry
                 ? "Server=localhost;Database=StreaikTelemetry;Integrated Security=true" : null);
@@ -138,6 +144,15 @@ public sealed class PricingAndAuthTests
         await Check(Token(scope: "Fixture.Read", aud: "wrong"), HttpStatusCode.Unauthorized);
         await Check(Token(scope: "Fixture.Read", iss: "https://issuer.example"), HttpStatusCode.Unauthorized);
         await Check(Token(scope: "Fixture.Read", tid: Guid.NewGuid().ToString("D")), HttpStatusCode.Unauthorized);
+
+        foreach (var provider in new[] { "aiand", "qevron", "kittenml" })
+        {
+            var path = provider == "kittenml" ? "/api/realtime/token/kittenml/kitten-asr-pro-enhanced" : "/v1/responses";
+            var body = provider == "kittenml" ? "{}" : GatewayTests.Request(path, provider + "/vendor/Model", false).ToJsonString();
+            using var result = await host.PostAsync(path, body, ("Authorization", $"Bearer {Token(scope: "Fixture.Read")}"), ($"X-{provider}-Key", "decoy"));
+            Assert.DoesNotContain("host-owned-fixture-key", await GatewayTests.Success(result));
+            Assert.False(host.Requests.Last().Headers.ContainsKey($"X-{provider}-Key"));
+        }
 
         using var export = await host.Client.GetAsync("/v0.1/servers");
         var servers = (await GatewayMcpTests.ReadAsync(export))["servers"]!.AsArray();
