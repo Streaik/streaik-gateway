@@ -299,13 +299,12 @@ public static partial class StreaikGateway
         if (request.Size is not null) body["size"] = request.Size;
         if (request.N is { } n) body["n"] = lumenfall ? Math.Clamp(n, 1, 10) : redPill ? Math.Max(1, n) : n;
         // These providers' native aspect ratios take precedence over the Vercel convenience default.
-        var clarifai = call.ProviderId == "clarifai";
         var aisa = call.ProviderId == "aisa";
         var nativeImageAspect = call.ProviderId is "segmind" or MonicaProvider.Id or SuprsonicProvider.Id || call.ProviderId == BlackForestLabsProvider.Id
             && call.NativeModel.Trim().Equals(BlackForestLabsProvider.Flux31Image, StringComparison.OrdinalIgnoreCase);
         if (aisa && request.Mask is not null && files is not { Length: > 0 }) throw new ContractException("AIsa image editing requires at least one image.");
-        if (!libertAI && !redPill && !impossibl && !clarifai && !aisa && !electronHub && !senseNova && !simplismart && !usesSizeOnly && !inferenceClub && !wai && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
-        if (!libertAI && !redPill && !impossibl && !clarifai && !aisa && !electronHub && !senseNova && !usesSizeOnly && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
+        if (!libertAI && !redPill && !impossibl && !aisa && !electronHub && !senseNova && !simplismart && !usesSizeOnly && !inferenceClub && !wai && call.ProviderId != "porten" && request.AspectRatio is not null && (!nativeImageAspect || !body.ContainsKey("aspect_ratio"))) body["aspect_ratio"] = request.AspectRatio;
+        if (!libertAI && !redPill && !impossibl && !aisa && !electronHub && !senseNova && !usesSizeOnly && request.Seed is { } seed && (call.ProviderId != "segmind" || !body.ContainsKey("seed"))) body["seed"] = seed;
         OpenAIImagesResponse result;
         var editImage = quiver ? quiverEdit : IsMonicaImageTool(call) || !warnOnUnusedFiles && files is { Length: > 0 } && (call.ProviderId != "aether" || request.Mask is not null);
         if (editImage)
@@ -332,7 +331,7 @@ public static partial class StreaikGateway
             if (quiver && files is { Length: > 0 })
                 (generation.AdditionalProperties ??= []).TryAdd("references", JsonSerializer.SerializeToElement(
                     files.Select(file => QuiverAIProvider.ImageInput(file.ImageUrl ?? throw new ContractException("QuiverAI requires image references."))), Web));
-            if (clarifai || call.ProviderId == "openai" && call.NativeModel is "dall-e-2" or "dall-e-3") generation.ResponseFormat = "b64_json";
+            if (call.ProviderId == "openai" && call.NativeModel is "dall-e-2" or "dall-e-3") generation.ResponseFormat = "b64_json";
             if (electronHub) generation.ResponseFormat = "b64_json";
             result = provider switch
             {
@@ -368,9 +367,9 @@ public static partial class StreaikGateway
             if (request.N is > 1) providerWarnings.Add(new { type = "unsupported", feature = "n" });
             if (files is { Length: > 1 }) providerWarnings.Add(new { type = "unsupported", feature = "files", details = "Only the first file is used." });
         }
-        if ((libertAI || clarifai || aisa || electronHub || call.ProviderId == EuqaiProvider.Id || ovhcloud || frontiere || senseNova) && request.Seed.HasValue)
+        if ((libertAI || aisa || electronHub || call.ProviderId == EuqaiProvider.Id || ovhcloud || frontiere || senseNova) && request.Seed.HasValue)
             providerWarnings.Add(new { type = "unsupported", feature = "seed" });
-        if ((libertAI || clarifai || electronHub || frontiere || senseNova || aisa && string.IsNullOrWhiteSpace(request.Size)) && !string.IsNullOrWhiteSpace(request.AspectRatio))
+        if ((libertAI || electronHub || frontiere || senseNova || aisa && string.IsNullOrWhiteSpace(request.Size)) && !string.IsNullOrWhiteSpace(request.AspectRatio))
             providerWarnings.Add(new { type = "unsupported", feature = "aspectRatio" });
         if (call.ProviderId == "aether")
         {

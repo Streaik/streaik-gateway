@@ -355,7 +355,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddAgentics().AddAgenticWorkforceME().AddDust().AddPlungeAI().AddMusher()
     .AddCrusoe().AddAtlasCloud().AddDeepdub()
     .AddDoubleword().AddBananaPeel().AddCreora()
-    .AddClarifai().AddBespokeLabs()
+    .AddBespokeLabs()
     .AddArkRoute().AddBergetAI().AddAstica()
     .AddFlexAI().AddGrunden().AddHelmcode().AddLLM4Agents().AddNimblesite()
     .AddAntbase().AddARKLabs().AddApiAirforce()
