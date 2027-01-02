@@ -30,7 +30,8 @@ public sealed class AichixiaEdgeSpeakIsaacusTests
         Assert.Equal("speech", (string?)data["edgespeak/vendor/reader"]!["type"]);
         Assert.Equal("transcription", (string?)data["edgespeak/vendor/listener"]!["type"]);
         Assert.Equal("embedding", (string?)data["isaacus/kanon-2-embedder"]!["type"]);
-        Assert.Equal("reranking", (string?)data["isaacus/kanon-universal-classifier"]!["type"]);
+        Assert.Equal("reranking", (string?)data["isaacus/kanon-2-reranker"]!["type"]);
+        Assert.Equal("decision", (string?)data["isaacus/kanon-universal-classifier"]!["type"]);
         Assert.Contains(host.Requests, request => request is { Host: "www.aichixia.xyz", Path: "/api/v1/models" }
             && request.Headers["Authorization"] == "Bearer chat-key");
         Assert.Contains(host.Requests, request => request is { Host: "edgespeak.test", Path: "/local/v1/models" }

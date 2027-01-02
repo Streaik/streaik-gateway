@@ -35,7 +35,17 @@ public sealed class NebiusNomicIdeogramTests
         Assert.Equal(new[] { "nomic/nomic-embed-text-v1", "nomic/nomic-embed-text-v1.5", "nomic/nomic-embed-vision-v1", "nomic/nomic-embed-vision-v1.5" },
             nomicModels.Select(model => model.Key));
         Assert.All(nomicModels, model => Assert.Equal("embedding", model.Value));
-        Assert.Equal(8, models.Count(model => model.Key.StartsWith("ideogram/", StringComparison.Ordinal) && model.Value == "image"));
+        var ideogramModels = models.Where(model => model.Key.StartsWith("ideogram/", StringComparison.Ordinal))
+            .OrderBy(model => model.Key, StringComparer.Ordinal).ToArray();
+        Assert.Equal(new[]
+        {
+            "ideogram/ideogram-v3", "ideogram/ideogram-v3/generate-transparent", "ideogram/ideogram-v3/reframe",
+            "ideogram/ideogram-v3/replace-background", "ideogram/ideogram-v4", "ideogram/ideogram-v4.5", "ideogram/ideogram-v4.6",
+            "ideogram/remove-background", "ideogram/upscale", "ideogram/upscale-auto", "ideogram/upscale-nano-banana-pro",
+            "ideogram/upscale-topaz-bloom-2", "ideogram/upscale-topaz-redefine", "ideogram/upscale-topaz-standard-2",
+            "ideogram/upscale-topaz-text-refine", "ideogram/upscale-topaz-wonder-3-5", "ideogram/upscale-topaz-wonder-4"
+        }, ideogramModels.Select(model => model.Key));
+        Assert.All(ideogramModels, model => Assert.Equal("image", model.Value));
         Assert.Single(host.Requests);
     }
 

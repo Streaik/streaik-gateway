@@ -241,6 +241,52 @@ public sealed class KrutrimFrontiereJassieTests
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData("url")]
+    public async Task Jassie_generation_returns_inline_images_without_asset_urls(string? format)
+    {
+        await using var host = await Start(request => request.Path switch
+        {
+            "/v1/generate-image" => FixtureHost.Json("""{"taskId":"job","imageUrl":"https://media.example.test/p.webp?token=private","width":1024,"height":768}"""),
+            "/p.webp?token=private" => Asset("image/webp"),
+            _ => throw new InvalidOperationException(request.Path)
+        });
+        var payload = new JsonObject { ["model"] = "jassieai/jassie-pixel", ["prompt"] = "landscape" };
+        if (format is not null) payload["response_format"] = format;
+        using var response = await host.PostAsync("/v1/images/generations", payload.ToJsonString(), Jassie);
+        var wire = await GatewayTests.Success(response);
+        var body = JsonNode.Parse(wire)!;
+        var image = Assert.Single(body["data"]!.AsArray())!.AsObject();
+        Assert.Equal("AQID", (string?)image["b64_json"]);
+        Assert.False(image.ContainsKey("url"));
+        Assert.Equal("webp", (string?)body["output_format"]);
+        Assert.Equal("1024x768", (string?)body["size"]);
+        Assert.DoesNotContain("media.example.test", wire);
+        Assert.DoesNotContain("token=private", wire);
+        var download = Assert.Single(host.Requests, request => request.Host == "media.example.test");
+        Assert.DoesNotContain("Authorization", download.Headers.Keys);
+    }
+
+    [Fact]
+    public async Task Jassie_does_not_fall_back_to_an_expired_image_url()
+    {
+        await using var host = await Start(request => request.Path switch
+        {
+            "/v1/generate-image" => FixtureHost.Json("""{"imageUrl":"https://media.example.test/expired.png?token=private"}"""),
+            "/expired.png?token=private" => new HttpResponseMessage(HttpStatusCode.Gone),
+            _ => throw new InvalidOperationException(request.Path)
+        });
+        using var response = await host.PostAsync("/v1/images/generations", """
+            {"model":"jassieai/jassie-pixel","prompt":"landscape","response_format":"url"}
+            """, Jassie);
+        Assert.False(response.IsSuccessStatusCode);
+        Assert.Contains(host.Requests, request => request.Path == "/expired.png?token=private");
+        var wire = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("media.example.test", wire);
+        Assert.DoesNotContain("token=private", wire);
+    }
+
+    [Theory]
     [InlineData("jassie-pixel", false, "/v1/generate-image")]
     [InlineData("jassie-pixel-x", true, "/v2/generate-image")]
     public async Task Jassie_uses_native_image_paths_and_downloads_the_result(string model, bool poll, string path)
@@ -259,6 +305,7 @@ public sealed class KrutrimFrontiereJassieTests
             """, Jassie);
         var wire = await GatewayTests.Success(response);
         Assert.Contains("AQID", wire);
+        Assert.DoesNotContain("media.example.test", wire);
         Assert.DoesNotContain("token=private", wire);
         var sent = host.Requests.ToArray();
         Assert.Equal(poll ? 3 : 2, sent.Length);

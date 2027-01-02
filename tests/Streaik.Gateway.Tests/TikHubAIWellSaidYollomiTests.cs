@@ -143,7 +143,7 @@ public sealed class TikHubAIWellSaidYollomiTests
             Assert.Equal("api.wellsaidlabs.com", call.Host);
             Assert.Equal("/v1/tts/stream", call.Path);
             Assert.Equal("well-fixture", call.Headers["X-Api-Key"]);
-            Assert.Equal("audio/mpeg", call.Headers["Accept"]);
+            Assert.Equal("audio/*", call.Headers["Accept"]);
             Assert.Equal(42, (int)call.Body!["speaker_id"]!);
             Assert.Equal("say this", (string?)call.Body["text"]);
             Assert.Null(call.Body["model"]);
@@ -153,11 +153,26 @@ public sealed class TikHubAIWellSaidYollomiTests
     }
 
     [Fact]
+    public async Task WellSaid_maps_WAV_to_native_audio_configs_and_returns_downloaded_audio()
+    {
+        await using var host = await FixtureHost.StartAsync(_ => Bytes("audio/wav"), tikHubAIWellSaidYollomi: true);
+        using var response = await host.PostAsync("/v1/audio/speech", """
+            {"model":"wellsaid/42","input":"test","response_format":"wav"}
+            """, WellSaidKey);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("audio/wav", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(new byte[] { 1, 2, 3 }, await response.Content.ReadAsByteArrayAsync());
+        var call = Assert.Single(host.Requests);
+        Assert.Equal("wav", (string?)call.Body!["audio_configs"]!["file_format"]);
+        Assert.Null(call.Body["response_format"]);
+    }
+
+    [Fact]
     public async Task WellSaid_rejects_unsupported_format_before_contacting_upstream()
     {
         await using var host = await FixtureHost.StartAsync(tikHubAIWellSaidYollomi: true);
         using var response = await host.PostAsync("/v1/audio/speech", """
-            {"model":"wellsaid/42","input":"test","response_format":"wav"}
+            {"model":"wellsaid/42","input":"test","response_format":"flac"}
             """, WellSaidKey);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Empty(host.Requests);

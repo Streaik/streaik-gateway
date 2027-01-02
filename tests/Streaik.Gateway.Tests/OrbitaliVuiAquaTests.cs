@@ -37,7 +37,7 @@ public sealed class OrbitaliVuiAquaTests
         });
         var wire = await GatewayTests.Success(await host.GetAsync("/v1/models", Orb, Aqua, Luna));
         var ids = JsonNode.Parse(wire)!["data"]!.AsArray().Select(m => (string)m!["id"]!).ToArray();
-        Assert.Equal("orbitali/agents/" + Agent, Assert.Single(ids.Where(id => id.StartsWith("orbitali/"))));
+        Assert.Equal("orbitali/agents/" + Agent, Assert.Single(ids, id => id.StartsWith("orbitali/")));
         Assert.DoesNotContain("private", wire);
         Assert.Contains("aquavoice/dictation", ids); Assert.Contains("aquavoice/avalon-2", ids); Assert.DoesNotContain("avalon-v1.5", wire);
         Assert.Equal(4, ids.Count(id => id.StartsWith("vuilabs/")));
@@ -214,7 +214,7 @@ public sealed class OrbitaliVuiAquaTests
         Assert.Equal(0.9, (double)body["words"]![0]!["endSecond"]!);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Diarized), body["providerMetadata"]!["aquavoice"]));
         Assert.Equal(10m * .39m / 3600m, (decimal)body["providerMetadata"]!["gateway"]!["cost"]!, 12);
-        Assert.Single(host.Requests.Where(r => r.Method == "POST"));
+        Assert.Single(host.Requests, r => r.Method == "POST");
         Assert.Equal(job || timeout ? 3 : 1, host.Requests.Count);
     }
 }
