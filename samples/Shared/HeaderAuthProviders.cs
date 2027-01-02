@@ -531,6 +531,7 @@ internal static class HeaderAuthProviders
             .AddNodebyt().AddTensorX().AddOrqRouter()
             .AddSkypoolToken().AddStreamLake().AddSudoRouter()
             .AddSargalay().AddLogicosLLMHub().AddNanoGPT()
+            .AddPrimeIntellect().AddRadiance().AddRoutePlex()
             .AddStreaikHeaderAuth().AddStreaikReferences().AddStreaikPublicHostedTools();
         if (configuration.GetValue<bool>("Providers:edgespeak:Enabled")) services.AddEdgeSpeak();
         // CondenseChat receives the selected upstream provider credential as well as its own.
