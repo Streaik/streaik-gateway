@@ -18,7 +18,7 @@ internal static class ChatCompletionsBridge
         => fields?.GetValueOrDefault("reasoning") is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
 
     internal static bool ReplaysToolMetadata(string provider) => provider is SkypoolTokenProvider.Id or StreamLakeProvider.Id or SudoRouterProvider.Id
-        or "kraftonai"
+        or "kraftonai" or "nrpnautilus" or "omniakey"
         or WaibeeProvider.Id or WayMoreProvider.Id or ShisaAIProvider.Id
         or ButlerComputeProvider.Id or GeluAIProvider.Id or GPUtwProvider.Id or GenZiAIProvider.Id
         or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id or NRouterProvider.Id or LowRouterProvider.Id or AuroraProvider.Id or SoniloProvider.Id;

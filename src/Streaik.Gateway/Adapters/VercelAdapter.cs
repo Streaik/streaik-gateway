@@ -42,7 +42,7 @@ internal static partial class VercelAdapter
         var genZiProtocol = call.Get<IModelListingProvider>() is GenZiAIProvider genZi
             ? await genZi.ChatProtocolAsync(call.NativeModel, call.Ct) : null;
         var useChatCompletions = call.EldrimModel?.Has("chat/completions") == true
-            || call.ProviderId == "kraftonai"
+            || call.ProviderId is "kraftonai" or "omniakey"
             || call.ProviderId == RendergridProvider.Id || call.ProviderId == LinkeAIProvider.Id && (call.PreferChatBridge || LinkeGemini(call, request))
             || genZiProtocol == "ChatCompletions"
             || call.ProviderId is ButlerComputeProvider.Id or GeluAIProvider.Id or GPUtwProvider.Id
@@ -83,6 +83,7 @@ internal static partial class VercelAdapter
         var opaqueReasoning = call.ProviderId == SarashinaProvider.Id;
         var preserveNativeChatMetadata = call.ProviderId is CicoraProvider.Id or OyuProvider.Id or BodhanAIProvider.Id or AIANDProvider.Id or QevronProvider.Id or FluenceProvider.Id or LinkeAIProvider.Id or RendergridProvider.Id or GenZiAIProvider.Id or AxForgeProvider.Id or ExperientialLabsProvider.Id or SarashinaProvider.Id
             or LunaRouteProvider.Id or TsubasaProvider.Id
+            or "nrpnautilus" or "omniakey"
             or "kraftonai" or STTAIProvider.Id or SiemaAIProvider.Id
             or InferencePortAIProvider.Id or S2SpeechProvider.Id
             or WaibeeProvider.Id or ShisaAIProvider.Id or WayMoreProvider.Id

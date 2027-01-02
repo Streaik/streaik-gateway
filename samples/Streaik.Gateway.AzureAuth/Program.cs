@@ -546,6 +546,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddSkypoolToken().AddStreamLake().AddSudoRouter()
     .AddSargalay().AddLogicosLLMHub().AddNanoGPT()
     .AddPrimeIntellect().AddRadiance().AddRoutePlex()
+    .AddNRPNautilus().AddOmniaKey().AddOpenLimits()
     .AddMonsterGaming().AddMelious().AddLyceum()
     .AddOndeInference().AddOlgu().AddPindo()
     .AddTokenHub().AddUniAPI().AddToken360()
