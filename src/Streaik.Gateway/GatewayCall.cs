@@ -898,13 +898,13 @@ internal sealed class GatewayCall
             }
             if (part.AdditionalProperties?.TryGetValue("error", out var error) == true)
             {
-                if (ProviderId is Streaik.Providers.Aditya.AdityaProvider.Id or OpenInferProvider.Id or SiemaAIProvider.Id)
+                if (ProviderId is Streaik.Providers.Aditya.AdityaProvider.Id or OpenInferProvider.Id or SiemaAIProvider.Id or MorseProvider.Id)
                 {
                     var message = SafeProviderMessage(Context, ProviderErrorText.Message(error)) ?? StreamErrorMessage;
                     var type = error.ValueKind == JsonValueKind.Object && error.TryGetProperty("type", out var nativeType)
                         && nativeType.ValueKind == JsonValueKind.String ? SafeProviderMessage(Context, nativeType.GetString()) : null;
-                    // OpenInfer and siema_ai end on the error itself; only Aditya follows it with [DONE].
-                    if (ProviderId is OpenInferProvider.Id or SiemaAIProvider.Id)
+                    // Only Aditya follows the error with [DONE].
+                    if (ProviderId != Streaik.Providers.Aditya.AdityaProvider.Id)
                     {
                         var code = SafeProviderMessage(Context, MediaHttp.String(error, "code"));
                         await WriteFrameAsync(Context.Response, JsonSerializer.Serialize(new { error = new { message, type, code } }, JsonSerializerOptions.Web), null, Ct);
@@ -940,7 +940,7 @@ internal sealed class GatewayCall
                 else ObserveUsage(usage, includeUsage.HasValue ? reportedCost : cost);
             }
         }
-        if ((includeUsage.HasValue || ProviderId is AIANDProvider.Id or "evalmatch" or Streaik.Providers.Tako.TakoProvider.Id)
+        if ((includeUsage.HasValue || ProviderId is AIANDProvider.Id or "evalmatch" or Streaik.Providers.Tako.TakoProvider.Id or ViaProvider.Id or MorseProvider.Id)
             && authoritativeUsage is null && reportedCost is not null) ObserveUsage(null, reportedCost);
         if (djeliaMetadata is not null) ObserveDjeliaCharacters(djeliaMetadata);
         await WriteFrameAsync(Context.Response, "[DONE]", null, Ct);

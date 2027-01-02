@@ -292,6 +292,8 @@ internal static class HeaderAuthProviders
         configuration["Providers:olaverselab:AllowKeylessModelListing"] ??= "false";
         configuration["Providers:aurora:AllowKeylessModelListing"] ??= "false";
         configuration["Providers:launchables:AllowKeylessModelListing"] ??= "true";
+        configuration["Providers:via:AllowKeylessModelListing"] ??= "true";
+        configuration["Providers:morse:AllowKeylessModelListing"] ??= "true";
         services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
             .AddQualquerModelo().AddOmnara().AddFourHz()
             .AddOrbitali().AddVUILabs().AddAquaVoice(callerOwnedKeys: true)
@@ -360,6 +362,7 @@ internal static class HeaderAuthProviders
             .AddWaibee().AddShisaAI().AddWayMore()
             .AddButlerCompute().AddGeluAI().AddGPUtw()
             .AddPowerspring().AddHopscotchLabs().AddHackrouter()
+            .AddWebvines().AddVia().AddMorse()
             .AddNRouter().AddLowRouter().AddAurora()
             .AddAPIyi().AddChainGPT().AddAbacusAI()
             .AddCailos().AddNvidia().AddJSON2Video()

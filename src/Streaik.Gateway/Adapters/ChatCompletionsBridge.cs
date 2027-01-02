@@ -21,7 +21,8 @@ internal static class ChatCompletionsBridge
         or "kraftonai" or "nrpnautilus" or "omniakey"
         or WaibeeProvider.Id or WayMoreProvider.Id or ShisaAIProvider.Id
         or ButlerComputeProvider.Id or GeluAIProvider.Id or GPUtwProvider.Id or GenZiAIProvider.Id
-        or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id or NRouterProvider.Id or LowRouterProvider.Id or AuroraProvider.Id or SoniloProvider.Id;
+        or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id or NRouterProvider.Id or LowRouterProvider.Id or AuroraProvider.Id or SoniloProvider.Id
+        or WebvinesProvider.Id or ViaProvider.Id or MorseProvider.Id;
 
     public static ChatCompletionOptions Request(MessagesRequest request, int? maxTokens, bool translatePresentation = false,
         bool documentUrls = false, bool googleInteractions = false, bool replayReasoning = false, bool preserveDocuments = false,
@@ -635,10 +636,12 @@ internal static class ChatCompletionsBridge
         {
             metadata = metadata is null ? new() : new(metadata);
             foreach (var property in supplied.EnumerateObject())
-                if (provider != NeuralwattProvider.Id || property.Name != "gateway") metadata.TryAdd(property.Name, property.Value);
+                if (property.Name != "gateway" || provider is not (NeuralwattProvider.Id or WebvinesProvider.Id or ViaProvider.Id or MorseProvider.Id))
+                    metadata.TryAdd(property.Name, property.Value);
         }
         if (provider is ZetaProvider.Id or DjeliaProvider.Id or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id
             or NRouterProvider.Id or LowRouterProvider.Id or AuroraProvider.Id or SoniloProvider.Id
+            or ViaProvider.Id or MorseProvider.Id
             && GatewayPricing.ChatMetadata(raw) is { } nativeMetadata)
         {
             metadata = metadata is null ? new() : new(metadata);

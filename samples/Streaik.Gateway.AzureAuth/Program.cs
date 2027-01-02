@@ -294,6 +294,8 @@ builder.Configuration["Providers:evalmatch:AllowKeylessModelListing"] ??= "false
 builder.Configuration["Providers:olaverselab:AllowKeylessModelListing"] ??= "false";
 builder.Configuration["Providers:aurora:AllowKeylessModelListing"] ??= "false";
 builder.Configuration["Providers:launchables:AllowKeylessModelListing"] ??= "true";
+builder.Configuration["Providers:via:AllowKeylessModelListing"] ??= "true";
+builder.Configuration["Providers:morse:AllowKeylessModelListing"] ??= "true";
 
 builder.WebHost.ConfigureKestrel(o =>
 {
@@ -392,6 +394,7 @@ builder.Services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgr
     .AddWaibee().AddShisaAI().AddWayMore()
     .AddButlerCompute().AddGeluAI().AddGPUtw()
     .AddPowerspring().AddHopscotchLabs().AddHackrouter()
+    .AddWebvines().AddVia().AddMorse()
     .AddNRouter().AddLowRouter().AddAurora()
     .AddAPIyi().AddChainGPT().AddAbacusAI()
     .AddCailos().AddNvidia().AddJSON2Video()

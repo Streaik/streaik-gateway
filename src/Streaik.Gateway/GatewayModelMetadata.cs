@@ -30,6 +30,7 @@ internal static partial class GatewayModelMetadata
         model.Tags = tags.Count > 0 ? tags.ToArray() : null;
         model.Type = (openAiVoice || openAiDualTranscription) ? (IsTranscription(name) ? "transcription" : "audio") : type switch
         {
+            null or "" or "model" when provider == WebvinesProvider.Id => "model",
             null or "" or "model" => Infer(provider, name, tags.Contains("realtime")),
             "chat" or "text" or "llm" => "language",
             "embeddings" => "embedding",

@@ -92,6 +92,7 @@ internal static partial class VercelAdapter
             or TrustRouteProvider.Id or EldrimProvider.Id or ModelRushProvider.Id
             or PowerspringProvider.Id or HackrouterProvider.Id or HopscotchLabsProvider.Id
             or NRouterProvider.Id or LowRouterProvider.Id or AuroraProvider.Id or SoniloProvider.Id
+            or WebvinesProvider.Id or ViaProvider.Id or MorseProvider.Id
             or LuxiaProvider.Id or NamuProvider.Id
             or "gebai" or "fotohub" or "mibyan"
             or FabrykaProvider.Id or FaurInferProvider.Id or PyroisProvider.Id or SandBaseProvider.Id

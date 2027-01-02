@@ -55,6 +55,8 @@ internal static partial class GatewayPricing
         if (call.ProviderId is AIANDProvider.Id or QevronProvider.Id or KittenMLProvider.Id) return null;
         if (call.ProviderId is FluenceProvider.Id or MeetWaveProvider.Id or SawtakArabiProvider.Id or LunaRouteProvider.Id or RucherioProvider.Id) return null;
         if (Reported(call.ProviderId, usage) is { } reported) return reported;
+        // VIA and Morse settle per request. Webvines does not document a USD charge.
+        if (call.ProviderId is ViaProvider.Id or MorseProvider.Id or WebvinesProvider.Id) return null;
         // Soynade checks original counter presence and audio inputs before protocol projections.
         if (call.ProviderId is SoynadeProvider.Id or VOXOProvider.Id or NeevCloudProvider.Id) return null;
         if (call.ProviderId is SiemaAIProvider.Id or "carouter") return null; // Only the request's reported amount is authoritative.
@@ -233,7 +235,7 @@ internal static partial class GatewayPricing
                 ?? UsageAmount("cost_in_nano_usd") / 1_000_000_000m,
             "cortecs" => UsageAmount("cost") / 1_000_000m,
             SiemaAIProvider.Id => SiemaAIProvider.Cost(UsageField("cost_micro_pln")),
-            RendergridProvider.Id => UsageAmount("cost"),
+            RendergridProvider.Id or MorseProvider.Id => UsageAmount("cost"),
             InferencePortAIProvider.Id => UsageAmount("payg_credits_charged"),
             CuddlerProvider.Id => UsageAmount("usd_micros") / 1_000_000m ?? UsageAmount("usd"),
             RetellAIProvider.Id => UsageAmount("combined_cost") / 100m,

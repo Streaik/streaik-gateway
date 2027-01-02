@@ -66,7 +66,7 @@ internal static class GatewayUsage
                 return;
             }
             // These adapters report settled charges even when the provider supplies no token counters.
-            if (cost is null || call.ProviderId is not ("evalmatch" or "fotohub" or NRouterProvider.Id
+            if (cost is null || call.ProviderId is not ("evalmatch" or "fotohub" or NRouterProvider.Id or MorseProvider.Id or ViaProvider.Id
                 or Streaik.Providers.DecisionsAPI.DecisionsApiProvider.Id or Streaik.Providers.Tako.TakoProvider.Id or PerplexityProvider.Id)) return;
             json = JsonSerializer.SerializeToElement(new { });
         }
