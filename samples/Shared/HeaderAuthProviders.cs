@@ -293,9 +293,9 @@ internal static class HeaderAuthProviders
         configuration["Providers:evalmatch:AllowKeylessModelListing"] ??= "false";
         configuration["Providers:olaverselab:AllowKeylessModelListing"] ??= "false";
         configuration["Providers:aurora:AllowKeylessModelListing"] ??= "false";
-        configuration["Providers:launchables:AllowKeylessModelListing"] ??= "true";
-        configuration["Providers:via:AllowKeylessModelListing"] ??= "true";
-        configuration["Providers:morse:AllowKeylessModelListing"] ??= "true";
+        configuration["Providers:launchables:AllowKeylessModelListing"] ??= "false";
+        configuration["Providers:via:AllowKeylessModelListing"] ??= "false";
+        configuration["Providers:morse:AllowKeylessModelListing"] ??= "false";
         services.AddEcho().AddOpenAI().AddAnthropic().AddImageRouter().AddDeepgram().AddGladia().AddOpenRouter().AddFireworks()
             .AddQualquerModelo().AddOmnara().AddFourHz()
             .AddOrbitali().AddVUILabs().AddAquaVoice(callerOwnedKeys: true)

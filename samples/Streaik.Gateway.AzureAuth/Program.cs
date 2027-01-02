@@ -293,9 +293,9 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Configuration["Providers:evalmatch:AllowKeylessModelListing"] ??= "false";
 builder.Configuration["Providers:olaverselab:AllowKeylessModelListing"] ??= "false";
 builder.Configuration["Providers:aurora:AllowKeylessModelListing"] ??= "false";
-builder.Configuration["Providers:launchables:AllowKeylessModelListing"] ??= "true";
-builder.Configuration["Providers:via:AllowKeylessModelListing"] ??= "true";
-builder.Configuration["Providers:morse:AllowKeylessModelListing"] ??= "true";
+builder.Configuration["Providers:launchables:AllowKeylessModelListing"] ??= "false";
+builder.Configuration["Providers:via:AllowKeylessModelListing"] ??= "false";
+builder.Configuration["Providers:morse:AllowKeylessModelListing"] ??= "false";
 
 builder.WebHost.ConfigureKestrel(o =>
 {

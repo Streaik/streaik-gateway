@@ -41,6 +41,48 @@ public sealed class ChatRoutingTests
         if (route == Web) Assert.Contains("v1", response.Headers.GetValues("x-vercel-ai-ui-message-stream"));
     }
 
+    [Theory]
+    [InlineData(Web)]
+    [InlineData(Responses)]
+    public async Task OpenRouter_forwards_native_settings_and_tools_alongside_functions(string route)
+    {
+        await using var host = await FixtureHost.StartAsync(request => FixtureHost.Reply(request with { Path = Responses }), media: true);
+        var body = Body(route, "openrouter/vendor/model", true);
+        var options = JsonNode.Parse("""
+            {"provider":{"order":["openai","azure"],"allow_fallbacks":false,"require_parameters":true,
+              "data_collection":"deny","zdr":true,"tee":false},"service_tier":"ultrafast","tools":[
+              {"type":"openrouter:web_search","parameters":{"engine":"perplexity","max_results":5}},
+              {"type":"openrouter:web_fetch","parameters":{"engine":"openrouter","max_uses":2}},
+              {"type":"openrouter:image_generation","parameters":{"model":"vendor/image","size":"1024x1024","quality":"high"}},
+              {"type":"openrouter:datetime"},
+              {"type":"openrouter:advisor","parameters":{"model":"vendor/advisor","instructions":"Review"}}]}
+            """)!.AsObject();
+        if (route == Web)
+        {
+            body["providerMetadata"] = new JsonObject { ["openrouter"] = options };
+            body["tools"] = JsonNode.Parse("""[{"name":"lookup","inputSchema":{"type":"object"}}]""");
+        }
+        else
+        {
+            foreach (var (key, value) in options) body[key] = value!.DeepClone();
+            body["tools"]!.AsArray().Insert(0, JsonNode.Parse("""{"type":"function","name":"lookup","parameters":{"type":"object"}}"""));
+        }
+        using var response = await host.PostAsync(route, body.ToJsonString(), ("X-OpenRouter-Key", "router-key"));
+        await GatewayTests.Success(response);
+        var sent = Assert.Single(host.Requests);
+        Assert.Equal("/api/v1/responses", sent.Path);
+        var native = sent.Body!;
+        Assert.True(JsonNode.DeepEquals(options["provider"], native["provider"]));
+        Assert.Equal("ultrafast", (string?)native["service_tier"]);
+        Assert.Null(native["providerMetadata"]);
+        Assert.Null(native["openrouter"]);
+        var tools = native["tools"]!.AsArray();
+        Assert.Equal("lookup", (string?)tools[0]!["name"]);
+        var expected = options["tools"]!.AsArray();
+        Assert.Equal(expected.Count + 1, tools.Count);
+        for (var i = 0; i < expected.Count; i++) Assert.True(JsonNode.DeepEquals(expected[i], tools[i + 1]));
+    }
+
     public static TheoryData<string, string, string> CompatibleProviders => new()
     {
         { "deepseek", "api.deepseek.com", "" }, { "groq", "api.groq.com", "/openai/v1" },
