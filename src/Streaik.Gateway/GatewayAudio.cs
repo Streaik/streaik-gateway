@@ -195,7 +195,6 @@ public static partial class StreaikGateway
             }
             _ = AudioType(binary);
             if (call.ProviderId == SonexLabsRegistration.Id) ForwardSonexSpeechHeaders(context, binary);
-            if (call.ProviderId == RayaProvider.Id) ForwardMediaHeaders(context, RayaProvider.AudioHeaders(binary), includeDisposition: false);
             if (binary is SpeechProviderResponse { ResponseHeaders: { } captured } && call.ProviderId == Streaik.Providers.Hoppou.HoppouProvider.Id)
                 ForwardMediaHeaders(context, captured, includeDisposition: false);
             if (HttpSpeechProvider(call) && binary is SpeechProviderResponse { ResponseHeaders: { } streamHeaders })
@@ -252,7 +251,6 @@ public static partial class StreaikGateway
         };
         var type = upstream.Content.Headers.ContentType?.MediaType;
         if (call.ProviderId == SonexLabsRegistration.Id) ForwardSonexSpeechHeaders(context, upstream);
-        if (call.ProviderId == RayaProvider.Id) ForwardMediaHeaders(context, RayaProvider.AudioHeaders(upstream), includeDisposition: false);
         if (call.ProviderId is EvomLabsRegistration.Id or ZeligateRegistration.Id)
             foreach (var header in new[] { "X-OriAgent-Format", "X-OriAgent-Sample-Rate", "X-OriAgent-Chars-Deducted", "x-zeli-voice" })
                 if (upstream.Headers.TryGetValues(header, out var values)) context.Response.Headers[header] = string.Join(", ", values);
@@ -670,7 +668,7 @@ public static partial class StreaikGateway
         call.ObserveUsage(new { input_characters = characters }, GatewayPricing.Cost(metadata));
     }
 
-    private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is VUILabsProvider.Id or VoicefinderProvider.Id or AlbastarProvider.Id
+    private static bool HttpSpeechProvider(GatewayCall call) => FileOnlySpeech(call) || call.ProviderId is VUILabsProvider.Id or VoicefinderProvider.Id or AlbastarProvider.Id or RayaProvider.Id
         or SoynadeProvider.Id or NeevCloudProvider.Id
         or KittenMLProvider.Id or QevronProvider.Id
         or SonnaLabsProvider.Id or SuperAgentsLabsProvider.Id

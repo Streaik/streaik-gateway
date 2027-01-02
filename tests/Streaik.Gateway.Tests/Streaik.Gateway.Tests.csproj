@@ -7,6 +7,11 @@
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" PrivateAssets="all" />
     <Using Include="Xunit" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Extensions.Configuration" />
+    <Using Include="Microsoft.AspNetCore.Http" />
+    <Compile Include="../../samples/Shared/HeaderAuthProviders.cs" Link="HeaderAuthProviders.cs" />
+    <Compile Include="../../samples/Streaik.Gateway.Windows/LocalProviderHeaders.cs" Link="LocalProviderHeaders.cs" />
     <ProjectReference Include="../../src/Streaik.Gateway/Streaik.Gateway.csproj" />
     <ProjectReference Include="../../samples/Streaik.Gateway.AzureAuth/Streaik.Gateway.AzureAuth.csproj" />
     <!-- Link the transformers without copying the Scalar sample's appsettings into the AzureAuth test output. -->

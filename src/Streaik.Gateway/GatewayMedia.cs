@@ -502,11 +502,12 @@ public static partial class StreaikGateway
     private static async Task VideoStatusAsync(HttpContext context)
     {
         var call = new GatewayCall(context, $"{context.Request.RouteValues["providerId"]}/video");
-        var provider = call.Require<IVideoProvider>();
         var reference = new GatewayReferences(call, "video").Read<VideoReference>((string)context.Request.RouteValues["operation"]!);
+        // The route identifies only the provider. Attribute the poll to the original protected model.
+        call = new GatewayCall(context, reference.Model);
+        var provider = call.Require<IVideoProvider>();
         var result = await provider.GetVideoAsync(reference.Operation, call.Headers, call.Ct);
         result.Response.ModelId = reference.Model;
-        ObserveVideoDuration(call, result);
         if (result is VideoOperationPendingResult && MediaPollDelay(provider) is { } delay)
             context.Response.Headers.RetryAfter = delay.TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (provider is Streaik.Providers.SandAI.SandAIProvider && result is VideoOperationPendingResult)
@@ -520,6 +521,7 @@ public static partial class StreaikGateway
             context.Response.Headers.RetryAfter = FastInfraProvider.PollSeconds(reference.Model[(FastInfraProvider.Id.Length + 1)..]).ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (result is VideoOperationCompletedResult || call.ProviderId == SpaceXSIProvider.Id && result is not VideoOperationPendingResult)
             result.ProviderMetadata = GatewayPricing.AttachReportedUsage(call.ProviderId, result.ProviderMetadata);
+        ObserveVideoDuration(call, result);
         await context.Response.WriteAsJsonAsync(result, Web, call.Ct);
     }
 

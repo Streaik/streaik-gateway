@@ -132,6 +132,35 @@ public sealed class AudomeRayaTests
     }
 
     [Fact]
+    public async Task Raya_raw_audio_uses_generic_metadata_and_does_not_forward_upstream_audio_headers()
+    {
+        await using var host = await Start(_ =>
+        {
+            var response = new HttpResponseMessage { Content = new ByteArrayContent([1, 2, 3, 4]) };
+            response.Content.Headers.ContentType = new("application/octet-stream");
+            response.Headers.Add("X-Audio-Format", "pcm_s16le");
+            response.Headers.Add("X-Audio-Sample-Rate", "22050");
+            response.Headers.Add("X-Audio-Channels", "1");
+            return response;
+        });
+        using var binary = await host.PostAsync("/v1/audio/speech", """
+            {"model":"raya/bakbak-tts/m1/mr/voice_001","input":"test","response_format":"pcm"}
+            """, Raya);
+        Assert.Equal(HttpStatusCode.OK, binary.StatusCode);
+        Assert.Equal("audio/pcm", binary.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("22050", Assert.Single(binary.Headers.GetValues("X-Sample-Rate")));
+        Assert.DoesNotContain(binary.Headers, pair => pair.Key.StartsWith("X-Audio-", StringComparison.OrdinalIgnoreCase));
+        using var batch = await host.PostAsync("/api/speech", """
+            {"model":"raya/bakbak-tts/m1/mr/voice_001","text":"test","outputFormat":"pcm"}
+            """, Raya);
+        var wire = await GatewayTests.Success(batch);
+        Assert.DoesNotContain("X-Audio-", wire, StringComparison.OrdinalIgnoreCase);
+        var result = JsonNode.Parse(wire)!;
+        Assert.Equal("pcm", (string?)result["audio"]?["format"]);
+        Assert.Equal(22050, (int?)result["providerMetadata"]?["raya"]?["sampleRate"]);
+    }
+
+    [Fact]
     public async Task Raya_gateway_stream_keeps_the_voice_model_language_and_pcm_rate()
     {
         await using var host = await Start(request =>
@@ -153,6 +182,9 @@ public sealed class AudomeRayaTests
             """, Raya);
         var wire = await GatewayTests.Success(response);
         Assert.Contains("AQI=", wire);
+        Assert.Contains("stream-start", wire);
+        Assert.Contains("\"audioFormat\":{", wire);
+        Assert.DoesNotContain("X-Audio-", wire, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("22050", wire);
         Assert.Contains("finish", wire);
         Assert.DoesNotContain("\"cost\"", wire);

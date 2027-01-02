@@ -207,6 +207,10 @@ public sealed class SluisZyphraZeroEntropyTests
                 {"results":[{"embedding":{{(vercel ? "[0.1,0.2]" : "\"AAE=\"")}}}],"usage":{"total_tokens":3},"request_id":"native-1"}
                 """);
             response.Headers.Add("x-request-id", "native-1");
+            response.Headers.TryAddWithoutValidation("X-Api-Key", "private=fixture");
+            response.Headers.TryAddWithoutValidation("X-Private-Trace", "private=fixture");
+            response.Headers.TryAddWithoutValidation("X-RateLimit-Token", "private=fixture");
+            response.Headers.Add("x-correlation-id", "echo-zeroentropy-key");
             response.Headers.TryAddWithoutValidation("Set-Cookie", "private=fixture");
             return response;
         }, sluisZyphraZeroEntropy: true);
@@ -225,6 +229,7 @@ public sealed class SluisZyphraZeroEntropyTests
             Assert.Contains(result["response"]!["headers"]!.AsObject(), pair =>
                 pair.Key.Equals("x-request-id", StringComparison.OrdinalIgnoreCase) && (string?)pair.Value == "native-1");
             Assert.DoesNotContain("private=fixture", result.ToJsonString());
+            Assert.DoesNotContain("zeroentropy-key", result.ToJsonString());
         }
         else
         {
@@ -250,7 +255,11 @@ public sealed class SluisZyphraZeroEntropyTests
             Assert.True((bool?)request.Body["vendor_option"]?["enabled"]);
             Assert.Equal("hay", (string?)request.Body["documents"]?[0]);
             Assert.Equal("needle", (string?)JsonNode.Parse((string)request.Body["documents"]![1]!)?["title"]);
-            return FixtureHost.Json("""{"id":"rerank-1","results":[{"index":1,"relevance_score":0.91,"vendor_field":true}]}""");
+            var reply = FixtureHost.Json("""{"id":"rerank-1","results":[{"index":1,"relevance_score":0.91,"vendor_field":true}]}""");
+            reply.Headers.TryAddWithoutValidation("Authorization", "Bearer private-fixture");
+            reply.Headers.Location = new Uri("https://example.test/?signature=private-fixture");
+            reply.Headers.Add("X-Request-Id", "rank-request");
+            return reply;
         }, sluisZyphraZeroEntropy: true);
         using var response = await host.PostAsync("/api/rerank", """
             {"model":"zeroentropy/zerank-2","query":"needle","documents":{"type":"object","values":["hay",{"title":"needle"}]},"topN":1,
@@ -261,5 +270,7 @@ public sealed class SluisZyphraZeroEntropyTests
         Assert.Equal(0.91, (double?)result["ranking"]?[0]?["relevanceScore"]);
         Assert.True((bool?)result["response"]?["body"]?["results"]?[0]?["vendor_field"]);
         Assert.Equal("zeroentropy/zerank-2", (string?)result["response"]?["modelId"]);
+        Assert.Contains("rank-request", result.ToJsonString());
+        Assert.DoesNotContain("private-fixture", result.ToJsonString());
     }
 }

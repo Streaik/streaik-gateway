@@ -230,7 +230,7 @@ internal sealed class FixtureHost : IAsyncDisposable
         if (circuitNotionTwelveLabsAiml) ids.AddRange(["circuitnotion", "twelvelabs", "aiml", "aiml-assets"]);
         if (cheapGrokEcoiaCheaperInference) ids.AddRange(["cheapgrok", "ecoia", "ecoia-assets", "cheaperinference", "cheaperinference-assets"]);
         if (baiduNagaAISambaNova) ids.AddRange(["baidu", "nagaai", "sambanova", "sambanova-agents"]);
-        if (media) ids.AddRange(["deepgram", "imagerouter"]);
+        if (media) ids.AddRange(["deepgram", "imagerouter", "imagerouter-assets"]);
         if (media || decisions) ids.Add("openrouter");
         if (decisions) ids.Add("fireworks");
         if (compatibleChat) ids.AddRange(["deepseek", "groq", "together", "cerebras"]);

@@ -624,6 +624,44 @@ public sealed class UsageTelemetryTests
     }
 
     [Fact]
+    public async Task Fluence_poll_records_settled_cost_against_the_protected_model_without_inventing_tokens()
+    {
+        var writer = new TestWriter();
+        await using var host = await FixtureHost.StartAsync(request => request.Path switch
+        {
+            "/v1/videos" => FixtureHost.Json("""{"id":"video-1","status":"queued"}"""),
+            "/v1/videos/video-1" => FixtureHost.Json("""
+                {"id":"video-1","status":"completed","fluence":{"billing":{"status":"settled","charged_usd":"0.012"}}}
+                """),
+            "/v1/videos/video-1/content" => new HttpResponseMessage(System.Net.HttpStatusCode.Found)
+                { Headers = { Location = new Uri("https://media.example/video.mp4") } },
+            "/video.mp4" => new HttpResponseMessage { Content = new ByteArrayContent([1, 2, 3]) },
+            _ => throw new InvalidOperationException(request.Path)
+        }, services =>
+        {
+            services.AddStreaikReferences();
+            services.AddSingleton<IUsageWriter>(writer);
+            services.AddSingleton<IUsageUserIdResolver, EntraUsageUserIdResolver>();
+            services.AddSingleton<UsageRecorder>();
+        }, fluenceMeetWaveSawtak: true, configureApp: app => app.Use((context, next) =>
+        {
+            context.User = new(new ClaimsIdentity([new("tid", Tenant), new("oid", ObjectId)], "test"));
+            return next(context);
+        }));
+        var key = ("x-fluence-key", "fluence-fixture");
+        using var start = await host.PostAsync("/api/videos", """{"model":"fluence/vendor/video","prompt":"draw"}""", key);
+        var operation = (string?)JsonNode.Parse(await GatewayTests.Success(start))!["operation"];
+        using var poll = await host.GetAsync($"/api/videos/{operation}", key);
+        Assert.Contains("0.012", await GatewayTests.Success(poll));
+        var row = await writer.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("vendor/video", row.Model);
+        Assert.Equal(.012m, row.Cost);
+        Assert.Null(row.InputTokens);
+        Assert.Null(row.OutputTokens);
+        Assert.Single(writer.Rows);
+    }
+
+    [Fact]
     public async Task CheaperInferenceRecordsVideoCostOnceWithoutInventingTokens()
     {
         var writer = new TestWriter();

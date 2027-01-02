@@ -267,13 +267,27 @@ public sealed class MediaTests
             using var reply = await first.PostAsync("/api/videos", """{"model":"imagerouter/vendor/video","prompt":"move"}""", ImageKey);
             operation = JsonNode.Parse(await GatewayTests.Success(reply))!["operation"]!.GetValue<string>();
         }
-        await using var second = await FixtureHost.StartAsync(_ => FixtureHost.Json("""{"status":"completed","data":[{"url":"https://media.example/video.mp4"}]}"""), Configure, media: true);
+        await using var second = await FixtureHost.StartAsync(request =>
+        {
+            if (request.Host == "api.imagerouter.io")
+                return FixtureHost.Json("""{"status":"completed","data":[{"url":"https://media.example/video.mp4"},{"b64_json":"BAU="}]}""");
+            Assert.Equal("media.example", request.Host);
+            Assert.DoesNotContain("Authorization", request.Headers.Keys);
+            Assert.DoesNotContain("X-ImageRouter-Key", request.Headers.Keys);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
+        }, Configure, media: true);
         using var denied = await second.GetAsync($"/api/videos/{operation}", ("X-ImageRouter-Key", "other-key"));
         Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
         Assert.Empty(second.Requests);
         using var allowed = await second.GetAsync($"/api/videos/{operation}", ImageKey);
-        Assert.Contains("https://media.example/video.mp4", await GatewayTests.Success(allowed));
-        Assert.Equal("/v1/result/123", Assert.Single(second.Requests).Path);
+        var wire = await GatewayTests.Success(allowed);
+        Assert.DoesNotContain("media.example", wire);
+        var videos = JsonNode.Parse(wire)!["videos"]!.AsArray();
+        Assert.Equal("base64", (string?)videos[0]!["type"]);
+        Assert.Equal("video/mp4", (string?)videos[0]!["mediaType"]);
+        Assert.Equal("AQID", (string?)videos[0]!["data"]);
+        Assert.Equal("BAU=", (string?)videos[1]!["data"]);
+        Assert.Equal(new[] { "/v1/result/123", "/video.mp4" }, second.Requests.Select(r => r.Path));
     }
 
     [Fact]

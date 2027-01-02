@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Streaik.Providers;
 using static Streaik.Gateway.Tests.GatewayTests;
 
@@ -14,6 +16,21 @@ public sealed class PerplexityTests
     private const string ModelList = """
         {"object":"list","data":[{"id":"openai/gpt-fixture","owned_by":"openai","pricing":{"input":5,"output":10,"cache_read":1,"cache_write":6,"unit":"usd_per_1m_tokens"}}]}
         """;
+
+    [Fact]
+    public async Task Discovery_cache_is_partitioned_by_feed_and_credential_without_retaining_the_key()
+    {
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json(ModelList),
+            services => services.AddSingleton<IMemoryCache>(cache).AddPerplexity(), additionalHttpClients: ["perplexity"]);
+        foreach (var credential in new[] { Key.Item2, Key.Item2, "second-fixture-key" })
+        {
+            using var response = await host.GetAsync("/v1/models", (Key.Item1, credential));
+            Assert.Contains(Model, await Success(response));
+        }
+        Assert.Equal(4, host.Requests.Count);
+        Assert.DoesNotContain(cache.Keys, entry => entry.ToString()!.Contains("fixture-key", StringComparison.Ordinal));
+    }
 
     [Fact]
     public async Task Discovery_uses_each_account_feed_and_lists_operations_and_media()

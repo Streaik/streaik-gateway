@@ -10,6 +10,8 @@ using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.Identity.Web;
 using Streaik.Gateway.AzureAuth;
+using Streaik.Gateway.Sample;
+using Streaik.Windows.Hosting;
 using Streaik.ChatCompletions.Models;
 using Streaik.Providers;
 using Streaik.Telemetry;
@@ -20,6 +22,76 @@ namespace Streaik.Gateway.Tests;
 
 public sealed class PricingAndAuthTests
 {
+    [Fact]
+    public void Header_hosts_register_public_providers_without_enabling_host_only_services()
+    {
+        var services = new ServiceCollection();
+        services.AddHeaderAuthProviders(new ConfigurationBuilder().AddInMemoryCollection().Build());
+        var ids = services.Select(service => service.ImplementationInstance).OfType<ProviderRegistration>().Select(row => row.Id).ToHashSet();
+        foreach (var id in new[] { "khayaai", "navana", "mayaresearch", "suissespeech", "aircapsai", "broadrouter", "audiopodai", "siemaai" })
+            Assert.Contains(id, ids);
+        foreach (var id in new[] { "alemplus", "azure", "condensechat", "cheaperinference" }) Assert.DoesNotContain(id, ids);
+    }
+
+    [Fact]
+    public void Loopback_accepts_provider_id_separators_but_rejects_malformed_header_names()
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(file, """{"X-sample_id-Key":"fixture","X-siemaai-Key":"second"}""");
+            var headers = new Microsoft.AspNetCore.Http.HeaderDictionary();
+            LocalProviderHeaders.Load(file).Apply(headers);
+            Assert.Equal("fixture", headers["X-sample_id-Key"].ToString());
+            Assert.Equal("second", headers["X-siemaai-Key"].ToString());
+            File.WriteAllText(file, """{"X-sample/id-Key":"fixture"}""");
+            Assert.Throws<InvalidOperationException>(() => LocalProviderHeaders.Load(file));
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Theory]
+    [InlineData("default", "0.001065")]
+    [InlineData("flex", "0.0005325")]
+    [InlineData("priority", "0.00213")]
+    [InlineData("unknown", null)]
+    public async Task OpenAI_prices_the_served_tier_including_cached_input(string tier, string? expected)
+    {
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json($$"""
+            {"id":"c","model":"gpt-5.4-mini","service_tier":"{{tier}}","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
+             "usage":{"prompt_tokens":1000,"completion_tokens":100,"total_tokens":1100,"prompt_tokens_details":{"cached_tokens":200} } }
+            """));
+        using var reply = await host.PostAsync("/v1/chat/completions", """
+            {"model":"openai/gpt-5.4-mini","service_tier":"auto","messages":[{"role":"user","content":"test"}]}
+            """, ("x-openai-key", "openai-fixture"));
+        var wire = JsonNode.Parse(await GatewayTests.Success(reply))!;
+        Assert.Equal(expected is null ? (decimal?)null : decimal.Parse(expected, System.Globalization.CultureInfo.InvariantCulture),
+            (decimal?)wire["metadata"]?["gateway"]?["cost"]);
+    }
+
+    [Fact]
+    public async Task OpenAI_responses_do_not_use_the_standard_card_when_priority_is_unpriced()
+    {
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Json("""
+            {"id":"resp_cost","object":"response","created_at":1,"model":"gpt-5.2-pro","status":"completed","output":[],
+             "service_tier":"priority","usage":{"input_tokens":100,"output_tokens":10,"total_tokens":110}}
+            """));
+        using var reply = await host.PostAsync("/v1/responses", """{"model":"openai/gpt-5.2-pro","input":"test"}""", ("x-openai-key", "openai-fixture"));
+        Assert.Null(JsonNode.Parse(await GatewayTests.Success(reply))!["metadata"]?["gateway"]?["cost"]);
+    }
+
+    [Fact]
+    public async Task OpenAI_stream_keeps_the_tier_on_a_later_usage_frame()
+    {
+        await using var host = await FixtureHost.StartAsync(_ => FixtureHost.Sse(
+            """{"id":"c","model":"gpt-5.4-mini","service_tier":"flex","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}""",
+            """{"id":"c","model":"gpt-5.4-mini","choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":100,"total_tokens":1100}}""", "[DONE]"));
+        using var reply = await host.PostAsync("/v1/chat/completions", """
+            {"model":"openai/gpt-5.4-mini","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"test"}]}
+            """, ("x-openai-key", "openai-fixture"));
+        Assert.Contains(Frames(await GatewayTests.Success(reply)), frame => (decimal?)frame["metadata"]?["gateway"]?["cost"] == .0006m);
+    }
+
     [Theory]
     [InlineData("/v1/responses", false)]
     [InlineData("/v1/responses", true)]

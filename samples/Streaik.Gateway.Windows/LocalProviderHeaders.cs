@@ -25,7 +25,7 @@ internal sealed class LocalProviderHeaders
                 var name = entry.Name;
                 if (name.Length <= 6 || !name.StartsWith("x-", StringComparison.OrdinalIgnoreCase)
                     || !name.EndsWith("-key", StringComparison.OrdinalIgnoreCase)
-                    || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-')
+                    || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_'))
                     || entry.Value.ValueKind != JsonValueKind.String
                     || entry.Value.GetString() is not { Length: > 0 } key
                     || key.Any(c => c <= ' ' || c >= '\x7f' || c == ',')

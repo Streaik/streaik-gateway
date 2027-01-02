@@ -10,7 +10,7 @@ namespace Streaik.Gateway.Tests;
 public sealed class DuudlagaSiemaVoiceLabTests
 {
     private static readonly (string, string) Duudlaga = ("X-Duudlaga-Key", "dk_live_fixture"),
-        Siema = ("X-Siema_ai-Key", "sk-siema-fixture"), VoiceLab = ("X-VoiceLab-Key", "vlk_fixture");
+        Siema = ("X-siemaai-Key", "sk-siema-fixture"), VoiceLab = ("X-VoiceLab-Key", "vlk_fixture");
     private sealed class JobClock : TimeProvider
     {
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
@@ -19,7 +19,7 @@ public sealed class DuudlagaSiemaVoiceLabTests
 
     private static Task<FixtureHost> Start(Func<UpstreamRequest, HttpResponseMessage> handle) => FixtureHost.StartAsync(handle,
         services => services.AddDuudlaga().AddSiemaAI().AddVoiceLab().AddSingleton<TimeProvider>(new JobClock()),
-        additionalHttpClients: ["duudlaga", "siema_ai", "voicelab", "voicelab-assets"]);
+        additionalHttpClients: ["duudlaga", "siemaai", "voicelab", "voicelab-assets"]);
     private static async Task<JsonNode> Read(HttpResponseMessage response)
     {
         var json = await response.Content.ReadAsStringAsync();
@@ -41,7 +41,7 @@ public sealed class DuudlagaSiemaVoiceLabTests
         using var response = await host.GetAsync("/v1/models", Siema, VoiceLab, Duudlaga);
         var data = (await Read(response))["data"]!.AsArray();
         Assert.Contains(data, x => (string?)x!["id"] == "duudlaga/duudlaga-stt-1" && x["tags"]!.ToJsonString().Contains("realtime"));
-        Assert.Equal(new[] { "decision", "embedding", "language" }, data.Where(x => (string?)x!["id"] == "siema_ai/vendor/model").Select(x => (string)x!["type"]!).Order());
+        Assert.Equal(new[] { "decision", "embedding", "language" }, data.Where(x => (string?)x!["id"] == "siemaai/vendor/model").Select(x => (string)x!["type"]!).Order());
         Assert.Contains(data, x => (string?)x!["id"] == "voicelab/lison-v2/en/voice_A");
         Assert.DoesNotContain("signed", data.ToJsonString());
     }
@@ -84,7 +84,7 @@ public sealed class DuudlagaSiemaVoiceLabTests
                 """{"id":"c","model":"vendor/model","choices":[],"usage":{"prompt_tokens":12,"completion_tokens":4,"total_tokens":16,"cost_micro_pln":3135}}""", "[DONE]");
         });
         using var response = await host.PostAsync("/v1/chat/completions", """
-            {"model":"siema_ai/vendor/model","stream":true,"stream_options":{"include_usage":true},"reasoning_effort":"none",
+            {"model":"siemaai/vendor/model","stream":true,"stream_options":{"include_usage":true},"reasoning_effort":"none",
              "messages":[{"role":"user","content":"test"}],"response_format":{"type":"json_object"},
              "tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}]}
             """, Siema);
@@ -98,7 +98,7 @@ public sealed class DuudlagaSiemaVoiceLabTests
     {
         await using var host = await Start(_ => Sse("""{"id":"c","model":"org/model","choices":[{"index":0,"delta":{"content":"partial"}}]}""",
             """{"error":{"code":"upstream_timeout","type":"upstream_error","message":"timed out"}}"""));
-        using var response = await host.PostAsync("/v1/chat/completions", """{"model":"siema_ai/org/model","stream":true,"messages":[{"role":"user","content":"hello"}]}""", Siema);
+        using var response = await host.PostAsync("/v1/chat/completions", """{"model":"siemaai/org/model","stream":true,"messages":[{"role":"user","content":"hello"}]}""", Siema);
         var wire = await GatewayTests.Success(response);
         Assert.Contains("upstream_timeout", wire); Assert.DoesNotContain("[DONE]", wire); Assert.DoesNotContain("cost", wire);
     }
@@ -158,14 +158,14 @@ public sealed class DuudlagaSiemaVoiceLabTests
                 """),
             _ => throw new InvalidOperationException(r.Path)
         });
-        using var vectors = await host.PostAsync("/api/embeddings", """{"model":"siema_ai/org/model","values":["hello"]}""", Siema);
+        using var vectors = await host.PostAsync("/api/embeddings", """{"model":"siemaai/org/model","values":["hello"]}""", Siema);
         Assert.Equal(0m, (decimal?)(await Read(vectors))["providerMetadata"]?["gateway"]?["cost"]);
         using var response = await host.PostAsync("/api/decisions", """
-            {"model":"siema_ai/org/model","state":[{"type":"text","text":"test"}],"questions":{"level":{"type":"score","instructions":"Rate","criteria":["low","urgent"]}}}
+            {"model":"siemaai/org/model","state":[{"type":"text","text":"test"}],"questions":{"level":{"type":"score","instructions":"Rate","criteria":["low","urgent"]}}}
             """, Siema);
         var metadata = (await Read(response))["providerMetadata"]!;
         Assert.Equal(0.003135m, (decimal?)metadata["gateway"]?["cost"]);
-        Assert.Equal("urgent", (string?)metadata["siema_ai"]!["answers"]!["level"]!["legend"]!["1"]);
+        Assert.Equal("urgent", (string?)metadata["siemaai"]!["answers"]!["level"]!["legend"]!["1"]);
         Assert.DoesNotContain("currency", metadata.ToJsonString());
     }
 
@@ -265,8 +265,8 @@ public sealed class DuudlagaSiemaVoiceLabTests
                 """{"id":"c","model":"vendor/model","choices":[],"usage":{"prompt_tokens":8,"completion_tokens":4,"total_tokens":12,"cost_micro_pln":3135}}""", "[DONE]");
         });
         using var response = await host.PostAsync("/api/chat", """
-            {"model":"siema_ai/vendor/model","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"test"}]}],
-             "providerMetadata":{"siema_ai":{"reasoning_effort":"none"}}}
+            {"model":"siemaai/vendor/model","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"test"}]}],
+             "providerMetadata":{"siemaai":{"reasoning_effort":"none"}}}
             """, Siema);
         var wire = await GatewayTests.Success(response);
         Assert.Contains("reasoning-delta", wire); Assert.Contains("thought", wire); Assert.Contains("answer", wire);

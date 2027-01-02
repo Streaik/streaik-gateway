@@ -214,6 +214,8 @@ using Streaik.Providers.NousResearch;
 using Streaik.Providers.Tinfoil;
 using Streaik.Providers.Waslo;
 using Streaik.Providers.WrenAI;
+using Streaik.Providers.AudioPodAI;
+using Streaik.Providers.BroadRouter;
 using Streaik.Providers.KhayaAI;
 using Streaik.Providers.Navana;
 using Streaik.Providers.MayaResearch;
@@ -349,7 +351,7 @@ internal static class HeaderAuthProviders
             .AddAnyRouter().AddAether().AddRunway()
             .AddAmbient().AddAllToken().AddCirrascale()
             .AddWafer().AddSpeechactors().AddVanceAI().AddVakyam().AddHasab().AddWhissle().AddTelenow().AddHamsa().AddAudome().AddRaya()
-            .AddFastInfra().AddMurmel()
+            .AddSuisseSpeech().AddAirCapsAI().AddFastInfra().AddMurmel()
             .AddBuildprint().AddRenderful().AddRuntimo()
             .AddLLM7().AddJigsawStack().AddCodebase()
             .AddAskCodi().AddReplicate().AddYourVoic()
@@ -405,6 +407,7 @@ internal static class HeaderAuthProviders
             .AddAderra().AddSpeko().AddDitfa().AddAxForge().AddExperientialLabs()
             .AddInferencePortAI().AddCantoGen().AddS2Speech()
             .AddFOTOhub().AddMibyan().AddGebAI()
+            .AddBroadRouter().AddAudioPodAI(allowPrivateClones: false)
             .AddDeProcess().AddMihuAI().AddBairLab().AddDjelia()
             .AddTarka().AddAthanLab().AddAishaAI()
             .AddTranscrevo().AddLearnya().AddNeuroBlock()
@@ -414,6 +417,7 @@ internal static class HeaderAuthProviders
             .AddLLMStats().AddOsiris().AddHarnessRouter()
             .AddOmneity().AddNeuralRing().AddLogfare()
             .AddZyloAPI().AddXVoice().AddWrenAI()
+            .AddKhayaAI().AddNavana().AddMayaResearch()
             .AddReByteModels().AddLangbasePipe().AddRewindAI()
             .AddKimrel().AddSovrGPT().AddNavyAI()
             .AddUltraSafe().AddXALEN().AddWAI()

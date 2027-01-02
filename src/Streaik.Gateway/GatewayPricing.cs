@@ -21,11 +21,11 @@ internal static partial class GatewayPricing
     private static readonly ConcurrentDictionary<string, JsonObject> Catalog = new(StringComparer.Ordinal);
     private static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;
 
-    public static ModelPricing? Rates(string provider, string model, string? modelType = null)
+    public static ModelPricing? Rates(string provider, string model, string? modelType = null, string? variant = null)
     {
         // The ASR entry shares the language model ID but is billed by audio duration, not tokens.
         if (provider == SoynadeProvider.Id && modelType == "transcription") return null;
-        if (RateCard(provider, model) is not { } price || price["input"] is null || price["output"] is null) return null;
+        if (RateCard(provider, model, variant) is not { } price || price["input"] is null || price["output"] is null) return null;
         var rates = price.Deserialize<ModelPricing>(Json);
         // The catalog's Luna rates are for chat. Decisions charge only for input.
         return rates is not null && provider == "openai" && modelType == "decision" && (model is "gpt-6-luna" or "openai/gpt-6-luna")
@@ -200,6 +200,9 @@ internal static partial class GatewayPricing
 
         ModelPricing? TurnRates(string model)
         {
+            // Only use the tier reported by OpenAI. Never substitute standard rates for an unpriced tier.
+            if (call.ProviderId == "openai" && serviceTier is not (null or "auto" or "default" or "standard"))
+                return serviceTier is "flex" or "priority" ? Rates(call.ProviderId, model, variant: serviceTier) : null;
             if (call.ProviderId == TrueOpenProvider.Id && call.Get<IModelListingProvider>() is TrueOpenProvider trueOpen
                 && trueOpen.Rates(model == call.Model ? call.NativeModel : model) is { } live) return live;
             var standard = Rates(call.ProviderId, model);
