@@ -63,8 +63,7 @@ internal static partial class ProtocolAdapters
         {
             var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
             var result = ToMessages(response, agent: HostedAgentResponse(providerId), showAgentTools: true,
-                approvalNotice: SessionApprovalNotice(providerId), scispace: providerId == SciSpaceProvider.Id,
-                urlCitations: providerId is DowseProvider.Id or VibeKitProvider.Id || IsWebTaskProvider(providerId));
+                approvalNotice: SessionApprovalNotice(providerId), scispace: providerId == SciSpaceProvider.Id);
             if (providerId is not null) result.Metadata = ResponseBridgeMetadata(response, providerId);
             await call.WriteAsync(result);
         }
@@ -483,7 +482,7 @@ internal static partial class ProtocolAdapters
         return new() { CallId = id, Output = output, StructuredOutput = structured, Status = failed ? "failed" : null };
     }
 
-    private static MessagesResponse ToMessages(ResponseResult result, bool agent = false, bool showAgentTools = false, string? approvalNotice = null, bool scispace = false, bool urlCitations = false)
+    private static MessagesResponse ToMessages(ResponseResult result, bool agent = false, bool showAgentTools = false, string? approvalNotice = null, bool scispace = false)
     {
         if (!scispace && (result.Status is "failed" or "cancelled" || result.Error is not null))
             throw new UpstreamStreamException(result.Error?.Message);
@@ -497,7 +496,7 @@ internal static partial class ProtocolAdapters
                     foreach (var part in message.Content.Parts ?? [])
                         content.Add(part is OutputTextPart text ? new MessageContentBlock { Type = "text", Text = text.Text,
                             Citations = scispace ? text.Annotations?.Select(annotation => SciSpaceOutput.MessageCitation(JsonSerializer.SerializeToElement(annotation))).ToList()
-                                : urlCitations ? text.Annotations?.Select(annotation => UrlMessageCitation(JsonSerializer.SerializeToElement(annotation))).ToList() : null }
+                                : text.Annotations is { Length: > 0 } ? text.Annotations.Select(annotation => UrlMessageCitation(JsonSerializer.SerializeToElement(annotation))).OfType<MessageCitation>().ToList() : null }
                             : part is RefusalContentPart refusal ? new MessageContentBlock { Type = "text", Text = refusal.Refusal }
                             : throw new IOException("This Responses content cannot be represented as Messages."));
                     break;
@@ -604,8 +603,9 @@ internal static partial class ProtocolAdapters
         return metadata;
     }
 
-    private static MessageCitation UrlMessageCitation(JsonElement annotation)
+    private static MessageCitation? UrlMessageCitation(JsonElement annotation)
     {
+        if (!ChatAttachments.IsLink(MediaHttp.String(annotation, "url"))) return null;
         var raw = MediaHttp.Property(annotation, "raw");
         return new() { Type = "web_search_result_location", Url = MediaHttp.String(annotation, "url"), Title = MediaHttp.String(annotation, "title"),
             CitedText = MediaHttp.String(raw, "quote") ?? MediaHttp.String(raw, "text") ?? MediaHttp.String(raw, "snippet") ?? "",
@@ -627,6 +627,7 @@ internal static partial class ProtocolAdapters
     {
         var blocks = new Dictionary<(string Item, int Content), int>();
         var closed = new HashSet<int>();
+        var sentAnnotations = new HashSet<(int Block, int Annotation)>();
         var argumentDeltas = new HashSet<int>();
         var summaries = new Dictionary<(string Item, int Summary), int>();
         var toolCalls = false;
@@ -637,6 +638,14 @@ internal static partial class ProtocolAdapters
         MessageStreamPart Start(int i, MessageContentBlock block) => new() { Type = "content_block_start", Index = i, ContentBlock = block };
         MessageStreamPart Delta(int i, MessageStreamDelta delta) => new() { Type = "content_block_delta", Index = i, Delta = delta };
         MessageStreamPart End(int i) => new() { Type = "content_block_stop", Index = i };
+        MessageStreamPart? Citation(int block, int index, JsonElement raw)
+        {
+            if (closed.Contains(block) || sentAnnotations.Contains((block, index))) return null;
+            var citation = provider == SciSpaceProvider.Id ? SciSpaceOutput.MessageCitation(raw) : UrlMessageCitation(raw);
+            if (citation is null) return null;
+            sentAnnotations.Add((block, index));
+            return Delta(block, new() { Type = "citations_delta", Citation = citation });
+        }
         await foreach (var ev in source)
         {
             switch (ev)
@@ -712,14 +721,14 @@ internal static partial class ProtocolAdapters
                     yield return Delta(i, new MessageStreamDelta { Type = "input_json_delta", PartialJson = evt.Delta }); break;
                 case ResponseFunctionCallArgumentsDone evt when blocks.TryGetValue((evt.ItemId, tool), out var i) && argumentDeltas.Add(i):
                     yield return Delta(i, new MessageStreamDelta { Type = "input_json_delta", PartialJson = evt.Arguments }); break;
-                case ResponseContentPartDone evt when blocks.TryGetValue((evt.ItemId, evt.ContentIndex), out var i) && closed.Add(i):
-                    if (provider is SciSpaceProvider.Id or DowseProvider.Id || IsWebTaskProvider(provider))
-                        foreach (var annotation in evt.Part.Annotations ?? [])
-                        {
-                            var raw = JsonSerializer.SerializeToElement(annotation);
-                            yield return Delta(i, new() { Type = "citations_delta", Citation = provider == DowseProvider.Id || IsWebTaskProvider(provider)
-                                ? UrlMessageCitation(raw) : SciSpaceOutput.MessageCitation(raw) });
-                        }
+                case ResponseOutputTextAnnotationAdded { Annotation: { } annotation } evt when blocks.TryGetValue((evt.ItemId, evt.ContentIndex), out var i):
+                    if (Citation(i, evt.AnnotationIndex, JsonSerializer.SerializeToElement(annotation)) is { } added) yield return added;
+                    break;
+                case ResponseContentPartDone evt when blocks.TryGetValue((evt.ItemId, evt.ContentIndex), out var i) && !closed.Contains(i):
+                    var annotationIndex = 0;
+                    foreach (var entry in evt.Part.Annotations ?? [])
+                        if (Citation(i, annotationIndex++, JsonSerializer.SerializeToElement(entry)) is { } update) yield return update;
+                    closed.Add(i);
                     yield return End(i); break;
                 case ResponseOutputItemDone { Item: { Type: "function_call", Id: { } id } done } when blocks.TryGetValue((id, tool), out var i) && closed.Add(i):
                     if (argumentDeltas.Add(i) && done.Arguments is { } arguments)
@@ -737,6 +746,24 @@ internal static partial class ProtocolAdapters
             if (result is null) continue;
             if (!started)
                 yield return new MessageStreamPart { Type = "message_start", Message = new MessagesResponse { Id = result.Id, Type = "message", Role = "assistant" } };
+            foreach (var message in result.OutputItems.OfType<ResponseInputMessage>())
+            {
+                var contentIndex = 0;
+                foreach (var part in message.Content.Parts ?? [])
+                {
+                    var key = (message.Id ?? "", contentIndex++);
+                    if (part is not OutputTextPart text || text.Annotations is not { Length: > 0 }) continue;
+                    if (!blocks.TryGetValue(key, out var block))
+                    {
+                        block = NextIndex();
+                        blocks[key] = block;
+                        yield return Start(block, new() { Type = "text", Text = text.Text });
+                    }
+                    var index = 0;
+                    foreach (var annotation in text.Annotations)
+                        if (Citation(block, index++, JsonSerializer.SerializeToElement(annotation)) is { } update) yield return update;
+                }
+            }
             foreach (var i in blocks.Values.Concat(summaries.Values).Order()) if (closed.Add(i)) yield return End(i);
             if (SessionApprovalNotice(provider) is { } approvalNotice && result.OutputItems.OfType<ResponseMcpApprovalRequestItem>().Any())
             {

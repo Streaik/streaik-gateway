@@ -21,6 +21,50 @@ public sealed class GoogleInteractionsTests
     private const string ImageBlock = """{"type":"image","mime_type":"image/png","data":"AQID"}""";
 
     [Theory]
+    [InlineData("/api/chat", true, "source-url")]
+    [InlineData("/v1/chat/completions", true, "annotations")]
+    [InlineData("/v1/chat/completions", false, "annotations")]
+    [InlineData("/v1/responses", true, "response.output_text.annotation.added")]
+    [InlineData("/v1/responses", false, "url_citation")]
+    [InlineData("/v1/messages", true, "citations_delta")]
+    [InlineData("/v1/messages", false, "web_search_result_location")]
+    public async Task Interaction_citations_survive_projection(string route, bool stream, string marker)
+    {
+        const string annotations = """[{"type":"url_citation","url":"https://example.test/a","title":"Evidence","start_index":4,"end_index":8},{"type":"place_citation","url":"https://example.test/b","name":"Museum"},{"type":"file_citation","document_uri":"gs://bucket/file"}]""";
+        await using var host = await FixtureHost.StartAsync(request =>
+        {
+            AssertInteraction(request, stream);
+            return stream ? FixtureHost.Sse(
+                """{"event_type":"step.start","index":0,"step":{"type":"model_output"}}""",
+                """{"event_type":"step.delta","index":0,"delta":{"type":"text","text":"🌍news"}}""",
+                $$$"""{"event_type":"step.delta","index":0,"delta":{"type":"text_annotation_delta","annotations":{{{annotations}}}}}""",
+                Completed("""{"status":"completed"}"""))
+                : FixtureHost.Json($$$"""{"status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"🌍news","annotations":{{{annotations}}}}]}]}""");
+        }, liveProviders: true);
+        var model = route == "/v1/chat/completions" ? Banana : PricedModel;
+        using var response = await host.PostAsync(route, GatewayTests.Request(route, model, stream).ToJsonString(), ("x-google-key", "gemini-test"));
+        var wire = await GatewayTests.Success(response);
+        Assert.Contains(marker, wire);
+        Assert.Contains("Museum", wire);
+        Assert.Contains("Evidence", wire);
+        if (route == "/v1/chat/completions")
+        {
+            var message = stream ? Frames(wire).Select(frame => frame["choices"]?[0]?["delta"]).First(delta => delta?["annotations"] is not null)
+                : JsonNode.Parse(wire)!["choices"]![0]!["message"];
+            var links = message!["annotations"]!.AsArray();
+            Assert.Equal(2, links.Count);
+            Assert.Equal(1, (int?)links[0]!["url_citation"]!["start_index"]);
+            Assert.Equal(4, (int?)links[0]!["google"]!["start_index"]);
+        }
+        if (route == "/api/chat")
+        {
+            var source = GatewayTests.Part(wire, "source-url");
+            Assert.Equal("https://example.test/a", (string?)source["url"]);
+            Assert.Equal(4, (int?)source["providerMetadata"]?["google"]?["raw"]?["start_index"]);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Responses_round_trips_a_signature_on_its_original_thought_step(bool stream)

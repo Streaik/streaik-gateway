@@ -604,6 +604,18 @@ internal static partial class VercelAdapter
             foreach (var receipt in call.VideoUploads)
                 foreach (var part in receipt.ToVercel()) yield return part;
         }
+        // Delta, part, item and terminal snapshots can repeat the same citation. Dedicated
+        // research adapters below also supply document sources and their own replay IDs.
+        var standardSources = call.ProviderId is not (SciSpaceProvider.Id or OrqAgentRuntimeProvider.Id);
+        var citedUrls = new HashSet<string>(StringComparer.Ordinal);
+        SourceUIPart? Source(JsonElement citation)
+        {
+            if (citation.ValueKind != JsonValueKind.Object || StringField(citation, "url") is not { } url
+                || !ChatAttachments.IsLink(url) || !citedUrls.Add(url)) return null;
+            var raw = citation.TryGetProperty("raw", out var original) ? original : citation;
+            return new() { SourceId = url, Url = url, Title = StringField(citation, "title"),
+                ProviderMetadata = new() { [call.ProviderId] = new() { ["raw"] = raw } } };
+        }
         await foreach (var ev in source.WithCancellation(call.Ct))
         {
             artifacts.Observe(ev);
@@ -615,6 +627,20 @@ internal static partial class VercelAdapter
             if (shellOutput is not null)
                 foreach (var part in shellOutput.Observe(ev)) yield return part;
             foreach (var part in interpreterOutput.Observe(ev)) yield return part;
+            if (standardSources && (!multiAgent || !IsSubagent(ev.Agent)))
+            {
+                if (ev is ResponseOutputTextAnnotationAdded { Annotation: { } added } annotationEvent && !subagents.Contains(annotationEvent.ItemId)
+                    && Source(JsonSerializer.SerializeToElement(added)) is { } addedSource) yield return addedSource;
+                if (ev is ResponseContentPartDone { Part.Type: "output_text" } donePart && !subagents.Contains(donePart.ItemId))
+                    foreach (var entry in donePart.Part.Annotations ?? [])
+                        if (Source(JsonSerializer.SerializeToElement(entry)) is { } partSource) yield return partSource;
+                if (ev is ResponseOutputItemDone { Item: { Type: "message", Content: { ValueKind: JsonValueKind.Array } content } } doneItem
+                    && !subagents.Contains(doneItem.Item.Id ?? ""))
+                    foreach (var textPart in content.EnumerateArray())
+                        if (MediaHttp.Property(textPart, "annotations") is { ValueKind: JsonValueKind.Array } entries)
+                            foreach (var entry in entries.EnumerateArray())
+                                if (Source(entry) is { } itemSource) yield return itemSource;
+            }
             switch (ev)
             {
                 case ResponseInProgress progress when StreamsProviderProgress(call.ProviderId)
@@ -816,26 +842,10 @@ internal static partial class VercelAdapter
             if (call.ProviderId == Streaik.Providers.MaritacaAI.MaritacaAIProvider.Id)
                 foreach (var file in Streaik.Providers.MaritacaAI.MaritacaAIProvider.GeneratedFiles(result))
                     yield return new FileUIPart { MediaType = file.Mime, Url = $"data:{file.Mime};base64,{file.Data}", Filename = file.Name };
-            if (call.ProviderId is Streaik.Providers.YouCom.YouComProvider.Id or Streaik.Providers.Yutori.YutoriProvider.Id or Streaik.Providers.Exa.ExaProvider.Id
-                or Streaik.Providers.Mireye.MireyeProvider.Id or Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id or VibeKitProvider.Id
-                || ProtocolAdapters.IsWebTaskProvider(call.ProviderId))
-            {
-                var dowseSources = call.ProviderId == DowseProvider.Id ? new HashSet<string>(StringComparer.Ordinal) : null;
-                foreach (var annotation in result.OutputItems.OfType<ResponseInputMessage>().SelectMany(message => message.Content.Parts ?? [])
-                    .OfType<OutputTextPart>().SelectMany(content => content.Annotations ?? []))
-                {
-                    var citation = JsonSerializer.SerializeToElement(annotation);
-                    if (StringField(citation, "url") is { } url && dowseSources?.Add(url) != false && (call.ProviderId != Streaik.Providers.ParallelAI.ParallelProvider.Id
-                        || Uri.TryCreate(url, UriKind.Absolute, out var link) && link.Scheme is "http" or "https" && link.UserInfo.Length == 0))
-                        yield return new SourceUIPart { SourceId = url, Url = url, Title = StringField(citation, "title"),
-                            ProviderMetadata = call.ProviderId is Streaik.Providers.Exa.ExaProvider.Id or Streaik.Providers.Mireye.MireyeProvider.Id or WebsearchAPIProvider.Id
-                                or Streaik.Providers.Tavily.TavilyProvider.Id or Streaik.Providers.Tako.TakoProvider.Id
-                                && citation.TryGetProperty("raw", out var rawCitation)
-                                ? new() { [call.ProviderId] = new() { ["raw"] = rawCitation } }
-                                 : call.ProviderId is Streaik.Providers.ParallelAI.ParallelProvider.Id or DowseProvider.Id or WebCrawlerAPIProvider.Id
-                                    ? new() { [call.ProviderId] = new() { ["raw"] = citation } } : null };
-                }
-            }
+            if (standardSources)
+                foreach (var annotation in result.OutputItems.OfType<ResponseInputMessage>().Where(message => !subagents.Contains(message.Id ?? ""))
+                    .SelectMany(message => message.Content.Parts ?? []).OfType<OutputTextPart>().SelectMany(content => content.Annotations ?? []))
+                    if (Source(JsonSerializer.SerializeToElement(annotation)) is { } finalSource) yield return finalSource;
             if (call.ProviderId == SciSpaceProvider.Id)
                 foreach (var part in SciSpaceOutput.Sources(result)) yield return part;
             if (call.ProviderId == OrqAgentRuntimeProvider.Id)

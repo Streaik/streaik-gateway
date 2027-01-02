@@ -377,8 +377,15 @@ internal static partial class VercelAdapter
         listings ??= [];
         var parallel = call.ProviderId == Streaik.Providers.ParallelAI.ParallelProvider.Id;
         var linkup = call.ProviderId == Streaik.Providers.Linkup.LinkupProvider.Id;
-        HashSet<string>? sourceUrls = parallel || linkup || call.ProviderId is "kraftonai" or "cohere" or "brave" or Streaik.Providers.JassieAI.JassieAIProvider.Id
-            or Streaik.Providers.GreenPT.GreenPTProvider.Id or Streaik.Providers.VeniceProvider.Id ? new(StringComparer.Ordinal) : null;
+        var sourceUrls = new HashSet<string>(StringComparer.Ordinal);
+        SourceUIPart? Source(MessageCitation citation)
+        {
+            if (citation.Url is not { } url || !ChatAttachments.IsLink(url) || !sourceUrls.Add(url)) return null;
+            var raw = citation.AdditionalProperties?.GetValueOrDefault(call.ProviderId) is { ValueKind: JsonValueKind.Object } native
+                ? native : JsonSerializer.SerializeToElement(citation, MessagesJson.Default);
+            return new() { SourceId = $"{id}/source/{sourceUrls.Count}", Url = url, Title = citation.Title,
+                ProviderMetadata = new() { [call.ProviderId] = new() { ["raw"] = raw } } };
+        }
         var braveActivity = call.ProviderId == "brave" ? new BraveActivity(call) : null;
         var googleActivity = call.ProviderId == "google" ? new GoogleHostedActivity() : null;
         var preserveNativeFields = call.Get<Streaik.Providers.INativeChatOptionsProvider>() is not null;
@@ -476,6 +483,8 @@ internal static partial class VercelAdapter
                     {
                         yield return new TextStartUIMessageStreamPart { Id = partId };
                         if (!string.IsNullOrEmpty(block.Text)) yield return new TextDeltaUIMessageStreamPart { Id = partId, Delta = block.Text };
+                        foreach (var initial in block.Citations ?? [])
+                            if (Source(initial) is { } initialSource) yield return initialSource;
                     }
                     else if (block.Type is "thinking" or "redacted_thinking")
                     {
@@ -519,13 +528,7 @@ internal static partial class VercelAdapter
                     if (delta.Citation is { } citation)
                     {
                         (current.Block.Citations ??= []).Add(citation);
-                        if (citation.Url is { } url && sourceUrls?.Add(url) == true)
-                            yield return new SourceUIPart { SourceId = $"{id}/source/{sourceUrls.Count}", Url = url, Title = citation.Title,
-                                ProviderMetadata = citation.AdditionalProperties?.GetValueOrDefault("brave") is { ValueKind: JsonValueKind.Object } raw
-                                    ? new() { ["brave"] = new() { ["raw"] = raw } }
-                                    : (parallel || call.ProviderId == Streaik.Providers.VeniceProvider.Id)
-                                        && citation.AdditionalProperties?.GetValueOrDefault(call.ProviderId) is { ValueKind: JsonValueKind.Object } nativeSource
-                                        ? new() { [call.ProviderId] = new() { ["raw"] = nativeSource } } : null };
+                        if (Source(citation) is { } sourcePart) yield return sourcePart;
                     }
                     break;
                 case { Type: "content_block_stop" } when blocks.TryGetValue(index, out var completed):

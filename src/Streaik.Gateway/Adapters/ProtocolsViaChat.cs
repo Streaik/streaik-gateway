@@ -252,9 +252,8 @@ internal static partial class ProtocolAdapters
     private static ResponseResult MessageAsResponse(GatewayCall call, MessagesResponse message, long created, string? metadataProvider)
     {
         var mcp = call.OpenAIAudioChat || metadataProvider == InterfazeProvider.Id ? McpItems(message.Content).ToDictionary(item => item.Id!) : null;
-        var parallel = metadataProvider is Streaik.Providers.ParallelAI.ParallelProvider.Id or VeniceProvider.Id or LinkupProvider.Id;
         var items = message.Content.Select((block, index) => metadataProvider == SarashinaProvider.Id && block is { Type: "redacted_thinking", Data: { } opaque }
-            ? OpaqueChatReasoningItem(message.Id!, index, opaque) : mcp is null ? OutputItem(message.Id!, index, block, parallel: parallel) : block.Type switch
+            ? OpaqueChatReasoningItem(message.Id!, index, opaque) : mcp is null ? OutputItem(message.Id!, index, block) : block.Type switch
         {
             "mcp_tool_use" => mcp.GetValueOrDefault(block.Id!),
             "mcp_tool_result" => null,

@@ -265,13 +265,12 @@ internal static class ChatCompletionsBridge
         if (message.Content is { Length: > 0 } text)
         {
             if (tasks is null) blocks.Add(new() { Type = "text", Text = text,
-                Citations = metadataProvider is "kraftonai" or Streaik.Providers.ParallelAI.ParallelProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id or Streaik.Providers.VeniceProvider.Id or Streaik.Providers.Linkup.LinkupProvider.Id
-                    ? message.Annotations?.OfType<ChatCompletionAnnotation>().Select(annotation => new MessageCitation
+                Citations = message.Annotations?.OfType<ChatCompletionAnnotation>().Where(annotation => ChatAttachments.IsLink(annotation.UrlCitation?.Url)).Select(annotation => new MessageCitation
                     {
                         Type = "web_search_result_location", Url = annotation.UrlCitation.Url, Title = annotation.UrlCitation.Title,
                         StartCharIndex = annotation.UrlCitation.StartIndex, EndCharIndex = annotation.UrlCitation.EndIndex,
                         AdditionalProperties = annotation.AdditionalProperties
-                    }).ToList() : null });
+                    }).ToList() });
             else
             {
                 var parser = new InterfazePrecontext.Parser();
@@ -477,15 +476,14 @@ internal static class ChatCompletionsBridge
             // Only the Vercel adapter consumes this in-process frame. Native chat keeps the same data in extension fields.
             if (includeBraveActivity && delta.AdditionalProperties?.GetValueOrDefault(BraveProvider.EventsKey) is { ValueKind: JsonValueKind.Array } brave)
                 yield return new MessageStreamPart { Type = "ping", AdditionalProperties = new() { [BraveProvider.EventsKey] = brave } };
-            if ((translatePresentation || metadataProvider is "kraftonai" or Streaik.Providers.ParallelAI.ParallelProvider.Id or Streaik.Providers.GreenPT.GreenPTProvider.Id or Streaik.Providers.VeniceProvider.Id or Streaik.Providers.Linkup.LinkupProvider.Id)
-                && delta.AdditionalProperties?.GetValueOrDefault("annotations") is { ValueKind: JsonValueKind.Array } annotations)
+            if (delta.AdditionalProperties?.GetValueOrDefault("annotations") is { ValueKind: JsonValueKind.Array } annotations)
             {
                 foreach (var annotation in annotations.EnumerateArray())
                 {
                     if (annotation.ValueKind != JsonValueKind.Object || !annotation.TryGetProperty("url_citation", out var citation)
                         || citation.ValueKind != JsonValueKind.Object) continue;
-                    var url = citation.Deserialize<ChatCompletionUrlCitation>(JsonSerializerOptions.Web);
-                    if (url is null || !Uri.TryCreate(url.Url, UriKind.Absolute, out var link) || link.Scheme is not ("https" or "http")) continue;
+                    var annotated = annotation.Deserialize<ChatCompletionAnnotation>(JsonSerializerOptions.Web);
+                    if (annotated?.UrlCitation is not { } url || !ChatAttachments.IsLink(url.Url)) continue;
                     if (!textIndex.HasValue)
                     {
                         textIndex = next++;
@@ -493,11 +491,7 @@ internal static class ChatCompletionsBridge
                     }
                     yield return Delta(textIndex.Value, new() { Type = "citations_delta", Citation = new()
                     { Type = "web_search_result_location", Url = url.Url, Title = url.Title, StartCharIndex = url.StartIndex, EndCharIndex = url.EndIndex,
-                        AdditionalProperties = annotation.TryGetProperty("brave", out var raw) ? new() { ["brave"] = raw }
-                            : annotation.TryGetProperty(Streaik.Providers.ParallelAI.ParallelProvider.Id, out var parallelCitation)
-                                ? new() { [Streaik.Providers.ParallelAI.ParallelProvider.Id] = parallelCitation }
-                                : annotation.TryGetProperty(Streaik.Providers.VeniceProvider.Id, out var veniceCitation)
-                                    ? new() { [Streaik.Providers.VeniceProvider.Id] = veniceCitation } : null } });
+                        AdditionalProperties = annotated.AdditionalProperties } });
                 }
             }
             foreach (var fragment in delta.ToolCalls ?? [])

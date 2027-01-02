@@ -19,6 +19,60 @@ public sealed class GatewayTests
     private const string InvalidOption = "Unsupported parameter: reasoning.effort is not supported with this model.";
 
     [Theory]
+    [InlineData("openai", Responses, true)]
+    [InlineData("openai", Responses, false)]
+    [InlineData("openai", Chat, true)]
+    [InlineData("openai", Chat, false)]
+    [InlineData("openai", Messages, true)]
+    [InlineData("openai", Messages, false)]
+    [InlineData("openai", Vercel, true)]
+    [InlineData("anthropic", Messages, true)]
+    [InlineData("anthropic", Messages, false)]
+    [InlineData("anthropic", Chat, true)]
+    [InlineData("anthropic", Chat, false)]
+    [InlineData("anthropic", Responses, true)]
+    [InlineData("anthropic", Responses, false)]
+    [InlineData("anthropic", Vercel, true)]
+    public async Task Citation_matrix_preserves_links_and_inline_text(string provider, string route, bool stream)
+    {
+        const string url = "https://example.test/a";
+        const string text = "[inline](https://example.test/a)";
+        const string annotation = """{"type":"url_citation","url":"https://example.test/a","title":"Evidence","start_index":1,"end_index":7,"future":"retained"}""";
+        const string nested = """{"type":"url_citation","url_citation":{"url":"https://example.test/a","title":"Evidence","start_index":1,"end_index":7},"future":"retained"}""";
+        const string citation = """{"type":"web_search_result_location","url":"https://example.test/a","title":"Evidence","encrypted_index":"opaque","cited_text":"quote","future":"retained"}""";
+        const string answer = $$$"""{"id":"resp","status":"completed","output":[{"id":"m","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"{{{text}}}","annotations":[{{{annotation}}}]}]}]}""";
+        await using var host = await FixtureHost.StartAsync(request => request.Path switch
+        {
+            Responses => !stream ? FixtureHost.Json(answer) : FixtureHost.Sse(
+                """{"type":"response.created","response":{"id":"resp","output":[]}}""",
+                $$$"""{"type":"response.output_text.delta","item_id":"m","content_index":0,"delta":"{{{text}}}"}""",
+                $$$"""{"type":"response.output_text.annotation.added","item_id":"m","content_index":0,"annotation_index":0,"annotation":{{{annotation}}}}""",
+                $$$"""{"type":"response.completed","response":{{{answer}}}}"""),
+            Chat => !stream ? FixtureHost.Json($$$"""{"id":"c","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"{{{text}}}","annotations":[{{{nested}}}]}}]}""")
+                : FixtureHost.Sse($$$"""{"id":"c","choices":[{"index":0,"finish_reason":"stop","delta":{"content":"{{{text}}}","annotations":[{{{nested}}}]}}]}""", "[DONE]"),
+            Messages => !stream ? FixtureHost.Json($$$"""{"id":"m","type":"message","role":"assistant","content":[{"type":"text","text":"{{{text}}}","citations":[{{{citation}}}]}],"stop_reason":"end_turn"}""")
+                : FixtureHost.Sse("""{"type":"message_start","message":{"id":"m","type":"message","role":"assistant","content":[]}}""",
+                    """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}""",
+                    $$$"""{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"{{{text}}}"}}""",
+                    $$$"""{"type":"content_block_delta","index":0,"delta":{"type":"citations_delta","citation":{{{citation}}}}}""",
+                    """{"type":"content_block_stop","index":0}""", """{"type":"message_delta","delta":{"stop_reason":"end_turn"}}""", """{"type":"message_stop"}"""),
+            _ => throw new InvalidOperationException(request.Path)
+        });
+        using var response = await host.PostAsync(route, Request(route, $"{provider}/vendor/Model", stream).ToJsonString(), ChatHeaders(provider, ($"X-{provider}-Key", "fixture-key")));
+        var wire = await Success(response);
+        Assert.Contains(text, wire);
+        Assert.Contains("Evidence", wire);
+        if (route == host.Requests.Single().Path) Assert.Contains("retained", wire);
+        if (route == Vercel)
+        {
+            var source = Assert.Single(StreamParts(wire), part => (string?)part["type"] == "source-url");
+            Assert.Equal(url, (string?)source["url"]);
+            Assert.Equal("Evidence", (string?)source["title"]);
+        }
+        else Assert.Contains(route == Messages ? stream ? "citations_delta" : "citations" : route == Responses && stream ? "response.output_text.annotation.added" : "annotations", wire);
+    }
+
+    [Theory]
     [InlineData("openai", Chat, Chat, false)]
     [InlineData("openai", Chat, Chat, true)]
     [InlineData("openai", Responses, Responses, false)]

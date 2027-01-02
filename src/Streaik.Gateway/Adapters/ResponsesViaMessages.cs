@@ -324,11 +324,11 @@ internal static partial class ProtocolAdapters
     private static JsonElement? Element(Dictionary<string, JsonElement>? fields, string key)
         => fields?.TryGetValue(key, out var value) == true ? value : null;
 
-    private static object OutputItem(string id, int index, MessageContentBlock block, bool anthropic = false, bool parallel = false) => block switch
+    private static object OutputItem(string id, int index, MessageContentBlock block, bool anthropic = false) => block switch
     {
-        { Type: "text" } when parallel || anthropic || block.Citations is null or { Count: 0 } => new ResponseOutputMessage { Id = $"{id}_{index}",
+        { Type: "text" } => new ResponseOutputMessage { Id = $"{id}_{index}",
             Role = ResponseRole.Assistant, Status = "completed", Content = [new ResponseOutputText { Text = block.Text ?? "",
-                Annotations = parallel ? (block.Citations ?? []).Select(citation => (ResponseOutputAnnotation)ParallelCitation(citation)).ToList() : [] }] },
+                Annotations = (block.Citations ?? []).Where(c => ChatAttachments.IsLink(c.Url)).Select(citation => (ResponseOutputAnnotation)ResponseCitation(citation)).ToList() }] },
         { Type: "tool_use" } => new ResponseFunctionCallItem { Id = $"{id}_{index}", CallId = block.Id!, Name = block.Name!,
             Status = "completed", Arguments = block.Input?.GetRawText() ?? "{}" },
         { Type: "thinking" } => new ResponseReasoningItem { Id = $"{id}_{index}", Summary = Summary(block.Thinking) },
@@ -339,7 +339,7 @@ internal static partial class ProtocolAdapters
         _ => throw new IOException("This Messages block cannot be represented as Responses output.")
     };
 
-    private static ResponseOutputUrlCitation ParallelCitation(MessageCitation citation) => new()
+    private static ResponseOutputUrlCitation ResponseCitation(MessageCitation citation) => new()
     {
         Url = citation.Url!, Title = citation.Title ?? citation.Url!, StartIndex = citation.StartCharIndex ?? 0,
         EndIndex = citation.EndCharIndex ?? 0, AdditionalProperties = citation.AdditionalProperties
@@ -410,7 +410,6 @@ internal static partial class ProtocolAdapters
     private static async IAsyncEnumerable<ResponseStreamPart> ResponseUpdates(IAsyncEnumerable<MessageStreamPart> source, string? metadataProvider = null,
         bool nativeMcp = false, bool hosted = false, IReadOnlyList<ResponseInputItem>? earlierMcp = null, bool anthropic = false)
     {
-        var parallel = metadataProvider is Streaik.Providers.ParallelAI.ParallelProvider.Id or Streaik.Providers.VeniceProvider.Id or Streaik.Providers.Linkup.LinkupProvider.Id;
         var created = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var usage = new MessagesUsage();
         var blocks = new SortedDictionary<int, (MessageContentBlock Block, StringBuilder Arguments)>();
@@ -426,9 +425,9 @@ internal static partial class ProtocolAdapters
         string? stop = null;
         string ItemId(int i) => $"{id}_{i}";
         ResponseStreamAnnotation StreamCitation(MessageCitation citation) => JsonSerializer.SerializeToElement<ResponseOutputAnnotation>(
-            ParallelCitation(citation), ResponseJson.Default).Deserialize<ResponseStreamAnnotation>(ResponseJson.Default)!;
+            ResponseCitation(citation), ResponseJson.Default).Deserialize<ResponseStreamAnnotation>(ResponseJson.Default)!;
         ResponseStreamContentPart Text(string? text, List<MessageCitation>? citations = null) => new()
-        { Type = "output_text", Text = text ?? "", Annotations = parallel ? (citations ?? []).Select(StreamCitation).ToArray() : [] };
+        { Type = "output_text", Text = text ?? "", Annotations = (citations ?? []).Where(c => ChatAttachments.IsLink(c.Url)).Select(StreamCitation).ToArray() };
         ResponseStreamContentPart Thought(string? text) => new() { Type = "summary_text", Text = text ?? "" };
         ResponseStreamItem StreamItem(int i, MessageContentBlock block, bool done) => block.Type switch
         {
@@ -468,6 +467,11 @@ internal static partial class ProtocolAdapters
                         yield return new ResponseContentPartAdded { SequenceNumber = sequence++, OutputIndex = index, ItemId = ItemId(index), Part = Text("") };
                         if (!string.IsNullOrEmpty(block.Text)) yield return new ResponseOutputTextDelta
                             { SequenceNumber = sequence++, Outputindex = index, ItemId = ItemId(index), Delta = block.Text };
+                        var initialIndex = 0;
+                        foreach (var initial in block.Citations ?? [])
+                            if (ChatAttachments.IsLink(initial.Url))
+                                yield return new ResponseOutputTextAnnotationAdded { SequenceNumber = sequence++, OutputIndex = index,
+                                    ItemId = ItemId(index), AnnotationIndex = initialIndex++, Annotation = StreamCitation(initial) };
                     }
                     else if (block.Type == "thinking")
                     {
@@ -514,12 +518,12 @@ internal static partial class ProtocolAdapters
                     reasoning.Block.Thinking += thought;
                     yield return new ResponseReasoningSummaryTextDelta { SequenceNumber = sequence++, OutputIndex = index, ItemId = ItemId(index), Delta = thought }; break;
                 case { Type: "content_block_delta", Delta.Type: "signature_delta" or "thinking_delta" }: break;
-                case { Type: "content_block_delta", Delta.Type: "citations_delta" } when anthropic: break;
                 case { Type: "content_block_delta", Delta: { Type: "citations_delta", Citation: { } citation } }
-                    when parallel && blocks.TryGetValue(index, out var cited) && cited.Block.Type == "text":
+                    when blocks.TryGetValue(index, out var cited) && cited.Block.Type == "text":
                     var citations = cited.Block.Citations ??= [];
-                    var annotationIndex = citations.Count;
+                    var annotationIndex = citations.Count(c => ChatAttachments.IsLink(c.Url));
                     citations.Add(citation);
+                    if (!ChatAttachments.IsLink(citation.Url)) break;
                     yield return new ResponseOutputTextAnnotationAdded { SequenceNumber = sequence++, OutputIndex = index,
                         ItemId = ItemId(index), AnnotationIndex = annotationIndex, Annotation = StreamCitation(citation) };
                     break;
@@ -568,7 +572,7 @@ internal static partial class ProtocolAdapters
                         nativeItems.Add(replayIndex, item);
                         foreach (var update in NativeItemEvents(replayIndex, item)) yield return update;
                     }
-                    var items = blocks.Select(entry => (Index: entry.Key, Item: OutputItem(id, entry.Key, entry.Value.Block, anthropic, parallel)))
+                    var items = blocks.Select(entry => (Index: entry.Key, Item: OutputItem(id, entry.Key, entry.Value.Block, anthropic)))
                         .Concat(nativeItems.Select(entry => (Index: entry.Key, Item: (object)entry.Value)))
                         .OrderBy(entry => entry.Index).Select(entry => entry.Item).ToList();
                     var result = ResponseResultFrom(id, created, items, usage, stop);

@@ -179,7 +179,7 @@ internal static partial class ProtocolAdapters
         {
             var response = await provider.CreateResponseAsync(native, call.Headers, call.Ct);
             var result = ChatResult(ToMessages(response, agent: HostedAgentResponse(metadataProvider), showAgentTools: metadataProvider == SandBaseProvider.Id, approvalNotice: SessionApprovalNotice(metadataProvider),
-                scispace: metadataProvider == SciSpaceProvider.Id), scispace: metadataProvider == SciSpaceProvider.Id);
+                scispace: metadataProvider == SciSpaceProvider.Id));
             if (metadataProvider is not null) result.MetadataExtensions = ResponseBridgeMetadata(response, metadataProvider, includeDownloads: vlmFiles || valyu || rush || m8tes || metadataProvider == SciSpaceProvider.Id);
             if ((mireye || valyu || parallel) && result.Choices?.FirstOrDefault()?.Message is { } answer)
                 answer.Annotations = MireyeChatCitations(response);
@@ -358,10 +358,19 @@ internal static partial class ProtocolAdapters
         return native;
     }
 
-    private static ChatCompletion ChatResult(MessagesResponse result, bool scispace = false)
+    private static ChatCompletionAnnotation? ChatAnnotation(MessageCitation citation)
     {
-        if (result.Content.Any(b => b.Type is not ("text" or "tool_use" or "thinking" or "redacted_thinking") || !scispace && b.Citations?.Count > 0))
+        if (citation.AdditionalProperties?.TryGetValue("raw", out var raw) == true && SciSpaceOutput.ChatCitation(raw) is { } link) return link;
+        if (citation.Url is not { } url || !ChatAttachments.IsLink(url)) return null;
+        return new() { UrlCitation = new() { Url = url, Title = citation.Title ?? url },
+            AdditionalProperties = new() { ["raw"] = JsonSerializer.SerializeToElement(citation, MessagesJson.Default) } };
+    }
+
+    private static ChatCompletion ChatResult(MessagesResponse result)
+    {
+        if (result.Content.Any(b => b.Type is not ("text" or "tool_use" or "thinking" or "redacted_thinking")))
             throw new IOException("This Messages result cannot be represented as Chat Completions.");
+        var annotations = result.Content.SelectMany(block => block.Citations ?? []).Select(ChatAnnotation).OfType<ChatCompletionAnnotation>().ToArray();
         var text = string.Concat(result.Content.Where(b => b.Type == "text").Select(b => b.Text));
         var reasoning = string.Concat(result.Content.Where(b => b.Type == "thinking").Select(b => b.Thinking));
         var tools = result.Content.Where(b => b.Type == "tool_use").Select(b => new ChatCompletionMessageToolCall
@@ -370,6 +379,7 @@ internal static partial class ProtocolAdapters
             MetadataExtensions = GatewayPricing.CostMetadata(GatewayPricing.Cost(result.Metadata)),
             Choices = [new ChatCompletionChoice { FinishReason = ChatStop(result.StopReason),
                 Message = new ChatCompletionResponseMessage { Content = text.Length == 0 && tools.Count != 0 ? null : text,
+                    Annotations = annotations.Length == 0 ? null : annotations,
                     ToolCalls = tools.Count == 0 ? null : tools, AdditionalProperties = reasoning.Length == 0 ? null : ReasoningBridge.ChatFields(reasoning) } }] };
     }
 
@@ -402,6 +412,9 @@ internal static partial class ProtocolAdapters
                     yield return Chunk(new ChatCompletionDelta { Role = "assistant", Content = "" }); break;
                 case { Type: "content_block_start", ContentBlock: { Type: "text" } block }:
                     if (!string.IsNullOrEmpty(block.Text)) yield return Chunk(new ChatCompletionDelta { Content = block.Text });
+                    foreach (var initialCitation in block.Citations ?? [])
+                        if (ChatAnnotation(initialCitation) is { } initialLink)
+                            yield return Chunk(new() { AdditionalProperties = new() { ["annotations"] = JsonSerializer.SerializeToElement(new[] { initialLink }) } });
                     break;
                 case { Type: "content_block_start", ContentBlock: { Type: "thinking" or "redacted_thinking" } block }:
                     if (block.Type == "thinking" && block.Thinking is { Length: > 0 } initial)
@@ -444,8 +457,8 @@ internal static partial class ProtocolAdapters
                     yield return Chunk(ToolDelta(toolIndex, input != "{}" ? input : "", block.Id, block.Name)); break;
                 case { Type: "content_block_delta", Delta.Text: { } text }:
                     yield return Chunk(new ChatCompletionDelta { Content = text }); break;
-                case { Type: "content_block_delta", Delta: { Type: "citations_delta", Citation: { } citation } } when metadataProvider is SciSpaceProvider.Id or DowseProvider.Id or VibeKitProvider.Id || IsWebTaskProvider(metadataProvider):
-                    if (citation.AdditionalProperties?.TryGetValue("raw", out var annotated) == true && SciSpaceOutput.ChatCitation(annotated) is { } link)
+                case { Type: "content_block_delta", Delta: { Type: "citations_delta", Citation: { } citation } }:
+                    if (ChatAnnotation(citation) is { } link)
                         yield return Chunk(new() { AdditionalProperties = new() { ["annotations"] = JsonSerializer.SerializeToElement(new[] { link }) } });
                     break;
                 case { Type: "content_block_delta", Delta.PartialJson: { } arguments } when tools.TryGetValue(index, out var tool):

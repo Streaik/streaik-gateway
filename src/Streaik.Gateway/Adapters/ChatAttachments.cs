@@ -107,7 +107,7 @@ internal static class ChatAttachments
             && !media.Equals("application/pdf", StringComparison.OrdinalIgnoreCase)) == true) == true;
 
     // Validate the input shape; never resolve or download an attached URL in the gateway.
-    public static bool IsLink(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri)
+    public static bool IsLink(string? value) => Uri.TryCreate(value, UriKind.Absolute, out var uri)
         && uri.Scheme is "http" or "https" && !string.IsNullOrEmpty(uri.Host) && uri.UserInfo.Length == 0;
 
     public static string LinkText(string url) => $"\n\nLink: {url}";
