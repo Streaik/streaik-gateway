@@ -6,6 +6,88 @@ namespace Streaik.Gateway.Tests;
 public sealed class ModelDirectoryTests
 {
     [Fact]
+    public async Task OpenRouter_excludes_batch_before_expansion_and_lists_only_auto_routers_as_language_only()
+    {
+        await using var host = await FixtureHost.StartAsync(request => request.Path switch
+        {
+            "/api/v1/models?output_modalities=all" => FixtureHost.Json("""
+                {"data":[
+                  {"id":"org/multi:batch","architecture":{"output_modalities":["text","image","video","audio"]}},
+                  {"id":"org/embed:batch","type":"embedding"},
+                  {"id":"openrouter/auto:batch"},
+                  {"id":"openrouter/auto","architecture":{"output_modalities":["text","image"]}},
+                  {"id":"openrouter/auto-code","type":"image"},
+                  {"id":"openrouter/auto-beta","architecture":{"output_modalities":["image"]}},
+                  {"id":"org/auto","architecture":{"output_modalities":["text","image"]}},
+                  {"id":"org/batch:free","type":"embedding"},
+                  {"id":"org/multi:batch-preview","type":"image"}
+                ]}
+                """),
+            "/api/v1/models?output_modalities=speech,transcription" => FixtureHost.Json("""
+                {"data":[
+                  {"id":"org/stt:batch","type":"transcription"},
+                  {"id":"org/tts:BATCH","architecture":{"output_modalities":["speech"]}},
+                  {"id":"org/stt","type":"transcription"},
+                  {"id":"openrouter/auto","type":"speech"}
+                ]}
+                """),
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+        }, media: true);
+        using var response = await host.GetAsync("/v1/models", ("X-OpenRouter-Key", "fixture"));
+        var models = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray()
+            .ToLookup(item => (string)item!["id"]!, item => (string)item!["type"]!);
+        Assert.DoesNotContain(models, group => group.Key.EndsWith(":batch", StringComparison.OrdinalIgnoreCase));
+        foreach (var router in new[] { "auto", "auto-code", "auto-beta" })
+            Assert.Equal("language", Assert.Single(models[$"openrouter/openrouter/{router}"]));
+        Assert.Equal(new[] { "image", "language" }, models["openrouter/org/auto"].Order());
+        Assert.Equal("embedding", Assert.Single(models["openrouter/org/batch:free"]));
+        Assert.Equal("image", Assert.Single(models["openrouter/org/multi:batch-preview"]));
+        Assert.Equal("transcription", Assert.Single(models["openrouter/org/stt"]));
+    }
+
+    [Fact]
+    public async Task Moonshot_infers_Kimi_families_without_replacing_live_metadata_or_hosted_agents()
+    {
+        await using var host = await FixtureHost.StartAsync(request => request.Path switch
+        {
+            "/v1/models" => FixtureHost.Json("""
+                {"data":[
+                  {"id":"kimi-k3.2-flash","object":"model"},
+                  {"id":"kimi-k3.1-pro-highspeed","type":"model","context_length":456789,"max_tokens":1234,"display_name":"Live Highspeed"},
+                  {"id":"kimi-k30-preview","type":"unknown"},
+                  {"id":"Kimi-next","type":"other","pricing":{"input":"0.000001","output":"0.000002"}},
+                  {"id":"kimi-k3-embed","type":"embedding"},
+                  {"id":"kimiko","type":"unknown"},
+                  {"id":"agent/kimi-test"}
+                ]}
+                """),
+            "/v1/agents" => FixtureHost.Json("""{"items":[{"id":"kimi-test","name":"Hosted"}]}"""),
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+        }, moonshotJinaBlackForestLabs: true);
+        using var response = await host.GetAsync("/v1/models", ("X-Moonshot-Key", "fixture"));
+        var models = JsonNode.Parse(await GatewayTests.Success(response))!["data"]!.AsArray()
+            .ToDictionary(item => (string)item!["id"]!, item => item!);
+        var flash = models["moonshot/kimi-k3.2-flash"];
+        Assert.Equal("language", (string?)flash["type"]);
+        Assert.Equal(1048576, (int?)flash["context_window"]);
+        Assert.Null(flash["max_tokens"]);
+        Assert.Null(flash["pricing"]);
+        var fast = models["moonshot/kimi-k3.1-pro-highspeed"];
+        Assert.Equal("language", (string?)fast["type"]);
+        Assert.Equal("Live Highspeed", (string?)fast["name"]);
+        Assert.Equal(456789, (int?)fast["context_window"]);
+        Assert.Equal(1234, (int?)fast["max_tokens"]);
+        Assert.Equal("language", (string?)models["moonshot/kimi-k30-preview"]["type"]);
+        Assert.Null(models["moonshot/kimi-k30-preview"]["context_window"]);
+        Assert.Equal("language", (string?)models["moonshot/Kimi-next"]["type"]);
+        Assert.Equal("0.000001", models["moonshot/Kimi-next"]["pricing"]!["input"]!.ToString());
+        Assert.Equal("embedding", (string?)models["moonshot/kimi-k3-embed"]["type"]);
+        Assert.Null(models["moonshot/kimi-k3-embed"]["context_window"]);
+        Assert.NotEqual("language", (string?)models["moonshot/kimiko"]["type"]);
+        Assert.Equal("Hosted", (string?)models["moonshot/agent/kimi-test"]["name"]);
+    }
+
+    [Fact]
     public async Task OpenRouter_uses_output_modalities_and_preserves_multimodal_ids()
     {
         await using var host = await FixtureHost.StartAsync(request => request.Host == "openrouter.ai"
